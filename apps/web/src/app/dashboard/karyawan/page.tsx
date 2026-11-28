@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Check, ChevronDown, Plus, ScanFace, Search } from 'lucide-react';
@@ -19,9 +20,13 @@ import { useEmployees, useDepartments, useEmployeeBranches } from '@/features/em
 import { useAuthStore } from '@/stores/auth-store';
 import type { EmployeeListItem } from '@nexus/shared';
 import { EmployeeExcelActions } from '@/features/employees/employee-excel-actions';
-import { EnrollScanner } from '@/features/attendance/enroll-scanner';
 import { usePurgeFace } from '@/features/attendance/api';
 import { employeeDateMarker } from '@/features/employees/employee-date-marker';
+
+const EnrollScanner = dynamic(
+  () => import('@/features/attendance/enroll-scanner').then((module) => module.EnrollScanner),
+  { ssr: false },
+);
 
 function initials(name: string) {
   return name.split(' ').slice(0, 2).map((w) => w[0]?.toUpperCase()).join('');

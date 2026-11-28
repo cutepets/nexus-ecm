@@ -153,7 +153,7 @@ Production images and compose configuration are in:
 - [`docker/docker-compose.prod.yml`](docker/docker-compose.prod.yml)
 
 ```bash
-docker compose -f docker/docker-compose.prod.yml --env-file .env up -d --build
+docker compose -f docker/docker-compose.prod.yml --env-file .env up -d --build --force-recreate migrate api web
 ```
 
 ---

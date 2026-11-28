@@ -1,12 +1,10 @@
 # =========================================================================
 # Nexus ECM — Production stack
-# Usage: docker compose -f docker/docker-compose.prod.yml --env-file .env up -d --build
+# Usage: docker compose -f docker/docker-compose.prod.yml --env-file .env up -d --build --force-recreate migrate api web
 # Existing VPS Caddy terminates TLS; this stack joins its external Docker network.
 # PostgreSQL persists data across stack renames via explicit volume names.
 # Redis is shared with n8n on DB index 1; n8n uses its own default DB index.
-# Run migrations once after first boot:
-#   docker compose -f docker/docker-compose.prod.yml exec api \
-#     node packages/database/node_modules/.bin/prisma migrate deploy --schema packages/database/schema.prisma
+# The migrate job must complete successfully before the API container starts.
 # =========================================================================
 name: nexus-ecm
 
@@ -44,7 +42,24 @@ services:
       timeout: 5s
       retries: 5
 
+  migrate:
+    image: nexus-ecm-api:latest
+    restart: "no"
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+    command:
+      - node
+      - packages/database/node_modules/.bin/prisma
+      - migrate
+      - deploy
+      - --schema=packages/database/schema.prisma
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
+    image: nexus-ecm-api:latest
     build:
       context: ..
       dockerfile: docker/api.Dockerfile
@@ -64,6 +79,8 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     networks:
       default: {}
       proxy:

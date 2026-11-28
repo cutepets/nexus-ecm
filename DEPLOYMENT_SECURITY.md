@@ -139,15 +139,14 @@ Kiểm tra cấu hình Compose trước khi bật dịch vụ:
 ```bash
 cd /opt/nexus-ecm
 sudo docker compose -f docker/docker-compose.prod.yml --env-file .env config -q
-sudo docker compose -f docker/docker-compose.prod.yml --env-file .env up -d --build
+sudo docker compose -f docker/docker-compose.prod.yml --env-file .env up -d --build --force-recreate migrate api web
 ```
 
-Chạy migration một lần sau lần khởi động đầu tiên và sau mỗi bản cập nhật có migration mới:
+Compose chạy service `migrate` và chờ migration hoàn tất thành công trước khi khởi động API. Lệnh deploy luôn tạo lại service này để migrations mới không bị bỏ qua. Nếu migration lỗi, API sẽ không khởi động; kiểm tra log bằng:
 
 ```bash
-sudo docker compose -f docker/docker-compose.prod.yml exec api \
-  node packages/database/node_modules/.bin/prisma migrate deploy \
-  --schema packages/database/schema.prisma
+sudo docker compose -f docker/docker-compose.prod.yml --env-file .env logs --tail=100 migrate api
+sudo docker compose -f docker/docker-compose.prod.yml --env-file .env ps --all
 ```
 
 Domain `hr.petshophanoi.com` đã trỏ đúng VPS, có HTTPS hợp lệ và được thêm vào `/opt/stacks/n8n/Caddyfile`. Khi chỉnh file này, tạo bản sao lưu trước; nếu dùng `sed -i` thì khởi động lại Caddy để Docker bind mount nhận inode mới. Sau đó validate/reload qua container hiện có:

@@ -1,15 +1,20 @@
 'use client';
 
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { ShieldAlert } from 'lucide-react';
 import { PageHeader } from '@/components/shared/page-header';
 import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/shared/empty-state';
 import { EmployeeSelect } from '@/features/attendance/employee-select';
-import { EnrollScanner } from '@/features/attendance/enroll-scanner';
 import { useFaceStatus } from '@/features/attendance/api';
 import { useAuthStore } from '@/stores/auth-store';
+
+const EnrollScanner = dynamic(
+  () => import('@/features/attendance/enroll-scanner').then((module) => module.EnrollScanner),
+  { ssr: false },
+);
 
 export default function EnrollPage() {
   const canEnroll = useAuthStore((s) => s.hasPermission('attendance:face:enroll'));
