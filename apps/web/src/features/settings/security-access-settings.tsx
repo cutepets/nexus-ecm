@@ -75,7 +75,7 @@ export function SecurityAccessSettings() {
             <label className="block space-y-1.5 text-sm font-medium">Tự mở chặn sau (phút)
               <Input type="number" min={5} max={10080} value={duration} onChange={(event) => setDuration(Number(event.target.value))} onFocus={() => settings.data && setDuration(settings.data.autoUnblockMinutes)} disabled={!canUpdateSettings} />
             </label>
-            {canUpdateSettings && <Button type="submit" disabled={updateSettings.isPending}>Lưu thời hạn</Button>}
+            {canUpdateSettings && <Button type="submit" disabled={updateSettings.isPending}>Lưu</Button>}
             <p className="text-xs text-ink-muted">Giá trị áp dụng cho các lần tự chặn và chặn có thời hạn tiếp theo (5 phút đến 7 ngày).</p>
           </form>
           {canUpdateSettings && <form className="space-y-3 rounded-xl border border-border p-4" onSubmit={(event) => { event.preventDefault(); blockIp.mutate(); }}>

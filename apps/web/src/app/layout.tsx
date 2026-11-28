@@ -6,10 +6,34 @@ import { BrandTitle } from '@/components/shared/brand-title';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 
-export const metadata: Metadata = {
-  title: 'Nexus ECM',
-  description: 'Phần mềm quản lý nhân sự & chấm công',
-};
+const description = 'Phần mềm quản lý nhân sự và chấm công';
+
+export async function generateMetadata(): Promise<Metadata> {
+  const configuredApiUrl = process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4100';
+  const apiBase = configuredApiUrl.replace(/\/api\/v1\/?$/, '');
+  let companyName = 'Nexus ECM';
+  let logoUrl: string | undefined;
+
+  try {
+    const response = await fetch(`${apiBase.replace(/\/$/, '')}/api/v1/settings/branding`, {
+      next: { revalidate: 1800 },
+    });
+    if (response.ok) {
+      const branding = (await response.json()) as { companyName?: string; logoUrl?: string | null };
+      companyName = branding.companyName?.trim() || companyName;
+      logoUrl = branding.logoUrl || undefined;
+    }
+  } catch {
+    // Keep metadata usable when the API is temporarily unavailable.
+  }
+
+  return {
+    title: { default: companyName, template: `%s - ${companyName}` },
+    description,
+    openGraph: { title: companyName, description, type: 'website', ...(logoUrl ? { images: [logoUrl] } : {}) },
+    twitter: { card: 'summary', title: companyName, description, ...(logoUrl ? { images: [logoUrl] } : {}) },
+  };
+}
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

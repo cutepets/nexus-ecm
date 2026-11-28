@@ -230,7 +230,7 @@ export default function CandidatesPage() {
       <PageHeader
         title="Ứng viên"
         description="Danh sách theo dõi tuyển dụng tạm thời, tách biệt với hồ sơ nhân viên."
-        action={canCreate ? <Button onClick={openCreate}><Plus /> Thêm ứng viên</Button> : undefined}
+        action={canCreate ? <Button onClick={openCreate}><Plus /> Thêm</Button> : undefined}
       />
       <DataTable
         tableId="candidate-list"
@@ -333,7 +333,7 @@ export default function CandidatesPage() {
             </div>
             <div className="flex justify-end gap-2 border-t border-border pt-4">
               <Button type="button" variant="secondary" onClick={() => setDialogOpen(false)}>Hủy</Button>
-              <Button type="submit" disabled={saving}>{saving ? 'Đang lưu...' : editing ? 'Lưu ứng viên' : 'Thêm ứng viên'}</Button>
+              <Button type="submit" disabled={saving}>{saving ? 'Đang lưu...' : editing ? 'Lưu' : 'Thêm'}</Button>
             </div>
           </form>
         </DialogContent>

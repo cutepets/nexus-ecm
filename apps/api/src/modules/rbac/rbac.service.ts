@@ -42,14 +42,14 @@ export class RbacService {
     return this.prisma.role.create({ data: { code, name: name.trim(), description } });
   }
 
-  async setRolePermissions(roleId: string, permissionGrants: RolePermissionScopeDto[]) {
+  async setRolePermissions(roleId: string, permissionGrants: RolePermissionScopeDto[], canGrantFullPermissionSet = false) {
     const role = await this.prisma.role.findUnique({ where: { id: roleId } });
     if (!role) throw new NotFoundException('Role not found');
     const permissions = await this.prisma.permission.findMany({
       where: role.code === 'admin' ? {} : { key: { in: permissionGrants.filter(({ scope }) => scope !== 'NONE').map(({ key }) => key) } },
     });
     const scopeByKey = new Map(permissionGrants.map(({ key, scope }) => [key, scope]));
-    if (role.code !== 'admin' && permissions.length === await this.prisma.permission.count()) {
+    if (role.code !== 'admin' && !canGrantFullPermissionSet && permissions.length === await this.prisma.permission.count()) {
       throw new BadRequestException('Only ADMIN may hold the full permission set');
     }
 

@@ -76,10 +76,12 @@ export function CheckScanner({
   kind,
   approvalEmployeeId,
   onPunchCompleted,
+  onExit,
 }: {
   kind: "check-in" | "check-out";
   approvalEmployeeId?: string;
   onPunchCompleted?: () => void;
+  onExit: () => void;
 }) {
   const router = useRouter();
   const {
@@ -245,10 +247,12 @@ export function CheckScanner({
       detection: Awaited<ReturnType<typeof detectSingleFace>>,
       activeChallenge: LivenessChallenge | null,
     ) => {
-      if (!detection || !policy) return;
+      if (!policy || (!detection && policy.faceRecognitionEnabled)) return;
       stopLoop();
       setPhase("submitting");
-      setHint("Đang xác minh an toàn…");
+      setHint(policy.faceRecognitionEnabled
+        ? "Đang xác minh an toàn…"
+        : "Đang gửi ảnh chấm công để quản lý kiểm tra…");
       const photo = attendancePhotoRef.current ?? capturePhoto() ?? undefined;
       lastPhotoRef.current = photo;
       const livenessChallenge =
@@ -265,9 +269,11 @@ export function CheckScanner({
         {
           employeeId: borrowedMode ? undefined : approvalEmployeeId,
           borrowedAttendanceConfirmed: borrowedMode || undefined,
-          embedding: descriptorToArray(detection),
-          livenessPassed:
-            policy.livenessMode === "NONE" || Boolean(activeChallenge),
+          ...(policy.faceRecognitionEnabled && detection
+            ? { embedding: descriptorToArray(detection) }
+            : {}),
+          livenessPassed: policy.faceRecognitionEnabled &&
+            (policy.livenessMode === "NONE" || Boolean(activeChallenge)),
           livenessChallenge,
           livenessToken: livenessTokenRef.current,
           lat: coords?.lat,
@@ -286,7 +292,9 @@ export function CheckScanner({
             setCompletedKind(kind);
             setPhase("done");
             onPunchCompleted?.();
-            setHint("Đã chấm công thành công");
+            setHint(policy.faceRecognitionEnabled
+              ? "Đã chấm công thành công"
+              : "Đã gửi ảnh chấm công, đang chờ quản lý kiểm tra");
             enrichAttendanceResult(record);
           },
           onError: (error) => {
@@ -335,7 +343,7 @@ export function CheckScanner({
       attendancePhotoRef.current = undefined;
       livenessTokenRef.current = undefined;
       let activeChallenge: LivenessChallenge | null = null;
-      if (policy.livenessMode !== "NONE") {
+      if (policy.faceRecognitionEnabled && policy.livenessMode !== "NONE") {
         try {
           const issued = await livenessChallengeRequest.mutateAsync();
           const challengeMap: Record<
@@ -363,10 +371,22 @@ export function CheckScanner({
         : null;
       setPhase(activeChallenge ? "liveness" : "submitting");
       setHint(
-        activeChallenge
-          ? "Giữ mặt thẳng, mở mắt và nhìn vào camera…"
-          : "Đang tìm khuôn mặt…",
+        !policy.faceRecognitionEnabled
+          ? "Đang chụp ảnh để quản lý kiểm tra thủ công…"
+          : activeChallenge
+            ? "Giữ mặt thẳng, mở mắt và nhìn vào camera…"
+            : "Đang tìm khuôn mặt…",
       );
+      if (!policy.faceRecognitionEnabled) {
+        const photo = capturePhoto();
+        if (!photo) {
+          registerAutomaticFailure("Chưa thể chụp ảnh. Hãy kiểm tra quyền camera rồi thử lại.");
+          return;
+        }
+        attendancePhotoRef.current = photo;
+        submit(null, null);
+        return;
+      }
       const tick = async () => {
         const video = videoRef.current;
         if (!video || video.readyState < 2) {
@@ -453,6 +473,11 @@ export function CheckScanner({
     setSuggestBorrowedAttendance(false);
     setHint("Đang khởi động lại camera…");
     retry();
+  };
+  const exitScanner = () => {
+    stopLoop();
+    stopCamera();
+    onExit();
   };
   const changeCamera = () => {
     stopLoop();
@@ -1026,9 +1051,14 @@ export function CheckScanner({
       )}
       <div className="flex justify-center gap-3">
         {(phase === "error" || cameraError || locationError) && (
-          <Button onClick={tryAgain} variant="secondary">
-            <RefreshCw /> Thử lại
-          </Button>
+          <>
+            <Button onClick={tryAgain} variant="secondary">
+              <RefreshCw /> Thử lại
+            </Button>
+            <Button onClick={exitScanner} variant="secondary">
+              Thoát
+            </Button>
+          </>
         )}
         {phase === "submitting" && (
           <Button disabled>

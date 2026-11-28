@@ -36,7 +36,7 @@ export class FaceController {
   }
 
   @Get(":employeeId/status")
-  @RequirePermissions("attendance:read")
+  @RequirePermissions("attendance:face:enroll")
   @ApiOperation({ summary: "Whether an employee has enrolled face profiles" })
   status(@Param("employeeId") employeeId: string) {
     return this.face.status(employeeId);
@@ -63,7 +63,7 @@ export class FaceController {
     @Param("employeeId") employeeId: string,
     @CurrentUser() user: RequestUser,
   ) {
-    if (user.employeeId === employeeId) {
+    if (user.employeeId === employeeId && !user.roles.includes("admin")) {
       throw new ForbiddenException("Employees cannot delete their own enrolled face");
     }
     return this.face.purge(employeeId, { actorId: user.id });

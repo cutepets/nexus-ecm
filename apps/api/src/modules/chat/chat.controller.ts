@@ -58,7 +58,7 @@ export class ChatController {
   }
 
   @Post('announcements')
-  @RequirePermissions('chat:create')
+  @RequirePermissions('announcement:create')
   createAnnouncement(@Body() dto: CreateAnnouncementDto, @CurrentUser() user: RequestUser) {
     return this.chat.createAnnouncement(dto, user.id);
   }

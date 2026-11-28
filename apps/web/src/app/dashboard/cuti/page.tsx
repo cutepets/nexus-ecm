@@ -9,13 +9,10 @@ import { PageHeader } from '@/components/shared/page-header';
 import { DataTable } from '@/components/shared/data-table';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { formatDate } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth-store';
 import { useLeaveRequests, useLeaveInbox, type LeaveRequest } from '@/features/leave/api';
-
-const STEP_LABEL = ['', 'Quản lý trực tiếp', 'Quản lý', 'Nhân sự'];
 
 export default function CutiPage() {
   const router = useRouter();
@@ -41,16 +38,6 @@ export default function CutiPage() {
         cell: ({ row }) => `${formatDate(row.original.startDate)} – ${formatDate(row.original.endDate)}`,
       },
       {
-        id: 'step',
-        header: 'Bước duyệt',
-        cell: ({ row }) =>
-          row.original.status === 'PENDING' ? (
-            <Badge tone="amber">Chờ {STEP_LABEL[row.original.currentStep]}</Badge>
-          ) : (
-            '—'
-          ),
-      },
-      {
         accessorKey: 'status',
         header: 'Status',
         cell: ({ row }) => <StatusBadge status={row.original.status} />,
@@ -67,7 +54,7 @@ export default function CutiPage() {
         action={
           <Button asChild>
             <Link href="/dashboard/cuti/baru">
-              <Plus /> Tạo đơn nghỉ phép
+              <Plus /> Tạo
             </Link>
           </Button>
         }

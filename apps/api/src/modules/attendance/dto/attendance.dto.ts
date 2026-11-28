@@ -1,4 +1,4 @@
-import { ApiProperty } from "@nestjs/swagger";
+import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { Type } from "class-transformer";
 import {
   ArrayMinSize,
@@ -23,17 +23,19 @@ export class CheckDto {
   @IsString()
   employeeId!: string;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     type: [Number],
-    description: "128-d descriptor from the browser",
+    description: "128-d descriptor; omitted when recognition is disabled",
   })
+  @IsOptional()
   @IsArray()
   @ArrayMinSize(1)
-  embedding!: number[];
+  embedding?: number[];
 
-  @ApiProperty({ description: "Anti-spoofing challenge result" })
+  @ApiPropertyOptional({ description: "Anti-spoofing challenge result" })
+  @IsOptional()
   @IsBoolean()
-  livenessPassed!: boolean;
+  livenessPassed?: boolean;
 
   @ApiProperty({
     required: false,
@@ -133,6 +135,11 @@ export class IdentifyCheckDto {
 export class CreateAttendanceApprovalRequestDto {
   @IsString()
   employeeId!: string;
+
+  /** Work date selected from the roster; defaults to today for scanner flows. */
+  @IsOptional()
+  @IsDateString()
+  workDate?: string;
 
   /** Existing daily attendance to review; keeps a historical request on its selected date. */
   @IsOptional()

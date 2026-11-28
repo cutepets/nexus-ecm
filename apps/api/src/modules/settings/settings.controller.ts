@@ -19,6 +19,7 @@ import { Public } from "../../common/decorators/public.decorator";
 import { RequirePermissions } from "../../common/decorators/require-permissions.decorator";
 import {
   CreateBranchDto,
+  DeleteBranchDto,
   ReorderBranchesDto,
   UpdateAttendancePolicyDto,
   UpdateBranchDto,
@@ -155,8 +156,15 @@ export class SettingsController {
 
   @Delete("branches/:id")
   @RequirePermissions("branch:delete")
-  removeBranch(@Param("id") id: string, @CurrentUser() user: RequestUser) {
-    return this.settings.removeBranch(id, { actorId: user.id });
+  removeBranch(
+    @Param("id") id: string,
+    @Body() dto: DeleteBranchDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.settings.removeBranch(id, dto.currentPassword, {
+      actorId: user.id,
+      actorRoles: user.roles,
+    });
   }
 
   @Get("attendance-policy")

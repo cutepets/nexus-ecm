@@ -30,18 +30,29 @@ export interface LeaveApproval {
   approver?: { id: string; fullName: string } | null;
 }
 
+export interface LeaveRequestEvent {
+  id: string;
+  action: string;
+  actorUserId?: string | null;
+  actor?: { id: string; fullName: string } | null;
+  comment?: string | null;
+  details?: Record<string, unknown> | null;
+  createdAt: string;
+}
+
 export interface LeaveRequest {
   id: string;
   startDate: string;
   endDate: string;
   reason: string;
   documentUrl?: string | null;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  evidencePhotos?: string[];
+  status: 'PENDING' | 'NEEDS_MORE_INFO' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'DELETED';
   currentStep: number;
   createdAt: string;
   employee: { id: string; fullName: string; employeeNo: string };
   leaveType: { id: string; name: string; requiresDoc: boolean };
-  approvals: LeaveApproval[];
+  events: LeaveRequestEvent[];
 }
 
 const keys = {
@@ -107,13 +118,40 @@ export function useCreateLeave() {
 export function useDecideLeave(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: { decision: 'APPROVED' | 'REJECTED'; comment?: string }) =>
+    mutationFn: async (payload: { decision: 'APPROVED' | 'REJECTED' | 'NEEDS_MORE_INFO' | 'CANCEL_APPROVAL'; comment?: string }) =>
       (await api.post(`/leave/requests/${id}/decision`, payload)).data,
     onSuccess: (_d, v) => {
       qc.invalidateQueries({ queryKey: ['leave'] });
-      toast.success(v.decision === 'APPROVED' ? 'Đã duyệt đơn' : 'Đã từ chối đơn');
+      qc.invalidateQueries({ queryKey: ['attendance', 'roster'] });
+      toast.success(v.decision === 'APPROVED' ? 'Đã duyệt đơn' : v.decision === 'REJECTED' ? 'Đã từ chối đơn' : v.decision === 'NEEDS_MORE_INFO' ? 'Đã yêu cầu nhân viên bổ sung' : 'Đã hủy duyệt đơn');
     },
     onError: (e) => toast.error(errMsg(e, 'Không thể xử lý quyết định')),
+  });
+}
+
+export function useDeleteLeaveAsManager() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => (await api.delete<LeaveRequest>(`/leave/requests/${id}/manage`)).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['leave'] });
+      qc.invalidateQueries({ queryKey: ['attendance', 'roster'] });
+      toast.success('Đã xóa phiếu chờ xử lý');
+    },
+    onError: (e) => toast.error(errMsg(e, 'Không thể xóa phiếu')),
+  });
+}
+
+export function useUpdateLeave(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: { startDate?: string; endDate?: string; reason?: string; evidencePhotos?: string[] }) =>
+      (await api.patch<LeaveRequest>(`/leave/requests/${id}`, payload)).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['leave'] });
+      toast.success('Đã cập nhật đơn xin phép');
+    },
+    onError: (e) => toast.error(errMsg(e, 'Không thể cập nhật đơn xin phép')),
   });
 }
 

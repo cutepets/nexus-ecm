@@ -177,11 +177,11 @@ export interface DeletionEligibility {
   history: Record<string, number>;
 }
 
-export function useDeletionEligibility(id: string) {
+export function useDeletionEligibility(id: string, enabled = true) {
   return useQuery({
     queryKey: [...keys.detail(id), 'deletion-eligibility'],
     queryFn: async () => (await api.get<DeletionEligibility>(`/employees/${id}/deletion-eligibility`)).data,
-    enabled: !!id,
+    enabled: !!id && enabled,
   });
 }
 

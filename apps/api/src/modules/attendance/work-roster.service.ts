@@ -75,7 +75,7 @@ export class WorkRosterService {
     return { ...roster, generated: created };
   }
 
-  async list(month: string, employeeId: string | null | undefined, canManage: boolean) {
+  async list(month: string, employeeId: string | null | undefined, canManage: boolean, selfOnly = false, includeBranchCoworkers = false) {
     const monthStart = this.monthStart(month);
     const roster = await this.prisma.workRosterMonth.findUnique({ where: { monthStart } });
     if (!roster) return { month: this.dateKey(monthStart), branches: [], entries: [] };
@@ -92,7 +92,9 @@ export class WorkRosterService {
       where: { monthStart },
       include: {
         dailySchedules: {
-          where: canManage ? undefined : { segments: { some: { branchId: { in: allowedBranchIds } } } },
+          where: selfOnly && !includeBranchCoworkers
+            ? { employeeId: employeeId ?? '__none__' }
+            : canManage ? undefined : { segments: { some: { branchId: { in: allowedBranchIds } } } },
           include: {
             employee: {
               select: {
@@ -118,6 +120,32 @@ export class WorkRosterService {
       },
     });
     if (!rosterWithEntries) return { month: this.dateKey(monthStart), branches: [], entries: [] };
+    const employeeIds = [...new Set(rosterWithEntries.dailySchedules.map((entry) => entry.employeeId))];
+    const approvedLeaves = employeeIds.length
+      ? await this.prisma.leaveRequest.findMany({
+          where: {
+            employeeId: { in: employeeIds },
+            status: 'APPROVED',
+            startDate: { lte: this.monthEnd(monthStart) },
+            endDate: { gte: monthStart },
+          },
+          select: {
+            employeeId: true,
+            startDate: true,
+            endDate: true,
+            leaveType: { select: { name: true } },
+          },
+        })
+      : [];
+    const approvedLeaveByDate = new Map<string, { leaveTypeName: string }>();
+    for (const leave of approvedLeaves) {
+      const date = new Date(leave.startDate);
+      while (date <= leave.endDate) {
+        const key = `${leave.employeeId}:${this.dateKey(date)}`;
+        if (!approvedLeaveByDate.has(key)) approvedLeaveByDate.set(key, { leaveTypeName: leave.leaveType.name });
+        date.setUTCDate(date.getUTCDate() + 1);
+      }
+    }
     const branchMap = new Map<string, { id: string; code: string; name: string }>();
     rosterWithEntries.dailySchedules.forEach((entry) => entry.segments.forEach((segment) => {
       if (canManage || allowedBranchIds.includes(segment.branch.id)) branchMap.set(segment.branch.id, segment.branch);
@@ -126,6 +154,7 @@ export class WorkRosterService {
     const photoUrls = new Map(await Promise.all(photoKeys.map(async (key) => [key, await this.storage.presignedDownload(key, 3600)] as const)));
     const entries = rosterWithEntries.dailySchedules.map((entry) => ({
       ...entry,
+      approvedLeave: approvedLeaveByDate.get(`${entry.employeeId}:${this.dateKey(entry.workDate)}`) ?? null,
       employee: {
         id: entry.employee.id,
         fullName: entry.employee.fullName,

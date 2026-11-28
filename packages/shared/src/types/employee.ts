@@ -55,6 +55,7 @@ export interface EmployeeListItem {
   department?: Pick<Department, 'id' | 'name' | 'code'> | null;
   position?: Pick<Position, 'id' | 'title'> | null;
   user?: { username: string; email: string; isActive: boolean; lastLoginAt?: string | null; roles: { role: { id: string; code: string; name: string } }[] } | null;
+  _count?: { faceProfiles: number };
 }
 
 export interface JobHistoryEntry {

@@ -58,8 +58,17 @@ const permissionGroups = [
     { label: "Duyệt điều chỉnh chấm công", matches: (key: string) => key === "attendance:correction:approve" },
   ] },
   { label: "Thông báo", rows: [
-    { label: "Xem trang tổng quan", matches: (key: string) => key === "dashboard:read" },
     { label: "Xem thông báo cá nhân", matches: (key: string) => key === "notification:read" },
+    { label: "Tạo thông báo nội bộ", matches: (key: string) => key === "announcement:create" },
+  ] },
+  { label: "Tổng quan", rows: [
+    { label: "Xem trang tổng quan", matches: (key: string) => key === "dashboard:read" },
+  ] },
+  { label: "Nhật ký hoạt động", rows: [
+    { label: "Xem nhật ký hoạt động", matches: (key: string) => key === "audit:read" },
+  ] },
+  { label: "Báo cáo", rows: [
+    { label: "Xuất báo cáo", matches: (key: string) => key === "report:export" },
   ] },
   { label: "Dự án", rows: crudRows("project", "dự án", true) },
   { label: "Công việc", rows: crudRows("task", "công việc", true) },
@@ -69,7 +78,7 @@ const permissionGroups = [
     { label: "Xem cuộc trò chuyện", matches: (key: string) => key === "chat:read" },
   ] },
   { label: "Cài đặt", rows: [
-    { label: "Xem cấu hình, tài khoản, nhật ký; xuất báo cáo", matches: (key: string) => ["settings:read", "branch:read", "integration:read", "rbac:read", "user:read", "audit:read", "report:export"].includes(key) },
+    { label: "Xem cấu hình, chi nhánh, tích hợp, vai trò và tài khoản", matches: (key: string) => ["settings:read", "branch:read", "integration:read", "rbac:read", "user:read"].includes(key) },
     { label: "Sửa cấu hình và quản lý vai trò, tài khoản", matches: (key: string) => ["settings:update", "branch:create", "branch:update", "integration:create", "integration:update", "rbac:create", "rbac:update", "user:update", "user:manage-roles"].includes(key) },
     { label: "Xóa cấu hình, vai trò và tài khoản", matches: (key: string) => ["branch:delete", "integration:delete", "rbac:delete", "user:delete"].includes(key) },
   ] },
@@ -93,10 +102,21 @@ function optionsForPermission(key: string) {
     ["audit:", "report:", "rbac:", "user:", "settings:", "branch:", "integration:"].some((prefix) => key.startsWith(prefix))
   ) return allOrNone;
   if (key.startsWith("notification:") || key.startsWith("chat:")) {
-    return scopeOptions.filter((option) => option.value === "SELF" || option.value === "NONE");
+    // Chat endpoints are authenticated and conversations remain participant-only;
+    // ALL grants use of chat while the service still limits each user's data.
+    return scopeOptions.filter((option) => option.value !== "BRANCH");
   }
   if (key === "leave:approve") {
     return scopeOptions.filter((option) => option.value !== "SELF");
+  }
+  if (key === "employee:create") {
+    return scopeOptions.filter((option) => option.value !== "SELF");
+  }
+  if (key === "employee:update") {
+    return scopeOptions;
+  }
+  if (key === "payroll:update") {
+    return scopeOptions.filter((option) => option.value === "ALL" || option.value === "BRANCH" || option.value === "NONE");
   }
   if (["employee:read", "payroll:read", "attendance:read", "leave:read", "project:read", "task:read", "document:read"].includes(key)) {
     return scopeOptions;
@@ -109,7 +129,7 @@ function supportedScope(key: string, scope: PermissionScope | undefined): Permis
 }
 
 export function RolePermissionsSettings() {
-  const hasPermission = useAuthStore((state) => state.hasPermission);
+  const isAdmin = useAuthStore((state) => state.user?.roles.some((role) => role.toLowerCase() === "admin") ?? false);
   const { data: roles } = useRoles();
   const { data: permissions } = usePermissions();
   const createRole = useCreateRole();
@@ -126,7 +146,7 @@ export function RolePermissionsSettings() {
   const [isCreatingRole, setIsCreatingRole] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const canManageAssignmentRules = hasPermission("rbac:update") && hasPermission("rbac:read");
+  const canManageAssignmentRules = isAdmin;
   useEffect(() => {
     if (!selected && roles?.length) {
       const savedRoleId = window.localStorage.getItem("nexus-rbac-selected-role");
@@ -152,13 +172,73 @@ export function RolePermissionsSettings() {
     setPendingRuleConditions({ departmentId: rule?.departmentId ?? null, positionId: rule?.positionId ?? null });
   }, [assignmentRules, isCreatingRole, selected?.id]);
   const grouped = useMemo(
-    () => permissionGroups.map((group) => ({
-      ...group,
-      rows: group.rows.map((row) => ({
-        ...row,
-        keys: (permissions ?? []).filter(({ key }) => row.matches(key)).map(({ key }) => key),
-      })).filter((row) => row.keys.length),
-    })).filter((group) => group.rows.length),
+    () => {
+      const groups: { label: string; rows: { label: string; keys: string[] }[] }[] = permissionGroups
+        .map((group) => ({
+          label: group.label,
+          rows: group.rows.map((row) => ({
+            label: row.label,
+            keys: (permissions ?? []).filter(({ key }) => row.matches(key)).map(({ key }) => key),
+          })).filter((row) => row.keys.length),
+        }))
+        .filter((group) => group.rows.length);
+      const mappedKeys = new Set(groups.flatMap((group) => group.rows.flatMap((row) => row.keys)));
+      const moduleLabels: Record<string, string> = {
+        audit: "Nhật ký hoạt động",
+        dashboard: "Tổng quan",
+        chat: "Trò chuyện",
+        leave: "Nghỉ phép",
+        notification: "Thông báo",
+        payroll: "Bảng công & lương",
+        branch: "Chi nhánh",
+        integration: "Tích hợp",
+        rbac: "Vai trò & quyền",
+        user: "Tài khoản",
+        settings: "Cài đặt",
+        report: "Báo cáo",
+      };
+      const actionLabels: Record<string, string> = {
+        create: "Tạo",
+        read: "Xem",
+        update: "Cập nhật",
+        delete: "Xóa",
+        approve: "Phê duyệt",
+        export: "Xuất",
+        "reset-password": "Đặt lại mật khẩu",
+        "manage-roles": "Quản lý vai trò",
+      };
+      const moduleSubjects: Record<string, string> = {
+        audit: "nhật ký hoạt động",
+        dashboard: "trang tổng quan",
+        chat: "cuộc trò chuyện",
+        leave: "đơn nghỉ phép",
+        notification: "thông báo",
+        payroll: "bảng lương",
+        branch: "chi nhánh",
+        integration: "tích hợp",
+        rbac: "vai trò và quyền",
+        user: "tài khoản",
+        settings: "cấu hình",
+        report: "báo cáo",
+      };
+      const unmappedByModule = new Map<string, { label: string; keys: string[] }[]>();
+      (permissions ?? []).filter(({ key }) => !mappedKeys.has(key)).forEach(({ key, module }) => {
+        const action = key.slice(module.length + 1);
+        const actionLabel = actionLabels[action] ?? action.split(":").map((part) => actionLabels[part] ?? part).join(" ");
+        const subject = moduleSubjects[module] ?? module.replace(/[-_]/g, " ");
+        const label = `${actionLabel} ${subject}`;
+        const rows = unmappedByModule.get(module) ?? [];
+        rows.push({ label, keys: [key] });
+        unmappedByModule.set(module, rows);
+      });
+      for (const [module, rows] of unmappedByModule) {
+        const label = moduleLabels[module] ?? "Chức năng hệ thống";
+        const existing = groups.find((group) => group.label === label);
+        if (existing) existing.rows.push(...rows);
+        else groups.push({ label, rows });
+      }
+      return groups;
+    },
     [permissions],
   );
   const submitEdit = async (event: FormEvent<HTMLFormElement>) => {
@@ -203,10 +283,7 @@ export function RolePermissionsSettings() {
       return;
     }
   };
-  const canUpdate = hasPermission("rbac:update");
-  const canCreate = hasPermission("rbac:create");
-  const canDelete = hasPermission("rbac:delete");
-  const canEditSelectedPermissions = canUpdate && selected?.code !== "admin";
+  const canEditSelectedPermissions = isAdmin && selected?.code !== "admin";
   const hasPermissionChanges = (permissions ?? []).some(({ key }) =>
     supportedScope(key, selectedScopes[key]) !== supportedScope(key, savedScopes[key]),
   );
@@ -216,13 +293,13 @@ export function RolePermissionsSettings() {
         <div>
           <h2 className="font-semibold text-ink">Vai trò & quyền</h2>
         </div>
-        {canCreate && (
+        {isAdmin && (
           <Button size="sm" onClick={() => {
             setIsCreatingRole(true);
             setPendingRuleConditions({ departmentId: null, positionId: null });
             setEditOpen(true);
           }}>
-            <Plus /> Thêm vai trò
+            <Plus /> Thêm
           </Button>
         )}
       </div>
@@ -260,7 +337,7 @@ export function RolePermissionsSettings() {
                   <p className="mt-1 text-xs text-ink-muted">Mã: {selected.code}</p>
                 </div>
                 <div className="flex gap-2">
-                  {canUpdate && (
+                  {isAdmin && (
                     <Button
                       variant="secondary"
                       size="sm"
@@ -269,7 +346,7 @@ export function RolePermissionsSettings() {
                       <Pencil /> Sửa
                     </Button>
                   )}
-                  {selected.code !== "admin" && canDelete && (
+                  {selected.code !== "admin" && isAdmin && (
                     <Button
                       variant="danger"
                       size="sm"
@@ -345,7 +422,7 @@ export function RolePermissionsSettings() {
                         );
                       }}
                     >
-                      Lưu quyền
+                      Lưu
                     </Button>
                   </div>
                 </div>
@@ -448,7 +525,7 @@ export function RolePermissionsSettings() {
                 </Button>
               </DialogClose>
               <Button type="submit" disabled={createRole.isPending || updateRole.isPending || saveAssignmentRule.isPending || (canManageAssignmentRules && (isCreatingRole || selected?.code !== "admin") && (assignmentRulesLoading || !assignmentRules))}>
-                {isCreatingRole ? "Tạo vai trò" : "Lưu"}
+                {isCreatingRole ? "Tạo" : "Lưu"}
               </Button>
             </div>
           </form>

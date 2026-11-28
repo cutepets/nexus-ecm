@@ -29,7 +29,6 @@ import {
   useAttendanceList,
   useAttendanceDetail,
   useAttendanceApprovalHistory,
-  useCreateAttendanceApprovalRequest,
   useEligibleLocations,
   useManualAttendanceWorkSchedules,
   useMyAttendanceSummary,
@@ -256,64 +255,66 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
   {
     id: "in1",
     header: "In 1",
-    size: 72,
-    cell: ({ row }) => sessionTime(row.original, 1, "in"),
+    size: 120,
+    cell: ({ row }) => {
+      const session = row.original.sessions?.find((item) => item.sequence === 1);
+      return (
+        <div className="flex items-center gap-2">
+          <span>{sessionTime(row.original, 1, "in")}</span>
+          {session?.checkInPhoto ? (
+            <AuditThumbnail src={session.checkInPhoto} alt="Ảnh In 1" />
+          ) : null}
+        </div>
+      );
+    },
   },
   {
     id: "out1",
     header: "Out 1",
-    size: 72,
-    cell: ({ row }) => sessionTime(row.original, 1, "out"),
+    size: 120,
+    cell: ({ row }) => {
+      const session = row.original.sessions?.find((item) => item.sequence === 1);
+      return (
+        <div className="flex items-center gap-2">
+          <span>{sessionTime(row.original, 1, "out")}</span>
+          {session?.checkOutPhoto ? (
+            <AuditThumbnail src={session.checkOutPhoto} alt="Ảnh Out 1" />
+          ) : null}
+        </div>
+      );
+    },
   },
   {
     id: "in2",
     header: "In 2",
-    size: 72,
-    cell: ({ row }) => sessionTime(row.original, 2, "in"),
+    size: 120,
+    cell: ({ row }) => {
+      const session = row.original.sessions?.find((item) => item.sequence === 2);
+      return (
+        <div className="flex items-center gap-2">
+          <span>{sessionTime(row.original, 2, "in")}</span>
+          {session?.checkInPhoto ? (
+            <AuditThumbnail src={session.checkInPhoto} alt="Ảnh In 2" />
+          ) : null}
+        </div>
+      );
+    },
   },
   {
     id: "out2",
     header: "Out 2",
-    size: 72,
-    cell: ({ row }) => sessionTime(row.original, 2, "out"),
-  },
-  {
-    id: "checkinPhoto",
-    header: "Ảnh Checkin",
-    size: 105,
-    cell: ({ row }) => (
-      <div className="flex gap-1">
-        {[1, 2].map((sequence) => (
-          <AuditThumbnail
-            key={sequence}
-            alt={`Ảnh Checkin ca ${sequence}`}
-            src={
-              row.original.sessions?.find((item) => item.sequence === sequence)
-                ?.checkInPhoto
-            }
-          />
-        ))}
-      </div>
-    ),
-  },
-  {
-    id: "checkoutPhoto",
-    header: "Ảnh Checkout",
-    size: 105,
-    cell: ({ row }) => (
-      <div className="flex gap-1">
-        {[1, 2].map((sequence) => (
-          <AuditThumbnail
-            key={sequence}
-            alt={`Ảnh Checkout ca ${sequence}`}
-            src={
-              row.original.sessions?.find((item) => item.sequence === sequence)
-                ?.checkOutPhoto
-            }
-          />
-        ))}
-      </div>
-    ),
+    size: 120,
+    cell: ({ row }) => {
+      const session = row.original.sessions?.find((item) => item.sequence === 2);
+      return (
+        <div className="flex items-center gap-2">
+          <span>{sessionTime(row.original, 2, "out")}</span>
+          {session?.checkOutPhoto ? (
+            <AuditThumbnail src={session.checkOutPhoto} alt="Ảnh Out 2" />
+          ) : null}
+        </div>
+      );
+    },
   },
   {
     id: "branch",
@@ -451,19 +452,6 @@ const SESSION_DETAIL_COLUMNS: ColumnDef<AttendanceSessionTableRow>[] = [
   },
 ];
 
-const APPROVAL_REASON_OPTIONS: Array<{
-  value: ApprovalReason;
-  label: string;
-}> = [
-  { value: "WRONG_SCHEDULE", label: "Đổi ca" },
-  { value: "GPS_UNAVAILABLE", label: "Lỗi GPS" },
-  { value: "FACE_UNRECOGNIZED", label: "Lỗi nhận diện" },
-  { value: "MISSED_PUNCH", label: "Quên chấm công" },
-  { value: "LATE_ARRIVAL", label: "Xin đi muộn" },
-  { value: "OVERTIME", label: "Làm thêm giờ" },
-  { value: "OTHER", label: "Lý do khác" },
-];
-
 /** Attendance capture is always scoped to the logged-in account. */
 function PunchCameraDialog({
   open,
@@ -491,6 +479,7 @@ function PunchCameraDialog({
               kind={kind}
               approvalEmployeeId={employeeId}
               onPunchCompleted={() => onOpenChange(false)}
+              onExit={() => onOpenChange(false)}
             />
           </div>
         ) : (
@@ -498,425 +487,6 @@ function PunchCameraDialog({
             Tài khoản này chưa được liên kết với hồ sơ nhân viên.
           </p>
         )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-type ApprovalReason =
-  | NonNullable<AttendanceRecord["exceptionType"]>
-  | "OVERTIME";
-
-function PersonalApprovalDialog({
-  record,
-  onOpenChange,
-  embedded = false,
-}: {
-  record: AttendanceRecord | null;
-  onOpenChange: (open: boolean) => void;
-  embedded?: boolean;
-}) {
-  const employeeId = useAuthStore((state) => state.user?.employeeId);
-  const requestApproval = useCreateAttendanceApprovalRequest();
-  const { data: locations } = useEligibleLocations(employeeId ?? "");
-  const { data: workSchedules } = useManualAttendanceWorkSchedules(
-    Boolean(employeeId),
-  );
-  const { data: branches } = useBranches(Boolean(employeeId));
-  const [reasons, setReasons] = useState<ApprovalReason[]>([]);
-  const [note, setNote] = useState("");
-  const [branchLocationId, setBranchLocationId] = useState("");
-  const [workScheduleId, setWorkScheduleId] = useState("");
-  const [workScheduleBranchIds, setWorkScheduleBranchIds] = useState<string[]>([]);
-  const [checkInTime, setCheckInTime] = useState("");
-  const [checkOutTime, setCheckOutTime] = useState("");
-  const [checkIn2Time, setCheckIn2Time] = useState("");
-  const [checkOut2Time, setCheckOut2Time] = useState("");
-  const [overtimeMinutes, setOvertimeMinutes] = useState("");
-  const [evidencePhotos, setEvidencePhotos] = useState<string[]>([]);
-  const savedEvidenceCount = record?.approvalEvidencePhotos?.length ?? 0;
-  const assignedSchedule = useMemo(
-    () =>
-      workSchedules?.find(
-        (schedule) =>
-          schedule.name ===
-          (record?.manualWorkScheduleName ?? record?.workScheduleName),
-      ),
-    [record?.manualWorkScheduleName, record?.workScheduleName, workSchedules],
-  );
-
-  useEffect(() => {
-    if (!reasons.includes("MISSED_PUNCH") || !record) return;
-    setCheckInTime(
-      (current) =>
-        current ||
-        inputTimeOf(record.checkInAt) ||
-        assignedSchedule?.startTime ||
-        "",
-    );
-    setCheckOutTime(
-      (current) =>
-        current ||
-        inputTimeOf(record.checkOutAt) ||
-        assignedSchedule?.endTime ||
-        "",
-    );
-    setCheckIn2Time(
-      (current) =>
-        current ||
-        inputTimeOf(
-          record.sessions?.find((session) => session.sequence === 2)?.checkInAt,
-        ) ||
-        assignedSchedule?.secondStartTime ||
-        "",
-    );
-    setCheckOut2Time(
-      (current) =>
-        current ||
-        inputTimeOf(
-          record.sessions?.find((session) => session.sequence === 2)
-            ?.checkOutAt,
-        ) ||
-        assignedSchedule?.secondEndTime ||
-        "",
-    );
-  }, [assignedSchedule?.endTime, assignedSchedule?.secondEndTime, assignedSchedule?.secondStartTime, assignedSchedule?.startTime, reasons, record]);
-
-  const recordRef = useRef(record);
-  useEffect(() => {
-    recordRef.current = record;
-  }, [record]);
-  useEffect(() => {
-    const currentRecord = recordRef.current;
-    if (!currentRecord) return;
-    setReasons(
-      currentRecord.approvalReasons?.length
-        ? currentRecord.approvalReasons
-        : currentRecord.exceptionType
-          ? [currentRecord.exceptionType]
-          : [],
-    );
-    setNote(currentRecord.approvalRequestNote ?? "");
-    const requested = currentRecord.approvalItems ?? [];
-    const missedPunch = requested.find((item) => item.type === "MISSED_PUNCH");
-    const wrongSchedule = requested.find(
-      (item) => item.type === "WRONG_SCHEDULE",
-    );
-    const gps = requested.find((item) => item.type === "GPS_UNAVAILABLE");
-    const overtime = requested.find((item) => item.type === "OVERTIME");
-    setCheckInTime(inputTimeOf(missedPunch?.proposedCheckIn));
-    setCheckOutTime(inputTimeOf(missedPunch?.proposedCheckOut));
-    setCheckIn2Time(inputTimeOf(missedPunch?.proposedCheckIn2));
-    setCheckOut2Time(inputTimeOf(missedPunch?.proposedCheckOut2));
-    setWorkScheduleId(wrongSchedule?.workScheduleId ?? "");
-    setWorkScheduleBranchIds(wrongSchedule?.workScheduleBranchIds ?? []);
-    setBranchLocationId(gps?.branchLocationId ?? "");
-    setOvertimeMinutes(overtime?.overtimeMinutes?.toString() ?? "");
-    setEvidencePhotos([]);
-  }, [record?.id]);
-
-  const toggleReason = (value: ApprovalReason) => {
-    setReasons((current) =>
-      current.includes(value)
-        ? current.filter((reason) => reason !== value)
-        : [...current, value],
-    );
-  };
-
-  const addEvidence = (files: FileList | null) => {
-    const images = Array.from(files ?? [])
-      .filter((file) => file.type.startsWith("image/"))
-      .slice(0, 5 - savedEvidenceCount - evidencePhotos.length);
-    void Promise.all(
-      images.map(
-        (file) =>
-          new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result));
-            reader.onerror = () => reject(reader.error);
-            reader.readAsDataURL(file);
-          }),
-      ),
-    ).then((photos) =>
-      setEvidencePhotos((current) =>
-        [...current, ...photos].slice(0, 5 - savedEvidenceCount),
-      ),
-    );
-  };
-  const submit = () => {
-    if (!record || !employeeId || !reasons.length) return;
-    if (note.trim().length < 5) return;
-    const workDate = record.workDate.slice(0, 10);
-    const isoTime = (time: string) =>
-      new Date(`${workDate}T${time}:00+07:00`).toISOString();
-    requestApproval.mutate(
-      {
-        employeeId,
-        attendanceId: record.id,
-        action: "REVIEW",
-        exceptionType:
-          reasons.find((reason) => reason !== "OVERTIME") ?? "OTHER",
-        exceptionTypes: reasons,
-        note: note.trim(),
-        ...(evidencePhotos.length ? { evidencePhotos } : {}),
-        ...(reasons.includes("FACE_UNRECOGNIZED")
-          ? { targetEmployeeId: employeeId }
-          : {}),
-        ...(reasons.includes("GPS_UNAVAILABLE") && branchLocationId
-          ? { branchLocationId, appliesTo: "CHECK_IN" as const }
-          : {}),
-        ...(reasons.includes("WRONG_SCHEDULE") && workScheduleId
-          ? { workScheduleId, workScheduleBranchIds }
-          : {}),
-        ...(reasons.includes("MISSED_PUNCH") && checkInTime
-          ? { proposedCheckIn: isoTime(checkInTime) }
-          : {}),
-        ...(reasons.includes("MISSED_PUNCH") && checkOutTime
-          ? { proposedCheckOut: isoTime(checkOutTime) }
-          : {}),
-        ...(reasons.includes("MISSED_PUNCH") && checkIn2Time
-          ? { proposedCheckIn2: isoTime(checkIn2Time) }
-          : {}),
-        ...(reasons.includes("MISSED_PUNCH") && checkOut2Time
-          ? { proposedCheckOut2: isoTime(checkOut2Time) }
-          : {}),
-        ...(reasons.includes("OVERTIME")
-          ? { overtimeMinutes: Number(overtimeMinutes) }
-          : {}),
-      },
-      { onSuccess: () => onOpenChange(false) },
-    );
-  };
-
-  const form = (
-    <div className={embedded ? "mt-5 space-y-4" : "mt-5 space-y-4"}>
-      <fieldset>
-        <legend className="text-sm font-medium">
-          Lý do (có thể chọn nhiều)
-        </legend>
-        <div className="mt-2 grid gap-2 sm:grid-cols-2">
-          {APPROVAL_REASON_OPTIONS.map((option) => (
-            <label
-              key={option.value}
-              className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm"
-            >
-              <input
-                type="checkbox"
-                checked={reasons.includes(option.value)}
-                onChange={() => toggleReason(option.value)}
-              />
-              {option.label}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      {reasons.includes("FACE_UNRECOGNIZED") ? (
-        <p className="rounded-lg bg-canvas p-3 text-sm text-ink-muted">
-          Yêu cầu sẽ gắn lại lượt chấm cho chính tài khoản của bạn.
-        </p>
-      ) : null}
-      {reasons.includes("GPS_UNAVAILABLE") ? (
-        <label className="block">
-          <span className="text-sm font-medium">Chi nhánh / điểm chấm</span>
-          <Select
-            value={branchLocationId}
-            onChange={(event) => setBranchLocationId(event.target.value)}
-          >
-            <option value="">Chọn điểm chấm công</option>
-            {locations?.map((location) => (
-              <option key={location.id} value={location.id}>
-                {location.branchName} · {location.name}
-              </option>
-            ))}
-          </Select>
-        </label>
-      ) : null}
-      {reasons.includes("WRONG_SCHEDULE") ? (
-        <label className="block">
-          <span className="text-sm font-medium">Ca làm thay thế</span>
-          <Select
-            value={workScheduleId}
-            onChange={(event) => setWorkScheduleId(event.target.value)}
-          >
-            <option value="">Chọn ca cần đổi sang</option>
-            {workSchedules?.map((schedule) => (
-              <option key={schedule.id} value={schedule.id}>
-                {schedule.name} · {schedule.startTime}–{schedule.endTime}
-              </option>
-            ))}
-          </Select>
-          <span className="mt-1 block text-xs text-ink-muted">
-            Khi duyệt, ca này sẽ được áp vào lượt chấm của ngày hiện tại.
-          </span>
-          {(workSchedules?.find((schedule) => schedule.id === workScheduleId)?.secondStartTime ? [0, 1] : [0]).map((index) => (
-            <Select key={index} value={workScheduleBranchIds[index] ?? branches?.[0]?.id ?? ""} onChange={(event) => setWorkScheduleBranchIds((current) => { const next = [...current]; next[index] = event.target.value; return next; })}>
-              <option value="">Chọn cửa hàng khung {index + 1}</option>
-              {branches?.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-            </Select>
-          ))}
-        </label>
-      ) : null}
-      {reasons.includes("MISSED_PUNCH") ? (
-        <div className="space-y-2">
-          <p className="text-sm font-medium">Giờ cần bổ sung</p>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <label>
-              <span className="text-xs text-ink-muted">In 1</span>
-              <Input
-                type="time"
-                value={checkInTime}
-                onChange={(event) => setCheckInTime(event.target.value)}
-              />
-            </label>
-            <label>
-              <span className="text-xs text-ink-muted">Out 1</span>
-              <Input
-                type="time"
-                value={checkOutTime}
-                onChange={(event) => setCheckOutTime(event.target.value)}
-              />
-            </label>
-            <label>
-              <span className="text-xs text-ink-muted">In 2</span>
-              <Input
-                type="time"
-                value={checkIn2Time}
-                onChange={(event) => setCheckIn2Time(event.target.value)}
-              />
-            </label>
-            <label>
-              <span className="text-xs text-ink-muted">Out 2</span>
-              <Input
-                type="time"
-                value={checkOut2Time}
-                onChange={(event) => setCheckOut2Time(event.target.value)}
-              />
-            </label>
-          </div>
-          <p className="text-xs text-ink-muted">
-            Ca thường chỉ dùng In 1/Out 1; ca gãy có thể bổ sung In 2/Out 2.
-          </p>
-        </div>
-      ) : null}
-      {reasons.includes("OVERTIME") ? (
-        <label className="block">
-          <span className="text-sm font-medium">Số phút xin làm thêm</span>
-          <Input
-            type="number"
-            min="1"
-            max="1440"
-            value={overtimeMinutes}
-            onChange={(event) => setOvertimeMinutes(event.target.value)}
-            placeholder="Ví dụ: 90"
-          />
-          <span className="mt-1 block text-xs text-ink-muted">
-            Chỉ cộng số phút được quản lý duyệt vào công.
-          </span>
-        </label>
-      ) : null}
-      <label className="block">
-        <span className="text-sm font-medium">Nội dung</span>
-        <textarea
-          value={note}
-          onChange={(event) => setNote(event.target.value)}
-          minLength={5}
-          maxLength={1000}
-          className="mt-1 min-h-24 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm"
-        />
-      </label>
-      <div>
-        <span className="text-sm font-medium">
-          Ảnh chứng minh (tùy chọn, tối đa 5 ảnh)
-        </span>
-        <label className="mt-1 flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-border px-3 py-4 text-sm text-ink-muted">
-          <input
-            type="file"
-            accept="image/*"
-            capture="environment"
-            multiple
-            className="sr-only"
-            onChange={(event) => addEvidence(event.target.files)}
-          />
-          Tải lên / chụp ảnh chứng minh
-        </label>
-        {evidencePhotos.length ? (
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            {evidencePhotos.map((photo, index) => (
-              <div className="relative" key={`${photo.slice(-12)}-${index}`}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={photo}
-                  alt={`Ảnh chứng minh ${index + 1}`}
-                  className="aspect-square w-full rounded-lg object-cover"
-                />
-                <button
-                  type="button"
-                  className="absolute right-1 top-1 rounded bg-ink/70 px-1.5 text-white"
-                  onClick={() =>
-                    setEvidencePhotos((photos) =>
-                      photos.filter((_, item) => item !== index),
-                    )
-                  }
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="mt-1 text-xs text-ink-muted">
-            Có thể bổ sung khi quản lý yêu cầu.
-            {savedEvidenceCount ? ` Đã có ${savedEvidenceCount} ảnh.` : ""}
-          </p>
-        )}
-      </div>
-      <div className="flex justify-end gap-2">
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => onOpenChange(false)}
-        >
-          Hủy
-        </Button>
-        <Button
-          type="button"
-          disabled={
-            requestApproval.isPending ||
-            !reasons.length ||
-            note.trim().length < 5 ||
-            (reasons.includes("OVERTIME") &&
-              (!record?.checkOutAt || Number(overtimeMinutes) < 1)) ||
-            (reasons.includes("GPS_UNAVAILABLE") && !branchLocationId) ||
-            (reasons.includes("WRONG_SCHEDULE") && !workScheduleId) ||
-            (reasons.includes("MISSED_PUNCH") &&
-              !checkInTime &&
-              !checkOutTime &&
-              !checkIn2Time &&
-              !checkOut2Time)
-          }
-          onClick={submit}
-        >
-          {requestApproval.isPending
-            ? "Đang lưu…"
-            : record?.approvalStatus === "PENDING"
-              ? "Cập nhật"
-              : "Xin duyệt"}
-        </Button>
-      </div>
-    </div>
-  );
-  if (embedded) return form;
-  return (
-    <Dialog open={Boolean(record)} onOpenChange={onOpenChange}>
-      <DialogContent className="top-1/2 max-h-[90vh] max-w-lg -translate-y-1/2 overflow-y-auto p-6">
-        <DialogTitle className="text-xl font-bold">
-          Xin duyệt chấm công
-        </DialogTitle>
-        <DialogDescription className="mt-1">
-          Yêu cầu áp dụng cho ngày{" "}
-          {record ? new Date(record.workDate).toLocaleDateString("vi-VN") : ""}.
-        </DialogDescription>
-        {form}
       </DialogContent>
     </Dialog>
   );
@@ -1028,17 +598,14 @@ function AttendanceDayDialog({
   record: incomingRecord,
   onOpenChange,
   reviewMode = false,
-  allowApprovalRequest = false,
   manageMode = false,
 }: {
   record: AttendanceRecord | null;
   onOpenChange: (open: boolean) => void;
   reviewMode?: boolean;
-  allowApprovalRequest?: boolean;
   manageMode?: boolean;
 }) {
   const [record, setRecord] = useState<AttendanceRecord | null>(incomingRecord);
-  const [requestingApproval, setRequestingApproval] = useState(false);
   const updateAdjustment = useUpdateAttendanceAdjustment();
   const updateSession = useUpdateAttendanceSession();
   const deleteSession = useDeleteAttendanceSession();
@@ -1427,7 +994,7 @@ function AttendanceDayDialog({
                           setNewSession({ checkInAt: "", checkOutAt: "" })
                         }
                       >
-                        Thêm ca {(record.sessions?.length ?? 0) + 1}
+                        Thêm ca
                       </Button>
                     ) : null}
                     {newSession ? (
@@ -1631,6 +1198,7 @@ function AttendanceDayDialog({
               columns={SESSION_DETAIL_COLUMNS}
               data={[{ id: record.id, record }]}
               searchable={false}
+              contentSized
               pageSize={1}
             />
             {manageMode ? (
@@ -1797,37 +1365,6 @@ function AttendanceDayDialog({
             ) : (
               <ApprovalDecisionSummary record={record} />
             )}
-            {allowApprovalRequest &&
-            (!record.approvalDisplayStatus ||
-              record.approvalStatus === "PENDING") ? (
-              <div className="flex justify-end">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => setRequestingApproval((value) => !value)}
-                >
-                  {requestingApproval
-                    ? "Ẩn biểu mẫu"
-                    : record.approvalStatus === "PENDING"
-                      ? "Cập nhật"
-                      : "Xin duyệt"}
-                </Button>
-              </div>
-            ) : null}
-            {requestingApproval ? (
-              <section className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
-                <h3 className="font-bold text-amber-950">
-                  {record.approvalStatus === "PENDING"
-                    ? "Cập nhật"
-                    : "Tạo phiếu xin duyệt"}
-                </h3>
-                <PersonalApprovalDialog
-                  embedded
-                  record={record}
-                  onOpenChange={(open) => !open && setRequestingApproval(false)}
-                />
-              </section>
-            ) : null}
             {record.approvalRequestNote || record.approvalItems?.length ? (
               <ApprovalRequestHistory attendanceId={record.id} />
             ) : null}
@@ -1866,6 +1403,10 @@ function approvalItemDetail(
       : "Chuyển sang ca đã chọn";
   if (item.type === "MISSED_PUNCH")
     return `In 1: ${dateTimeOf(item.proposedCheckIn)} · Out 1: ${dateTimeOf(item.proposedCheckOut)} · In 2: ${dateTimeOf(item.proposedCheckIn2)} · Out 2: ${dateTimeOf(item.proposedCheckOut2)}`;
+  if (item.type === "LATE_ARRIVAL")
+    return item.proposedCheckIn
+      ? `Giờ đến dự kiến: ${inputTimeOf(item.proposedCheckIn)}`
+      : "Xin miễn phạt đi muộn";
   if (item.type === "OVERTIME")
     return `Làm thêm: ${item.overtimeMinutes ?? 0} phút`;
   if (item.type === "GPS_UNAVAILABLE") return "Cập nhật lại điểm chấm đã chọn";
@@ -2331,10 +1872,14 @@ function CompanyView() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="flex h-full min-h-0 flex-col gap-4">
       <PageHeader title="Lịch sử chấm công" />
-      <section className="rounded-card border border-border bg-card p-4 shadow-card sm:p-6">
-        <div className="mb-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end">
+      <section className="flex min-h-0 flex-1 flex-col rounded-card border border-border bg-card p-3 shadow-card sm:p-4">
+        <DataTable
+          tableId="attendance-records"
+          fillAvailableHeight
+          toolbarContent={(
+          <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end">
           <div className="relative min-w-0 space-y-1 lg:min-w-56 lg:flex-1">
             <label htmlFor="attendance-employee-filter" className="sr-only">
               Nhân viên
@@ -2467,9 +2012,8 @@ function CompanyView() {
               <X />
             </Button>
           )}
-        </div>
-        <DataTable
-          tableId="attendance-records"
+          </div>
+          )}
           columns={RECORD_COLUMNS}
           data={list ?? []}
           loading={isLoading}
@@ -2682,7 +2226,6 @@ function PersonalView() {
       <AttendanceDayDialog
         record={detailRecord}
         onOpenChange={(open) => !open && setDetailRecord(null)}
-        allowApprovalRequest
       />
     </div>
   );

@@ -1,7 +1,7 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { LeaveService } from './leave.service';
-import { CreateLeaveRequestDto, DecisionDto, LeaveQueryDto, PresignLeaveDocDto } from './dto/leave.dto';
+import { CreateLeaveRequestDto, DecisionDto, LeaveQueryDto, PresignLeaveDocDto, UpdateLeaveRequestDto } from './dto/leave.dto';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 import { branchIdsForPeriod, CurrentUser, RequestUser, isPrivileged, permissionScope } from '../../common/decorators/current-user.decorator';
 
@@ -68,7 +68,7 @@ export class LeaveController {
 
   @Get('requests/:id')
   @RequirePermissions('leave:read')
-  @ApiOperation({ summary: 'Leave request detail with approval timeline' })
+  @ApiOperation({ summary: 'Leave request detail with action history' })
   getOne(@Param('id') id: string, @CurrentUser() user: RequestUser) {
     const scope = permissionScope(user, 'leave:read');
     if (scope === 'SELF') return this.leave.getById(id, { employeeId: user.employeeId ?? '__none__' });
@@ -93,26 +93,51 @@ export class LeaveController {
     return this.leave.create(dto, { actorId: user.id });
   }
 
+  @Patch('requests/:id')
+  @RequirePermissions('leave:create')
+  @ApiOperation({ summary: 'Edit own pending or rejected leave request' })
+  update(@Param('id') id: string, @Body() dto: UpdateLeaveRequestDto, @CurrentUser() user: RequestUser) {
+    if (!user.employeeId) throw new ForbiddenException('Akun Anda tidak tertaut ke data karyawan');
+    return this.leave.update(id, user.employeeId, dto, { actorId: user.id });
+  }
+
   @Post('requests/:id/decision')
   @RequirePermissions('leave:approve')
-  @ApiOperation({ summary: 'Approve or reject the current approval step' })
+  @ApiOperation({ summary: 'Approve, reject, request more information, or cancel approval' })
   async decide(@Param('id') id: string, @Body() dto: DecisionDto, @CurrentUser() user: RequestUser) {
     const scope = permissionScope(user, 'leave:approve');
-    if (scope === 'SELF') throw new ForbiddenException('Phạm vi quyền không cho phép phê duyệt yêu cầu của nhân viên khác');
-    if (scope === 'BRANCH') {
-      const from = new Date();
-      from.setDate(1);
-      from.setHours(0, 0, 0, 0);
-      const to = new Date(from.getFullYear(), from.getMonth() + 1, 0, 23, 59, 59, 999);
+    if (scope === 'SELF') {
+      await this.leave.getById(id, { employeeId: user.employeeId ?? '__none__' });
+    } else if (scope === 'BRANCH') {
+      const request = await this.leave.getById(id);
+      const from = request.startDate;
+      const to = request.endDate;
       await this.leave.getById(id, { branchIds: branchIdsForPeriod(user, from, to), from, to });
     }
     return this.leave.decide(id, dto, user.id, { actorId: user.id });
   }
 
+  @Delete('requests/:id/manage')
+  @RequirePermissions('leave:approve')
+  @ApiOperation({ summary: 'Delete a pending or supplemental leave request while retaining its history' })
+  async deletePending(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    const scope = permissionScope(user, 'leave:approve');
+    if (scope === 'SELF') {
+      await this.leave.getById(id, { employeeId: user.employeeId ?? '__none__' });
+    } else if (scope === 'BRANCH') {
+      const request = await this.leave.getById(id);
+      const from = request.startDate;
+      const to = request.endDate;
+      await this.leave.getById(id, { branchIds: branchIdsForPeriod(user, from, to), from, to });
+    }
+    return this.leave.deletePending(id, { actorId: user.id });
+  }
+
   @Delete('requests/:id')
   @RequirePermissions('leave:create')
-  @ApiOperation({ summary: 'Withdraw a pending leave request' })
+  @ApiOperation({ summary: 'Withdraw own pending leave request' })
   remove(@Param('id') id: string, @CurrentUser() user: RequestUser) {
-    return this.leave.remove(id, { actorId: user.id });
+    if (!user.employeeId) throw new ForbiddenException('Akun Anda tidak tertaut ke data karyawan');
+    return this.leave.remove(id, user.employeeId, { actorId: user.id });
   }
 }

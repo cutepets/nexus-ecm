@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { Bell, LogOut, Search, Settings, User } from 'lucide-react';
+import { Bell, LogOut, Search, Settings, Store, User } from 'lucide-react';
+import Image from 'next/image';
 import { toast } from 'sonner';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useNotifications, useUnreadCount, useMarkAllRead } from '@/features/dashboard/api';
@@ -19,6 +21,8 @@ import { useAuthStore } from '@/stores/auth-store';
 import { canAccessNavItem, findNavItemForPath } from '@/lib/nav';
 import { useLogout } from '@/features/auth/api';
 import { useMyProfile } from '@/features/users/self-profile';
+import { useCompanyBranding } from '@/features/settings/api';
+import { globalSearch, type SearchHit } from '@/features/dashboard/api';
 import { getAudioContextConstructor, playNotificationAudio, playNotificationTone } from '@/features/notifications/sound';
 import { useNotificationPreferences } from '@/stores/notification-preferences';
 
@@ -39,7 +43,14 @@ const ROLE_LABEL: Record<string, string> = {
   manager: 'Quản lý',
 };
 
-export function Topbar() {
+const SEARCH_TYPE_LABEL: Record<string, string> = {
+  employee: 'Nhân viên',
+  project: 'Dự án',
+  task: 'Công việc',
+  document: 'Tài liệu',
+};
+
+export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
   const setAuth = useAuthStore((s) => s.setAuth);
@@ -49,7 +60,14 @@ export function Topbar() {
   const canOpenSettings = Boolean(settingsRoute && canAccessNavItem(settingsRoute, hasPermission));
   const logout = useLogout();
   const { data: profile } = useMyProfile();
+  const { data: branding } = useCompanyBranding();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchContainer = useRef<HTMLDivElement>(null);
   const { data: notifications } = useNotifications(canReadNotifications && notificationsOpen);
   const { data: unread } = useUnreadCount(canReadNotifications);
   const markAll = useMarkAllRead();
@@ -107,10 +125,58 @@ export function Topbar() {
     });
   }, [profile, setAuth]);
 
-  const openPalette = () =>
-    document.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true }),
-    );
+  useEffect(() => {
+    const query = searchQuery.trim();
+    if (!searchOpen || query.length < 2) {
+      setSearchHits([]);
+      setSearching(false);
+      return;
+    }
+
+    let active = true;
+    setSearching(true);
+    const timer = window.setTimeout(() => {
+      globalSearch(query)
+        .then((results) => { if (active) setSearchHits(results); })
+        .catch(() => { if (active) setSearchHits([]); })
+        .finally(() => { if (active) setSearching(false); });
+    }, 250);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [searchOpen, searchQuery]);
+
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      if (!searchContainer.current?.contains(event.target as Node)) setSearchOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, []);
+
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        searchInput.current?.focus();
+        setSearchOpen(true);
+      }
+    };
+    document.addEventListener('keydown', onShortcut);
+    return () => document.removeEventListener('keydown', onShortcut);
+  }, []);
+
+  const goTo = (href: string) => {
+    setSearchOpen(false);
+    setSearchQuery('');
+    router.push(href);
+  };
+
+  const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') setSearchOpen(false);
+    if (event.key === 'Enter') {
+      const firstHit = searchHits[0];
+      if (firstHit) goTo(firstHit.href);
+    }
+  };
 
   const requestBrowserNotifications = async () => {
     if (!('Notification' in window)) return;
@@ -121,17 +187,58 @@ export function Topbar() {
   };
 
   return (
-    <header className="sticky top-0 z-10 flex h-16 shrink-0 min-w-0 items-center gap-3 border-b border-border bg-canvas/80 px-4 backdrop-blur sm:justify-between sm:px-6">
+    <header className="sticky top-0 z-10 flex h-16 shrink-0 min-w-0 items-center gap-2 border-b border-border bg-canvas/80 px-3 backdrop-blur sm:justify-between sm:gap-3 sm:px-6">
       <button
-        onClick={openPalette}
-        className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm text-ink-subtle transition-colors hover:bg-card sm:w-72 sm:flex-none"
+        type="button"
+        aria-label="Mở danh mục"
+        title="Danh mục"
+        onClick={onMenuClick}
+        className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-purple-800 transition-colors hover:bg-accent-purple/10 md:hidden"
       >
-        <Search className="size-4" />
-        <span className="min-w-0 flex-1 truncate text-left">Tìm kiếm…</span>
-        <kbd className="rounded-md border border-border bg-canvas px-1.5 py-0.5 text-[10px] font-medium text-ink-subtle">
-          ⌘K
-        </kbd>
+        {branding?.logoUrl ? (
+          <Image src={branding.logoUrl} alt="" width={24} height={24} sizes="24px" unoptimized className="size-6 rounded-md object-contain" />
+        ) : (
+          <Store className="size-5" />
+        )}
       </button>
+
+      <div ref={searchContainer} className="relative min-w-0 flex-1 sm:w-96 sm:flex-none">
+        <div className="flex h-10 items-center gap-2 rounded-xl border border-border bg-card px-3 text-sm text-ink-subtle focus-within:border-purple-300 focus-within:ring-2 focus-within:ring-accent-purple/15">
+          <Search className="size-4 shrink-0" />
+          <input
+            ref={searchInput}
+            type="search"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            onFocus={() => setSearchOpen(true)}
+            onKeyDown={handleSearchKeyDown}
+            placeholder="Tìm kiếm..."
+            aria-label="Tìm kiếm chức năng và dữ liệu"
+            className="h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-subtle"
+          />
+          <kbd className="hidden rounded-md border border-border bg-canvas px-1.5 py-0.5 text-[10px] font-medium text-ink-subtle sm:inline">
+            ⌘K
+          </kbd>
+        </div>
+        {searchOpen && (
+            <div className="absolute left-0 right-0 top-full z-20 mt-2 max-h-[min(70vh,28rem)] overflow-y-auto rounded-2xl border border-border bg-card p-2 shadow-xl">
+              {searchHits.length > 0 && (
+                <div>
+                  <p className="px-2.5 py-1.5 text-xs font-medium text-ink-subtle">Kết quả tìm kiếm</p>
+                  {searchHits.map((hit) => (
+                    <button key={`${hit.type}-${hit.id}`} onMouseDown={(event) => event.preventDefault()} onClick={() => goTo(hit.href)} className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-sm text-ink-muted hover:bg-canvas hover:text-ink">
+                      <span className="min-w-0 truncate">{hit.title}{hit.subtitle ? ` · ${hit.subtitle}` : ''}</span>
+                      <span className="shrink-0 text-xs text-ink-subtle">{SEARCH_TYPE_LABEL[hit.type] ?? hit.type}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {searching && <p className="px-2.5 py-2 text-sm text-ink-subtle">Đang tìm...</p>}
+              {searchQuery.trim().length >= 2 && !searching && !searchHits.length && <p className="px-2.5 py-2 text-sm text-ink-subtle">Không tìm thấy kết quả.</p>}
+              {searchQuery.trim().length < 2 && <p className="px-2.5 py-2 text-sm text-ink-subtle">Nhập ít nhất 2 ký tự để tìm kiếm.</p>}
+            </div>
+        )}
+      </div>
 
       <div className="flex shrink-0 items-center gap-2">
         {canReadNotifications && <DropdownMenu open={notificationsOpen} onOpenChange={setNotificationsOpen}>

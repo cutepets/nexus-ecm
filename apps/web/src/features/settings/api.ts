@@ -15,6 +15,7 @@ export interface CompanySetting {
   requireGps: boolean;
   livenessMode: "NONE" | "BLINK" | "TURN_HEAD" | "SMILE" | "NOD" | "RANDOM";
   faceDuplicateThreshold: number;
+  faceRecognitionEnabled: boolean;
   auditRetentionDays: number;
   rosterAutoGenerateEnabled: boolean;
   rosterGenerationDay: number;
@@ -123,6 +124,7 @@ export interface AttendancePolicy {
   requireGps: boolean;
   livenessMode: CompanySetting["livenessMode"];
   faceDuplicateThreshold: number;
+  faceRecognitionEnabled: boolean;
   auditRetentionDays: number;
   rosterAutoGenerateEnabled: boolean;
   rosterGenerationDay: number;
@@ -239,14 +241,15 @@ export function useUpdateBranch(id: string) {
 export function useDeleteBranch() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) =>
-      (await api.delete(`/settings/branches/${id}`)).data,
-    onSuccess: (_result, id) => {
+    mutationFn: async ({ id, currentPassword }: { id: string; currentPassword: string }) =>
+      (await api.delete(`/settings/branches/${id}`, { data: { currentPassword } })).data,
+    onSuccess: (_result, { id }) => {
       queryClient.setQueryData<Branch[]>(
         ["settings", "branches"],
         (items = []) => items.filter((item) => item.id !== id),
       );
       queryClient.invalidateQueries({ queryKey: ["settings", "branches"] });
+      queryClient.invalidateQueries({ queryKey: ["employees"] });
     },
   });
 }

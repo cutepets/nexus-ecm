@@ -66,6 +66,10 @@ export interface DataTableProps<TData, TValue> {
   toolbarContent?: React.ReactNode;
   /** Initial hidden columns, used for newly introduced optional fields. */
   initialColumnVisibility?: ColumnVisibilityState;
+  /** Fill the available height so the table scroll area adapts to its page. */
+  fillAvailableHeight?: boolean;
+  /** Let short tables shrink to their rows, with a viewport-based scroll limit. */
+  contentSized?: boolean;
 }
 
 function SortableColumnOption({
@@ -135,6 +139,8 @@ export function DataTable<TData, TValue>({
   tableId,
   toolbarContent,
   initialColumnVisibility = EMPTY_COLUMN_VISIBILITY,
+  fillAvailableHeight = false,
+  contentSized = false,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = React.useState('');
@@ -313,21 +319,26 @@ export function DataTable<TData, TValue>({
   };
 
   return (
-    <div className="w-full max-w-full min-w-0 space-y-3">
-      <div className="flex min-w-0 flex-wrap items-center gap-3">
-        {toolbarContent}
-        {searchable ? (
-          <div className="flex min-w-52 items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 sm:max-w-xs sm:flex-1">
-            <Search className="size-4 text-ink-subtle" />
-            <input
-              value={globalFilter}
-              onChange={(e) => setGlobalFilter(e.target.value)}
-              placeholder={searchPlaceholder}
-              className="w-full bg-transparent text-sm outline-none placeholder:text-ink-subtle"
-            />
-          </div>
-        ) : <span />}
-        <div ref={columnsPopoverRef} className="relative ml-auto">
+    <div className={cn(
+      'w-full max-w-full min-w-0',
+      fillAvailableHeight ? 'flex h-full min-h-0 flex-col gap-3' : 'space-y-3',
+    )}>
+      <div className="flex min-w-0 shrink-0 items-start gap-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+          {toolbarContent}
+          {searchable ? (
+            <div className="flex min-w-52 items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 sm:max-w-xs sm:flex-1">
+              <Search className="size-4 text-ink-subtle" />
+              <input
+                value={globalFilter}
+                onChange={(e) => setGlobalFilter(e.target.value)}
+                placeholder={searchPlaceholder}
+                className="w-full bg-transparent text-sm outline-none placeholder:text-ink-subtle"
+              />
+            </div>
+          ) : null}
+        </div>
+        <div ref={columnsPopoverRef} className="relative ml-auto shrink-0">
           <Button
             type="button"
             variant="secondary"
@@ -395,9 +406,19 @@ export function DataTable<TData, TValue>({
         </div>
       </div>
 
-      <div className="w-full min-w-0 overflow-hidden rounded-card border border-border bg-card shadow-card">
+      <div className={cn(
+        'w-full min-w-0 overflow-hidden rounded-card border border-border bg-card shadow-card',
+        fillAvailableHeight && 'min-h-0 flex-1',
+      )}>
         <div
-          className="h-[min(46dvh,30rem)] min-h-0 w-full min-w-0 overflow-x-auto overflow-y-auto overscroll-contain sm:h-[min(62dvh,42rem)]"
+          className={cn(
+            'min-h-0 w-full min-w-0 overflow-x-auto overflow-y-auto overscroll-contain',
+            fillAvailableHeight
+              ? 'h-full'
+              : contentSized
+                ? 'h-auto max-h-[min(46dvh,30rem)] sm:max-h-[min(62dvh,42rem)]'
+                : 'h-[min(46dvh,30rem)] sm:h-[min(62dvh,42rem)]',
+          )}
         >
           <table
             className="table-auto w-full min-w-max text-sm"
@@ -485,7 +506,7 @@ export function DataTable<TData, TValue>({
       </div>
 
       {filteredRowCount > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-ink-muted">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 text-sm text-ink-muted">
           <div className="flex items-center gap-2">
             <label htmlFor={`page-size-${resolvedTableId}`}>{"S\u1ed1 d\u00f2ng / trang"}</label>
             <select
@@ -504,7 +525,7 @@ export function DataTable<TData, TValue>({
             <Button
               variant="secondary"
               size="icon"
-              className="min-h-11 min-w-11"
+              className={fillAvailableHeight ? "min-h-9 min-w-9" : "min-h-11 min-w-11"}
               aria-label="Previous page"
               title="Previous page"
               onClick={() => table.previousPage()}
@@ -518,7 +539,7 @@ export function DataTable<TData, TValue>({
             <Button
               variant="secondary"
               size="icon"
-              className="min-h-11 min-w-11"
+              className={fillAvailableHeight ? "min-h-9 min-w-9" : "min-h-11 min-w-11"}
               aria-label="Next page"
               title="Next page"
               onClick={() => table.nextPage()}

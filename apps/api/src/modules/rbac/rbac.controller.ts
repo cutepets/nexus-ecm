@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Put } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { RbacService } from './rbac.service';
 import { AssignRoleDto, CreateRoleDto, SetRoleAssignmentRuleDto, SetRolePermissionsDto, UpdateRoleDto, UpdateRoleAssignmentRulesDto } from './dto/rbac.dto';
@@ -36,6 +36,7 @@ export class RbacController {
   @RequirePermissions('rbac:update')
   @ApiOperation({ summary: 'Set the automatic employee assignment condition for one role' })
   setRoleAssignmentRule(@Param('id') id: string, @Body() dto: SetRoleAssignmentRuleDto, @CurrentUser() user: RequestUser) {
+    if (!user.roles.some((role) => role.toLowerCase() === 'admin')) throw new ForbiddenException('Only ADMIN may manage roles and permissions');
     return this.rbac.setRoleAssignmentRule(id, dto, user.id);
   }
 
@@ -43,34 +44,39 @@ export class RbacController {
   @RequirePermissions('rbac:update')
   @ApiOperation({ summary: 'Replace automatic role assignment rules and sync employee roles' })
   replaceAssignmentRules(@Body() dto: UpdateRoleAssignmentRulesDto, @CurrentUser() user: RequestUser) {
+    if (!user.roles.some((role) => role.toLowerCase() === 'admin')) throw new ForbiddenException('Only ADMIN may manage roles and permissions');
     return this.rbac.replaceAssignmentRules(dto.rules, user.id);
   }
 
   @Post('roles')
   @RequirePermissions('rbac:create')
   @ApiOperation({ summary: 'Create a custom role' })
-  createRole(@Body() dto: CreateRoleDto) {
+  createRole(@Body() dto: CreateRoleDto, @CurrentUser() user: RequestUser) {
+    if (!user.roles.some((role) => role.toLowerCase() === 'admin')) throw new ForbiddenException('Only ADMIN may manage roles and permissions');
     return this.rbac.createRole(dto.code, dto.name, dto.description);
   }
 
   @Put('roles/:id/permissions')
   @RequirePermissions('rbac:update')
-  @ApiOperation({ summary: 'Replace the permission set of a role; ADMIN always retains all permissions' })
-  setPermissions(@Param('id') id: string, @Body() dto: SetRolePermissionsDto) {
-    return this.rbac.setRolePermissions(id, dto.permissions);
+  @ApiOperation({ summary: 'Replace role permissions; only ADMIN may grant the full permission set' })
+  setPermissions(@Param('id') id: string, @Body() dto: SetRolePermissionsDto, @CurrentUser() user: RequestUser) {
+    if (!user.roles.some((role) => role.toLowerCase() === 'admin')) throw new ForbiddenException('Only ADMIN may manage roles and permissions');
+    return this.rbac.setRolePermissions(id, dto.permissions, true);
   }
 
   @Patch('roles/:id')
   @RequirePermissions('rbac:update')
   @ApiOperation({ summary: 'Update a role description or custom role name' })
-  updateRole(@Param('id') id: string, @Body() dto: UpdateRoleDto) {
+  updateRole(@Param('id') id: string, @Body() dto: UpdateRoleDto, @CurrentUser() user: RequestUser) {
+    if (!user.roles.some((role) => role.toLowerCase() === 'admin')) throw new ForbiddenException('Only ADMIN may manage roles and permissions');
     return this.rbac.updateRole(id, dto);
   }
 
   @Delete('roles/:id')
   @RequirePermissions('rbac:delete')
   @ApiOperation({ summary: 'Delete any role except ADMIN; current assignments are removed with the role' })
-  deleteRole(@Param('id') id: string) {
+  deleteRole(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    if (!user.roles.some((role) => role.toLowerCase() === 'admin')) throw new ForbiddenException('Only ADMIN may manage roles and permissions');
     return this.rbac.deleteRole(id);
   }
 

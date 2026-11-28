@@ -121,7 +121,7 @@ export default function NewLeavePage() {
             Hủy
           </Button>
           <Button type="submit" disabled={create.isPending}>
-            {create.isPending ? 'Đang gửi…' : 'Gửi đơn'}
+            {create.isPending ? 'Đang gửi…' : 'Gửi'}
           </Button>
         </div>
       </form>

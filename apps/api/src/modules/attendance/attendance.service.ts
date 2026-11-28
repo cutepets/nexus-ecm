@@ -82,7 +82,7 @@ type AttendanceApprovalUpdate = {
 
 @Injectable()
 export class AttendanceService {
-  private readonly threshold = Number(process.env.FACE_MATCH_THRESHOLD ?? 0.55);
+  private readonly fallbackFaceThreshold = 0.43;
   private readonly usedLivenessNonces = new Map<string, number>();
 
   constructor(
@@ -95,9 +95,14 @@ export class AttendanceService {
   ) {}
 
   async checkIn(dto: CheckDto, ctx: AuditContext) {
-    const { employee, matchScore } = await this.verify(dto);
-    const livenessPolicy = await this.livenessPolicy();
-    await this.assertLiveness(dto, livenessPolicy, ctx.actorId ?? "");
+    const recognitionEnabled = await this.faceRecognitionEnabled();
+    if (!recognitionEnabled && !dto.photo)
+      throw new BadRequestException("Cần ảnh chấm công để quản lý kiểm tra thủ công");
+    const { employee, matchScore } = recognitionEnabled
+      ? await this.verify(dto)
+      : await this.employeeForManualReview(dto.employeeId);
+    const livenessPolicy = recognitionEnabled ? await this.livenessPolicy() : "NONE";
+    if (recognitionEnabled) await this.assertLiveness(dto, livenessPolicy, ctx.actorId ?? "");
 
     const now = new Date();
     const timezone = await this.companyTimezone();
@@ -151,9 +156,14 @@ export class AttendanceService {
             geofenceReason: geofence.reason,
             deviceInfo: dto.deviceInfo as Prisma.InputJsonValue,
             matchScore,
-            livenessPassed: dto.livenessPassed,
-            livenessChallenge: dto.livenessChallenge,
+            livenessPassed: recognitionEnabled && dto.livenessPassed,
+            livenessChallenge: recognitionEnabled ? dto.livenessChallenge : undefined,
             livenessPolicy,
+            ...(!recognitionEnabled ? {
+              approvalStatus: "APPROVED",
+              exceptionType: null,
+              approvalRequestNote: null,
+            } : {}),
             status,
           },
         });
@@ -175,9 +185,14 @@ export class AttendanceService {
               geofenceReason: geofence.reason,
               deviceInfo: dto.deviceInfo as Prisma.InputJsonValue,
               matchScore,
-              livenessPassed: dto.livenessPassed,
-              livenessChallenge: dto.livenessChallenge,
+              livenessPassed: recognitionEnabled && dto.livenessPassed,
+              livenessChallenge: recognitionEnabled ? dto.livenessChallenge : undefined,
               livenessPolicy,
+              ...(!recognitionEnabled ? {
+                approvalStatus: "APPROVED",
+                exceptionType: null,
+                approvalRequestNote: null,
+              } : {}),
               status,
             },
       });
@@ -206,12 +221,13 @@ export class AttendanceService {
   }
 
   async checkOut(dto: CheckDto, ctx: AuditContext) {
-    const { employee, matchScore } = await this.verify(dto);
-    await this.assertLiveness(
-      dto,
-      await this.livenessPolicy(),
-      ctx.actorId ?? "",
-    );
+    const recognitionEnabled = await this.faceRecognitionEnabled();
+    if (!recognitionEnabled && !dto.photo)
+      throw new BadRequestException("Cần ảnh chấm công để quản lý kiểm tra thủ công");
+    const { employee, matchScore } = recognitionEnabled
+      ? await this.verify(dto)
+      : await this.employeeForManualReview(dto.employeeId);
+    if (recognitionEnabled) await this.assertLiveness(dto, await this.livenessPolicy(), ctx.actorId ?? "");
 
     const now = new Date();
     const workDate = workDateInTimeZone(now, await this.companyTimezone());
@@ -255,6 +271,11 @@ export class AttendanceService {
         where: { id: existing.id },
         data: {
           ...checkOutData,
+          ...(!recognitionEnabled ? {
+            approvalStatus: "APPROVED",
+            exceptionType: null,
+            approvalRequestNote: null,
+          } : {}),
           // Older placeholder records may contain a session while their day
           // summary has no check-in. Repair that summary as part of checkout.
           ...(existing.checkInAt
@@ -295,6 +316,8 @@ export class AttendanceService {
   }
 
   async checkInIdentified(dto: IdentifyCheckDto, ctx: AuditContext) {
+    if (!(await this.faceRecognitionEnabled()))
+      throw new BadRequestException("Nhận diện khuôn mặt đang tắt; hãy chấm công bằng tài khoản cá nhân để quản lý kiểm tra ảnh.");
     const workDate = workDateInTimeZone(
       new Date(),
       await this.companyTimezone(),
@@ -312,6 +335,8 @@ export class AttendanceService {
   }
 
   async checkOutIdentified(dto: IdentifyCheckDto, ctx: AuditContext) {
+    if (!(await this.faceRecognitionEnabled()))
+      throw new BadRequestException("Nhận diện khuôn mặt đang tắt; hãy chấm công bằng tài khoản cá nhân để quản lý kiểm tra ảnh.");
     const workDate = workDateInTimeZone(
       new Date(),
       await this.companyTimezone(),
@@ -343,6 +368,9 @@ export class AttendanceService {
       now,
       await this.companyTimezone(),
     );
+    const targetWorkDate = dto.workDate
+      ? new Date(`${dto.workDate.slice(0, 10)}T00:00:00.000Z`)
+      : currentWorkDate;
     const existing = await (dto.attendanceId
       ? this.prisma.attendance.findFirst({
           where: { id: dto.attendanceId, employeeId: employee.id },
@@ -355,7 +383,7 @@ export class AttendanceService {
           where: {
             employeeId_workDate: {
               employeeId: employee.id,
-              workDate: currentWorkDate,
+              workDate: targetWorkDate,
             },
           },
           include: {
@@ -363,10 +391,14 @@ export class AttendanceService {
             _count: { select: { sessions: true } },
           },
         }));
-    const workDate = existing?.workDate ?? currentWorkDate;
+    const workDate = existing?.workDate ?? targetWorkDate;
     if (existing?.approvalStatus === "PENDING" && dto.action !== "REVIEW")
       throw new BadRequestException("Đã có yêu cầu chờ duyệt cho ngày này");
-    if (dto.action === "REVIEW" && !existing)
+    if (
+      dto.action === "REVIEW" &&
+      !existing &&
+      (dto.attendanceId || !dto.workDate)
+    )
       throw new BadRequestException("Chưa có lượt chấm công để gửi xin duyệt");
     if (dto.action === "CHECK_IN" && existing?.checkInAt)
       throw new BadRequestException(
@@ -491,9 +523,12 @@ export class AttendanceService {
           ? {
               workScheduleId: requestedSchedule.id,
               workScheduleName: requestedSchedule.name,
+              ...(dto.workScheduleBranchIds?.length
+                ? { workScheduleBranchIds: dto.workScheduleBranchIds }
+                : {}),
             }
           : {}),
-        ...(type === "MISSED_PUNCH"
+        ...(type === "MISSED_PUNCH" || type === "LATE_ARRIVAL"
           ? {
               ...(dto.proposedCheckIn
                 ? { proposedCheckIn: dto.proposedCheckIn }
@@ -550,10 +585,19 @@ export class AttendanceService {
     };
     const record =
       dto.action === "REVIEW"
-        ? await this.prisma.attendance.update({
-            where: { id: existing!.id },
-            data: common,
-          })
+        ? existing
+          ? await this.prisma.attendance.update({
+              where: { id: existing.id },
+              data: common,
+            })
+          : await this.prisma.attendance.create({
+              data: {
+                employeeId: employee.id,
+                workDate,
+                status: "ABSENT",
+                ...common,
+              },
+            })
         : dto.action === "CHECK_IN"
           ? await this.prisma.attendance.upsert({
               where: {
@@ -1694,11 +1738,12 @@ export class AttendanceService {
   async checkPolicy() {
     const setting = await this.prisma.companySetting.findUnique({
       where: { id: "default" },
-      select: { requireGps: true, livenessMode: true },
+      select: { requireGps: true, livenessMode: true, faceRecognitionEnabled: true },
     });
     return {
       requireGps: true,
       livenessMode: this.normalizedLivenessPolicy(setting?.livenessMode),
+      faceRecognitionEnabled: setting?.faceRecognitionEnabled ?? true,
     };
   }
 
@@ -2406,14 +2451,36 @@ export class AttendanceService {
     if (!enrolled.length)
       throw new BadRequestException("Nhân viên chưa đăng ký khuôn mặt");
 
+    if (!dto.embedding) throw new BadRequestException("Thiếu dữ liệu khuôn mặt để xác minh");
     const dist = minDistance(dto.embedding, enrolled);
-    if (dist > this.threshold)
+    const setting = await this.prisma.companySetting.findUnique({
+      where: { id: "default" },
+      select: { faceDuplicateThreshold: true },
+    });
+    if (dist > (setting?.faceDuplicateThreshold ?? this.fallbackFaceThreshold))
       throw new UnauthorizedException("Không nhận diện được khuôn mặt");
 
     return {
       employee,
       matchScore: Number(distanceToConfidence(dist).toFixed(4)),
     };
+  }
+
+  private async employeeForManualReview(employeeId: string) {
+    const employee = await this.prisma.employee.findFirst({
+      where: { id: employeeId, deletedAt: null },
+      select: { id: true, fullName: true },
+    });
+    if (!employee) throw new NotFoundException("Không tìm thấy nhân viên");
+    return { employee, matchScore: null };
+  }
+
+  private async faceRecognitionEnabled() {
+    const setting = await this.prisma.companySetting.findUnique({
+      where: { id: "default" },
+      select: { faceRecognitionEnabled: true },
+    });
+    return setting?.faceRecognitionEnabled ?? true;
   }
 
   private async deriveStatus(

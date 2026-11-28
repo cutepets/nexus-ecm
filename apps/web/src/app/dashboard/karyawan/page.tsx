@@ -3,7 +3,8 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Plus, ScanFace, Search } from 'lucide-react';
+import { Check, ChevronDown, Plus, ScanFace, Search } from 'lucide-react';
+import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
 import type { ColumnDef } from '@tanstack/react-table';
 import { PageHeader } from '@/components/shared/page-header';
 import { DataTable } from '@/components/shared/data-table';
@@ -12,13 +13,14 @@ import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Input } from '@/components/ui/input';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { formatCurrency } from '@/lib/utils';
 import { useEmployees, useDepartments, useEmployeeBranches } from '@/features/employees/api';
 import { useAuthStore } from '@/stores/auth-store';
 import type { EmployeeListItem } from '@nexus/shared';
 import { EmployeeExcelActions } from '@/features/employees/employee-excel-actions';
 import { EnrollScanner } from '@/features/attendance/enroll-scanner';
+import { usePurgeFace } from '@/features/attendance/api';
 import { employeeDateMarker } from '@/features/employees/employee-date-marker';
 
 function initials(name: string) {
@@ -106,16 +108,29 @@ const EMPLOYEE_HIDDEN_COLUMNS: Record<string, boolean> = {
   lastLoginAt: false,
 };
 
+const WORK_STATUS_FILTERS = [
+  { value: 'PROBATION', label: 'Thử việc' },
+  { value: 'PERMANENT', label: 'Chính thức' },
+  { value: 'UPCOMING_EXIT', label: 'Sắp nghỉ' },
+  { value: 'ON_LEAVE', label: 'Tạm nghỉ' },
+  { value: 'INACTIVE', label: 'Thôi việc' },
+  { value: 'ABANDONED', label: 'Bỏ việc' },
+] as const;
+type WorkStatusFilter = (typeof WORK_STATUS_FILTERS)[number]['value'];
+
 export default function KaryawanPage() {
   const router = useRouter();
   const [departmentId, setDepartmentId] = useState('');
-  const [workStatus, setWorkStatus] = useState('DEFAULT');
-  const isUpcomingExitFilter = workStatus === 'UPCOMING_EXIT';
-  const includesUpcomingExit = workStatus === 'DEFAULT' || isUpcomingExitFilter;
-  const statusFilter = workStatus === 'DEFAULT' ? 'PROBATION,PERMANENT,ON_LEAVE' : isUpcomingExitFilter ? undefined : workStatus || undefined;
+  const [workStatuses, setWorkStatuses] = useState<WorkStatusFilter[]>([
+    'PROBATION', 'PERMANENT', 'UPCOMING_EXIT', 'ON_LEAVE',
+  ]);
+  const includesUpcomingExit = workStatuses.includes('UPCOMING_EXIT');
+  const statusFilter = workStatuses.filter((status) => status !== 'UPCOMING_EXIT').join(',') || undefined;
   const [branchId, setBranchId] = useState('');
   const [search, setSearch] = useState('');
   const [faceEmployee, setFaceEmployee] = useState<EmployeeListItem | null>(null);
+  const [faceDeleteEmployee, setFaceDeleteEmployee] = useState<EmployeeListItem | null>(null);
+  const purgeFace = usePurgeFace();
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const canCreate = hasPermission('employee:create');
   const canUpdate = hasPermission('employee:update');
@@ -315,23 +330,34 @@ export default function KaryawanPage() {
         enableSorting: false,
         cell: ({ row }: { row: { original: EmployeeListItem } }) => (
           <div className="flex justify-end gap-1" onClick={(event) => event.stopPropagation()}>
-            <Button variant="ghost" size="icon" onClick={() => setFaceEmployee(row.original)} aria-label="Lấy dữ liệu khuôn mặt"><ScanFace /></Button>
+            {(() => {
+              const enrolled = (row.original._count?.faceProfiles ?? 0) > 0;
+              return <Button
+                variant="ghost"
+                size="icon"
+                className={enrolled ? 'text-sky-600 hover:bg-sky-50 hover:text-sky-700' : 'text-slate-400 hover:text-slate-600'}
+                disabled={purgeFace.isPending}
+                onClick={() => enrolled ? setFaceDeleteEmployee(row.original) : setFaceEmployee(row.original)}
+                aria-label={enrolled ? 'Xóa khuôn mặt đã đăng ký' : 'Tạo khuôn mặt'}
+                title={enrolled ? 'Đã có khuôn mặt — bấm để xóa' : 'Chưa có khuôn mặt — bấm để tạo'}
+              ><ScanFace /></Button>;
+            })()}
           </div>
         ),
       }] : []),
     ],
-    [canEnrollFace, canReadPayroll],
+    [canEnrollFace, canReadPayroll, purgeFace],
   );
 
   return (
-    <div className="space-y-6">
+    <div className="flex h-full min-h-0 flex-col gap-6">
       <PageHeader
         title="Nhân viên"
         description={`${isError ? 0 : data?.total ?? 0} nhân viên đã đăng ký`}
         action={
           <div className="flex flex-wrap items-center gap-2">
             <EmployeeExcelActions canImport={hasPermission('employee:create') || canUpdate} />
-            {canCreate && <Button asChild><Link href="/dashboard/karyawan/baru"><Plus />Thêm nhân viên</Link></Button>}
+            {canCreate && <Button asChild><Link href="/dashboard/karyawan/baru"><Plus />Thêm</Link></Button>}
           </div>
         }
       />
@@ -340,6 +366,7 @@ export default function KaryawanPage() {
 
       <DataTable
         tableId="employee-directory"
+        fillAvailableHeight
         columns={columns}
         data={filteredEmployees}
         initialColumnVisibility={EMPLOYEE_HIDDEN_COLUMNS}
@@ -363,21 +390,45 @@ export default function KaryawanPage() {
                 </option>
               ))}
             </Select>
-            <Select
-              value={workStatus}
-              onChange={(event) => setWorkStatus(event.target.value)}
-              className="w-auto"
-            >
-              <option value="DEFAULT">Thử việc, chính thức, sắp nghỉ, tạm nghỉ</option>
-              <option value="">Tất cả trạng thái</option>
-              <option value="PROBATION,PERMANENT">Thử việc và Chính thức</option>
-              <option value="PROBATION">Thử việc</option>
-              <option value="PERMANENT">Chính thức</option>
-              <option value="ON_LEAVE">Tạm nghỉ</option>
-              <option value="INACTIVE">Thôi việc</option>
-              <option value="ABANDONED">Bỏ việc</option>
-              <option value="UPCOMING_EXIT">Sắp nghỉ</option>
-            </Select>
+            <DropdownMenuPrimitive.Root>
+              <DropdownMenuPrimitive.Trigger asChild>
+                <Button type="button" variant="secondary" className="h-9 w-auto min-w-48 justify-between gap-3 px-3 font-normal">
+                  <span>{workStatuses.length ? `${workStatuses.length} được chọn` : 'Tất cả trạng thái'}</span>
+                  <ChevronDown className="size-4 opacity-70" />
+                </Button>
+              </DropdownMenuPrimitive.Trigger>
+              <DropdownMenuPrimitive.Portal>
+                <DropdownMenuPrimitive.Content align="start" sideOffset={6} className="z-50 min-w-56 rounded-xl border border-border bg-card p-1.5 shadow-card-hover">
+                  {WORK_STATUS_FILTERS.map(({ value, label }) => (
+                    <DropdownMenuPrimitive.CheckboxItem
+                      key={value}
+                      checked={workStatuses.includes(value)}
+                      onCheckedChange={(checked) => setWorkStatuses((current) =>
+                        checked === true
+                          ? current.includes(value) ? current : [...current, value]
+                          : current.filter((status) => status !== value),
+                      )}
+                      onSelect={(event) => event.preventDefault()}
+                      className="relative flex cursor-pointer select-none items-center gap-2 rounded-lg py-2 pl-8 pr-2.5 text-sm text-ink outline-none focus:bg-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50"
+                    >
+                      <DropdownMenuPrimitive.ItemIndicator className="absolute left-2 inline-flex items-center justify-center">
+                        <Check className="size-4" />
+                      </DropdownMenuPrimitive.ItemIndicator>
+                      {label}
+                    </DropdownMenuPrimitive.CheckboxItem>
+                  ))}
+                  {workStatuses.length > 0 && <>
+                    <DropdownMenuPrimitive.Separator className="my-1 h-px bg-border" />
+                    <DropdownMenuPrimitive.Item
+                      onSelect={() => setWorkStatuses([])}
+                      className="flex cursor-pointer select-none items-center rounded-lg px-2.5 py-2 text-sm text-ink-muted outline-none focus:bg-canvas focus:text-ink"
+                    >
+                      Xóa lựa chọn
+                    </DropdownMenuPrimitive.Item>
+                  </>}
+                </DropdownMenuPrimitive.Content>
+              </DropdownMenuPrimitive.Portal>
+            </DropdownMenuPrimitive.Root>
             <Select value={branchId} onChange={(event) => setBranchId(event.target.value)} className="w-auto">
               <option value="">Tất cả chi nhánh</option>
               {branches?.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
@@ -393,6 +444,25 @@ export default function KaryawanPage() {
           <DialogTitle>Lấy dữ liệu khuôn mặt</DialogTitle>
           <DialogDescription>{faceEmployee ? `Nhân viên: ${faceEmployee.fullName} (${faceEmployee.employeeNo})` : ''}</DialogDescription>
           {faceEmployee && <EnrollScanner key={faceEmployee.id} employeeId={faceEmployee.id} onComplete={() => setFaceEmployee(null)} />}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!faceDeleteEmployee} onOpenChange={(open) => { if (!open) setFaceDeleteEmployee(null); }}>
+        <DialogContent className="p-6">
+          <DialogTitle>Xóa khuôn mặt chấm công</DialogTitle>
+          <DialogDescription className="mt-1 text-sm text-ink-muted">
+            Bạn có muốn xóa dữ liệu khuôn mặt của {faceDeleteEmployee?.fullName}? Sau khi xóa, nhân viên có thể tạo khuôn mặt mới.
+          </DialogDescription>
+          <div className="mt-5 flex justify-end gap-2">
+            <DialogClose asChild><Button type="button" variant="secondary">Hủy</Button></DialogClose>
+            <Button
+              variant="danger"
+              disabled={purgeFace.isPending}
+              onClick={() => faceDeleteEmployee && purgeFace.mutate(faceDeleteEmployee.id, { onSuccess: () => setFaceDeleteEmployee(null) })}
+            >
+              {purgeFace.isPending ? 'Đang xóa…' : 'Xóa'}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

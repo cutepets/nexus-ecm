@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Copy, MoreHorizontal, Plus, X } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Copy, MoreHorizontal, Plus, X } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { useAuthStore } from "@/stores/auth-store";
 import { useEmployees } from "@/features/employees/api";
 import { useBranches, useWorkSchedules } from "@/features/settings/api";
 import { useApplyWorkScheduleRange, useBulkDeleteWorkRoster, useCopyWorkRosterDay, useGenerateWorkRoster, useUpdateDailySchedule, useWorkRoster, type RosterEntry } from "@/features/attendance/work-roster-api";
+import { WorkPermissionDialog } from "@/features/attendance/work-permission-dialog";
 import { employeeDateMarker } from "@/features/employees/employee-date-marker";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -39,9 +40,14 @@ export default function KalenderPage() {
   const [editing, setEditing] = useState<RosterEntry>();
   const [copyingDate, setCopyingDate] = useState<string>();
   const [addingShiftDate, setAddingShiftDate] = useState<string>();
+  const [permissionOpen, setPermissionOpen] = useState(false);
+  const [permissionEntry, setPermissionEntry] = useState<RosterEntry | null>(null);
   const month = monthKey(cursor);
-  const { data: roster, isLoading } = useWorkRoster(month);
+  const { data: roster, isLoading } = useWorkRoster(month, true, true);
   const canManage = useAuthStore((state) => state.hasPermission("attendance-policy:update"));
+  const employeeId = useAuthStore((state) => state.user?.employeeId);
+  const canRequestAttendance = useAuthStore((state) => state.hasPermission("attendance:create"));
+  const canRequestLeave = useAuthStore((state) => state.hasPermission("leave:create"));
   const generate = useGenerateWorkRoster(month);
   const { data: employees } = useEmployees({ pageSize: 100, sortBy: "fullName", sortOrder: "asc" });
   const { data: branchOptions } = useBranches(canManage);
@@ -61,17 +67,29 @@ export default function KalenderPage() {
   });
   const today = new Date();
   const todayKey = dateKey(today.getFullYear(), today.getMonth(), today.getDate());
+  const canRequestOnDate = (date: string) => date <= todayKey
+    ? canRequestAttendance
+    : canRequestAttendance || canRequestLeave;
   const currentMonth = monthKey(today);
   useEffect(() => {
     if (!mobileSelectedDate.startsWith(month)) setMobileSelectedDate(`${month}-01`);
   }, [mobileSelectedDate, month]);
   const branches = branchOptions?.filter((branch) => branch.isActive) ?? roster?.branches ?? [];
-  const activeBranch = branchId ?? branches[0]?.id;
+  const employeeBranchIds = useMemo(() => new Set((roster?.entries ?? [])
+    .filter((entry) => entry.employee.id === employeeFilterId)
+    .flatMap((entry) => entry.segments.map((segment) => segment.branch.id))), [employeeFilterId, roster?.entries]);
+  const visibleBranches = employeeFilterId ? branches.filter((branch) => employeeBranchIds.has(branch.id)) : branches;
+  const activeBranch = visibleBranches.some((branch) => branch.id === branchId) ? branchId : visibleBranches[0]?.id;
   const entries = useMemo(() => (roster?.entries ?? []).filter((entry) =>
     (!activeBranch || entry.segments.some((segment) => segment.branch.id === activeBranch))
     && (!employeeFilterId || entry.employee.id === employeeFilterId)
   ), [activeBranch, employeeFilterId, roster?.entries]);
-  const filteredEmployee = employees?.items.find((employee) => employee.id === employeeFilterId);
+  const coworkerOptions = useMemo(() => {
+    const options = new Map<string, string>();
+    (roster?.entries ?? []).forEach((entry) => options.set(entry.employee.id, entry.employee.fullName));
+    return [...options].map(([id, fullName]) => ({ id, fullName })).sort((a, b) => a.fullName.localeCompare(b.fullName, "vi"));
+  }, [roster?.entries]);
+  const filteredEmployee = coworkerOptions.find((employee) => employee.id === employeeFilterId);
   const byDate = useMemo(() => {
     const map = new Map<string, RosterEntry[]>();
     entries.forEach((entry) => { const key = entry.workDate.slice(0, 10); map.set(key, [...(map.get(key) ?? []), entry]); });
@@ -84,6 +102,8 @@ export default function KalenderPage() {
   const cells = [...Array(leading).fill(null), ...Array.from({ length: days }, (_, index) => index + 1)];
   const selectedEntries = selectedDate ? byDate.get(selectedDate) ?? [] : [];
   const mobileSelectedEntries = byDate.get(mobileSelectedDate) ?? [];
+  const selectedEmployeeEntry = selectedEntries.find((entry) => entry.employee.id === employeeId);
+  const mobileEmployeeEntry = mobileSelectedEntries.find((entry) => entry.employee.id === employeeId);
   const partTimeEntries = selectedEntries.filter((entry) => entry.employee.employmentType === "PART_TIME");
   const fullTimeEntries = selectedEntries.filter((entry) => entry.employee.employmentType === "FULL_TIME");
   const toggleCalendarDate = (key: string) => {
@@ -133,6 +153,11 @@ export default function KalenderPage() {
     setSelectedDate(undefined);
     window.setTimeout(() => setAddingShiftDate(workDate), 0);
   };
+  const openPermissionDialog = (entry: RosterEntry | undefined) => {
+    if (!entry || !employeeId || entry.employee.id !== employeeId) return;
+    setPermissionEntry(entry);
+    setPermissionOpen(true);
+  };
   const removeSelectedEntry = () => {
     if (!deletingEntry) return;
     const branchId = deletingEntry.segments[0]?.branch.id;
@@ -144,14 +169,14 @@ export default function KalenderPage() {
     }, { onSuccess: () => setDeletingEntry(null) });
   };
   const renderShiftEntry = (entry: RosterEntry) => (
-    <div key={entry.id} className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-border p-3">
+    <div key={entry.id} className={`flex min-w-0 items-center justify-between gap-3 rounded-xl border p-3 ${entry.approvedLeave ? "border-rose-300 bg-rose-50/70" : "border-border"}`}>
       <div className="flex min-w-0 items-center gap-3">
-        <Avatar className="size-10 border border-border sm:size-12">
+        <Avatar className={`size-10 border-2 sm:size-12 ${entry.approvedLeave ? "border-rose-500" : "border-border"}`}>
           <AvatarImage src={entry.employee.avatarUrl ?? entry.employee.photoUrl ?? undefined} alt={entry.employee.fullName} />
           <AvatarFallback className="text-xs font-semibold">{initials(entry.employee.fullName)}</AvatarFallback>
         </Avatar>
         <div className="min-w-0">
-          <div className="truncate font-medium">{entry.employee.fullName}</div>
+          <div className="flex min-w-0 items-center gap-2"><span className="truncate font-medium">{entry.employee.fullName}</span>{entry.approvedLeave ? <span className="shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">Nghỉ phép</span> : null}</div>
           <div className="truncate text-xs text-ink-muted">{entry.scheduleName} · {entry.segments.map((segment) => `${segment.startTime}–${segment.endTime} (${segment.branch.name})`).join(" · ")}</div>
         </div>
       </div>
@@ -173,7 +198,7 @@ export default function KalenderPage() {
             <Button variant="secondary" size="icon" className="min-h-11 min-w-11 [&_svg]:size-4" aria-label="Tháng sau" onClick={() => setCursor(new Date(year, monthIndex + 1, 1))}><ChevronRight /></Button>
           </div>
           <div className="mt-2 flex items-center gap-2 sm:hidden">
-            {canManage && <Button className="min-h-11 flex-1" variant="secondary" onClick={() => setCreatingRange(true)}><Plus className="size-4" />Tạo lịch</Button>}
+            {canManage && <Button className="min-h-11 flex-1" variant="secondary" onClick={() => setCreatingRange(true)}><Plus className="size-4" />Tạo</Button>}
             {(canManage || month !== currentMonth) && <DropdownMenu>
               <DropdownMenuTrigger asChild><Button variant="secondary" size="icon" className="min-h-11 min-w-11" aria-label="Thao tác lịch"><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -188,23 +213,23 @@ export default function KalenderPage() {
           <div className="hidden items-center justify-between gap-3 sm:flex">
             <h3 className="text-base font-medium capitalize">{cursor.toLocaleDateString("vi-VN", { month: "long", year: "numeric" })}</h3>
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {canManage && <><Button size="sm" variant="secondary" onClick={() => setCreatingRange(true)}>Tạo Lịch</Button><Button size="sm" variant="secondary" onClick={() => { setSelectingDays((value) => !value); setSelectedDays([]); setCopySource(undefined); }}>Chọn nhiều</Button><Button size="sm" variant="secondary" title="Tự động thêm các ca còn trống từ phân công ca định kỳ của nhân viên" disabled={generate.isPending} onClick={() => generate.mutate()}>{generate.isPending ? "Đang xếp ca…" : "Tự động xếp ca"}</Button></>}
+              {canManage && <><Button size="sm" variant="secondary" onClick={() => setCreatingRange(true)}>Tạo</Button><Button size="sm" variant="secondary" onClick={() => { setSelectingDays((value) => !value); setSelectedDays([]); setCopySource(undefined); }}>Chọn nhiều</Button><Button size="sm" variant="secondary" title="Tự động thêm các ca còn trống từ phân công ca định kỳ của nhân viên" disabled={generate.isPending} onClick={() => generate.mutate()}>{generate.isPending ? "Đang xếp ca…" : "Tự động xếp ca"}</Button></>}
               {month !== currentMonth && <Button variant="secondary" size="sm" onClick={() => { setCursor(new Date()); clearDaySelection(); }}>Về tháng hiện tại</Button>}
               <Button variant="secondary" size="icon" aria-label="Tháng trước" onClick={() => setCursor(new Date(year, monthIndex - 1, 1))}><ChevronLeft /></Button><Button variant="secondary" size="icon" aria-label="Tháng sau" onClick={() => setCursor(new Date(year, monthIndex + 1, 1))}><ChevronRight /></Button>
             </div>
           </div>
         </div>
         <div className="mb-4 flex min-w-0 flex-col gap-2 border-b border-border pb-3 sm:flex-row sm:flex-wrap sm:items-center">
-          {branches.length > 0 ? <>
+          {visibleBranches.length > 0 ? <>
             <Select className="h-11 w-full sm:hidden" aria-label="Chi nhánh" value={activeBranch ?? ""} onChange={(event) => setBranchId(event.target.value)}>
-              {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+              {visibleBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
             </Select>
-            <div className="hidden min-w-0 flex-1 flex-wrap gap-2 sm:flex">{branches.map((branch) => <button key={branch.id} type="button" onClick={() => setBranchId(branch.id)} className={`rounded-lg px-3 py-2 text-sm ${activeBranch === branch.id ? "bg-ink text-white" : "bg-canvas text-ink-muted"}`}>{branch.name}</button>)}</div>
+            <div className="hidden min-w-0 flex-1 flex-wrap gap-2 sm:flex">{visibleBranches.map((branch) => <button key={branch.id} type="button" onClick={() => setBranchId(branch.id)} className={`rounded-lg px-3 py-2 text-sm ${activeBranch === branch.id ? "bg-ink text-white" : "bg-canvas text-ink-muted"}`}>{branch.name}</button>)}</div>
           </> : <span className="py-2 text-sm text-ink-muted">Chưa có dữ liệu lịch cho tháng này.</span>}
-          <label className="w-full shrink-0 sm:w-72"><span className="sr-only">Lọc nhân viên</span><EmployeeCombobox value={employeeFilterId} branchId={activeBranch ?? ""} branchName={branches.find((branch) => branch.id === activeBranch)?.name} onChange={(employeeId) => { setEmployeeFilterId(employeeId); if (!employeeId) clearDaySelection(); }} allowClear /></label>
+          <label className="w-full shrink-0 sm:w-72"><span className="sr-only">Lọc nhân viên cùng cửa hàng</span><Select className="h-11" aria-label="Lọc nhân viên cùng cửa hàng" value={employeeFilterId} onChange={(event) => setEmployeeFilterId(event.target.value)}><option value="">Tất cả nhân viên cùng cửa hàng</option>{coworkerOptions.map((employee) => <option key={employee.id} value={employee.id}>{employee.fullName}</option>)}</Select></label>
         </div>
         <div className="grid grid-cols-7 gap-0.5 text-center text-[11px] font-medium text-ink-subtle sm:gap-1 sm:text-xs">{["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((day) => <div key={day} className="py-1">{day}</div>)}</div>
-        {canManage && (selectingDays || copySource) && <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-canvas p-3 text-sm"><span className="mr-auto">{copySource ? `Ngày nguồn: ${copySource} · Chọn ngày đích (${selectedDays.length})` : `Đã chọn ${selectedDays.length} ngày`}</span>{copySource ? <><Button size="sm" disabled={!selectedDays.length || copyDay.isPending} onClick={applyCopy}>Sao chép vào ngày đã chọn</Button><Button size="sm" variant="secondary" onClick={clearDaySelection}>Hủy</Button></> : <><Button size="sm" variant="secondary" onClick={selectAllDays}>Chọn Tất cả</Button>{selectedDays.length === 1 && <Button size="sm" variant="secondary" onClick={startCopy}>Sao chép lịch ngày này</Button>}{selectedDays.length > 0 && <Button size="sm" variant="secondary" disabled={bulkDelete.isPending} onClick={deleteSelectedShifts}>Xóa</Button>}<Button size="sm" variant="secondary" onClick={clearDaySelection}>Bỏ chọn</Button></>}</div>}
+        {canManage && (selectingDays || copySource) && <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-canvas p-3 text-sm"><span className="mr-auto">{copySource ? `Ngày nguồn: ${copySource} · Chọn ngày đích (${selectedDays.length})` : `Đã chọn ${selectedDays.length} ngày`}</span>{copySource ? <><Button size="sm" disabled={!selectedDays.length || copyDay.isPending} onClick={applyCopy}>Sao chép</Button><Button size="sm" variant="secondary" onClick={clearDaySelection}>Hủy</Button></> : <><Button size="sm" variant="secondary" onClick={selectAllDays}>Chọn Tất cả</Button>{selectedDays.length === 1 && <Button size="sm" variant="secondary" onClick={startCopy}>Sao chép</Button>}{selectedDays.length > 0 && <Button size="sm" variant="secondary" disabled={bulkDelete.isPending} onClick={deleteSelectedShifts}>Xóa</Button>}<Button size="sm" variant="secondary" onClick={clearDaySelection}>Bỏ chọn</Button></>}</div>}
         <div className="mt-1 grid grid-cols-7 gap-1 sm:gap-1.5">
           {cells.map((day, index) => {
             if (!day) return <div key={`blank-${index}`} className="aspect-square min-h-0 rounded-lg bg-canvas/40 sm:aspect-auto sm:min-h-32" />;
@@ -232,7 +257,7 @@ export default function KalenderPage() {
                   {dayEntries.slice(0, 10).map((entry) => {
                     const marker = employeeDateMarker(entry.employee.joinDate, entry.employee.exitDate);
                     return <span key={entry.id} className="relative inline-flex shrink-0" title={`${entry.employee.fullName} · ${entry.scheduleName}`}>
-                      <Avatar className="size-10 border-2 border-white bg-card shadow-sm">
+                      <Avatar className={`size-10 border-2 ${entry.approvedLeave ? "border-rose-500" : "border-white"} bg-card shadow-sm`} title={entry.approvedLeave ? "Nghỉ phép đã duyệt" : undefined}>
                         <AvatarImage src={entry.employee.avatarUrl ?? entry.employee.photoUrl ?? undefined} alt={entry.employee.fullName} />
                         <AvatarFallback className="text-[10px] font-semibold">{initials(entry.employee.fullName)}</AvatarFallback>
                       </Avatar>
@@ -247,6 +272,7 @@ export default function KalenderPage() {
         </div>        <section className="mt-4 space-y-2 border-t border-border pt-3 sm:hidden" aria-live="polite">
           <div className="flex items-center justify-between gap-2">
             <h4 className="min-w-0 truncate text-sm font-semibold capitalize">{new Date(`${mobileSelectedDate}T12:00:00`).toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "long" })}</h4>
+            {mobileEmployeeEntry && canRequestOnDate(mobileSelectedDate) ? <Button className="min-h-11 bg-purple-800 px-4 font-semibold text-white shadow-md hover:bg-purple-900 focus-visible:ring-2 focus-visible:ring-purple-500" onClick={() => openPermissionDialog(mobileEmployeeEntry)}><CalendarDays className="size-4" />Xin phép</Button> : null}
             {canManage && <div className="flex shrink-0 gap-2"><Button size="icon" variant="secondary" className="min-h-11 min-w-11" aria-label="Sao chép lịch ngày này" title="Sao chép lịch" disabled={!mobileSelectedEntries.length} onClick={() => setCopyingDate(mobileSelectedDate)}><Copy className="size-4" /></Button><Button size="icon" className="min-h-11 min-w-11" aria-label="Thêm ca ngày này" title="Thêm ca" onClick={() => setAddingShiftDate(mobileSelectedDate)}><Plus className="size-4" /></Button></div>}
           </div>
           {mobileSelectedEntries.length ? <div className="space-y-2">{mobileSelectedEntries.map(renderShiftEntry)}</div> : <p className="rounded-xl bg-canvas p-3 text-sm text-ink-muted">Chưa có ca trong ngày này.</p>}
@@ -256,9 +282,10 @@ export default function KalenderPage() {
         <DialogContent className="max-h-[85vh] max-w-5xl overflow-y-auto p-6">
           <DialogTitle>Nhân viên ngày {selectedDate}</DialogTitle>
           <DialogDescription>Danh sách ca tại cửa hàng đang chọn.</DialogDescription>
+          {selectedDate && selectedEmployeeEntry && canRequestOnDate(selectedDate) ? <div className="mt-4 flex justify-end"><Button className="min-h-11 bg-purple-800 px-5 font-semibold text-white shadow-md hover:bg-purple-900 focus-visible:ring-2 focus-visible:ring-purple-500" onClick={() => openPermissionDialog(selectedEmployeeEntry)}><CalendarDays className="size-4" />Xin phép</Button></div> : null}
           {canManage && <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button size="sm" variant="secondary" disabled={!selectedEntries.length} onClick={openCopyDialog}><Copy />Copy ngày</Button>
-            <Button size="sm" onClick={openAddShiftDialog}><Plus />Thêm ca</Button>
+            <Button size="sm" onClick={openAddShiftDialog}><Plus />Thêm</Button>
           </div>}
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <section className="min-w-0 space-y-2">
@@ -274,6 +301,15 @@ export default function KalenderPage() {
           </div>
         </DialogContent>
       </Dialog>
+      {permissionEntry && employeeId ? <WorkPermissionDialog
+        open={permissionOpen}
+        onOpenChange={setPermissionOpen}
+        employeeId={employeeId}
+        workDate={permissionEntry.workDate.slice(0, 10)}
+        entry={permissionEntry}
+        canRequestAttendance={canRequestAttendance}
+        canRequestLeave={canRequestLeave}
+      /> : null}
       <ConfirmDeleteDialog
         open={Boolean(deletingEntry)}
         title="Xác nhận loại bỏ ca"
@@ -353,7 +389,7 @@ function CreateRangeDialog({ schedules, branches, preferredBranchId, pending, on
             toDate,
             workScheduleId: scheduleId,
             branchIds: Array.from({ length: segmentCount }, () => branchId),
-          })}>Tạo Lịch</Button>
+          })}>Tạo</Button>
         </div>
       </div>
     </DialogContent>
@@ -509,7 +545,7 @@ function AddShiftDialog({ workDate, schedules, branches, preferredBranchId, pend
         {segmentCount === 2 && <p className="text-xs text-ink-muted">Cả hai khung của ca gãy được xếp tại {selectedBranch?.name ?? "chi nhánh đã chọn"}.</p>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Hủy</Button>
-          <Button disabled={pending || !canSave} onClick={() => onSave({ employeeId, workDate, workScheduleId: scheduleId, branchIds: Array.from({ length: segmentCount }, () => branchId) })}>Thêm ca</Button>
+          <Button disabled={pending || !canSave} onClick={() => onSave({ employeeId, workDate, workScheduleId: scheduleId, branchIds: Array.from({ length: segmentCount }, () => branchId) })}>Thêm</Button>
         </div>
       </div>
     </DialogContent>

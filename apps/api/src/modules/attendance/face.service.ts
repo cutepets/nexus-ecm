@@ -19,7 +19,6 @@ import {
 
 @Injectable()
 export class FaceService {
-  private readonly fallbackMatchThreshold = Number(process.env.FACE_MATCH_THRESHOLD ?? 0.55);
   private readonly fallbackDuplicateThreshold = 0.43;
 
   constructor(
@@ -172,11 +171,12 @@ export class FaceService {
   private async faceThresholds() {
     const setting = await this.prisma.companySetting.findUnique({
       where: { id: "default" },
-      select: { faceMatchThreshold: true, faceDuplicateThreshold: true },
+      select: { faceDuplicateThreshold: true },
     });
+    const configuredThreshold = setting?.faceDuplicateThreshold ?? this.fallbackDuplicateThreshold;
     return {
-      match: setting?.faceMatchThreshold ?? this.fallbackMatchThreshold,
-      duplicate: setting?.faceDuplicateThreshold ?? this.fallbackDuplicateThreshold,
+      match: configuredThreshold,
+      duplicate: configuredThreshold,
     };
   }
 

@@ -159,8 +159,8 @@ export interface EligibleLocation {
 interface CheckPayload {
   employeeId?: string;
   borrowedAttendanceConfirmed?: boolean;
-  embedding: number[];
-  livenessPassed: boolean;
+  embedding?: number[];
+  livenessPassed?: boolean;
   livenessChallenge?: "NONE" | "BLINK" | "TURN_LEFT" | "TURN_RIGHT" | "SMILE" | "NOD";
   livenessToken?: string;
   lat?: number;
@@ -233,11 +233,12 @@ export interface MyAttendanceSummary {
   enrolled: boolean;
 }
 
-export function useMyAttendanceSummary() {
+export function useMyAttendanceSummary(enabled = true) {
   return useQuery({
     queryKey: ["attendance", "me-summary"],
     queryFn: async () =>
       (await api.get<MyAttendanceSummary>("/attendance/me/summary")).data,
+    enabled,
   });
 }
 
@@ -282,6 +283,7 @@ export function useEligibleLocations(employeeId: string) {
 export interface AttendanceCheckPolicy {
   requireGps: boolean;
   livenessMode: "NONE" | "BLINK" | "TURN_HEAD" | "SMILE" | "NOD" | "RANDOM";
+  faceRecognitionEnabled: boolean;
 }
 
 export function useAttendanceCheckPolicy() {
@@ -311,6 +313,7 @@ export function useAttendanceLivenessChallenge() {
 
 export interface ApprovalRequestPayload {
   employeeId: string;
+  workDate?: string;
   attendanceId?: string;
   action: "CHECK_IN" | "CHECK_OUT" | "REVIEW";
   exceptionType: NonNullable<AttendanceRecord["exceptionType"]>;
@@ -607,13 +610,14 @@ export function useEnrollFace() {
   });
 }
 
-export function usePurgeFace(employeeId: string) {
+export function usePurgeFace() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async () => (await api.delete(`/attendance/face/${employeeId}`)).data,
-    onSuccess: () => {
+    mutationFn: async (employeeId: string) => (await api.delete(`/attendance/face/${employeeId}`)).data,
+    onSuccess: (_data, employeeId) => {
       void qc.invalidateQueries({ queryKey: keys.faceStatus(employeeId) });
       void qc.invalidateQueries({ queryKey: ["attendance"] });
+      void qc.invalidateQueries({ queryKey: ["employees"] });
       toast.success("Đã xóa dữ liệu khuôn mặt; nhân viên có thể đăng ký lại.");
     },
     onError: (e) => toast.error(errMsg(e, "Không thể xóa khuôn mặt")),
@@ -630,10 +634,25 @@ export function useCheck(kind: "check-in" | "check-out") {
       const { data } = await api.post(path, payload);
       return data as AttendanceCheckResult;
     },
-    onSuccess: () => {
+    onSuccess: (record) => {
       qc.invalidateQueries({ queryKey: ["attendance"] });
+      const checkedAt =
+        kind === "check-in" ? record?.checkInAt : record?.checkOutAt;
+      const time = checkedAt
+        ? new Intl.DateTimeFormat("vi-VN", {
+            timeZone: "Asia/Ho_Chi_Minh",
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hourCycle: "h23",
+          }).format(new Date(checkedAt))
+        : "";
       toast.success(
-        kind === "check-in" ? "Checkin thành công" : "Checkout thành công",
+        kind === "check-in" ? "Check-in thành công" : "Check-out thành công",
+        {
+          description: time ? `Bạn vừa chấm lúc ${time}` : undefined,
+          duration: 8000,
+        },
       );
     },
     onError: (e) => toast.error(errMsg(e, "Xác minh không thành công")),

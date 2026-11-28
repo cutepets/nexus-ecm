@@ -93,7 +93,7 @@ function CreateDialog() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button>
-          <Plus /> Tạo dự án
+          <Plus /> Tạo
         </Button>
       </DialogTrigger>
       <DialogContent className="p-6">
@@ -131,7 +131,7 @@ function CreateDialog() {
               Hủy
             </Button>
             <Button type="submit" disabled={create.isPending}>
-              {create.isPending ? 'Đang lưu…' : 'Tạo dự án'}
+              {create.isPending ? 'Đang lưu…' : 'Tạo'}
             </Button>
           </div>
         </form>

@@ -21,6 +21,7 @@ const MODULE_PERMISSIONS: Record<string, string[]> = {
   task: ["create", "read", "update", "delete"],
   document: ["create", "read", "update", "delete"],
   chat: ["create", "read"],
+  announcement: ["create"],
   notification: ["read"],
   audit: ["read"],
   report: ["export"],

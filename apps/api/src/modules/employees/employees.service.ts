@@ -45,6 +45,7 @@ const LIST_SELECT = {
     orderBy: [{ priority: 'desc' }, { effectiveFrom: 'desc' }],
   },
   user: { select: { username: true, email: true, isActive: true, lastLoginAt: true, roles: { select: { role: { select: { id: true, code: true, name: true } } } } } },
+  _count: { select: { faceProfiles: true } },
 } satisfies Prisma.EmployeeSelect;
 
 const SORTABLE = new Set(['fullName', 'employeeNo', 'joinDate', 'createdAt', 'workStatus']);

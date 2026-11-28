@@ -1,4 +1,4 @@
-import { ApiPropertyOptional, PartialType } from "@nestjs/swagger";
+import { ApiProperty, ApiPropertyOptional, PartialType } from "@nestjs/swagger";
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -8,6 +8,7 @@ import {
   IsDateString,
   IsIn,
   IsInt,
+  IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
@@ -78,6 +79,11 @@ export class UpdateCompanySettingDto {
   @Max(0.65)
   faceDuplicateThreshold?: number;
 
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  faceRecognitionEnabled?: boolean;
+
   @ApiPropertyOptional({ minimum: 1, maximum: 3650, default: 90 })
   @IsOptional()
   @IsInt()
@@ -120,6 +126,10 @@ export class UpdateAttendancePolicyDto {
   @Min(0.35)
   @Max(0.65)
   faceDuplicateThreshold?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  faceRecognitionEnabled?: boolean;
 
   @IsOptional()
   @IsInt()
@@ -221,6 +231,13 @@ export class CreateBranchDto {
 }
 
 export class UpdateBranchDto extends PartialType(CreateBranchDto) {}
+
+export class DeleteBranchDto {
+  @ApiProperty({ format: "password", description: "Current password of the admin confirming forced branch deletion" })
+  @IsString()
+  @IsNotEmpty()
+  currentPassword!: string;
+}
 
 export class ReorderBranchesDto {
   @IsArray()

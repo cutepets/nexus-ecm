@@ -1,9 +1,11 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import * as argon2 from "argon2";
 import { createHash, randomBytes } from "node:crypto";
 import { AuditContext, AuditService } from "../../core/audit/audit.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
@@ -276,6 +278,7 @@ export class SettingsService {
         requireGps: true,
         livenessMode: true,
         faceDuplicateThreshold: true,
+        faceRecognitionEnabled: true,
         auditRetentionDays: true,
         rosterAutoGenerateEnabled: true,
         rosterGenerationDay: true,
@@ -490,33 +493,53 @@ export class SettingsService {
     return branch;
   }
 
-  async removeBranch(id: string, ctx: AuditContext) {
-    const branch = await this.prisma.branch.findUnique({ where: { id } });
-    if (!branch) throw new NotFoundException("Không tìm thấy chi nhánh");
-    const [assignments, attendance] = await Promise.all([
-      this.prisma.employeeBranchAssignment.count({ where: { branchId: id } }),
-      this.prisma.attendance.count({
-        where: {
-          OR: [
-            { checkInLocation: { branchId: id } },
-            { checkOutLocation: { branchId: id } },
-          ],
-        },
-      }),
-    ]);
-    if (assignments || attendance)
-      throw new ConflictException(
-        "Chi nhánh đã có phân công hoặc lịch sử chấm công; hãy ngừng hoạt động thay vì xóa",
-      );
-    await this.prisma.branch.delete({ where: { id } });
+  async removeBranch(
+    id: string,
+    currentPassword: string,
+    ctx: AuditContext & { actorId: string; actorRoles: string[] },
+  ) {
+    if (!ctx.actorRoles.includes("admin")) {
+      throw new ForbiddenException("Chỉ admin mới được xóa cưỡng bức chi nhánh");
+    }
+    const actor = await this.prisma.user.findFirst({
+      where: { id: ctx.actorId, deletedAt: null, isActive: true },
+      select: { passwordHash: true },
+    });
+    if (!actor || !(await argon2.verify(actor.passwordHash, currentPassword))) {
+      throw new ForbiddenException("Mật khẩu xác nhận không đúng");
+    }
+
+    const { branch, removedEmployeeLinks, removedAssignments, removedScheduleSegments, removedCandidatePreferences } =
+      await this.prisma.$transaction(async (tx) => {
+        const branch = await tx.branch.findUnique({ where: { id } });
+        if (!branch) throw new NotFoundException("Không tìm thấy chi nhánh");
+
+        const employeeLinks = await tx.employee.updateMany({
+          where: { primaryBranchId: id },
+          data: { primaryBranchId: null },
+        });
+        const assignments = await tx.employeeBranchAssignment.deleteMany({ where: { branchId: id } });
+        const scheduleSegments = await tx.employeeDailyScheduleSegment.deleteMany({ where: { branchId: id } });
+        const candidatePreferences = await tx.candidateBranchPreference.deleteMany({ where: { branchId: id } });
+        await tx.branch.delete({ where: { id } });
+
+        return {
+          branch,
+          removedEmployeeLinks: employeeLinks.count,
+          removedAssignments: assignments.count,
+          removedScheduleSegments: scheduleSegments.count,
+          removedCandidatePreferences: candidatePreferences.count,
+        };
+      });
     await this.audit.record({
       action: "DELETE",
       entity: "Branch",
       entityId: id,
       before: branch,
+      after: { removedEmployeeLinks, removedAssignments, removedScheduleSegments, removedCandidatePreferences },
       ctx,
     });
-    return { success: true };
+    return { success: true, removedEmployeeLinks, removedAssignments, removedScheduleSegments, removedCandidatePreferences };
   }
 
   listEmployeeBranchAssignments(employeeId?: string) {
@@ -581,6 +604,7 @@ export class SettingsService {
     requireGps: boolean;
     livenessMode: string;
     faceDuplicateThreshold: number;
+    faceRecognitionEnabled: boolean;
     auditRetentionDays: number;
     trustedWebOrigins: string[];
   }) {
@@ -593,6 +617,7 @@ export class SettingsService {
       requireGps: setting.requireGps,
       livenessMode: setting.livenessMode,
       faceDuplicateThreshold: setting.faceDuplicateThreshold,
+      faceRecognitionEnabled: setting.faceRecognitionEnabled,
       auditRetentionDays: setting.auditRetentionDays,
       trustedWebOrigins: setting.trustedWebOrigins,
     };
@@ -602,6 +627,7 @@ export class SettingsService {
     requireGps: boolean;
     livenessMode: string;
     faceDuplicateThreshold: number;
+    faceRecognitionEnabled: boolean;
     auditRetentionDays: number;
     rosterAutoGenerateEnabled: boolean;
     rosterGenerationDay: number;
@@ -610,6 +636,7 @@ export class SettingsService {
       requireGps: setting.requireGps,
       livenessMode: setting.livenessMode,
       faceDuplicateThreshold: setting.faceDuplicateThreshold,
+      faceRecognitionEnabled: setting.faceRecognitionEnabled,
       auditRetentionDays: setting.auditRetentionDays,
       rosterAutoGenerateEnabled: setting.rosterAutoGenerateEnabled,
       rosterGenerationDay: setting.rosterGenerationDay,

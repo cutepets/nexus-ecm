@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsDateString, IsEnum, IsOptional, IsString, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsDateString, IsEnum, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 export class CreateLeaveRequestDto {
   @ApiProperty({ required: false, description: 'Omitted by employees — auto-filled with their own id' })
@@ -28,12 +28,49 @@ export class CreateLeaveRequestDto {
   @IsOptional()
   @IsString()
   documentUrl?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  @IsString({ each: true })
+  @MaxLength(8_000_000, { each: true })
+  evidencePhotos?: string[];
+}
+
+export class UpdateLeaveRequestDto {
+  @IsOptional()
+  @IsString()
+  leaveTypeId?: string;
+
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  endDate?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(3)
+  reason?: string;
+
+  @IsOptional()
+  @IsString()
+  documentUrl?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  @IsString({ each: true })
+  @MaxLength(8_000_000, { each: true })
+  evidencePhotos?: string[];
 }
 
 export class DecisionDto {
-  @ApiProperty({ enum: ['APPROVED', 'REJECTED'] })
-  @IsEnum(['APPROVED', 'REJECTED'])
-  decision!: 'APPROVED' | 'REJECTED';
+  @ApiProperty({ enum: ['APPROVED', 'REJECTED', 'NEEDS_MORE_INFO', 'CANCEL_APPROVAL'] })
+  @IsEnum(['APPROVED', 'REJECTED', 'NEEDS_MORE_INFO', 'CANCEL_APPROVAL'])
+  decision!: 'APPROVED' | 'REJECTED' | 'NEEDS_MORE_INFO' | 'CANCEL_APPROVAL';
 
   @ApiProperty({ required: false })
   @IsOptional()
@@ -47,10 +84,10 @@ export class LeaveQueryDto {
   @IsString()
   employeeId?: string;
 
-  @ApiProperty({ required: false, enum: ['PENDING', 'APPROVED', 'REJECTED'] })
+  @ApiProperty({ required: false, enum: ['PENDING', 'NEEDS_MORE_INFO', 'APPROVED', 'REJECTED', 'WITHDRAWN', 'DELETED'] })
   @IsOptional()
-  @IsEnum(['PENDING', 'APPROVED', 'REJECTED'])
-  status?: 'PENDING' | 'APPROVED' | 'REJECTED';
+  @IsEnum(['PENDING', 'NEEDS_MORE_INFO', 'APPROVED', 'REJECTED', 'WITHDRAWN', 'DELETED'])
+  status?: 'PENDING' | 'NEEDS_MORE_INFO' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'DELETED';
 }
 
 export class PresignLeaveDocDto {

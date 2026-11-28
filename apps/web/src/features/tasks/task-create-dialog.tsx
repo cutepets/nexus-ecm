@@ -39,7 +39,7 @@ export function TaskCreateDialog({ projectId }: { projectId?: string }) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button>
-          <Plus /> Tạo công việc
+          <Plus /> Tạo
         </Button>
       </DialogTrigger>
       <DialogContent className="p-6">
@@ -102,7 +102,7 @@ export function TaskCreateDialog({ projectId }: { projectId?: string }) {
               Hủy
             </Button>
             <Button type="submit" disabled={create.isPending}>
-              {create.isPending ? 'Đang lưu…' : 'Tạo công việc'}
+              {create.isPending ? 'Đang lưu…' : 'Tạo'}
             </Button>
           </div>
         </form>

@@ -15,6 +15,7 @@ export interface RosterEntry {
   source: string;
   employee: { id: string; fullName: string; employeeNo: string; photoUrl?: string | null; avatarUrl?: string | null; employmentType: "FULL_TIME" | "PART_TIME"; joinDate: string; exitDate?: string | null; workStatus: WorkStatus };
   segments: Array<{ id: string; sequence: number; startTime: string; endTime: string; branch: RosterBranch }>;
+  approvedLeave?: { leaveTypeName: string } | null;
 }
 export interface WorkRoster { month: string; rosterId?: string; branches: RosterBranch[]; entries: RosterEntry[] }
 const key = (month: string) => ["attendance", "roster", month] as const;
@@ -23,8 +24,8 @@ const errorMessage = (error: unknown, fallback: string) => {
   return Array.isArray(message) ? message.join("; ") : message ?? fallback;
 };
 
-export function useWorkRoster(month: string, enabled = true) {
-  return useQuery({ queryKey: key(month), queryFn: async () => (await api.get<WorkRoster>("/attendance/roster", { params: { month } })).data, enabled });
+export function useWorkRoster(month: string, enabled = true, includeBranchCoworkers = false) {
+  return useQuery({ queryKey: [...key(month), includeBranchCoworkers], queryFn: async () => (await api.get<WorkRoster>("/attendance/roster", { params: { month, coworkers: includeBranchCoworkers ? "true" : undefined } })).data, enabled });
 }
 export function useGenerateWorkRoster(month: string) {
   const client = useQueryClient();

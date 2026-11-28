@@ -64,7 +64,7 @@ function DepartmentPanel() {
   };
 
   return <div className="space-y-4">
-    <div className="flex justify-end">{canCreate && <Button size="sm" onClick={() => { setName(''); setCode(''); setAddOpen(true); }}><Plus /> Thêm phòng ban</Button>}</div>
+    <div className="flex justify-end">{canCreate && <Button size="sm" onClick={() => { setName(''); setCode(''); setAddOpen(true); }}><Plus /> Thêm</Button>}</div>
     <Dialog open={addOpen || !!editing} onOpenChange={(open) => { if (!open) reset(); }}><DialogContent className="p-5 sm:p-6"><DialogTitle>{editing ? 'Sửa phòng ban' : 'Thêm phòng ban'}</DialogTitle><form onSubmit={submit} className="mt-5 grid gap-3 sm:grid-cols-2">
       <Input autoFocus required minLength={2} placeholder="Tên phòng ban" value={name} onChange={(event) => setName(event.target.value)} />
       <Input required placeholder="Mã phòng ban" value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} />
@@ -106,7 +106,7 @@ function PositionPanel() {
   };
 
   return <div className="space-y-4">
-    <div className="flex justify-end">{canCreate && <Button size="sm" onClick={() => { setTitle(''); setDepartmentId(''); setLevel(1); setAddOpen(true); }} disabled={!departments?.length}><Plus /> Thêm chức vụ</Button>}</div>
+    <div className="flex justify-end">{canCreate && <Button size="sm" onClick={() => { setTitle(''); setDepartmentId(''); setLevel(1); setAddOpen(true); }} disabled={!departments?.length}><Plus /> Thêm</Button>}</div>
     <Dialog open={addOpen || !!editing} onOpenChange={(open) => { if (!open) reset(); }}><DialogContent className="p-5 sm:p-6"><DialogTitle>{editing ? 'Sửa chức vụ' : 'Thêm chức vụ'}</DialogTitle><form onSubmit={submit} className="mt-5 grid gap-3 sm:grid-cols-2">
       <Input autoFocus required minLength={2} placeholder="Tên chức vụ" value={title} onChange={(event) => setTitle(event.target.value)} />
       <Select required value={departmentId} onChange={(event) => setDepartmentId(event.target.value)}><option value="">Chọn phòng ban</option>{departments?.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</Select>

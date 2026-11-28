@@ -187,7 +187,7 @@ export function EmployeeForm({ defaultValues, employeeId, submitting, onSubmit, 
         </div>
       </div>
     </div>
-    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 p-4 backdrop-blur"><div className="mx-auto flex max-w-7xl justify-end gap-3"><Button type="button" variant="secondary" onClick={() => router.back()}>Hủy</Button><Button type="submit" disabled={submitting}>{submitting ? 'Đang lưu…' : isCreate ? 'Tạo nhân viên' : 'Lưu'}</Button></div></div>
+    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 p-4 backdrop-blur"><div className="mx-auto flex max-w-7xl justify-end gap-3"><Button type="button" variant="secondary" onClick={() => router.back()}>Hủy</Button><Button type="submit" disabled={submitting}>{submitting ? 'Đang lưu…' : isCreate ? 'Thêm' : 'Lưu'}</Button></div></div>
   </form>;
 }
 

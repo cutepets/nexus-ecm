@@ -107,6 +107,7 @@ function PolicyPanel() {
     requireGps: true,
     livenessMode: "RANDOM",
     faceDuplicateThreshold: 0.43,
+    faceRecognitionEnabled: true,
     auditRetentionDays: 90,
     rosterAutoGenerateEnabled: true,
     rosterGenerationDay: 20,
@@ -122,6 +123,7 @@ function PolicyPanel() {
         update.mutate({
           livenessMode: form.livenessMode,
           faceDuplicateThreshold: form.faceDuplicateThreshold,
+          faceRecognitionEnabled: form.faceRecognitionEnabled,
           auditRetentionDays: form.auditRetentionDays,
           rosterAutoGenerateEnabled: form.rosterAutoGenerateEnabled,
           rosterGenerationDay: form.rosterGenerationDay,
@@ -173,6 +175,22 @@ function PolicyPanel() {
       </label>
       
       <label className="space-y-1.5">
+        <span className="text-sm font-medium text-ink">Nhận diện khuôn mặt khi chấm công</span>
+        <div className="flex items-center gap-3 rounded-xl border border-border px-3 py-2.5">
+          <input
+            type="checkbox"
+            checked={form.faceRecognitionEnabled}
+            onChange={(e) => setForm({ ...form, faceRecognitionEnabled: e.target.checked })}
+            disabled={!canUpdate}
+          />
+          <span className="text-sm text-ink-muted">
+            {form.faceRecognitionEnabled
+              ? "Bật nhận diện tự động"
+              : "Tắt nhận diện; chụp ảnh và chuyển quản lý kiểm tra thủ công"}
+          </span>
+        </div>
+      </label>
+      <label className="space-y-1.5">
         <span className="text-sm font-medium text-ink">
           Độ nhạy phát hiện trùng khuôn mặt
         </span>
@@ -194,8 +212,7 @@ function PolicyPanel() {
           <span className="text-sm text-ink-muted">%</span>
         </div>
         <span className="block text-xs text-ink-muted">
-          Giá trị thấp hơn sẽ ít báo nhầm hai người khác nhau là cùng một người.
-          Khuyến nghị 43%.
+          Dùng chung cho kiểm tra trùng khi đăng ký và xác minh khi chấm công. Giá trị thấp hơn sẽ giảm nhận nhầm nhưng có thể tăng số lần xác minh thất bại. Mặc định 43%.
         </span>
       </label>
       <label className="space-y-1.5">
@@ -252,7 +269,7 @@ function KpiFieldsPanel() {
     <section className="space-y-3 rounded-xl border border-border p-4">
       <div className="flex items-center justify-between gap-3">
         <h3 className="font-medium text-ink">Chỉ số KPI linh động</h3>
-        <Button type="button" size="sm" onClick={() => setCreateOpen(true)}><Plus /> Thêm trường</Button>
+        <Button type="button" size="sm" onClick={() => setCreateOpen(true)}><Plus /> Thêm</Button>
       </div>
       <div className="space-y-2">
         {fields?.map((field) => (
@@ -326,7 +343,7 @@ function KpiFieldsPanel() {
         </label>
             <div className="flex justify-end gap-2 sm:col-span-2">
               <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)} disabled={create.isPending}>Hủy</Button>
-              <Button type="submit" disabled={create.isPending || !form.key || !form.label}>{create.isPending ? "Đang lưu…" : "Thêm trường"}</Button>
+              <Button type="submit" disabled={create.isPending || !form.key || !form.label}>{create.isPending ? "Đang lưu…" : "Thêm"}</Button>
             </div>
           </form>
         </DialogContent>
@@ -385,7 +402,7 @@ function SchedulePanel() {
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
-        <Button type="button" size="sm" onClick={() => setCreateOpen(true)}><Plus /> Thêm ca</Button>
+        <Button type="button" size="sm" onClick={() => setCreateOpen(true)}><Plus /> Thêm</Button>
       </div>
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-w-2xl p-5 sm:p-6">
@@ -428,7 +445,7 @@ function SchedulePanel() {
         />
             <div className="flex justify-end gap-2 sm:col-span-2">
               <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)} disabled={create.isPending}>Hủy</Button>
-              <Button type="submit" disabled={create.isPending}>{create.isPending ? "Đang lưu…" : "Thêm ca"}</Button>
+              <Button type="submit" disabled={create.isPending}>{create.isPending ? "Đang lưu…" : "Thêm"}</Button>
             </div>
           </form>
         </DialogContent>

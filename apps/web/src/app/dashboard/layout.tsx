@@ -7,7 +7,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '@/stores/auth-store';
 import { Sidebar } from '@/components/shell/sidebar';
 import { Topbar } from '@/components/shell/topbar';
-import { CommandPalette } from '@/components/shell/command-palette';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api-client';
 import { PasswordOnboardingDialog } from '@/features/auth/password-onboarding-dialog';
@@ -19,6 +18,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const accessToken = useAuthStore((s) => s.accessToken);
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const [hydrated, setHydrated] = useState(() => useAuthStore.persist.hasHydrated());
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const routeItem = findNavItemForPath(pathname);
   const canViewRoute = !routeItem || canAccessNavItem(routeItem, hasPermission);
   const database = useQuery({
@@ -104,11 +104,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex h-dvh min-h-0 overflow-hidden">
-      <Sidebar />
-      <CommandPalette />
+      <Sidebar open={mobileNavOpen} onClose={() => setMobileNavOpen(false)} />
       <PasswordOnboardingDialog />
       <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden md:ml-60">
-        <Topbar />
+        <Topbar onMenuClick={() => setMobileNavOpen(true)} />
         <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-6">
           {children}
         </main>

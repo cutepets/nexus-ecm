@@ -139,8 +139,13 @@ export class AttendanceController {
   @Get("roster")
   @RequirePermissions("attendance:read")
   @ApiOperation({ summary: "Monthly work roster, grouped by store in the client" })
-  roster(@Query("month") month: string, @CurrentUser() user: RequestUser) {
-    return this.rosters.list(month, user.employeeId, isPrivileged(user, "attendance:update"));
+  roster(
+    @Query("month") month: string,
+    @Query("coworkers") coworkers: string | undefined,
+    @CurrentUser() user: RequestUser,
+  ) {
+    const selfOnly = permissionScope(user, "attendance:read") === "SELF";
+    return this.rosters.list(month, user.employeeId, isPrivileged(user, "attendance:update"), selfOnly, selfOnly && coworkers === "true");
   }
 
   @Post("roster/generate")

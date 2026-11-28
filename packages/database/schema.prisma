@@ -54,6 +54,7 @@ model User {
   docOwned          Document[]
   docVersions       DocumentVersion[]
   candidatesCreated Candidate[]
+  leaveRequestEvents LeaveRequestEvent[]
 
   @@index([email])
   @@map("users")
@@ -242,6 +243,7 @@ model CompanySetting {
   livenessMode                    LivenessMode     @default(RANDOM)
   faceMatchThreshold              Float            @default(0.55)
   faceDuplicateThreshold          Float            @default(0.43)
+  faceRecognitionEnabled          Boolean          @default(true)
   auditRetentionDays              Int              @default(90)
   rosterAutoGenerateEnabled       Boolean          @default(true)
   rosterGenerationDay             Int              @default(20)
@@ -1101,8 +1103,11 @@ model IntegrationWebhookDelivery {
 
 enum LeaveStatus {
   PENDING
+  NEEDS_MORE_INFO
   APPROVED
   REJECTED
+  WITHDRAWN
+  DELETED
 }
 
 enum ApprovalDecision {
@@ -1131,6 +1136,7 @@ model LeaveRequest {
   endDate     DateTime    @db.Date
   reason      String
   documentUrl String?
+  evidencePhotoUrls String[] @default([])
   status      LeaveStatus @default(PENDING)
   currentStep Int         @default(1)
   createdAt   DateTime    @default(now())
@@ -1139,6 +1145,7 @@ model LeaveRequest {
   employee  Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   leaveType LeaveType       @relation(fields: [leaveTypeId], references: [id])
   approvals LeaveApproval[]
+  events    LeaveRequestEvent[]
 
   @@index([employeeId])
   @@index([status])
@@ -1159,6 +1166,23 @@ model LeaveApproval {
 
   @@index([leaveRequestId])
   @@map("leave_approvals")
+}
+
+model LeaveRequestEvent {
+  id             String   @id @default(cuid())
+  leaveRequestId String
+  actorUserId    String?
+  action         String
+  comment        String?
+  details        Json?
+  createdAt      DateTime @default(now())
+
+  leaveRequest LeaveRequest @relation(fields: [leaveRequestId], references: [id], onDelete: Cascade)
+  actor        User?         @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([leaveRequestId, createdAt])
+  @@index([actorUserId])
+  @@map("leave_request_events")
 }
 
 model LeaveBalance {

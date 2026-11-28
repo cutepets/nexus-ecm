@@ -4,8 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, LocateFixed, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useAuthStore } from "@/stores/auth-store";
 import {
   type Branch,
@@ -85,7 +84,7 @@ export function BranchSettings() {
           </span>
           <h2 className="font-semibold text-ink">Chi nhánh và điểm chấm</h2>
         </div>
-        {canCreate && <Button size="sm" onClick={() => setCreateOpen(true)}><Plus /> Thêm chi nhánh</Button>}
+        {canCreate && <Button size="sm" onClick={() => setCreateOpen(true)}><Plus /> Thêm</Button>}
       </div>
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-h-[85vh] max-w-xl overflow-y-auto p-5 sm:p-6">
@@ -160,7 +159,7 @@ export function BranchSettings() {
         <div className="flex justify-end gap-2 sm:col-span-2">
           <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)} disabled={create.isPending}>Hủy</Button>
           <Button type="submit" disabled={create.isPending}>
-            {create.isPending ? "Đang lưu…" : "Lưu chi nhánh"}
+            {create.isPending ? "Đang lưu…" : "Lưu"}
           </Button>
         </div>
           </form>
@@ -209,6 +208,7 @@ function BranchCard({ branch, canUpdate, canDelete, canMoveUp, canMoveDown, reor
   const remove = useDeleteBranch();
   const [editing, setEditing] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
   const [error, setError] = useState("");
   const [form, setForm] = useState<CreateBranch>(() => toForm(branch));
   useEffect(() => {
@@ -220,6 +220,20 @@ function BranchCard({ branch, canUpdate, canDelete, canMoveUp, canMoveDown, reor
     update.mutate(form, {
       onSuccess: () => setEditing(false),
       onError: () => setError("Không thể lưu chi nhánh."),
+    });
+  };
+  const confirmDelete = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError("");
+    remove.mutate({ id: branch.id, currentPassword: deletePassword }, {
+      onSuccess: () => {
+        setDeleteOpen(false);
+        setDeletePassword("");
+      },
+      onError: (deleteError) => {
+        const message = (deleteError as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
+        setError(Array.isArray(message) ? message.join(" ") : message ?? "Không thể xóa chi nhánh.");
+      },
     });
   };
   return (
@@ -357,7 +371,7 @@ function BranchCard({ branch, canUpdate, canDelete, canMoveUp, canMoveDown, reor
                 variant="ghost"
                 aria-label="Xóa chi nhánh"
                 disabled={remove.isPending}
-                onClick={() => setDeleteOpen(true)}
+                onClick={() => { setError(""); setDeletePassword(""); setDeleteOpen(true); }}
               >
                 <Trash2 />
               </Button>}
@@ -366,22 +380,36 @@ function BranchCard({ branch, canUpdate, canDelete, canMoveUp, canMoveDown, reor
         )}
         {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
       </div>
-      <ConfirmDeleteDialog
-        open={deleteOpen}
-        title="Xóa chi nhánh"
-        description={`Xóa chi nhánh “${branch.name}”?`}
-        pending={remove.isPending}
-        onOpenChange={setDeleteOpen}
-        onConfirm={() =>
-          remove.mutate(branch.id, {
-            onSuccess: () => setDeleteOpen(false),
-            onError: () =>
-              setError(
-                "Chi nhánh đã có dữ liệu liên quan; hãy chuyển sang ngừng hoạt động.",
-              ),
-          })
-        }
-      />
+      <Dialog open={deleteOpen} onOpenChange={(open) => {
+        setDeleteOpen(open);
+        if (!open) { setDeletePassword(""); setError(""); }
+      }}>
+        <DialogContent className="max-w-md p-6">
+          <DialogTitle>Xóa cưỡng bức chi nhánh</DialogTitle>
+          <DialogDescription className="mt-2">
+            Xóa “{branch.name}” sẽ gỡ chi nhánh chính và phân công khỏi hồ sơ nhân viên, đồng thời xóa lịch phân ca và lựa chọn chi nhánh của ứng viên liên quan. Lịch sử chấm công vẫn được giữ nhưng không còn điểm chấm gắn với chi nhánh này.
+          </DialogDescription>
+          <form onSubmit={confirmDelete} className="mt-4 space-y-3">
+            <label className="block space-y-1 text-sm font-medium text-ink">
+              Mật khẩu admin hiện tại
+              <Input
+                type="password"
+                autoComplete="current-password"
+                value={deletePassword}
+                onChange={(event) => setDeletePassword(event.target.value)}
+                required
+              />
+            </label>
+            {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" disabled={remove.isPending} onClick={() => setDeleteOpen(false)}>Hủy</Button>
+              <Button type="submit" variant="danger" disabled={remove.isPending}>
+                {remove.isPending ? "Đang xóa…" : "Xóa"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

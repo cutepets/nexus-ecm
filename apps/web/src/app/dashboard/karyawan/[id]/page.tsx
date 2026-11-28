@@ -54,14 +54,16 @@ export default function EmployeeDetailPage() {
   const { data, isLoading, isError, refetch } = useEmployee(id);
   const resetPassword = useResetEmployeePassword(id, data?.user?.id ?? '');
   const { data: faceStatus } = useFaceStatus(id);
-  const purgeFace = usePurgeFace(id);
-  const { data: eligibility } = useDeletionEligibility(id);
-  const del = useDeleteEmployee();
+  const purgeFace = usePurgeFace();
   const user = useAuthStore((state) => state.user);
   const hasPermission = useAuthStore((state) => state.hasPermission);
+  const canPermanentlyDelete = (user?.roles.includes('admin') || user?.roles.includes('ADMIN')) && hasPermission('employee:delete');
+  const { data: eligibility } = useDeletionEligibility(id, canPermanentlyDelete);
+  const del = useDeleteEmployee();
   const canUpdate = hasPermission('employee:update');
   const canResetPassword = hasPermission('user:reset-password');
-  const canManageFace = hasPermission('attendance:face:enroll');
+  const canManageFace = user?.roles.some((role) => ['admin', 'ADMIN'].includes(role))
+    || hasPermission('attendance:face:enroll');
   const canReadPayroll = hasPermission('payroll:read');
   const [employmentUpdateOpen, setEmploymentUpdateOpen] = useState(false);
   const [permanentDeleteOpen, setPermanentDeleteOpen] = useState(false);
@@ -70,8 +72,6 @@ export default function EmployeeDetailPage() {
   const [temporaryPassword, setTemporaryPassword] = useState('');
   const [resetPasswordOpen, setResetPasswordOpen] = useState(false);
   const [deleteFaceOpen, setDeleteFaceOpen] = useState(false);
-  const canPermanentlyDelete = (user?.roles.includes('admin') || user?.roles.includes('ADMIN')) && hasPermission('employee:delete');
-
   if (isLoading) {
     return <Skeleton className="h-96 w-full rounded-card" />;
   }
@@ -123,7 +123,7 @@ export default function EmployeeDetailPage() {
               </Link>
             </Button>}
             {canResetPassword && data.user && <Button variant="secondary" aria-label="Đặt lại mật khẩu" title="Đặt lại mật khẩu" onClick={() => setResetPasswordOpen(true)}><KeyRound /></Button>}
-            {canManageFace && faceStatus?.enrolled && <Button variant="danger" aria-label="Xóa khuôn mặt chấm công" title="Xóa khuôn mặt chấm công" onClick={() => setDeleteFaceOpen(true)}><ScanFace /></Button>}
+            {canManageFace && faceStatus?.enrolled && <Button size="sm" variant="danger" onClick={() => setDeleteFaceOpen(true)}><ScanFace /> Xóa</Button>}
             {canUpdate && <Button onClick={() => setEmploymentUpdateOpen(true)}><Clock3 /></Button>}
             {canPermanentlyDelete && (
               <Button variant="danger" onClick={() => setPermanentDeleteOpen(true)} disabled={del.isPending}><Trash2 /></Button>
@@ -210,7 +210,7 @@ export default function EmployeeDetailPage() {
         <DialogContent className="p-6">
           <DialogTitle>Xóa khuôn mặt chấm công</DialogTitle>
           <DialogDescription className="mt-1 text-sm text-ink-muted">Xóa mẫu khuôn mặt của {data.fullName}. Nhân viên sẽ được mời đăng ký khuôn mặt mới ở lần mở trang chấm công tiếp theo.</DialogDescription>
-          <div className="mt-5 flex justify-end gap-2"><DialogClose asChild><Button type="button" variant="secondary">Hủy</Button></DialogClose><Button variant="danger" disabled={purgeFace.isPending} onClick={() => purgeFace.mutate(undefined, { onSuccess: () => setDeleteFaceOpen(false) })}>{purgeFace.isPending ? 'Đang xóa…' : 'Xóa khuôn mặt'}</Button></div>
+          <div className="mt-5 flex justify-end gap-2"><DialogClose asChild><Button type="button" variant="secondary">Hủy</Button></DialogClose><Button variant="danger" disabled={purgeFace.isPending} onClick={() => purgeFace.mutate(id, { onSuccess: () => setDeleteFaceOpen(false) })}>{purgeFace.isPending ? 'Đang xóa…' : 'Xóa'}</Button></div>
         </DialogContent>
       </Dialog>
 
@@ -227,7 +227,7 @@ export default function EmployeeDetailPage() {
           }}>
             <div><Label>Mật khẩu admin hiện tại</Label><Input type="password" autoComplete="current-password" value={resetActorPassword} onChange={(event) => setResetActorPassword(event.target.value)} required /></div>
             <div><Label>Mật khẩu tạm mới</Label><Input type="password" autoComplete="new-password" minLength={8} value={temporaryPassword} onChange={(event) => setTemporaryPassword(event.target.value)} required /></div>
-            <div className="flex justify-end gap-2"><DialogClose asChild><Button type="button" variant="secondary">Hủy</Button></DialogClose><Button type="submit" disabled={resetPassword.isPending}>{resetPassword.isPending ? 'Đang đặt lại…' : 'Đặt lại mật khẩu'}</Button></div>
+            <div className="flex justify-end gap-2"><DialogClose asChild><Button type="button" variant="secondary">Hủy</Button></DialogClose><Button type="submit" disabled={resetPassword.isPending}>{resetPassword.isPending ? 'Đang đặt lại…' : 'Đặt lại'}</Button></div>
           </form>
         </DialogContent>
       </Dialog>

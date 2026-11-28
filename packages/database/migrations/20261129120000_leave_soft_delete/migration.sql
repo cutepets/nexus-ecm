@@ -1,0 +1,1 @@
+ALTER TYPE "LeaveStatus" ADD VALUE 'DELETED';

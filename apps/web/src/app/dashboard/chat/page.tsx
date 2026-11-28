@@ -170,7 +170,7 @@ function NewConversationDialog({ onCreated }: { onCreated: (id: string) => void 
 function Announcements() {
   const { data: list } = useAnnouncements();
   const create = useCreateAnnouncement();
-  const canPost = useAuthStore((s) => s.hasPermission('chat:create'));
+  const canPost = useAuthStore((s) => s.hasPermission('announcement:create'));
   const [open, setOpen] = useState(false);
 
   return (
@@ -178,7 +178,7 @@ function Announcements() {
       {canPost && (
         <div className="flex justify-end">
           <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild><Button><Megaphone /> Tạo thông báo</Button></DialogTrigger>
+            <DialogTrigger asChild><Button><Megaphone /> Tạo</Button></DialogTrigger>
             <DialogContent className="p-6">
               <DialogTitle className="text-lg font-medium">Tạo thông báo</DialogTitle>
               <form

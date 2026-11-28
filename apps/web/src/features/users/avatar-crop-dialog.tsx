@@ -88,7 +88,7 @@ export function AvatarCropDialog({ file, sourceUrl, shape, onCancel, onConfirm }
   };
 
   return (
-    <DialogContent className="top-[5%] max-h-[90vh] max-w-md overflow-y-auto p-6">
+    <DialogContent className="top-[5%] -translate-y-0 max-h-[90dvh] max-w-md overflow-y-auto p-4 sm:p-6">
       <DialogTitle>{shape === 'portrait' ? 'Căn ảnh chân dung' : 'Căn icon tròn'}</DialogTitle>
       <DialogDescription className="sr-only">Điều chỉnh vùng ảnh đại diện trước khi tải lên.</DialogDescription>
       <div className="mt-5 space-y-5">

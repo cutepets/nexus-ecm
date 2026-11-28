@@ -32,9 +32,10 @@ export function EmploymentUpdateDialog({ employeeId, currentStatus, probationDay
   const [departmentId, setDepartmentId] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const canManagePayroll = useAuthStore((state) => state.hasPermission('payroll:update'));
+  const canManageBranchAssignments = useAuthStore((state) => state.hasPermission('branch:read') && state.hasPermission('branch:create') && state.hasPermission('attendance-policy:update'));
   const update = useUpdateEmployee(employeeId);
   const terminate = useTerminateEmployee();
-  const { data: branches } = useBranches();
+  const { data: branches } = useBranches(onOpen && canManageBranchAssignments);
   const { data: schedules } = useWorkSchedules();
   const { data: departments } = useDepartments();
   const { data: positions } = usePositions(departmentId || undefined);
@@ -119,7 +120,7 @@ export function EmploymentUpdateDialog({ employeeId, currentStatus, probationDay
           {changeType === 'PROMOTION' && <>
             <div><Label>Phòng ban mới</Label><Select value={departmentId} onChange={(event) => setDepartmentId(event.target.value)}><option value="">Giữ nguyên</option>{departments?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></div>
             <div><Label>Chức vụ mới</Label><Select name="positionId"><option value="">Giữ nguyên</option>{positions?.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</Select><input type="hidden" name="departmentId" value={departmentId} /></div>
-            <div className="sm:col-span-2"><Label>Chi nhánh chính mới</Label><Select name="primaryBranchId" defaultValue=""><option value="">Giữ nguyên</option>{branches?.filter((item) => item.isActive).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></div>
+            {canManageBranchAssignments && (<div className="sm:col-span-2"><Label>Chi nhánh chính mới</Label><Select name="primaryBranchId" defaultValue=""><option value="">Giữ nguyên</option>{branches?.filter((item) => item.isActive).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></div>)}
             <div><Label>Số ngày thử việc</Label><Input name="probationDays" type="number" min={0} step={1} defaultValue={probationDays} /></div>
           </>}
           {changeType === 'SCHEDULE' && <div className="sm:col-span-2"><Label>Ca làm mặc định mới</Label><Select name="workScheduleId" defaultValue=""><option value="">Chọn ca</option><option value="__EMPTY__">Trống</option>{[...(schedules ?? [])].sort((left, right) => left.displayOrder - right.displayOrder).map((item) => <option key={item.id} value={item.id}>{item.name} · {item.startTime}–{item.endTime}</option>)}</Select></div>}
