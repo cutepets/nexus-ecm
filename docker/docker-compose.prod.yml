@@ -50,7 +50,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
     command:
       - node
-      - packages/database/node_modules/.bin/prisma
+      - packages/database/node_modules/prisma/build/index.js
       - migrate
       - deploy
       - --schema=packages/database/schema.prisma
