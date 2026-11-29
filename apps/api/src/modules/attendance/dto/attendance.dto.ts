@@ -39,11 +39,11 @@ export class CheckDto {
 
   @ApiProperty({
     required: false,
-    enum: ["NONE", "BLINK", "TURN_LEFT", "TURN_RIGHT", "SMILE", "NOD"],
+    enum: ["NONE", "TURN_LEFT", "TURN_RIGHT", "SMILE", "NOD"],
   })
   @IsOptional()
-  @IsIn(["NONE", "BLINK", "TURN_LEFT", "TURN_RIGHT", "SMILE", "NOD"])
-  livenessChallenge?: "NONE" | "BLINK" | "TURN_LEFT" | "TURN_RIGHT" | "SMILE" | "NOD";
+  @IsIn(["NONE", "TURN_LEFT", "TURN_RIGHT", "SMILE", "NOD"])
+  livenessChallenge?: "NONE" | "TURN_LEFT" | "TURN_RIGHT" | "SMILE" | "NOD";
 
   @ApiProperty({
     required: false,
@@ -104,8 +104,8 @@ export class IdentifyCheckDto {
   livenessPassed!: boolean;
 
   @IsOptional()
-  @IsIn(["NONE", "BLINK", "TURN_LEFT", "TURN_RIGHT", "SMILE", "NOD"])
-  livenessChallenge?: "NONE" | "BLINK" | "TURN_LEFT" | "TURN_RIGHT" | "SMILE" | "NOD";
+  @IsIn(["NONE", "TURN_LEFT", "TURN_RIGHT", "SMILE", "NOD"])
+  livenessChallenge?: "NONE" | "TURN_LEFT" | "TURN_RIGHT" | "SMILE" | "NOD";
 
   @IsOptional()
   @IsString()

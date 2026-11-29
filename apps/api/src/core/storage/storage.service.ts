@@ -27,6 +27,7 @@ function storageCategory(key: string): StorageObjectCategory | null {
     normalized.startsWith('avatars/') ||
     normalized.startsWith('candidate-photos/') ||
     normalized.startsWith('company/brand/') ||
+    normalized.startsWith('company/share/') ||
     normalized.startsWith('leave/') ||
     /(^|\/)(photo|assets|identity-front|identity-back|evidence|approval-evidence|correction)(\/|$)/.test(normalized)
   ) return 'photos';

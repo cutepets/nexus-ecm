@@ -47,6 +47,7 @@ export class SettingsService {
   ) {
     const {
       logoKey,
+      shareImageKey,
       googleDriveOAuthClientSecretEnc: _googleDriveOAuthClientSecretEnc,
       googleDriveOAuthRefreshTokenEnc: _googleDriveOAuthRefreshTokenEnc,
       googleDriveOAuthStateHash: _googleDriveOAuthStateHash,
@@ -58,6 +59,7 @@ export class SettingsService {
       ...safe,
       timezone: "Asia/Ho_Chi_Minh",
       logoUrl: logoKey ? await this.storage.presignedDownload(logoKey, 3600) : null,
+      shareImageUrl: shareImageKey ? await this.storage.presignedDownload(shareImageKey, 604800) : null,
     };
   }
 
@@ -70,6 +72,7 @@ export class SettingsService {
     return {
       companyName: setting.companyName,
       logoUrl: setting.logoKey ? await this.storage.presignedDownload(setting.logoKey, 3600) : null,
+      shareImageUrl: setting.shareImageKey ? await this.storage.presignedDownload(setting.shareImageKey, 604800) : null,
     };
   }
 
@@ -279,18 +282,25 @@ export class SettingsService {
 
   async updateCompany(dto: UpdateCompanySettingDto, ctx: AuditContext) {
     const before = await this.companyRecord();
-    const { logo, removeLogo, ...settingData } = dto;
+    const { logo, removeLogo, shareImage, removeShareImage, ...settingData } = dto;
     const nextLogoKey = logo
       ? await this.storage.putBase64Image("company/brand", logo)
       : removeLogo
         ? null
         : before.logoKey;
+    const nextShareImageKey = shareImage
+      ? await this.storage.putBase64Image("company/share", shareImage)
+      : removeShareImage
+        ? null
+        : before.shareImageKey;
     const updated = await this.prisma.companySetting.update({
       where: { id: "default" },
-      data: { ...settingData, requireGps: true, logoKey: nextLogoKey },
+      data: { ...settingData, requireGps: true, logoKey: nextLogoKey, shareImageKey: nextShareImageKey },
     });
     if (nextLogoKey !== before.logoKey && before.logoKey)
       await this.storage.remove(before.logoKey);
+    if (nextShareImageKey !== before.shareImageKey && before.shareImageKey)
+      await this.storage.remove(before.shareImageKey);
     await this.audit.record({
       action: "UPDATE",
       entity: "CompanySetting",

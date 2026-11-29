@@ -1,5 +1,5 @@
-const PHOTO_MAX_WIDTH = 960;
-const JPEG_QUALITY = 0.88;
+const PHOTO_MAX_WIDTH = 1280;
+const JPEG_QUALITY = 0.92;
 
 function averageCenterLuminance(video: HTMLVideoElement) {
   const sample = document.createElement("canvas");
@@ -17,7 +17,7 @@ function averageCenterLuminance(video: HTMLVideoElement) {
   return total / (data.length / 4);
 }
 
-/** Captures one attendance frame and applies a subtle, low-cost photo finish. */
+/** Captures a sharp frame first, then applies a subtle color correction to the still image. */
 export function captureAttendancePhoto(video: HTMLVideoElement): string | null {
   if (!video.videoWidth || !video.videoHeight) return null;
 
@@ -30,28 +30,22 @@ export function captureAttendancePhoto(video: HTMLVideoElement): string | null {
   const context = canvas.getContext("2d");
   if (!context) return null;
 
-  const luminance = averageCenterLuminance(video);
-  const brightness = Math.min(1.1, Math.max(0.92, 0.46 / Math.max(luminance, 0.01)));
+  // Freeze the camera frame before applying any enhancement. This keeps the
+  // live preview untouched and avoids blending a blurred layer into the photo.
+  context.drawImage(video, 0, 0, width, height);
   if (typeof context.filter !== "string") {
-    context.drawImage(video, 0, 0, width, height);
     return canvas.toDataURL("image/jpeg", JPEG_QUALITY);
   }
 
-  context.filter = `brightness(${brightness}) saturate(1.04) sepia(0.025)`;
-  context.drawImage(video, 0, 0, width, height);
-  context.filter = "none";
+  const luminance = averageCenterLuminance(video);
+  const brightness = Math.min(1.1, Math.max(0.92, 0.46 / Math.max(luminance, 0.01)));
+  const enhanced = document.createElement("canvas");
+  enhanced.width = width;
+  enhanced.height = height;
+  const enhancedContext = enhanced.getContext("2d");
+  if (!enhancedContext) return canvas.toDataURL("image/jpeg", JPEG_QUALITY);
 
-  const softLayer = document.createElement("canvas");
-  softLayer.width = width;
-  softLayer.height = height;
-  const softContext = softLayer.getContext("2d");
-  if (softContext) {
-    softContext.filter = "blur(1px)";
-    softContext.drawImage(canvas, 0, 0);
-    context.globalAlpha = 0.06;
-    context.drawImage(softLayer, 0, 0);
-    context.globalAlpha = 1;
-  }
-
-  return canvas.toDataURL("image/jpeg", JPEG_QUALITY);
+  enhancedContext.filter = `brightness(${brightness}) saturate(1.04) sepia(0.025)`;
+  enhancedContext.drawImage(canvas, 0, 0);
+  return enhanced.toDataURL("image/jpeg", JPEG_QUALITY);
 }

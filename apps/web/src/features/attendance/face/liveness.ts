@@ -2,11 +2,10 @@
 
 import type { FaceDetection } from "./detectFace";
 
-export type LivenessChallenge = "blink" | "turnLeft" | "turnRight" | "smile" | "nod";
+export type LivenessChallenge = "turnLeft" | "turnRight" | "smile" | "nod";
 export type LivenessStage = "baseline" | "challenge" | "recover" | "passed";
 
 export const CHALLENGE_LABEL: Record<LivenessChallenge, string> = {
-  blink: "Nháy mắt một lần, rồi mở mắt nhìn thẳng camera",
   turnLeft: "Quay đầu sang bên trái của bạn, rồi nhìn thẳng lại camera",
   turnRight: "Quay đầu sang bên phải của bạn, rồi nhìn thẳng lại camera",
   smile: "Mỉm cười, rồi trở lại nét mặt bình thường",
@@ -124,11 +123,6 @@ export class LivenessTracker {
   private matchesChallenge(current: FaceMetrics) {
     const baseline = this.baseline;
     if (!baseline) return false;
-    if (this.challenge === "blink")
-      return (
-        current.eyeRatio <=
-        Math.min(0.3, baseline.eyeRatio * 0.8)
-      );
     if (this.challenge === "nod")
       return current.verticalNoseOffset >= baseline.verticalNoseOffset + 0.12;
     if (this.challenge === "smile")

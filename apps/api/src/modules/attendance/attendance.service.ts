@@ -38,7 +38,7 @@ import {
 } from "../../common/utils/company-time";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
-type LivenessPolicy = "NONE" | "BLINK" | "TURN_HEAD" | "RANDOM" | "SMILE" | "NOD";
+type LivenessPolicy = "NONE" | "TURN_HEAD" | "RANDOM" | "SMILE" | "NOD";
 type IssuedLivenessChallenge = Exclude<
   CheckDto["livenessChallenge"],
   "NONE" | undefined
@@ -1770,11 +1770,10 @@ export class AttendanceService {
       Exclude<LivenessPolicy, "NONE">,
       IssuedLivenessChallenge[]
     > = {
-      BLINK: ["BLINK"],
       TURN_HEAD: ["TURN_LEFT", "TURN_RIGHT"],
       SMILE: ["SMILE"],
       NOD: ["NOD"],
-      RANDOM: ["BLINK", "TURN_LEFT", "TURN_RIGHT", "SMILE", "NOD"],
+      RANDOM: ["TURN_LEFT", "TURN_RIGHT", "SMILE", "NOD"],
     };
     const allowed = choices[policy];
     const challenge = allowed[Math.floor(Math.random() * allowed.length)];
@@ -2536,8 +2535,8 @@ export class AttendanceService {
   }
 
   private normalizedLivenessPolicy(policy?: string | null): LivenessPolicy {
+    if (policy === "BLINK") return "TURN_HEAD";
     return policy === "NONE" ||
-      policy === "BLINK" ||
       policy === "TURN_HEAD" ||
       policy === "SMILE" ||
       policy === "NOD" ||
@@ -2600,9 +2599,9 @@ export class AttendanceService {
         "Kết quả xác minh sống không khớp thử thách",
       );
     const isAllowed =
-      policy === "RANDOM" ||
+      (policy === "RANDOM" &&
+        ["TURN_LEFT", "TURN_RIGHT", "SMILE", "NOD"].includes(tokenChallenge)) ||
       (policy === "SMILE" && tokenChallenge === "SMILE") ||
-      (policy === "BLINK" && tokenChallenge === "BLINK") ||
       (policy === "NOD" && tokenChallenge === "NOD") ||
       (policy === "TURN_HEAD" &&
         ["TURN_LEFT", "TURN_RIGHT"].includes(tokenChallenge));

@@ -225,6 +225,7 @@ model CompanySetting {
   id                              String           @id @default("default")
   companyName                     String           @default("Nexus ECM")
   logoKey                         String?
+  shareImageKey                   String?
   storageProvider                 StorageProvider?
   googleDriveOAuthClientId        String?
   googleDriveOAuthClientSecretEnc Bytes?

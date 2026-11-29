@@ -47,6 +47,17 @@ export class UpdateCompanySettingDto {
   @IsBoolean()
   removeLogo?: boolean;
 
+  @ApiPropertyOptional({ description: "Open Graph share preview image as a base64 image" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(3_000_000)
+  shareImage?: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  removeShareImage?: boolean;
+
   @ApiPropertyOptional({ enum: LOCALES, example: "vi-VN" })
   @IsOptional()
   @IsIn(LOCALES)
@@ -65,12 +76,12 @@ export class UpdateCompanySettingDto {
   weekStartsOn?: number;
 
   @ApiPropertyOptional({
-    enum: ["NONE", "BLINK", "TURN_HEAD", "SMILE", "NOD", "RANDOM"],
+    enum: ["NONE", "TURN_HEAD", "SMILE", "NOD", "RANDOM"],
     default: "RANDOM",
   })
   @IsOptional()
-  @IsIn(["NONE", "BLINK", "TURN_HEAD", "SMILE", "NOD", "RANDOM"])
-  livenessMode?: "NONE" | "BLINK" | "TURN_HEAD" | "SMILE" | "NOD" | "RANDOM";
+  @IsIn(["NONE", "TURN_HEAD", "SMILE", "NOD", "RANDOM"])
+  livenessMode?: "NONE" | "TURN_HEAD" | "SMILE" | "NOD" | "RANDOM";
 
   @ApiPropertyOptional({ minimum: 0.35, maximum: 0.65, default: 0.43 })
   @IsOptional()
@@ -118,8 +129,8 @@ export class UpdateCompanySettingDto {
 
 export class UpdateAttendancePolicyDto {
   @IsOptional()
-  @IsIn(["NONE", "BLINK", "TURN_HEAD", "SMILE", "NOD", "RANDOM"])
-  livenessMode?: "NONE" | "BLINK" | "TURN_HEAD" | "SMILE" | "NOD" | "RANDOM";
+  @IsIn(["NONE", "TURN_HEAD", "SMILE", "NOD", "RANDOM"])
+  livenessMode?: "NONE" | "TURN_HEAD" | "SMILE" | "NOD" | "RANDOM";
 
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })

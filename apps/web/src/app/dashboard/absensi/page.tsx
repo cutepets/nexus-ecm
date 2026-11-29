@@ -369,6 +369,10 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
   },
 ];
 
+const COMPANY_HISTORY_COLUMNS = RECORD_COLUMNS.filter(
+  (column) => column.id !== "workDate",
+);
+
 type AttendanceSessionTableRow = { id: string; record: AttendanceRecord };
 
 const SESSION_DETAIL_COLUMNS: ColumnDef<AttendanceSessionTableRow>[] = [
@@ -1999,10 +2003,21 @@ function CompanyView() {
           )}
           </div>
           )}
-          columns={RECORD_COLUMNS}
+          columns={COMPANY_HISTORY_COLUMNS}
           data={list ?? []}
           loading={isLoading}
           searchable={false}
+          rowGroup={{
+            getKey: (record) => record.workDate.slice(0, 10),
+            renderLabel: (date, records) => (
+              <span className="inline-flex items-center gap-2">
+                <span>{dateOf(date)}</span>
+                <span className="font-normal text-ink-muted">
+                  {new Set(records.map((record) => record.employee.id)).size} nhân viên
+                </span>
+              </span>
+            ),
+          }}
           emptyTitle="Chưa có bản ghi chấm công"
           onRowClick={(record) => {
             if (record.isScheduledPlaceholder) return;

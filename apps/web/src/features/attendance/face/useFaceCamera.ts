@@ -38,19 +38,36 @@ function releaseStream(stream: MediaStream | null, video: HTMLVideoElement | nul
 }
 
 async function acquireStream(facingMode: 'user' | 'environment') {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error(
+      window.isSecureContext
+        ? 'CAMERA_API_UNAVAILABLE'
+        : 'CAMERA_REQUIRES_HTTPS',
+    );
+  }
   let acquired: MediaStream | null = null;
   cameraOperation = cameraOperation.catch(() => undefined).then(async () => {
     closeAppCameras();
     // Mobile browsers often need a short release interval after stop().
     await wait(250);
-    acquired = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: { ideal: facingMode },
-        width: { ideal: 1280 },
-        height: { ideal: 720 },
-      },
-      audio: false,
-    });
+    try {
+      acquired = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: facingMode },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: false,
+      });
+    } catch (error) {
+      const name = error instanceof Error ? error.name : '';
+      if (name !== 'OverconstrainedError' && name !== 'TypeError') throw error;
+      // Older/mobile cameras may reject resolution hints. Retry without them.
+      acquired = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facingMode } },
+        audio: false,
+      });
+    }
     managedStreams.add(acquired);
   });
   await cameraOperation;
@@ -58,12 +75,29 @@ async function acquireStream(facingMode: 'user' | 'environment') {
 }
 
 function cameraErrorMessage(error: unknown) {
-  if (!(error instanceof DOMException)) return 'Không thể khởi động camera. Hãy thử lại.';
-  if (error.name === 'NotAllowedError' || error.name === 'SecurityError') return 'Camera đang bị chặn. Hãy cấp quyền Camera cho trang này rồi thử lại.';
-  if (error.name === 'NotFoundError') return 'Không tìm thấy camera trên thiết bị này.';
-  if (error.name === 'NotReadableError' || error.name === 'AbortError' || error.name === 'TrackStartError') return 'Camera đang được ứng dụng hoặc tab khác sử dụng. Ứng dụng đã đóng các phiên camera cũ của chính nó; hãy đóng ứng dụng/tab khác rồi thử lại.';
-  if (error.name === 'OverconstrainedError') return 'Camera không hỗ trợ cấu hình hiện tại. Hãy đổi camera hoặc thử lại.';
-  return 'Không thể khởi động camera. Hãy thử lại.';
+  const name = error instanceof Error ? error.name : '';
+  if (error instanceof Error && error.message === 'CAMERA_REQUIRES_HTTPS') {
+    return 'Camera cần kết nối HTTPS. Hãy mở lại trang bằng đường dẫn HTTPS.';
+  }
+  if (error instanceof Error && error.message === 'CAMERA_API_UNAVAILABLE') {
+    return 'Trình duyệt này không hỗ trợ mở camera. Hãy mở trang bằng Safari hoặc Chrome; nếu đang dùng trình duyệt trong ứng dụng, chọn Mở bằng trình duyệt.';
+  }
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return 'Quyền camera đang bị từ chối hoặc bị trình duyệt chặn. Hãy cho phép Camera trong cài đặt trang web rồi tải lại.';
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    return 'Thiết bị không tìm thấy camera. Kiểm tra camera của máy hoặc thử thiết bị khác.';
+  }
+  if (name === 'NotReadableError' || name === 'AbortError' || name === 'TrackStartError' || name === 'DevicesNotReadableError') {
+    return 'Camera đang được ứng dụng khác sử dụng hoặc bị hệ điều hành khóa. Đóng ứng dụng gọi video/tab khác rồi thử lại.';
+  }
+  if (name === 'OverconstrainedError' || name === 'TypeError' || name === 'NotSupportedError') {
+    return 'Camera không tương thích với cấu hình của thiết bị này. Hãy thử đổi camera hoặc mở bằng Safari/Chrome mới nhất.';
+  }
+  if (error instanceof Error && error.name === 'Error' && error.message) {
+    return error.message;
+  }
+  return 'Không thể khởi động camera. Hãy tải lại trang; nếu vẫn lỗi, mở bằng Safari/Chrome và kiểm tra quyền Camera.';
 }
 
 export function useFaceCamera(): UseFaceCameraResult {
@@ -101,13 +135,19 @@ export function useFaceCamera(): UseFaceCameraResult {
         if (cancelled) { releaseStream(localStream, video); return; }
 
         const modelsError = await modelsPromise;
-        if (modelsError) throw modelsError;
+        if (modelsError) {
+          throw new Error('Không tải được bộ nhận diện khuôn mặt. Kiểm tra kết nối mạng rồi tải lại trang.');
+        }
 
         streamRef.current = localStream;
         if (!video) throw new DOMException('Không tìm thấy khung camera', 'AbortError');
         managedVideos.add(video);
         video.srcObject = localStream;
-        await video.play();
+        try {
+          await video.play();
+        } catch {
+          throw new Error('Đã mở được camera nhưng trình duyệt không phát được hình xem trước. Hãy tải lại trang hoặc mở bằng Safari/Chrome.');
+        }
         if (cancelled) { releaseStream(localStream, video); return; }
         setReady(true);
       } catch (caught) {

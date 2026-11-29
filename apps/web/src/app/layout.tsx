@@ -12,16 +12,16 @@ export async function generateMetadata(): Promise<Metadata> {
   const configuredApiUrl = process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4100';
   const apiBase = configuredApiUrl.replace(/\/api\/v1\/?$/, '');
   let companyName = 'Nexus ECM';
-  let logoUrl: string | undefined;
+  let shareImageUrl: string | undefined;
 
   try {
     const response = await fetch(`${apiBase.replace(/\/$/, '')}/api/v1/settings/branding`, {
       next: { revalidate: 1800 },
     });
     if (response.ok) {
-      const branding = (await response.json()) as { companyName?: string; logoUrl?: string | null };
+      const branding = (await response.json()) as { companyName?: string; shareImageUrl?: string | null };
       companyName = branding.companyName?.trim() || companyName;
-      logoUrl = branding.logoUrl || undefined;
+      shareImageUrl = branding.shareImageUrl || undefined;
     }
   } catch {
     // Keep metadata usable when the API is temporarily unavailable.
@@ -30,8 +30,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: { default: companyName, template: `%s - ${companyName}` },
     description,
-    openGraph: { title: companyName, description, type: 'website', ...(logoUrl ? { images: [logoUrl] } : {}) },
-    twitter: { card: 'summary', title: companyName, description, ...(logoUrl ? { images: [logoUrl] } : {}) },
+    openGraph: { title: companyName, description, type: 'website', ...(shareImageUrl ? { images: [{ url: shareImageUrl, width: 1200, height: 630, alt: `${companyName} - ảnh xem trước` }] } : {}) },
+    twitter: { card: 'summary_large_image', title: companyName, description, ...(shareImageUrl ? { images: [shareImageUrl] } : {}) },
   };
 }
 

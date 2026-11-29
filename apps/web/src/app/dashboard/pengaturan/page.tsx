@@ -79,6 +79,8 @@ export default function PengaturanPage() {
   const [form, setForm] = useState<UpdateCompanySetting>(initialForm);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [logoError, setLogoError] = useState("");
+  const [shareImagePreview, setShareImagePreview] = useState<string | null>(null);
+  const [shareImageError, setShareImageError] = useState("");
   const {
     data: company,
     isLoading: isLoadingCompany,
@@ -129,6 +131,7 @@ export default function PengaturanPage() {
         trustedWebOrigins: company.trustedWebOrigins,
       });
       setLogoPreview(company.logoUrl ?? null);
+      setShareImagePreview(company.shareImageUrl ?? null);
     }
   }, [company]);
 
@@ -183,6 +186,42 @@ export default function PengaturanPage() {
       setLogoError("");
     };
     reader.onerror = () => setLogoError("Không thể đọc tệp logo. Vui lòng thử lại.");
+    reader.readAsDataURL(file);
+  };
+
+  const selectShareImage = (file?: File) => {
+    if (!file) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      setShareImageError("Chỉ hỗ trợ ảnh PNG, JPG hoặc WEBP.");
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setShareImageError("Ảnh xem trước tối đa 2 MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const image = new window.Image();
+      image.onload = () => {
+        const scale = Math.min(1, 1200 / image.naturalWidth, 630 / image.naturalHeight);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+        const context = canvas.getContext("2d");
+        if (!context) {
+          setShareImageError("Không thể xử lý ảnh. Vui lòng thử lại.");
+          return;
+        }
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const shareImage = canvas.toDataURL("image/jpeg", 0.88);
+        setShareImagePreview(shareImage);
+        setForm({ ...form, shareImage, removeShareImage: false });
+        setShareImageError("");
+      };
+      image.onerror = () => setShareImageError("Không đọc được ảnh. Vui lòng thử tệp PNG, JPG hoặc WEBP khác.");
+      image.src = String(reader.result);
+    };
+    reader.onerror = () => setShareImageError("Không thể đọc ảnh. Vui lòng thử lại.");
     reader.readAsDataURL(file);
   };
 
@@ -271,6 +310,31 @@ export default function PengaturanPage() {
                 {logoError ? <p className="mt-2 text-center text-xs text-red-600">{logoError}</p> : null}
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-3 rounded-2xl border border-border p-4 sm:col-span-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-ink">Ảnh xem trước khi chia sẻ link</h3>
+                  <p className="mt-1 text-xs text-ink-subtle">Ảnh Open Graph riêng, không làm thay đổi logo công ty. Tỷ lệ khuyến nghị 1.91:1 (1200 × 630 px), tối đa 2 MB.</p>
+                </div>
+                {shareImagePreview ? (
+                  // FileReader previews are data URLs; persisted images use a storage URL.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={shareImagePreview} alt="Ảnh xem trước khi chia sẻ" className="aspect-[1.91/1] w-full max-w-2xl rounded-xl border border-border bg-canvas object-contain" />
+                ) : (
+                  <div className="flex aspect-[1.91/1] w-full max-w-2xl items-center justify-center rounded-xl border border-dashed border-border bg-canvas text-sm text-ink-subtle">Chưa cài ảnh xem trước</div>
+                )}
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-ink hover:bg-canvas">
+                    <ImagePlus className="size-4" /> Tải ảnh chia sẻ
+                    <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(event) => selectShareImage(event.target.files?.[0])} />
+                  </label>
+                  {shareImagePreview ? (
+                    <button type="button" aria-label="Gỡ ảnh chia sẻ" title="Gỡ ảnh chia sẻ" className="inline-flex size-9 items-center justify-center rounded-xl border border-border bg-card text-ink-muted hover:bg-red-50 hover:text-red-600" onClick={() => { setShareImagePreview(null); setForm({ ...form, shareImage: undefined, removeShareImage: true }); }}>
+                      <X className="size-4" />
+                    </button>
+                  ) : null}
+                </div>
+                {shareImageError ? <p className="text-xs text-red-600">{shareImageError}</p> : null}
+              </div>
               <label className="space-y-1.5 sm:col-span-2">
                 <span className="text-sm font-medium text-ink">
                   Tên công ty

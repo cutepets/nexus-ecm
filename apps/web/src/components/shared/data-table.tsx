@@ -70,6 +70,11 @@ export interface DataTableProps<TData, TValue> {
   fillAvailableHeight?: boolean;
   /** Let short tables shrink to their rows, with a viewport-based scroll limit. */
   contentSized?: boolean;
+  /** Group matching rows under a full-width label row. */
+  rowGroup?: {
+    getKey: (row: TData) => string;
+    renderLabel: (key: string, rows: TData[]) => React.ReactNode;
+  };
 }
 
 function SortableColumnOption({
@@ -141,6 +146,7 @@ export function DataTable<TData, TValue>({
   initialColumnVisibility = EMPTY_COLUMN_VISIBILITY,
   fillAvailableHeight = false,
   contentSized = false,
+  rowGroup,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = React.useState('');
@@ -293,6 +299,23 @@ export function DataTable<TData, TValue>({
   });
 
   const rows = table.getRowModel().rows;
+  const groupedRows = rowGroup
+    ? table.getPrePaginationRowModel().rows.reduce((groups, row) => {
+        const key = rowGroup.getKey(row.original);
+        const group = groups.get(key);
+        if (group) group.push(row);
+        else groups.set(key, [row]);
+        return groups;
+      }, new Map<string, typeof rows>())
+    : null;
+  const displayRows = groupedRows
+    ? Array.from(groupedRows.values())
+        .flat()
+        .slice(
+          pagination.pageIndex * pagination.pageSize,
+          (pagination.pageIndex + 1) * pagination.pageSize,
+        )
+    : rows;
   const filteredRowCount = table.getFilteredRowModel().rows.length;
   const pageSizeOptions = [...new Set([10, 25, 50, 100, pagination.pageSize])].sort(
     (a, b) => a - b,
@@ -472,23 +495,44 @@ export function DataTable<TData, TValue>({
                     ))}
                   </tr>
                 ))
-              ) : rows.length ? (
-                rows.map((row) => (
-                  <tr
-                    key={row.id}
-                    onClick={() => onRowClick?.(row.original)}
-                    className={cn(
-                      'border-b border-border last:border-0 transition-colors',
-                      onRowClick && 'cursor-pointer hover:bg-canvas',
-                    )}
-                  >
-                    {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className="overflow-hidden text-ellipsis whitespace-nowrap px-3 py-4 text-ink sm:px-2 sm:py-3" style={{ width: columnWidth(cell.column.id, cell.column.columnDef.size) }}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </td>
-                    ))}
-                  </tr>
-                ))
+              ) : displayRows.length ? (
+                displayRows.map((row, index) => {
+                  const groupKey = rowGroup?.getKey(row.original);
+                  const previousGroupKey = index > 0
+                    ? rowGroup?.getKey(displayRows[index - 1].original)
+                    : undefined;
+                  const groupRows = groupKey ? groupedRows?.get(groupKey) : undefined;
+                  return (
+                    <React.Fragment key={row.id}>
+                      {rowGroup && groupKey && groupKey !== previousGroupKey ? (
+                        <tr className="border-y border-border bg-canvas/70">
+                          <td
+                            colSpan={Math.max(1, row.getVisibleCells().length)}
+                            className="px-3 py-2.5 text-sm font-semibold text-ink sm:px-4"
+                          >
+                            {rowGroup.renderLabel(
+                              groupKey,
+                              groupRows?.map((groupRow) => groupRow.original) ?? [],
+                            )}
+                          </td>
+                        </tr>
+                      ) : null}
+                      <tr
+                        onClick={() => onRowClick?.(row.original)}
+                        className={cn(
+                          'border-b border-border last:border-0 transition-colors',
+                          onRowClick && 'cursor-pointer hover:bg-canvas',
+                        )}
+                      >
+                        {row.getVisibleCells().map((cell) => (
+                          <td key={cell.id} className="overflow-hidden text-ellipsis whitespace-nowrap px-3 py-4 text-ink sm:px-2 sm:py-3" style={{ width: columnWidth(cell.column.id, cell.column.columnDef.size) }}>
+                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                          </td>
+                        ))}
+                      </tr>
+                    </React.Fragment>
+                  );
+                })
               ) : (
                 <tr>
                   <td colSpan={columns.length}>

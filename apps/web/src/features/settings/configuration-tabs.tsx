@@ -147,7 +147,6 @@ function PolicyPanel() {
         >
           <option value="NONE">Tắt chống gian lận</option>
           <option value="RANDOM">Ngẫu nhiên (mỗi lần một yêu cầu)</option>
-          <option value="BLINK">Nháy mắt</option>
           <option value="TURN_HEAD">Quay đầu trái / phải</option>
           <option value="NOD">Gật đầu</option>
           <option value="SMILE">Mỉm cười</option>

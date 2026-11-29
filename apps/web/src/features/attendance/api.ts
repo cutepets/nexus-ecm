@@ -1,6 +1,9 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createElement } from "react";
+import { createPortal } from "react-dom";
+import { CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api-client";
 
@@ -162,7 +165,7 @@ interface CheckPayload {
   borrowedAttendanceConfirmed?: boolean;
   embedding?: number[];
   livenessPassed?: boolean;
-  livenessChallenge?: "NONE" | "BLINK" | "TURN_LEFT" | "TURN_RIGHT" | "SMILE" | "NOD";
+  livenessChallenge?: "NONE" | "TURN_LEFT" | "TURN_RIGHT" | "SMILE" | "NOD";
   livenessToken?: string;
   lat?: number;
   lng?: number;
@@ -283,7 +286,7 @@ export function useEligibleLocations(employeeId: string) {
 
 export interface AttendanceCheckPolicy {
   requireGps: boolean;
-  livenessMode: "NONE" | "BLINK" | "TURN_HEAD" | "SMILE" | "NOD" | "RANDOM";
+  livenessMode: "NONE" | "TURN_HEAD" | "SMILE" | "NOD" | "RANDOM";
   faceRecognitionEnabled: boolean;
   attendancePhotoEnhancementEnabled: boolean;
 }
@@ -297,7 +300,7 @@ export function useAttendanceCheckPolicy() {
 }
 
 export interface AttendanceLivenessChallenge {
-  challenge: "BLINK" | "TURN_LEFT" | "TURN_RIGHT" | "SMILE" | "NOD";
+  challenge: "TURN_LEFT" | "TURN_RIGHT" | "SMILE" | "NOD";
   token: string;
   expiresAt: string;
 }
@@ -649,12 +652,46 @@ export function useCheck(kind: "check-in" | "check-out") {
             hourCycle: "h23",
           }).format(new Date(checkedAt))
         : "";
-      toast.success(
-        kind === "check-in" ? "Check-in thành công" : "Check-out thành công",
-        {
-          description: time ? `Bạn vừa chấm lúc ${time}` : undefined,
-          duration: 8000,
-        },
+      toast.custom(
+        (id) =>
+          createPortal(
+                createElement(
+                  "div",
+                  {
+                    className: "pointer-events-auto fixed inset-0 z-[9999] flex items-center justify-center bg-black/35 p-4",
+                    role: "status",
+                    "aria-live": "assertive",
+                    onClick: () => toast.dismiss(id),
+                  },
+                  createElement(
+                    "div",
+                    {
+                      className: `flex w-full max-w-lg items-center gap-5 rounded-3xl border-4 border-white px-6 py-7 text-white shadow-2xl sm:px-9 sm:py-9 ${kind === "check-in" ? "bg-emerald-600" : "bg-sky-700"}`,
+                    },
+                    createElement(CheckCircle2, { className: "size-14 shrink-0 sm:size-16", strokeWidth: 2.5 }),
+                    createElement(
+                      "div",
+                      { className: "min-w-0" },
+                      createElement(
+                        "p",
+                        { className: "text-2xl font-extrabold leading-tight sm:text-3xl" },
+                        kind === "check-in" ? "Check-in thành công" : "Check-out thành công",
+                      ),
+                      time
+                        ? createElement(
+                            "p",
+                            {
+                              className: `mt-2 text-lg font-medium sm:text-xl ${kind === "check-in" ? "text-emerald-50" : "text-sky-50"}`,
+                            },
+                            `Bạn vừa chấm lúc ${time}`,
+                          )
+                        : null,
+                    ),
+                  ),
+                ),
+                document.body,
+          ),
+        { duration: 1500 },
       );
     },
     onError: (e) => toast.error(errMsg(e, "Xác minh không thành công")),

@@ -8,12 +8,13 @@ export interface CompanySetting {
   id: string;
   companyName: string;
   logoUrl?: string | null;
+  shareImageUrl?: string | null;
   locale: "vi-VN" | "en-US";
   timezone: string;
   currency: "VND" | "USD";
   weekStartsOn: number;
   requireGps: boolean;
-  livenessMode: "NONE" | "BLINK" | "TURN_HEAD" | "SMILE" | "NOD" | "RANDOM";
+  livenessMode: "NONE" | "TURN_HEAD" | "SMILE" | "NOD" | "RANDOM";
   faceDuplicateThreshold: number;
   faceRecognitionEnabled: boolean;
   auditRetentionDays: number;
@@ -30,11 +31,12 @@ export type UpdateCompanySetting = Pick<
   | "currency"
   | "weekStartsOn"
   | "trustedWebOrigins"
-> & { logo?: string; removeLogo?: boolean };
+> & { logo?: string; removeLogo?: boolean; shareImage?: string; removeShareImage?: boolean };
 
 export interface CompanyBranding {
   companyName: string;
   logoUrl?: string | null;
+  shareImageUrl?: string | null;
 }
 
 export interface StorageSettings {
@@ -119,10 +121,12 @@ export function useMigrateStorageCategory() {
   });
 }
 
-function resolveLogoUrl<T extends { logoUrl?: string | null }>(value: T): T {
-  return value.logoUrl
-    ? { ...value, logoUrl: new URL(value.logoUrl, `${api.defaults.baseURL}/`).toString() }
-    : value;
+function resolveBrandingUrls<T extends { logoUrl?: string | null; shareImageUrl?: string | null }>(value: T): T {
+  return {
+    ...value,
+    ...(value.logoUrl ? { logoUrl: new URL(value.logoUrl, `${api.defaults.baseURL}/`).toString() } : {}),
+    ...(value.shareImageUrl ? { shareImageUrl: new URL(value.shareImageUrl, `${api.defaults.baseURL}/`).toString() } : {}),
+  };
 }
 export interface Branch {
   id: string;
@@ -204,7 +208,7 @@ export function useCompanySetting() {
   return useQuery({
     queryKey: ["settings", "company"],
     queryFn: async () =>
-      resolveLogoUrl((await api.get<CompanySetting>("/settings/company")).data),
+      resolveBrandingUrls((await api.get<CompanySetting>("/settings/company")).data),
   });
 }
 
@@ -212,7 +216,7 @@ export function useCompanyBranding() {
   return useQuery({
     queryKey: ["settings", "branding"],
     queryFn: async () =>
-      resolveLogoUrl((await api.get<CompanyBranding>("/settings/branding")).data),
+      resolveBrandingUrls((await api.get<CompanyBranding>("/settings/branding")).data),
     staleTime: 30 * 60 * 1000,
   });
 }
@@ -221,12 +225,13 @@ export function useUpdateCompanySetting() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (setting: UpdateCompanySetting) =>
-      resolveLogoUrl((await api.put<CompanySetting>("/settings/company", setting)).data),
+      resolveBrandingUrls((await api.put<CompanySetting>("/settings/company", setting)).data),
     onSuccess: (setting) => {
       queryClient.setQueryData(["settings", "company"], setting);
       queryClient.setQueryData(["settings", "branding"], {
         companyName: setting.companyName,
         logoUrl: setting.logoUrl,
+        shareImageUrl: setting.shareImageUrl,
       });
     },
   });

@@ -180,6 +180,8 @@ export function CheckScanner({
   const attendancePhotoRef = useRef<string | undefined>();
   const livenessTokenRef = useRef<string | undefined>();
 
+  const autoLocationRequestedRef = useRef(false);
+
   useEffect(() => {
     if (!reviewReasons.includes("MISSED_PUNCH") || !checkedRecord) return;
     const assignedSchedule = workSchedules?.find(
@@ -252,6 +254,12 @@ export function CheckScanner({
     );
   }, []);
 
+  useEffect(() => {
+    if (autoLocationRequestedRef.current) return;
+    autoLocationRequestedRef.current = true;
+    requestLocation();
+  }, [requestLocation]);
+
   const stopLoop = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
@@ -278,12 +286,12 @@ export function CheckScanner({
       const livenessChallenge =
         policy.livenessMode === "NONE"
           ? "NONE"
-          : activeChallenge === "blink"
-            ? "BLINK"
-            : activeChallenge === "turnLeft"
-              ? "TURN_LEFT"
-              : activeChallenge === "turnRight"
-                ? "TURN_RIGHT"
+          : activeChallenge === "turnLeft"
+            ? "TURN_LEFT"
+            : activeChallenge === "turnRight"
+              ? "TURN_RIGHT"
+              : activeChallenge === "nod"
+                ? "NOD"
                 : "SMILE";
       check.mutate(
         {
@@ -367,10 +375,9 @@ export function CheckScanner({
         try {
           const issued = await livenessChallengeRequest.mutateAsync();
           const challengeMap: Record<
-            "BLINK" | "TURN_LEFT" | "TURN_RIGHT" | "SMILE" | "NOD",
+            "TURN_LEFT" | "TURN_RIGHT" | "SMILE" | "NOD",
             LivenessChallenge
           > = {
-            BLINK: "blink",
             TURN_LEFT: "turnLeft",
             TURN_RIGHT: "turnRight",
             SMILE: "smile",
@@ -1031,7 +1038,7 @@ export function CheckScanner({
       <div className="relative aspect-[3/4] overflow-hidden rounded-card border border-border bg-ink/90 sm:aspect-[4/3]">
         <video
           ref={videoRef}
-          className="h-full w-full -scale-x-100 object-cover"
+          className="h-full w-full -scale-x-100 object-contain"
           muted
           playsInline
         />
@@ -1070,10 +1077,10 @@ export function CheckScanner({
         </p>
       )}
       <div className="flex justify-center gap-3">
-        {policy?.requireGps && !coords && (
+        {!coords && !locationLoading && locationError && (
           <Button onClick={requestLocation} disabled={locationLoading} variant="secondary">
-            {locationLoading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-            {locationLoading ? "Đang lấy vị trí…" : "Cho phép vị trí GPS"}
+            <RefreshCw />
+            Thử lại vị trí GPS
           </Button>
         )}
         {(phase === "error" || cameraError || locationError) && (
