@@ -12,6 +12,7 @@ import { PrismaService } from "../../core/prisma/prisma.service";
 import { StorageService, type StorageObjectCategory } from "../../core/storage/storage.service";
 import { CryptoService } from "../../core/crypto/crypto.service";
 import { GoogleDriveStorageProvider } from "../../core/storage/google-drive-storage.provider";
+import { StorageCleanupService } from "../../core/storage/storage-cleanup.service";
 import {
   CreateBranchDto,
   CreateEmployeeBranchAssignmentDto,
@@ -32,6 +33,7 @@ export class SettingsService {
     private readonly storage: StorageService,
     private readonly crypto: CryptoService,
     private readonly googleDrive: GoogleDriveStorageProvider,
+    private readonly storageCleanup: StorageCleanupService,
   ) {}
 
   private async companyRecord() {
@@ -103,8 +105,116 @@ export class SettingsService {
       usage: {
         databaseBytes: Number(databaseSize?.bytes ?? 0),
         minio: await this.storage.getMinioStorageUsage(),
+        orphans: await this.storageCleanup.getOrphanInventory(),
       },
     };
+  }
+
+  async cleanupOrphanStorage(
+    currentPassword: string,
+    ctx: AuditContext & { actorId: string; actorRoles: string[] },
+  ) {
+    if (!ctx.actorRoles.includes("admin")) {
+      throw new ForbiddenException("Chỉ admin được dọn dẹp tệp mồ côi.");
+    }
+    const actor = await this.prisma.user.findFirst({
+      where: { id: ctx.actorId, deletedAt: null, isActive: true },
+      select: { passwordHash: true },
+    });
+    if (!actor || !(await argon2.verify(actor.passwordHash, currentPassword))) {
+      throw new ForbiddenException("Mật khẩu xác nhận không đúng.");
+    }
+
+    const result = await this.storageCleanup.cleanupOrphanObjects(ctx.actorId);
+    await this.audit.record({
+      action: "DELETE",
+      entity: "StorageOrphans",
+      entityId: "all-unreferenced",
+      after: result,
+      ctx,
+    });
+    return result;
+  }
+
+  async bulkDeleteOperationalData(
+    dto: {
+      fromDate: string;
+      toDate: string;
+      attendance?: boolean;
+      schedules?: boolean;
+      files?: boolean;
+      currentPassword: string;
+    },
+    ctx: AuditContext & { actorId: string; actorRoles: string[] },
+  ) {
+    if (!ctx.actorRoles.includes("admin")) {
+      throw new ForbiddenException("Chỉ admin được xóa dữ liệu hàng loạt.");
+    }
+    const actor = await this.prisma.user.findFirst({
+      where: { id: ctx.actorId, deletedAt: null, isActive: true },
+      select: { passwordHash: true },
+    });
+    if (!actor || !(await argon2.verify(actor.passwordHash, dto.currentPassword))) {
+      throw new ForbiddenException("Mật khẩu xác nhận không đúng.");
+    }
+
+    const selected = { attendance: dto.attendance ?? false, schedules: dto.schedules ?? false, files: dto.files ?? false };
+    if (!selected.attendance && !selected.schedules && !selected.files) {
+      throw new BadRequestException("Hãy chọn ít nhất một loại dữ liệu cần xóa.");
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dto.fromDate) || !/^\d{4}-\d{2}-\d{2}$/.test(dto.toDate)) {
+      throw new BadRequestException("Khoảng ngày không hợp lệ.");
+    }
+    const fromDate = new Date(`${dto.fromDate}T00:00:00.000Z`);
+    const toDate = new Date(`${dto.toDate}T00:00:00.000Z`);
+    if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())
+      || fromDate.toISOString().slice(0, 10) !== dto.fromDate
+      || toDate.toISOString().slice(0, 10) !== dto.toDate
+      || fromDate > toDate) {
+      throw new BadRequestException("Ngày bắt đầu phải nhỏ hơn hoặc bằng ngày kết thúc.");
+    }
+    const workDate = { gte: fromDate, lte: toDate };
+    const keys = new Set<string>();
+    const counts = await this.prisma.$transaction(async (tx) => {
+      if (selected.files) {
+        const [attendances, sessions, corrections, leaves] = await Promise.all([
+          tx.attendance.findMany({ where: { workDate }, select: { checkInPhotoUrl: true, checkOutPhotoUrl: true, approvalEvidencePhotoUrls: true } }),
+          tx.attendanceSession.findMany({ where: { attendance: { is: { workDate } } }, select: { checkInPhotoUrl: true, checkOutPhotoUrl: true } }),
+          tx.attendanceCorrectionRequest.findMany({ where: { workDate }, select: { evidencePhotoUrl: true, evidencePhotoUrls: true } }),
+          tx.leaveRequest.findMany({ where: { startDate: { lte: toDate }, endDate: { gte: fromDate } }, select: { documentUrl: true, evidencePhotoUrls: true } }),
+        ]);
+        attendances.forEach((item) => [item.checkInPhotoUrl, item.checkOutPhotoUrl, ...item.approvalEvidencePhotoUrls].forEach((key) => key && keys.add(key)));
+        sessions.forEach((item) => [item.checkInPhotoUrl, item.checkOutPhotoUrl].forEach((key) => key && keys.add(key)));
+        corrections.forEach((item) => [item.evidencePhotoUrl, ...item.evidencePhotoUrls].forEach((key) => key && keys.add(key)));
+        leaves.forEach((item) => [item.documentUrl, ...item.evidencePhotoUrls].forEach((key) => key && keys.add(key)));
+
+        await Promise.all([
+          tx.attendance.updateMany({ where: { workDate }, data: { checkInPhotoUrl: null, checkOutPhotoUrl: null, approvalEvidencePhotoUrls: [] } }),
+          tx.attendanceSession.updateMany({ where: { attendance: { is: { workDate } } }, data: { checkInPhotoUrl: null, checkOutPhotoUrl: null } }),
+          tx.attendanceCorrectionRequest.updateMany({ where: { workDate }, data: { evidencePhotoUrl: null, evidencePhotoUrls: [] } }),
+          tx.leaveRequest.updateMany({ where: { startDate: { lte: toDate }, endDate: { gte: fromDate } }, data: { documentUrl: null, evidencePhotoUrls: [] } }),
+        ]);
+      }
+
+      const [attendance, corrections, schedules, overrides] = await Promise.all([
+        selected.attendance ? tx.attendance.deleteMany({ where: { workDate } }) : Promise.resolve({ count: 0 }),
+        selected.attendance ? tx.attendanceCorrectionRequest.deleteMany({ where: { workDate } }) : Promise.resolve({ count: 0 }),
+        selected.schedules ? tx.employeeDailySchedule.deleteMany({ where: { workDate } }) : Promise.resolve({ count: 0 }),
+        selected.schedules ? tx.employeeScheduleOverride.deleteMany({ where: { workDate } }) : Promise.resolve({ count: 0 }),
+      ]);
+      return { attendance: attendance.count, corrections: corrections.count, schedules: schedules.count, overrides: overrides.count };
+    });
+
+    const queuedFiles = [...keys].filter((key) => !/^https?:\/\//i.test(key) && !key.startsWith("data:"));
+    await this.storageCleanup.enqueueMany(queuedFiles, `Admin range cleanup ${dto.fromDate}..${dto.toDate}`, ctx.actorId);
+    await this.audit.record({
+      action: "DELETE",
+      entity: "OperationalDataRange",
+      entityId: `${dto.fromDate}..${dto.toDate}`,
+      after: { ...counts, queuedFiles: queuedFiles.length, selected },
+      ctx,
+    });
+    return { ...counts, queuedFiles: queuedFiles.length, fromDate: dto.fromDate, toDate: dto.toDate };
   }
 
   async migrateStorageCategory(category: StorageObjectCategory, ctx: AuditContext) {

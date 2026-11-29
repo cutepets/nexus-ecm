@@ -49,7 +49,7 @@ function historyFieldLabel(field: string) {
 function historyDisplayValue(value: unknown) {
   if (value === 'Toàn thời gian') return 'Full Time';
   if (value === 'Bán thời gian') return 'Part Time';
-  return String(value ?? '—');
+  return String(value ?? '');
 }
 
 function initials(name: string) {
@@ -266,7 +266,7 @@ export default function EmployeeDetailPage() {
                   </div>
                     <ul className="mt-3 space-y-1 text-sm">{item.entry.changes.map((change, index) => <li key={`${item.id}-${index}`}><span className="font-medium">{historyFieldLabel(change.field)}:</span> {historyDisplayValue(change.before)} → {historyDisplayValue(change.after)}</li>)}</ul>
                   {item.entry.documents.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{item.entry.documents.map((document) => <a key={document.id} href={document.fileUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg bg-canvas px-3 py-1.5 text-sm text-purple-700 hover:underline"><FileText size={15} />{document.fileName}<ExternalLink size={13} /></a>)}</div>}
-                </> : item.kind === 'job' ? <><p className="font-medium">Thay đổi chức vụ</p><p className="mt-1 text-sm">{item.entry.position?.title ?? '—'}{item.entry.department ? ` · ${item.entry.department.name}` : ''}</p><p className="mt-1 text-sm text-ink-muted">Hiệu lực {formatDate(item.date)}{item.entry.endDate ? ` · Kết thúc ${formatDate(item.entry.endDate)}` : ''}</p>{item.entry.note && <p className="mt-1 text-sm text-ink-muted">{item.entry.note}</p>}</> : <><p className="font-medium">Điều chỉnh lương</p><p className="mt-1 text-right text-sm">{formatCurrency(Number(item.entry.amount))}</p><p className="mt-1 text-sm text-ink-muted">Hiệu lực {formatDate(item.date)}{item.entry.reason ? ` · ${item.entry.reason}` : ''}</p></>}
+                </> : item.kind === 'job' ? <><p className="font-medium">Thay đổi chức vụ</p><p className="mt-1 text-sm">{item.entry.position?.title ?? ''}{item.entry.department ? ` · ${item.entry.department.name}` : ''}</p><p className="mt-1 text-sm text-ink-muted">Hiệu lực {formatDate(item.date)}{item.entry.endDate ? ` · Kết thúc ${formatDate(item.entry.endDate)}` : ''}</p>{item.entry.note && <p className="mt-1 text-sm text-ink-muted">{item.entry.note}</p>}</> : <><p className="font-medium">Điều chỉnh lương</p><p className="mt-1 text-right text-sm">{formatCurrency(Number(item.entry.amount))}</p><p className="mt-1 text-sm text-ink-muted">Hiệu lực {formatDate(item.date)}{item.entry.reason ? ` · ${item.entry.reason}` : ''}</p></>}
               </article>)}
             </div>
           ) : <p className="mb-6 text-sm text-ink-muted">Chưa có mốc thay đổi dài hạn.</p>}
@@ -291,7 +291,7 @@ export default function EmployeeDetailPage() {
               <div className="flex min-w-0 items-center justify-between gap-2"><p className="truncate font-medium" title={asset.name}>{asset.name}</p>{canUpdate && <div className="flex shrink-0 items-center gap-1"><Button type="button" size="sm" className="size-7 p-0" variant="secondary" aria-label={`Sửa ${asset.name}`} title="Sửa tài sản" onClick={() => { setEditingAssetId(asset.id); setAssetName(asset.name); setAssetCategory(asset.category ?? ''); setAssetQuantity(String(asset.quantity)); setAssetImageData(''); setAssetNote(asset.note ?? asset.condition ?? ''); setAssetOpen(true); }}><Pencil size={14} /></Button>{!asset.returnedAt && <Button type="button" size="sm" className="h-7 px-2 text-xs" variant="secondary" disabled={returnAsset.isPending} onClick={() => returnAsset.mutate(asset.id)}><RotateCcw size={13} className="mr-1"/>Trả</Button>}</div>}</div>
               <p className="truncate text-xs text-ink-muted" title={`${asset.category || 'Tài sản'} · SL ${asset.quantity} · ${asset.condition || asset.note || 'Chưa ghi chú'}`}>{asset.category || 'Tài sản'} · SL {asset.quantity} · {asset.condition || asset.note || 'Chưa ghi chú'}</p>
               <p className="truncate text-xs text-ink-muted">Cấp {formatDate(asset.issuedAt)}{asset.returnedAt ? ` · Trả ${formatDate(asset.returnedAt)}` : ' · Chưa trả'}</p>
-              <p className="truncate text-xs text-ink-muted" title={`Người cấp: ${asset.issuedByUser?.fullName ?? '—'} · Người nhận trả: ${asset.returnedByUser?.fullName ?? '—'}`}>Người cấp: {asset.issuedByUser?.fullName ?? '—'} · Người nhận trả: {asset.returnedByUser?.fullName ?? '—'}</p>
+              <p className="truncate text-xs text-ink-muted" title={`Người cấp: ${asset.issuedByUser?.fullName ?? ''} · Người nhận trả: ${asset.returnedByUser?.fullName ?? ''}`}>Người cấp: {asset.issuedByUser?.fullName ?? ''} · Người nhận trả: {asset.returnedByUser?.fullName ?? ''}</p>
             </div>
           </article>)}</div> : <EmptyState title="Chưa có tài sản được cấp" description="Thêm tài sản để lưu lại thông tin bàn giao cho nhân viên." />}
           <Dialog open={assetOpen} onOpenChange={setAssetOpen}>
@@ -410,7 +410,7 @@ export default function EmployeeDetailPage() {
 
 function ContactIcon() { return <ShieldCheck className="size-5" />; }
 function ProfileCard({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) { return <section className="rounded-card border border-border p-4 sm:p-5"><h3 className="flex items-center gap-2 text-lg font-semibold [&_svg]:text-purple-700">{icon}{title}</h3><div className="mt-3">{children}</div></section>; }
-function ProfileField({ label, value }: { label: string; value?: string | null }) { const displayValue = value || '—'; return <div className="min-w-0 border-b border-border py-2 last:border-b-0" title={value || undefined}><span className="block truncate text-xs text-ink-muted">{label}</span><span className="mt-0.5 block truncate whitespace-nowrap text-sm font-medium">{displayValue}</span></div>; }
+function ProfileField({ label, value }: { label: string; value?: string | null }) { const displayValue = value || ''; return <div className="min-w-0 border-b border-border py-2 last:border-b-0" title={value || undefined}><span className="block truncate text-xs text-ink-muted">{label}</span><span className="mt-0.5 block truncate whitespace-nowrap text-sm font-medium">{displayValue}</span></div>; }
 function tenure(joinDate: string, exitDate?: string | null) {
   const toCalendarDate = (value: string) => {
     const [year, month, day] = value.slice(0, 10).split("-").map(Number);
@@ -419,14 +419,14 @@ function tenure(joinDate: string, exitDate?: string | null) {
   };
   const start = toCalendarDate(joinDate);
   const end = toCalendarDate(exitDate ?? new Date().toISOString());
-  if (!start || !end) return "—";
+  if (!start || !end) return "";
 
   let months =
     (end.getUTCFullYear() - start.getUTCFullYear()) * 12 +
     end.getUTCMonth() -
     start.getUTCMonth();
   if (end.getUTCDate() < start.getUTCDate()) months--;
-  if (months < 0) return "—";
+  if (months < 0) return "";
   if (months === 0) return `${Math.floor((end.getTime() - start.getTime()) / 86_400_000)} ngày`;
 
   const years = Math.floor(months / 12);

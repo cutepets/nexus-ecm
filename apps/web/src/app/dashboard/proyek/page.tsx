@@ -9,6 +9,7 @@ import { StatusBadge } from '@/components/shared/status-badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -83,7 +84,7 @@ function CreateDialog() {
         code: String(fd.get('code')),
         status: String(fd.get('status')),
         deadline: String(fd.get('deadline') || '') || undefined,
-        budgetPlanned: String(fd.get('budgetPlanned') || '') || undefined,
+        budgetPlanned: String(fd.get('budgetPlanned') || '').replace(/\D/g, '') || undefined,
       },
       { onSuccess: () => setOpen(false) },
     );
@@ -123,7 +124,7 @@ function CreateDialog() {
             </div>
             <div>
               <Label>Ngân sách (VND)</Label>
-              <Input name="budgetPlanned" type="number" min="0" placeholder="50000000" />
+              <MoneyInput name="budgetPlanned"  />
             </div>
           </div>
           <div className="flex justify-end gap-3 pt-2">

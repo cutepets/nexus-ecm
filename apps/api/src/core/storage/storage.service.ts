@@ -4,6 +4,7 @@ import {
   Logger,
   OnModuleInit,
   InternalServerErrorException,
+  Optional,
 } from '@nestjs/common';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createHash } from 'node:crypto';
@@ -11,8 +12,14 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { Client as MinioClient } from 'minio';
 import { GoogleDriveStorageProvider } from './google-drive-storage.provider';
+import { PrismaService } from '../prisma/prisma.service';
 
 export type StorageObjectCategory = 'photos' | 'documents';
+export interface ManagedStorageObject {
+  key: string;
+  category: StorageObjectCategory;
+  sizeBytes: number;
+}
 
 function storageCategory(key: string): StorageObjectCategory | null {
   const normalized = key.toLowerCase();
@@ -44,7 +51,10 @@ export class StorageService implements OnModuleInit {
   private readonly client: MinioClient;
   private readonly bucket = process.env.MINIO_BUCKET ?? 'nexus-files';
 
-  constructor(private readonly googleDrive: GoogleDriveStorageProvider) {
+  constructor(
+    private readonly googleDrive: GoogleDriveStorageProvider,
+    @Optional() private readonly prisma?: PrismaService,
+  ) {
     this.client = new MinioClient({
       endPoint: process.env.MINIO_ENDPOINT ?? 'localhost',
       port: Number(process.env.MINIO_PORT ?? 9000),
@@ -90,10 +100,24 @@ export class StorageService implements OnModuleInit {
   /** Short-lived signed API URL used by the browser to upload an object. */
   async presignedUpload(key: string, expirySeconds = 300) {
     try {
+      await this.registerPendingUpload(key);
       const url = this.signedProxyUrl('upload', 'PUT', key, expirySeconds);
       return { url, key, expiresIn: expirySeconds };
     } catch (err) {
       throw new InternalServerErrorException(`Storage error: ${(err as Error).message}`);
+    }
+  }
+
+  private async registerPendingUpload(key: string) {
+    if (!this.prisma || !key || /^https?:\/\//i.test(key) || key.startsWith('data:')) return;
+    try {
+      await this.prisma.storageUpload.upsert({
+        where: { key },
+        update: { expiresAt: new Date(Date.now() + 48 * 60 * 60_000), deletedAt: null, claimedAt: null, lockedAt: null, lastError: null },
+        create: { key, expiresAt: new Date(Date.now() + 48 * 60 * 60_000) },
+      });
+    } catch (error) {
+      this.logger.warn(`Could not track pending storage upload "${key}": ${(error as Error).message}`);
     }
   }
 
@@ -155,17 +179,32 @@ export class StorageService implements OnModuleInit {
   }
 
   async remove(key: string) {
+    await this.removeInternal(key, false);
+  }
+
+  /** Strict deletion used by the cleanup worker so provider failures can retry. */
+  async removeStrict(key: string) {
+    await this.removeInternal(key, true);
+  }
+
+  private async removeInternal(key: string, strict: boolean) {
+    const errors: Error[] = [];
     if (await this.googleDrive.isConfigured()) {
       try {
         await this.googleDrive.deleteObject(key);
       } catch (err) {
+        errors.push(err as Error);
         this.logger.warn(`Failed to delete Google Drive object "${key}": ${(err as Error).message}`);
       }
     }
     try {
       await this.client.removeObject(this.bucket, key);
     } catch (err) {
+      errors.push(err as Error);
       this.logger.warn(`Failed to delete object "${key}": ${(err as Error).message}`);
+    }
+    if (strict && errors.length) {
+      throw new Error(errors.map((error) => error.message).join('; '));
     }
   }
 
@@ -202,6 +241,45 @@ export class StorageService implements OnModuleInit {
       usage.available = false;
     }
     return usage;
+  }
+
+  async listManagedObjects() {
+    const objects = new Map<string, ManagedStorageObject>();
+    let available = true;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const listing = this.client.listObjectsV2(this.bucket, '', true);
+        listing.on('data', (object) => {
+          if (!object.name) return;
+          const category = storageCategory(object.name);
+          if (!category) return;
+          objects.set(object.name, { key: object.name, category, sizeBytes: Number(object.size ?? 0) });
+        });
+        listing.once('error', reject);
+        listing.once('end', resolve);
+      });
+    } catch (error) {
+      available = false;
+      this.logger.warn(`Could not list MinIO objects for cleanup: ${(error as Error).message}`);
+    }
+
+    if (await this.googleDrive.isConfigured()) {
+      try {
+        const driveObjects = await this.googleDrive.listManagedObjects();
+        for (const { file } of driveObjects) {
+          const key = file.appProperties?.nexusObjectKey;
+          if (!key) continue;
+          const category = storageCategory(key);
+          if (!category) continue;
+          objects.set(key, { key, category, sizeBytes: Number(file.size ?? 0) });
+        }
+      } catch (error) {
+        available = false;
+        this.logger.warn(`Could not list Google Drive objects for cleanup: ${(error as Error).message}`);
+      }
+    }
+
+    return { available, objects: [...objects.values()] };
   }
 
   async migrateMinioToGoogleDrive(options: {

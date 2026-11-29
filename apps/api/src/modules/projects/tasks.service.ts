@@ -1,7 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
+import { StorageCleanupService } from '../../core/storage/storage-cleanup.service';
 import { AuditService, AuditContext } from '../../core/audit/audit.service';
 import { ProjectsService } from './projects.service';
 import {
@@ -46,6 +47,7 @@ export class TasksService {
     private readonly storage: StorageService,
     private readonly audit: AuditService,
     private readonly projects: ProjectsService,
+    @Optional() private readonly storageCleanup?: StorageCleanupService,
   ) {}
 
   list(query: TaskQueryDto, access?: EmployeeReadScope) {
@@ -153,9 +155,20 @@ export class TasksService {
   }
 
   async remove(id: string, ctx: AuditContext) {
-    const task = await this.prisma.task.findUnique({ where: { id } });
+    const task = await this.prisma.task.findUnique({
+      where: { id },
+      include: { attachments: { select: { fileUrl: true } } },
+    });
     if (!task) throw new NotFoundException('Task not found');
     await this.prisma.task.delete({ where: { id } });
+    const attachmentKeys = task.attachments
+      .map((attachment) => attachment.fileUrl)
+      .filter((key) => key.length > 0 && !key.startsWith('data:') && !key.startsWith('http'));
+    if (this.storageCleanup) {
+      await this.storageCleanup.enqueueMany(attachmentKeys, 'TASK_DELETED');
+    } else {
+      await Promise.all(attachmentKeys.map((key) => this.storage.remove(key)));
+    }
     if (task.projectId) await this.projects.recalcProgress(task.projectId);
     await this.audit.record({ action: 'DELETE', entity: 'Task', entityId: id, before: task, ctx });
     return { success: true };

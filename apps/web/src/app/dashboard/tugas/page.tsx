@@ -23,14 +23,14 @@ export default function TugasPage() {
   const columns = useMemo<ColumnDef<TaskListItem>[]>(
     () => [
       { accessorKey: 'title', header: 'Công việc', cell: ({ row }) => <span className="font-medium">{row.original.title}</span> },
-      { id: 'project', header: 'Dự án', cell: ({ row }) => row.original.project?.code ?? '—' },
+      { id: 'project', header: 'Dự án', cell: ({ row }) => row.original.project?.code ?? '' },
       {
         accessorKey: 'priority',
         header: 'Prioritas',
         cell: ({ row }) => <Badge tone={PRIORITY_TONE[row.original.priority]}>{PRIORITY_LABEL[row.original.priority]}</Badge>,
       },
       { accessorKey: 'status', header: 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
-      { id: 'due', header: 'Tenggat', cell: ({ row }) => (row.original.dueDate ? formatDate(row.original.dueDate) : '—') },
+      { id: 'due', header: 'Tenggat', cell: ({ row }) => (row.original.dueDate ? formatDate(row.original.dueDate) : '') },
     ],
     [],
   );

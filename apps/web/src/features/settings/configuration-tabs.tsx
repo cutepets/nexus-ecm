@@ -8,6 +8,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { Button } from "@/components/ui/button";
 import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -716,22 +717,18 @@ function PayrollPanel() {
         <span className="text-sm font-medium text-ink">
           Phạt muộn/phút (VND)
         </span>
-        <Input
-          type="number"
-          min={0}
+        <MoneyInput
           value={form.latePenaltyPerMinute}
-          onChange={number("latePenaltyPerMinute")}
+          onValueChange={(value) => setForm({ ...form, latePenaltyPerMinute: Number(value) })}
         />
       </label>
       <label className="space-y-1.5">
         <span className="text-sm font-medium text-ink">
           Phạt quên chấm (VND)
         </span>
-        <Input
-          type="number"
-          min={0}
+        <MoneyInput
           value={form.missingPunchPenalty}
-          onChange={number("missingPunchPenalty")}
+          onValueChange={(value) => setForm({ ...form, missingPunchPenalty: Number(value) })}
         />
       </label>
       <label className="space-y-1.5">

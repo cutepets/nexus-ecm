@@ -16,7 +16,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
   try {
     const response = await fetch(`${apiBase.replace(/\/$/, '')}/api/v1/settings/branding`, {
-      next: { revalidate: 1800 },
+      cache: 'no-store',
     });
     if (response.ok) {
       const branding = (await response.json()) as { companyName?: string; shareImageUrl?: string | null };

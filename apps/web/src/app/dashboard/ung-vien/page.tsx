@@ -139,7 +139,7 @@ export default function CandidatesPage() {
       accessorKey: 'address',
       header: 'Địa chỉ',
       size: 220,
-      cell: ({ row }) => <span className="line-clamp-2">{row.original.address || '—'}</span>,
+      cell: ({ row }) => <span className="line-clamp-2">{row.original.address || ''}</span>,
     },
     {
       id: 'desiredBranch',
@@ -147,9 +147,9 @@ export default function CandidatesPage() {
       size: 180,
       cell: ({ row }) => row.original.desiredBranches.length
         ? row.original.desiredBranches.map((branch) => branch.name).join(', ')
-        : '—',
+        : '',
     },
-    { accessorKey: 'desiredShift', header: 'Ca mong muốn', size: 130, cell: ({ row }) => row.original.desiredShift || '—' },
+    { accessorKey: 'desiredShift', header: 'Ca mong muốn', size: 130, cell: ({ row }) => row.original.desiredShift || '' },
     {
       accessorKey: 'status',
       header: 'Trạng thái',
@@ -184,18 +184,18 @@ export default function CandidatesPage() {
       size: 120,
       cell: ({ row }) => formatDate(row.original.desiredStartDate),
     },
-    { accessorKey: 'source', header: 'Nguồn tuyển', size: 140, cell: ({ row }) => row.original.source || '—' },
+    { accessorKey: 'source', header: 'Nguồn tuyển', size: 140, cell: ({ row }) => row.original.source || '' },
     {
       accessorKey: 'notes',
       header: 'Nhận xét',
       size: 240,
-      cell: ({ row }) => <span className="line-clamp-2 text-ink-muted">{row.original.notes || '—'}</span>,
+      cell: ({ row }) => <span className="line-clamp-2 text-ink-muted">{row.original.notes || ''}</span>,
     },
     {
       id: 'createdBy',
       header: 'Người tạo',
       size: 170,
-      cell: ({ row }) => row.original.createdBy?.fullName || '—',
+      cell: ({ row }) => row.original.createdBy?.fullName || '',
     },
     {
       accessorKey: 'createdAt',

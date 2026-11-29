@@ -254,6 +254,43 @@ export class DeleteBranchDto {
   currentPassword!: string;
 }
 
+export class CleanupOrphanStorageDto {
+  @ApiProperty({ format: "password", description: "Current password of the admin confirming orphan file cleanup" })
+  @IsString()
+  @IsNotEmpty()
+  currentPassword!: string;
+}
+
+export class BulkDeleteOperationalDataDto {
+  @ApiProperty({ example: "2026-01-01" })
+  @IsDateString()
+  fromDate!: string;
+
+  @ApiProperty({ example: "2026-01-31" })
+  @IsDateString()
+  toDate!: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  attendance?: boolean;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  schedules?: boolean;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  files?: boolean;
+
+  @ApiProperty({ format: "password", description: "Current password of the admin confirming bulk deletion" })
+  @IsString()
+  @IsNotEmpty()
+  currentPassword!: string;
+}
+
 export class ReorderBranchesDto {
   @IsArray()
   @ArrayUnique()

@@ -133,7 +133,7 @@ export default function TaskDetailPage() {
         <div className="space-y-3 rounded-card border border-border bg-card p-6 shadow-card">
           <Meta label="Status"><StatusBadge status={task.status} /></Meta>
           <Meta label="Prioritas"><Badge tone={PRIORITY_TONE[task.priority]}>{PRIORITY_LABEL[task.priority]}</Badge></Meta>
-          <Meta label="Tenggat">{task.dueDate ? formatDate(task.dueDate) : '—'}</Meta>
+          <Meta label="Tenggat">{task.dueDate ? formatDate(task.dueDate) : ''}</Meta>
           <Meta label="Người phụ trách">
             <div className="flex flex-wrap gap-1.5">
               {task.assignees.length
@@ -142,7 +142,7 @@ export default function TaskDetailPage() {
                       {a.employee.fullName}
                     </span>
                   ))
-                : '—'}
+                : ''}
             </div>
           </Meta>
         </div>

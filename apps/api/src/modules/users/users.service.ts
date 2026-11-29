@@ -1,9 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { Prisma } from '@nexus/database';
 import { AuditContext, AuditService } from '../../core/audit/audit.service';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
+import { StorageCleanupService } from '../../core/storage/storage-cleanup.service';
 import { normalizeLoginIdentifier, normalizeVietnamesePhone } from '../../common/utils/login-identifier';
 import {
   CreateUserAccountDto,
@@ -20,7 +21,7 @@ type UserWithRoles = Prisma.UserGetPayload<{ include: typeof userWithRoles }>;
 
 const ACCOUNT_INCLUDE = {
   roles: { include: { role: { select: { id: true, code: true, name: true, description: true } } } },
-  employee: { select: { id: true, employeeNo: true, fullName: true } },
+  employee: { select: { id: true, employeeNo: true, fullName: true, photoUrl: true } },
 } satisfies Prisma.UserInclude;
 
 type AccountUser = Prisma.UserGetPayload<{ include: typeof ACCOUNT_INCLUDE }>;
@@ -49,6 +50,7 @@ export class UsersService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly storage: StorageService,
+    @Optional() private readonly storageCleanup?: StorageCleanupService,
   ) {}
 
   async getMyProfile(userId: string) {
@@ -135,6 +137,18 @@ export class UsersService {
         });
       }
     });
+    if (this.storageCleanup) {
+      await this.storageCleanup.enqueueMany(
+        [
+          dto.avatarKey ? before.avatarUrl : undefined,
+          dto.avatarPortraitKey ? before.avatarPortraitUrl : undefined,
+          dto.avatarCropKey ? before.avatarCropUrl : undefined,
+          dto.avatarKey || dto.avatarPortraitKey ? before.employee?.photoUrl : undefined,
+        ],
+        'AVATAR_REPLACED',
+        userId,
+      );
+    }
     if (identity.username) await this.revokeActiveSessions(userId);
     await this.audit.record({ action: 'UPDATE', entity: 'User', entityId: userId, before: this.auditSnapshot(before), after: { selfProfileUpdated: true }, ctx });
     return this.getMyProfile(userId);

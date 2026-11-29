@@ -17,7 +17,7 @@ Use Node 20+, pnpm 9+, `.env`, and the Docker services. Start-up steps and URLs 
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
-This project is indexed by GitNexus as **nexus-ecm** (3453 symbols, 9198 relationships, 281 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
+This project is indexed by GitNexus as **nexus-ecm** (3576 symbols, 9557 relationships, 292 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
 
 > If any GitNexus tool warns the index is stale, run `npx gitnexus analyze` in terminal first.
 

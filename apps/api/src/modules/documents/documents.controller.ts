@@ -43,6 +43,11 @@ export class DocumentsController {
     return this.documents.addVersion(id, dto, user.id, { actorId: user.id });
   }
 
+  @Delete(':id') @RequirePermissions('document:delete')
+  delete(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.documents.deleteDocument(id, { actorId: user.id });
+  }
+
   // ---- Sharing ----
   @Post(':id/shares') @RequirePermissions('document:update')
   share(@Param('id') id: string, @Body() dto: ShareDocumentDto, @CurrentUser() user: RequestUser) {

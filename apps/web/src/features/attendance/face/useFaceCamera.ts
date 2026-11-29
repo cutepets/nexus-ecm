@@ -100,7 +100,7 @@ function cameraErrorMessage(error: unknown) {
   return 'Không thể khởi động camera. Hãy tải lại trang; nếu vẫn lỗi, mở bằng Safari/Chrome và kiểm tra quyền Camera.';
 }
 
-export function useFaceCamera(): UseFaceCameraResult {
+export function useFaceCamera({ enabled = true }: { enabled?: boolean } = {}): UseFaceCameraResult {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [ready, setReady] = useState(false);
@@ -109,6 +109,11 @@ export function useFaceCamera(): UseFaceCameraResult {
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (!enabled) {
+      setReady(false);
+      setError(null);
+      return;
+    }
     let cancelled = false;
     let localStream: MediaStream | null = null;
     const video = videoRef.current;
@@ -162,7 +167,7 @@ export function useFaceCamera(): UseFaceCameraResult {
       releaseStream(localStream, video);
       if (streamRef.current === localStream) streamRef.current = null;
     };
-  }, [attempt, facingMode]);
+  }, [attempt, facingMode, enabled]);
 
   const capturePhoto = useCallback((maxWidth = 960): string | null => {
     const video = videoRef.current;

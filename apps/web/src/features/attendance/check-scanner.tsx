@@ -85,31 +85,11 @@ export function CheckScanner({
   onExit: () => void;
 }) {
   const router = useRouter();
-  const {
-    videoRef,
-    ready,
-    error: cameraError,
-    capturePhoto: captureRawPhoto,
-    facingMode,
-    switchCamera,
-    retry,
-    stopCamera,
-  } = useFaceCamera();
   const check = useCheck(kind);
   const requestApproval = useCreateAttendanceApprovalRequest();
   const manualAttendance = useCreateManualAttendanceRequest();
   const requestOvertime = useCreateOvertimeRequest();
   const { data: policy } = useAttendanceCheckPolicy();
-  const capturePhoto = useCallback(() => {
-    if (!policy?.attendancePhotoEnhancementEnabled) return captureRawPhoto();
-    const video = videoRef.current;
-    if (!video) return captureRawPhoto();
-    try {
-      return captureAttendancePhoto(video) ?? captureRawPhoto();
-    } catch {
-      return captureRawPhoto();
-    }
-  }, [captureRawPhoto, policy?.attendancePhotoEnhancementEnabled, videoRef]);
   const livenessChallengeRequest = useAttendanceLivenessChallenge();
   const canManage = useAuthStore((state) =>
     state.hasPermission("attendance:update"),
@@ -138,6 +118,26 @@ export function CheckScanner({
   } | null>(null);
   const [locationError, setLocationError] = useState("");
   const [locationLoading, setLocationLoading] = useState(false);
+  const {
+    videoRef,
+    ready,
+    error: cameraError,
+    capturePhoto: captureRawPhoto,
+    facingMode,
+    switchCamera,
+    retry,
+    stopCamera,
+  } = useFaceCamera({ enabled: Boolean(coords) });
+  const capturePhoto = useCallback(() => {
+    if (!policy?.attendancePhotoEnhancementEnabled) return captureRawPhoto();
+    const video = videoRef.current;
+    if (!video) return captureRawPhoto();
+    try {
+      return captureAttendancePhoto(video) ?? captureRawPhoto();
+    } catch {
+      return captureRawPhoto();
+    }
+  }, [captureRawPhoto, policy?.attendancePhotoEnhancementEnabled, videoRef]);
   const [checkedRecord, setCheckedRecord] =
     useState<AttendanceCheckResult | null>(null);
   // Keep the action that produced the receipt. The dashboard summary refetches
@@ -233,25 +233,58 @@ export function CheckScanner({
     }
     setLocationError("");
     setLocationLoading(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setCoords({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracyMeters: pos.coords.accuracy,
+    setHint("Đang xác định vị trí…");
+    const getPosition = (options: PositionOptions) =>
+      new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, options);
+      });
+    const savePosition = (pos: GeolocationPosition) => {
+      if (pos.coords.accuracy > 200) {
+        throw new Error("Vị trí GPS chưa đủ chính xác. Hãy thử lại ở nơi thoáng hơn.");
+      }
+      setCoords({
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        accuracyMeters: pos.coords.accuracy,
+      });
+      setLocationLoading(false);
+      setHint("Đang khởi động camera…");
+    };
+
+    void (async () => {
+      try {
+        const recent = await getPosition({
+          enableHighAccuracy: false,
+          timeout: 3_000,
+          maximumAge: 30_000,
         });
-        setLocationLoading(false);
-      },
-      (error) => {
+        if (recent.coords.accuracy <= 200) {
+          savePosition(recent);
+          return;
+        }
+      } catch {
+        // Escalate to a fresh, more accurate fix below.
+      }
+
+      try {
+        const precise = await getPosition({
+          enableHighAccuracy: true,
+          timeout: 10_000,
+          maximumAge: 0,
+        });
+        savePosition(precise);
+      } catch (error) {
+        const geolocationError = error as GeolocationPositionError;
         setLocationError(
-          error.code === error.PERMISSION_DENIED
-            ? "Quyền Vị trí đang bị từ chối. Hãy bật Vị trí cho Safari trong Cài đặt iPhone rồi thử lại."
-            : "Không lấy được vị trí. Hãy bật Dịch vụ định vị và thử lại.",
+          geolocationError.code === geolocationError.PERMISSION_DENIED
+            ? "Quyền Vị trí đang bị từ chối. Hãy bật quyền Vị trí cho trình duyệt rồi thử lại."
+            : error instanceof Error
+              ? error.message
+              : "Không lấy được vị trí GPS. Hãy bật Dịch vụ định vị và thử lại.",
         );
         setLocationLoading(false);
-      },
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 0 },
-    );
+      }
+    })();
   }, []);
 
   useEffect(() => {
@@ -727,19 +760,19 @@ export function CheckScanner({
           <div className="flex justify-between gap-4 px-4 py-3">
             <dt className="text-ink-muted">Thời gian</dt>
             <dd className="font-medium">
-              {punchedAt ? new Date(punchedAt).toLocaleString("vi-VN") : "—"}
+              {punchedAt ? new Date(punchedAt).toLocaleString("vi-VN") : ""}
             </dd>
           </div>
           <div className="flex justify-between gap-4 px-4 py-3">
             <dt className="text-ink-muted">Chi nhánh</dt>
             <dd className="font-medium">
-              {checkedRecord.attendanceBranchName ?? "—"}
+              {checkedRecord.attendanceBranchName ?? ""}
             </dd>
           </div>
           <div className="flex justify-between gap-4 px-4 py-3">
             <dt className="text-ink-muted">Ca làm</dt>
             <dd className="font-medium">
-              {checkedRecord.workScheduleName ?? "—"}
+              {checkedRecord.workScheduleName ?? ""}
             </dd>
           </div>
           {totalHours && (
@@ -1035,25 +1068,49 @@ export function CheckScanner({
 
   return (
     <div className="mx-auto max-w-md space-y-4">
-      <div className="relative aspect-[3/4] overflow-hidden rounded-card border border-border bg-ink/90 sm:aspect-[4/3]">
-        <video
-          ref={videoRef}
-          className="h-full w-full -scale-x-100 object-contain"
-          muted
-          playsInline
-        />
-        <div className="pointer-events-none absolute inset-6 rounded-2xl border-2 border-white/40" />
-        <Button
-          type="button"
-          variant="secondary"
-          size="icon"
-          className="absolute bottom-3 right-3"
-          onClick={changeCamera}
-          aria-label="Đổi camera"
-        >
-          <SwitchCamera />
-        </Button>
-      </div>
+      {!coords ? (
+        <div className="flex aspect-[3/4] flex-col items-center justify-center gap-3 rounded-card border border-border bg-ink/90 px-6 text-center text-white sm:aspect-[4/3]">
+          {locationLoading || !locationError ? (
+            <Loader2 className="h-8 w-8 animate-spin" />
+          ) : null}
+          <p className="font-medium">
+            {locationLoading || !locationError
+              ? "Đang lấy vị trí GPS…"
+              : "Chưa xác định được vị trí"}
+          </p>
+          <p className="text-sm text-white/70">
+            Camera sẽ mở sau khi xác định được vị trí chấm công.
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center justify-between rounded-xl border border-border bg-surface p-3">
+            <span className="text-sm text-ink-muted">Lượt chấm hiện tại</span>
+            <Badge tone={kind === "check-in" ? "mint" : "purple"}>
+              {kind === "check-in" ? "CHẤM VÀO" : "CHẤM RA"}
+            </Badge>
+          </div>
+          <div className="relative aspect-[3/4] overflow-hidden rounded-card border border-border bg-ink/90 sm:aspect-[4/3]">
+            <video
+              ref={videoRef}
+              className="h-full w-full -scale-x-100 object-contain"
+              muted
+              playsInline
+            />
+            <div className="pointer-events-none absolute inset-6 rounded-2xl border-2 border-white/40" />
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              className="absolute bottom-3 right-3"
+              onClick={changeCamera}
+              aria-label="Đổi camera"
+            >
+              <SwitchCamera />
+            </Button>
+          </div>
+        </>
+      )}
       <div className="flex min-h-6 items-center justify-center gap-2 text-center text-sm">
         {phase === "liveness" && challenge && (
           <Badge tone="purple">{CHALLENGE_LABEL[challenge]}</Badge>

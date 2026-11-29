@@ -71,6 +71,7 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
 
 export default function PengaturanPage() {
   const hasPermission = useAuthStore((state) => state.hasPermission);
+  const isAdmin = useAuthStore((state) => state.user?.roles.some((role) => role.toLowerCase() === "admin") ?? false);
   const canReadCompany = hasPermission("settings:read");
   const canReadAudit = hasPermission("audit:read");
   const [activeSection, setActiveSection] = useState<SettingsSection>("company");
@@ -267,8 +268,9 @@ export default function PengaturanPage() {
             Không thể tải cài đặt. Hãy kiểm tra quyền truy cập của tài khoản.
           </p>
         ) : (
-          <div className="grid gap-6 lg:grid-cols-[220px_1fr]">
-            <div className="flex flex-col items-center rounded-2xl border border-dashed border-border bg-canvas/60 p-5">
+          <div className="grid min-w-0 gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
+            <div className="min-w-0 space-y-4">
+              <div className="mx-auto flex w-full max-w-[264px] flex-col items-center rounded-2xl border border-dashed border-border bg-canvas/60 p-5">
                 {logoPreview ? (
                   // logoPreview can be a FileReader data URL while the user is selecting a logo.
                   // eslint-disable-next-line @next/next/no-img-element
@@ -308,19 +310,18 @@ export default function PengaturanPage() {
                   ) : null}
                 </div>
                 {logoError ? <p className="mt-2 text-center text-xs text-red-600">{logoError}</p> : null}
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-3 rounded-2xl border border-border p-4 sm:col-span-2">
-                <div>
+              </div>
+              <div className="mx-auto w-full max-w-[264px] space-y-3 rounded-2xl border border-border p-3">
+                <div className="max-w-60">
                   <h3 className="text-sm font-semibold text-ink">Ảnh xem trước khi chia sẻ link</h3>
-                  <p className="mt-1 text-xs text-ink-subtle">Ảnh Open Graph riêng, không làm thay đổi logo công ty. Tỷ lệ khuyến nghị 1.91:1 (1200 × 630 px), tối đa 2 MB.</p>
+                  <p className="mt-1 text-xs text-ink-subtle">Tỉ lệ 120:63 · Tối đa 2MB</p>
                 </div>
                 {shareImagePreview ? (
                   // FileReader previews are data URLs; persisted images use a storage URL.
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={shareImagePreview} alt="Ảnh xem trước khi chia sẻ" className="aspect-[1.91/1] w-full max-w-2xl rounded-xl border border-border bg-canvas object-contain" />
+                  <img src={shareImagePreview} alt="Ảnh xem trước khi chia sẻ" className="aspect-[120/63] w-full max-w-60 rounded-xl border border-border bg-canvas object-contain" />
                 ) : (
-                  <div className="flex aspect-[1.91/1] w-full max-w-2xl items-center justify-center rounded-xl border border-dashed border-border bg-canvas text-sm text-ink-subtle">Chưa cài ảnh xem trước</div>
+                  <div className="flex aspect-[120/63] w-full max-w-60 items-center justify-center rounded-xl border border-dashed border-border bg-canvas text-sm text-ink-subtle">Chưa cài ảnh xem trước</div>
                 )}
                 <div className="flex items-center gap-2">
                   <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-ink hover:bg-canvas">
@@ -335,6 +336,8 @@ export default function PengaturanPage() {
                 </div>
                 {shareImageError ? <p className="text-xs text-red-600">{shareImageError}</p> : null}
               </div>
+            </div>
+            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
               <label className="space-y-1.5 sm:col-span-2">
                 <span className="text-sm font-medium text-ink">
                   Tên công ty
@@ -400,29 +403,6 @@ export default function PengaturanPage() {
                   <option value={0}>Chủ Nhật</option>
                 </Select>
               </label>
-              <label className="space-y-1.5 sm:col-span-2">
-                <span className="text-sm font-medium text-ink">
-                  Domain ứng dụng
-                </span>
-                <textarea
-                  value={form.trustedWebOrigins.join("\n")}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      trustedWebOrigins: e.target.value
-                        .split("\n")
-                        .map((value) => value.trim())
-                        .filter(Boolean),
-                    })
-                  }
-                  className="min-h-20 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-ink"
-                  placeholder="https://chamcong.petshophanoi.com"
-                  disabled={isLoadingCompany}
-                />
-                <span className="text-xs text-ink-subtle">
-                  Mỗi dòng một domain HTTPS.
-                </span>
-              </label>
             </div>
           </div>
         )}
@@ -465,7 +445,7 @@ export default function PengaturanPage() {
       )}
 
       {activeSection === "storage" && (
-        <StorageSettings canUpdate={hasPermission("settings:update")} />
+        <StorageSettings canUpdate={hasPermission("settings:update")} isAdmin={isAdmin} />
       )}
 
       {activeSection === "notifications" && <NotificationSoundSettings />}

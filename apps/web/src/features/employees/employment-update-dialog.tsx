@@ -5,6 +5,7 @@ import { CalendarDays, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
@@ -68,7 +69,7 @@ export function EmploymentUpdateDialog({ employeeId, currentStatus, probationDay
 
       const payload: Record<string, unknown> = { ...metadata };
       if (changeType === 'SALARY') {
-        const amount = String(fd.get('basicSalary') || '');
+        const amount = String(fd.get('basicSalary') || '').replace(/\D/g, '');
         const bonus = String(fd.get('spaBonusPercent') || '');
         if (amount) payload.basicSalary = Number(amount);
         if (bonus) payload.spaBonusPercent = Number(bonus);
@@ -114,7 +115,7 @@ export function EmploymentUpdateDialog({ employeeId, currentStatus, probationDay
           </Select></div>
           <div><Label className="flex items-center gap-2"><CalendarDays size={15} />Ngày hiệu lực</Label><Input name="effectiveDate" type="date" defaultValue={vietnamToday()} required /></div>
           {changeType === 'SALARY' && <>
-            <div><Label>Lương cơ bản mới (đ)</Label><Input className="text-right" name="basicSalary" type="number" min="0" step="any" placeholder="Để trống nếu không đổi" /></div>
+            <div><Label>Lương cơ bản mới (đ)</Label><MoneyInput className="text-right" name="basicSalary" /></div>
             <div><Label>Thưởng Spa mới (%)</Label><Input name="spaBonusPercent" type="number" min="0" max="100" step="any" placeholder="Để trống nếu không đổi" /></div>
           </>}
           {changeType === 'PROMOTION' && <>

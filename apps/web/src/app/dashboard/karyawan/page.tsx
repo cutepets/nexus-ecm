@@ -33,9 +33,9 @@ function initials(name: string) {
 }
 
 function formatDateOnly(value?: string | null) {
-  if (!value) return '—';
+  if (!value) return '';
   const [year, month, day] = value.slice(0, 10).split('-');
-  return year && month && day ? `${day}/${month}/${year}` : '—';
+  return year && month && day ? `${day}/${month}/${year}` : '';
 }
 
 function formatTenure(joinDate: string, exitDate?: string | null) {
@@ -46,11 +46,11 @@ function formatTenure(joinDate: string, exitDate?: string | null) {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
   const start = toCalendarDate(joinDate);
   const end = toCalendarDate(exitDate ?? today);
-  if (!start || !end) return '—';
-  if (end.getTime() < start.getTime()) return '—';
+  if (!start || !end) return '';
+  if (end.getTime() < start.getTime()) return '';
   let months = (end.getUTCFullYear() - start.getUTCFullYear()) * 12 + end.getUTCMonth() - start.getUTCMonth();
   if (end.getUTCDate() < start.getUTCDate()) months -= 1;
-  if (months < 0) return '—';
+  if (months < 0) return '';
   if (months === 0) return `${Math.floor((end.getTime() - start.getTime()) / 86_400_000)} ngày`;
   const years = Math.floor(months / 12);
   const remainingMonths = months % 12;
@@ -76,7 +76,7 @@ function daysUntilExit(exitDate?: string | null) {
 }
 
 function formatDateTime(value?: string | null) {
-  if (!value) return '—';
+  if (!value) return '';
   return new Intl.DateTimeFormat('vi-VN', {
     day: '2-digit',
     month: '2-digit',
@@ -191,12 +191,12 @@ export default function KaryawanPage() {
       {
         accessorKey: 'department',
         header: 'Phòng ban',
-        cell: ({ row }) => row.original.department?.name ?? '—',
+        cell: ({ row }) => row.original.department?.name ?? '',
       },
       {
         accessorKey: 'position',
         header: 'Chức danh',
-        cell: ({ row }) => row.original.position?.title ?? '—',
+        cell: ({ row }) => row.original.position?.title ?? '',
       },
       {
         accessorKey: 'workStatus',
@@ -233,12 +233,12 @@ export default function KaryawanPage() {
       {
         id: 'gender',
         header: 'Giới tính',
-        accessorFn: (row) => ({ MALE: 'Nam', FEMALE: 'Nữ', OTHER: 'Khác', UNDISCLOSED: 'Không muốn nêu' } as Record<string, string>)[row.gender ?? ''] ?? '—',
+        accessorFn: (row) => ({ MALE: 'Nam', FEMALE: 'Nữ', OTHER: 'Khác', UNDISCLOSED: 'Không muốn nêu' } as Record<string, string>)[row.gender ?? ''] ?? '',
       },
       {
         id: 'dateOfBirth',
         header: 'Ngày sinh',
-        accessorFn: (row) => row.dateOfBirth ? formatDateOnly(row.dateOfBirth) : '—',
+        accessorFn: (row) => row.dateOfBirth ? formatDateOnly(row.dateOfBirth) : '',
       },
       {
         accessorKey: 'identityCode',
@@ -263,37 +263,37 @@ export default function KaryawanPage() {
       {
         id: 'employmentType',
         header: 'Loại hình làm việc',
-        accessorFn: (row) => row.employmentType === 'FULL_TIME' ? 'Full Time' : row.employmentType === 'PART_TIME' ? 'Part Time' : '—',
+        accessorFn: (row) => row.employmentType === 'FULL_TIME' ? 'Full Time' : row.employmentType === 'PART_TIME' ? 'Part Time' : '',
       },
       {
         id: 'primaryBranch',
         header: 'Chi nhánh chính',
-        accessorFn: (row) => row.primaryBranch?.name ?? '—',
+        accessorFn: (row) => row.primaryBranch?.name ?? '',
       },
       {
         id: 'branchAssignments',
         header: 'Các chi nhánh',
-        accessorFn: (row) => row.branchAssignments?.map(({ branch }) => branch.name).join(', ') ?? '—',
+        accessorFn: (row) => row.branchAssignments?.map(({ branch }) => branch.name).join(', ') ?? '',
       },
       {
         id: 'workScheduleAssignments',
         header: 'Ca làm',
-        accessorFn: (row) => row.workScheduleAssignments?.map(({ workSchedule }) => `${workSchedule.name} (${workSchedule.startTime}–${workSchedule.endTime})`).join(', ') ?? '—',
+        accessorFn: (row) => row.workScheduleAssignments?.map(({ workSchedule }) => `${workSchedule.name} (${workSchedule.startTime}–${workSchedule.endTime})`).join(', ') ?? '',
       },
       {
         id: 'exitDate',
         header: 'Ngày nghỉ việc',
-        accessorFn: (row) => row.exitDate ? formatDateOnly(row.exitDate) : '—',
+        accessorFn: (row) => row.exitDate ? formatDateOnly(row.exitDate) : '',
       },
       {
         id: 'accountEmail',
         header: 'Email tài khoản',
-        accessorFn: (row) => row.user?.email ?? '—',
+        accessorFn: (row) => row.user?.email ?? '',
       },
       {
         id: 'accountRoles',
         header: 'Vai trò tài khoản',
-        accessorFn: (row) => row.user?.roles.map(({ role }) => role.name).join(', ') ?? '—',
+        accessorFn: (row) => row.user?.roles.map(({ role }) => role.name).join(', ') ?? '',
       },
       {
         id: 'accountStatus',
@@ -313,13 +313,13 @@ export default function KaryawanPage() {
         {
           id: 'basicSalary',
           header: 'Lương cơ bản',
-          accessorFn: (row: EmployeeListItem) => row.basicSalary ? formatCurrency(Number(row.basicSalary)) : '—',
-          cell: ({ row }: { row: { original: EmployeeListItem } }) => <div className="text-right">{row.original.basicSalary ? formatCurrency(Number(row.original.basicSalary)) : '—'}</div>,
+          accessorFn: (row: EmployeeListItem) => row.basicSalary ? formatCurrency(Number(row.basicSalary)) : '',
+          cell: ({ row }: { row: { original: EmployeeListItem } }) => <div className="text-right">{row.original.basicSalary ? formatCurrency(Number(row.original.basicSalary)) : ''}</div>,
         },
         {
           id: 'spaBonusPercent',
           header: 'Thưởng Spa',
-          accessorFn: (row: EmployeeListItem) => row.spaBonusPercent ? `${row.spaBonusPercent}%` : '—',
+          accessorFn: (row: EmployeeListItem) => row.spaBonusPercent ? `${row.spaBonusPercent}%` : '',
         },
         {
           accessorKey: 'salaryBankName',

@@ -55,9 +55,42 @@ model User {
   docVersions        DocumentVersion[]
   candidatesCreated  Candidate[]
   leaveRequestEvents LeaveRequestEvent[]
+  storageDeletionJobs StorageDeletionJob[]
 
   @@index([email])
   @@map("users")
+}
+
+model StorageDeletionJob {
+  id            String    @id @default(cuid())
+  key           String    @unique
+  reason        String
+  attempts      Int       @default(0)
+  availableAt   DateTime  @default(now())
+  lockedAt      DateTime?
+  lastError     String?
+  createdAt     DateTime  @default(now())
+  completedAt   DateTime?
+  requestedById String?
+  requestedBy   User?     @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+
+  @@index([completedAt, availableAt, lockedAt])
+  @@map("storage_deletion_jobs")
+}
+
+model StorageUpload {
+  id          String    @id @default(cuid())
+  key         String    @unique
+  expiresAt   DateTime
+  claimedAt   DateTime?
+  deletedAt   DateTime?
+  lockedAt    DateTime?
+  attempts    Int       @default(0)
+  lastError   String?
+  createdAt   DateTime  @default(now())
+
+  @@index([claimedAt, deletedAt, expiresAt, lockedAt])
+  @@map("storage_uploads")
 }
 
 model LoginIpControl {

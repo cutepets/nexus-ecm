@@ -21,6 +21,7 @@ import {
 import { useAuthStore } from "@/stores/auth-store";
 import { formatCurrency } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import { useEmployees } from "@/features/employees/api";
 import { useBranches } from "@/features/settings/api";
@@ -67,7 +68,7 @@ function timeOf(v?: string | null) {
         minute: "2-digit",
         second: "2-digit",
       })
-    : "—";
+    : "";
 }
 
 function dateOf(v: string) {
@@ -90,7 +91,7 @@ function ApprovalStatus({
 }: {
   status: AttendanceRecord["approvalDisplayStatus"];
 }) {
-  if (!status) return <span className="text-ink-subtle">—</span>;
+  if (!status) return null;
   return <StatusBadge status={status} />;
 }
 
@@ -104,7 +105,7 @@ function sessionTime(
 }
 
 function duration(minutes?: number) {
-  if (minutes == null) return "—";
+  if (minutes == null) return "";
   return `${new Intl.NumberFormat("vi-VN", {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
@@ -154,15 +155,6 @@ function formatMoney(value?: number | null) {
   return formatCurrency(value ?? 0);
 }
 
-function moneyInput(value: string) {
-  const digits = value.replace(/\D/g, "");
-  return digits
-    ? new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(
-        Number(digits),
-      )
-    : "";
-}
-
 function moneyValue(value: string) {
   const digits = value.replace(/\D/g, "");
   return digits ? Number(digits) : undefined;
@@ -174,13 +166,13 @@ function dateTimeOf(value?: string | null) {
         dateStyle: "short",
         timeStyle: "short",
       })
-    : "—";
+    : "";
 }
 
 function AuditThumbnail({ src, alt }: { src?: string | null; alt: string }) {
   const [showPreview, setShowPreview] = useState(false);
   const [cursor, setCursor] = useState({ x: 0, y: 0 });
-  if (!src) return <span className="text-ink-subtle">—</span>;
+  if (!src) return null;
   return (
     <a
       href={src}
@@ -296,7 +288,7 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
     id: "branch",
     header: "Chi nhánh",
     size: 105,
-    cell: ({ row }) => row.original.attendanceBranchName ?? "—",
+    cell: ({ row }) => row.original.attendanceBranchName ?? "",
   },
   {
     id: "schedule",
@@ -304,7 +296,7 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
     size: 130,
     cell: ({ row }) => (
       <div className="grid gap-1">
-        <span>{row.original.workScheduleName ?? "—"}</span>
+        <span>{row.original.workScheduleName ?? ""}</span>
         {row.original.workScheduleTimes?.length ? (
           <span className="text-xs text-ink-muted">{row.original.workScheduleTimes.join(" · ")}</span>
         ) : null}
@@ -326,8 +318,8 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
     size: 90,
     cell: ({ row }) => (
       <div className="grid justify-items-center gap-1 text-center">
-        <span>{row.original.lateMinutes == null ? "—" : `${row.original.lateMinutes}p`}</span>
-        <span className="text-sm text-ink-muted">{row.original.latePenalty == null ? "—" : formatCurrency(row.original.latePenalty)}</span>
+        <span>{row.original.lateMinutes == null ? "" : `${row.original.lateMinutes}p`}</span>
+        <span className="text-sm text-ink-muted">{row.original.latePenalty == null ? "" : formatCurrency(row.original.latePenalty)}</span>
       </div>
     ),
   },
@@ -338,7 +330,7 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
     cell: ({ row }) =>
       row.original.matchScore != null
         ? `${Math.round(row.original.matchScore * 100)}%`
-        : "—",
+        : "",
   },
   {
     accessorKey: "status",
@@ -356,7 +348,7 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
       const record = row.original;
       const items = record.approvalItems ?? [];
       const reasons = items.length ? [...new Set(items.map((item) => item.type))] : (record.approvalReasons ?? (record.exceptionType ? [record.exceptionType] : []));
-      const approvalLabel = record.approvalCorrectionReason || (reasons.length ? reasons.map((reason) => approvalReasonLabel[reason] ?? reason).join(", ") : "—");
+      const approvalLabel = record.approvalCorrectionReason || (reasons.length ? reasons.map((reason) => approvalReasonLabel[reason] ?? reason).join(", ") : "");
       return (
         <div className="grid justify-items-center gap-1 text-center">
           <span>{approvalLabel}</span>
@@ -485,7 +477,7 @@ function PunchPhotoThumbnail({
   src?: string | null;
   label: string;
 }) {
-  if (!src) return <span className="text-ink-subtle">—</span>;
+  if (!src) return null;
   return (
     <span className="group relative inline-flex">
       {/* Presigned audit image URLs cannot use the static Next image optimizer. */}
@@ -760,13 +752,13 @@ function AttendanceDayDialog({
                 <div>
                   <dt className="font-bold text-ink-muted">Chi nhánh</dt>
                   <dd className="mt-1 font-medium">
-                    {record.attendanceBranchName ?? "—"}
+                    {record.attendanceBranchName ?? ""}
                   </dd>
                 </div>
                 <div>
                   <dt className="font-bold text-ink-muted">Ca làm</dt>
                   <dd className="mt-1 font-medium">
-                    {record.workScheduleName ?? "—"}
+                    {record.workScheduleName ?? ""}
                   </dd>
                 </div>
                 <div>
@@ -779,7 +771,7 @@ function AttendanceDayDialog({
                   <dt className="font-bold text-ink-muted">Phạt</dt>
                   <dd className="mt-1 text-right font-medium">
                     {record.latePenalty == null
-                      ? "—"
+                      ? ""
                       : formatMoney(record.latePenalty)}
                   </dd>
                 </div>
@@ -787,7 +779,7 @@ function AttendanceDayDialog({
                   <dt className="font-bold text-ink-muted">Thưởng</dt>
                   <dd className="mt-1 text-right font-medium">
                     {record.manualReward == null
-                      ? "—"
+                      ? ""
                       : formatMoney(record.manualReward)}
                   </dd>
                 </div>
@@ -797,7 +789,7 @@ function AttendanceDayDialog({
                   <h3 className="font-bold text-ink">
                     Chỉnh sửa bản ghi chấm công
                   </h3>
-                  {!editingRecord ? (
+                  {!editingRecord && (
                     <Button
                       type="button"
                       size="sm"
@@ -812,15 +804,6 @@ function AttendanceDayDialog({
                     >
                       <Pencil />
                       Sửa
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      onClick={cancelEdit}
-                    >
-                      Hủy
                     </Button>
                   )}
                 </div>
@@ -837,7 +820,7 @@ function AttendanceDayDialog({
                           }
                         >
                           <option value="">
-                            Giữ ca hiện tại ({record.workScheduleName ?? "—"})
+                            Giữ ca hiện tại{record.workScheduleName ? ` (${record.workScheduleName})` : ""}
                           </option>
                           <option value="MANUAL">Thủ công</option>
                           {schedules?.map((schedule) => (
@@ -876,28 +859,20 @@ function AttendanceDayDialog({
                       ) : null}
                       <label className="text-sm font-medium">
                         Phạt (đ)
-                        <Input
+                        <MoneyInput
                           className="mt-1 text-right"
-                          type="text"
-                          inputMode="numeric"
                           placeholder={formatMoney(record.latePenalty)}
                           value={latePenalty}
-                          onChange={(event) =>
-                            setLatePenalty(moneyInput(event.target.value))
-                          }
+                          onValueChange={setLatePenalty}
                         />
                       </label>
                       <label className="text-sm font-medium">
                         Thưởng (đ)
-                        <Input
+                        <MoneyInput
                           className="mt-1 text-right"
-                          type="text"
-                          inputMode="numeric"
                           placeholder={formatMoney(record.manualReward)}
                           value={reward}
-                          onChange={(event) =>
-                            setReward(moneyInput(event.target.value))
-                          }
+                          onValueChange={setReward}
                         />
                       </label>
                     </div>
@@ -1148,13 +1123,13 @@ function AttendanceDayDialog({
               <div>
                 <dt className="font-bold text-ink-muted">Chi nhánh</dt>
                 <dd className="mt-1 font-medium">
-                  {record.attendanceBranchName ?? "—"}
+                  {record.attendanceBranchName ?? ""}
                 </dd>
               </div>
               <div>
                 <dt className="font-bold text-ink-muted">Ca làm</dt>
                 <dd className="mt-1 font-medium">
-                  {record.workScheduleName ?? "—"}
+                  {record.workScheduleName ?? ""}
                 </dd>
               </div>
               <div>
@@ -1167,7 +1142,7 @@ function AttendanceDayDialog({
                 <dt className="font-bold text-ink-muted">Phạt</dt>
                 <dd className="mt-1 text-right font-medium">
                   {record.latePenalty == null
-                    ? "—"
+                    ? ""
                     : formatMoney(record.latePenalty)}
                 </dd>
               </div>
@@ -1175,7 +1150,7 @@ function AttendanceDayDialog({
                 <dt className="font-bold text-ink-muted">Thưởng</dt>
                 <dd className="mt-1 text-right font-medium">
                   {record.manualReward == null
-                    ? "—"
+                    ? ""
                     : formatMoney(record.manualReward)}
                 </dd>
               </div>
@@ -1217,7 +1192,7 @@ function AttendanceDayDialog({
                           }
                         >
                           <option value="">
-                            Giữ ca hiện tại ({record.workScheduleName ?? "—"})
+                            Giữ ca hiện tại{record.workScheduleName ? ` (${record.workScheduleName})` : ""}
                           </option>
                           {schedules?.map((schedule) => (
                             <option key={schedule.id} value={schedule.id}>
@@ -1229,28 +1204,20 @@ function AttendanceDayDialog({
                       </label>
                       <label className="text-sm font-medium">
                         Phạt (đ)
-                        <Input
+                        <MoneyInput
                           className="mt-1 text-right"
-                          type="text"
-                          inputMode="numeric"
                           placeholder={formatMoney(record.latePenalty)}
                           value={latePenalty}
-                          onChange={(event) =>
-                            setLatePenalty(moneyInput(event.target.value))
-                          }
+                          onValueChange={setLatePenalty}
                         />
                       </label>
                       <label className="text-sm font-medium">
                         Thưởng (đ)
-                        <Input
+                        <MoneyInput
                           className="mt-1 text-right"
-                          type="text"
-                          inputMode="numeric"
                           placeholder={formatMoney(record.manualReward)}
                           value={reward}
-                          onChange={(event) =>
-                            setReward(moneyInput(event.target.value))
-                          }
+                          onValueChange={setReward}
                         />
                       </label>
                     </div>
@@ -1546,7 +1513,7 @@ function ApprovalItemsReviewer({
           <h3 className="font-bold text-amber-950">Xử lý phê duyệt</h3>
           <p className="mt-1 rounded-lg bg-amber-100/70 px-3 py-2 text-sm text-amber-950">
             <span className="font-bold">Giải trình của nhân viên:</span>{" "}
-            {record.approvalRequestNote || "—"}
+            {record.approvalRequestNote || ""}
           </p>
         </div>
         {isAdmin ? (

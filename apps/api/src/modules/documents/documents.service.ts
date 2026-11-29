@@ -1,7 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
+import { StorageCleanupService } from '../../core/storage/storage-cleanup.service';
 import { AuditService, AuditContext } from '../../core/audit/audit.service';
 import { NotificationService } from '../../core/notification/notification.service';
 import { AddVersionDto, CreateDocumentDto, CreateFolderDto, ShareDocumentDto } from './dto/document.dto';
@@ -21,6 +22,7 @@ export class DocumentsService {
     private readonly storage: StorageService,
     private readonly audit: AuditService,
     private readonly notify: NotificationService,
+    @Optional() private readonly storageCleanup?: StorageCleanupService,
   ) {}
 
   // ---- Folders ----
@@ -135,6 +137,32 @@ export class DocumentsService {
     await this.prisma.document.update({ where: { id: documentId }, data: { currentVersionId: version.id } });
     await this.audit.record({ action: 'UPDATE', entity: 'Document', entityId: documentId, after: { version: nextVersion }, ctx });
     return { ...version, downloadUrl: await this.storage.presignedDownload(version.fileUrl) };
+  }
+
+  async deleteDocument(documentId: string, ctx: AuditContext) {
+    const deleted = await this.prisma.$transaction(async (tx) => {
+      const doc = await tx.document.findUnique({
+        where: { id: documentId },
+        include: { versions: { select: { fileUrl: true } } },
+      });
+      if (!doc) throw new NotFoundException('Document not found');
+      await tx.document.delete({ where: { id: documentId } });
+      return { doc, fileKeys: doc.versions.map((version) => version.fileUrl) };
+    });
+
+    if (this.storageCleanup) {
+      await this.storageCleanup.enqueueMany(deleted.fileKeys, 'DOCUMENT_DELETED', ctx.actorId);
+    } else {
+      await Promise.all(deleted.fileKeys.map((key) => this.storage.remove(key)));
+    }
+    await this.audit.record({
+      action: 'DELETE',
+      entity: 'Document',
+      entityId: documentId,
+      before: { id: deleted.doc.id, title: deleted.doc.title, versionCount: deleted.fileKeys.length },
+      ctx,
+    });
+    return { success: true };
   }
 
   // ---- Sharing ----

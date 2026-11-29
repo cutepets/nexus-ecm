@@ -9,6 +9,7 @@
     "lint": "eslint \"src/**/*.ts\"",
     "typecheck": "tsc --noEmit",
     "storage:migrate-drive": "node dist/core/storage/migrate-storage-to-google-drive.js",
+    "storage:inventory": "node dist/core/storage/storage-inventory.js",
     "test": "jest"
   },
   "dependencies": {

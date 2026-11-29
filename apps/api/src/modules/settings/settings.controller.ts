@@ -19,6 +19,8 @@ import { Public } from "../../common/decorators/public.decorator";
 import { RequirePermissions } from "../../common/decorators/require-permissions.decorator";
 import {
   CreateBranchDto,
+  BulkDeleteOperationalDataDto,
+  CleanupOrphanStorageDto,
   DeleteBranchDto,
   ReorderBranchesDto,
   UpdateAttendancePolicyDto,
@@ -131,6 +133,20 @@ export class SettingsController {
     @CurrentUser() user: RequestUser,
   ) {
     return this.settings.migrateStorageCategory(dto.category, { actorId: user.id });
+  }
+
+  @Post("storage/orphans/cleanup")
+  @RequirePermissions("settings:update")
+  @ApiOperation({ summary: "Queue deletion of unreferenced managed storage objects" })
+  cleanupOrphanStorage(@Body() dto: CleanupOrphanStorageDto, @CurrentUser() user: RequestUser) {
+    return this.settings.cleanupOrphanStorage(dto.currentPassword, { actorId: user.id, actorRoles: user.roles });
+  }
+
+  @Post("maintenance/bulk-delete")
+  @RequirePermissions("settings:update")
+  @ApiOperation({ summary: "Delete attendance history, schedules, or related files in a date range" })
+  bulkDeleteOperationalData(@Body() dto: BulkDeleteOperationalDataDto, @CurrentUser() user: RequestUser) {
+    return this.settings.bulkDeleteOperationalData(dto, { actorId: user.id, actorRoles: user.roles });
   }
 
   @Get("branches")

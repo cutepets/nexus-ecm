@@ -127,10 +127,10 @@ function CompanyDashboard() {
                           <div className="flex min-w-20 flex-col items-end gap-1">
                             <Badge tone={statusTone}>{statusLabel}</Badge>
                             <p className="text-right text-xs tabular-nums text-ink-muted">
-                              In {attendance?.checkInAt ? new Date(attendance.checkInAt).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }) : '—'}
+                              In {attendance?.checkInAt ? new Date(attendance.checkInAt).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }) : ''}
                             </p>
                             <p className="text-right text-xs tabular-nums text-ink-muted">
-                              Out {attendance?.checkOutAt ? new Date(attendance.checkOutAt).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }) : '—'}
+                              Out {attendance?.checkOutAt ? new Date(attendance.checkOutAt).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }) : ''}
                             </p>
                           </div>
                         </div>
@@ -155,13 +155,13 @@ function CompanyDashboard() {
           <p className="mt-1 text-sm text-ink-muted">Các đầu việc vận hành đang mở</p>
           <div className="mt-4 space-y-2">
             <Link href="/dashboard/phe-duyet" className="flex items-center justify-between gap-3 rounded-xl bg-canvas/70 p-3 hover:bg-accent-purple/10">
-              <span className="flex items-center gap-3"><span className="flex size-9 items-center justify-center rounded-lg bg-accent-cyan/20 text-cyan-700"><CalendarOff className="size-4" /></span><span className="text-sm font-medium">Đơn nghỉ chờ duyệt</span></span><span className="text-lg font-semibold tabular-nums">{s?.pendingLeaves ?? '—'}</span>
+              <span className="flex items-center gap-3"><span className="flex size-9 items-center justify-center rounded-lg bg-accent-cyan/20 text-cyan-700"><CalendarOff className="size-4" /></span><span className="text-sm font-medium">Đơn nghỉ chờ duyệt</span></span><span className="text-lg font-semibold tabular-nums">{s?.pendingLeaves ?? ''}</span>
             </Link>
             <Link href="/dashboard/tugas" className="flex items-center justify-between gap-3 rounded-xl bg-canvas/70 p-3 hover:bg-accent-purple/10">
-              <span className="flex items-center gap-3"><span className="flex size-9 items-center justify-center rounded-lg bg-accent-purple/15 text-purple-700"><ListTodo className="size-4" /></span><span className="text-sm font-medium">Công việc chưa hoàn tất</span></span><span className="text-lg font-semibold tabular-nums">{s?.pendingTasks ?? '—'}</span>
+              <span className="flex items-center gap-3"><span className="flex size-9 items-center justify-center rounded-lg bg-accent-purple/15 text-purple-700"><ListTodo className="size-4" /></span><span className="text-sm font-medium">Công việc chưa hoàn tất</span></span><span className="text-lg font-semibold tabular-nums">{s?.pendingTasks ?? ''}</span>
             </Link>
             <Link href="/dashboard/absensi" className="flex items-center justify-between gap-3 rounded-xl bg-canvas/70 p-3 hover:bg-accent-mint/20">
-              <span className="flex items-center gap-3"><span className="flex size-9 items-center justify-center rounded-lg bg-accent-mint/20 text-emerald-700"><Clock className="size-4" /></span><span className="text-sm font-medium">Chấm công hôm nay</span></span><span className="text-sm font-semibold">{s?.presentToday ?? '—'} / {s?.activeEmployees ?? '—'} có mặt</span>
+              <span className="flex items-center gap-3"><span className="flex size-9 items-center justify-center rounded-lg bg-accent-mint/20 text-emerald-700"><Clock className="size-4" /></span><span className="text-sm font-medium">Chấm công hôm nay</span></span><span className="text-sm font-semibold">{s?.presentToday ?? ''} / {s?.activeEmployees ?? ''} có mặt</span>
             </Link>
           </div>
           <div className="mt-4 rounded-xl border border-border p-3">

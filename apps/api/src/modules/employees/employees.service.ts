@@ -1,8 +1,9 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { Prisma } from '@nexus/database';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
+import { StorageCleanupService } from '../../core/storage/storage-cleanup.service';
 import { AuditService, AuditContext } from '../../core/audit/audit.service';
 import { CreateEmployeeDto, UpdateEmployeeDto, EmployeeQueryDto, TerminateEmployeeDto } from './dto/employee.dto';
 import { CreateJobHistoryDto, CreateSalaryHistoryDto } from './dto/history.dto';
@@ -69,6 +70,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     private readonly storage: StorageService,
     private readonly audit: AuditService,
     private readonly roleAssignments: RoleAssignmentService,
+    @Optional() private readonly storageCleanup?: StorageCleanupService,
   ) {}
 
   onModuleInit() {
@@ -558,6 +560,9 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       return employee;
     });
 
+    if (this.storageCleanup && employeeData.photoUrl !== undefined && before.photoUrl && before.photoUrl !== employee.photoUrl) {
+      await this.storageCleanup.enqueue(before.photoUrl, 'EMPLOYEE_PHOTO_REPLACED', ctx.actorId);
+    }
     await this.audit.record({ action: 'UPDATE', entity: 'Employee', entityId: id, before: this.auditSnapshot(before), after: employee, ctx });
     return employee;
   }
@@ -677,7 +682,14 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         }),
         tx.employee.findFirst({
           where: { id, deletedAt: null },
-          select: { id: true, employeeNo: true, fullName: true, userId: true, photoUrl: true },
+          select: {
+            id: true,
+            employeeNo: true,
+            fullName: true,
+            userId: true,
+            photoUrl: true,
+            user: { select: { avatarUrl: true, avatarPortraitUrl: true, avatarCropUrl: true } },
+          },
         }),
       ]);
       if (!actor || !(await argon2.verify(actor.passwordHash, currentPassword))) {
@@ -690,7 +702,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
 
       await this.ensureNotLastActiveSuperAdmin(tx, employee.userId);
 
-      const [documents, faceProfiles, attendances, corrections, leaveRequests] = await Promise.all([
+      const [documents, faceProfiles, attendances, corrections, leaveRequests, assets] = await Promise.all([
         tx.employeeDocument.findMany({ where: { employeeId: id }, select: { fileUrl: true } }),
         tx.faceProfile.findMany({ where: { employeeId: id }, select: { sampleImageUrl: true } }),
         tx.attendance.findMany({
@@ -698,24 +710,31 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           select: {
             checkInPhotoUrl: true,
             checkOutPhotoUrl: true,
+            approvalEvidencePhotoUrls: true,
             sessions: { select: { checkInPhotoUrl: true, checkOutPhotoUrl: true } },
           },
         }),
-        tx.attendanceCorrectionRequest.findMany({ where: { employeeId: id }, select: { evidencePhotoUrl: true } }),
-        tx.leaveRequest.findMany({ where: { employeeId: id }, select: { documentUrl: true } }),
+        tx.attendanceCorrectionRequest.findMany({ where: { employeeId: id }, select: { evidencePhotoUrl: true, evidencePhotoUrls: true } }),
+        tx.leaveRequest.findMany({ where: { employeeId: id }, select: { documentUrl: true, evidencePhotoUrls: true } }),
+        tx.employeeAsset.findMany({ where: { employeeId: id }, select: { imageUrl: true } }),
       ]);
 
       const fileKeys = [
         employee.photoUrl,
+        employee.user?.avatarUrl,
+        employee.user?.avatarPortraitUrl,
+        employee.user?.avatarCropUrl,
+        ...assets.map((asset) => asset.imageUrl),
         ...documents.map((document) => document.fileUrl),
         ...faceProfiles.map((profile) => profile.sampleImageUrl),
         ...attendances.flatMap((attendance) => [
           attendance.checkInPhotoUrl,
           attendance.checkOutPhotoUrl,
+          ...attendance.approvalEvidencePhotoUrls,
           ...attendance.sessions.flatMap((session) => [session.checkInPhotoUrl, session.checkOutPhotoUrl]),
         ]),
-        ...corrections.map((request) => request.evidencePhotoUrl),
-        ...leaveRequests.map((request) => request.documentUrl),
+        ...corrections.flatMap((request) => [request.evidencePhotoUrl, ...request.evidencePhotoUrls]),
+        ...leaveRequests.flatMap((request) => [request.documentUrl, ...request.evidencePhotoUrls]),
       ].filter(
         (key): key is string =>
           typeof key === 'string' && key.length > 0 && !key.startsWith('data:') && !key.startsWith('http'),
@@ -742,7 +761,11 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       return { employee, fileKeys };
     });
 
-    await Promise.all(result.fileKeys.map((key) => this.storage.remove(key)));
+    if (this.storageCleanup) {
+      await this.storageCleanup.enqueueMany(result.fileKeys, 'EMPLOYEE_PERMANENTLY_DELETED');
+    } else {
+      await Promise.all(result.fileKeys.map((key) => this.storage.remove(key)));
+    }
     await this.audit.record({
       action: 'DELETE',
       entity: 'Employee',
@@ -945,7 +968,8 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       where: { id: assetId }, data: { ...assetData, imageUrl },
     });
     if (imageData && existing.imageUrl && !/^https?:\/\//i.test(existing.imageUrl)) {
-      await this.storage.remove(existing.imageUrl);
+      if (this.storageCleanup) await this.storageCleanup.enqueue(existing.imageUrl, 'EMPLOYEE_ASSET_REPLACED', ctx.actorId);
+      else await this.storage.remove(existing.imageUrl);
     }
     await this.audit.record({ action: 'UPDATE', entity: 'EmployeeAsset', entityId: row.id, before: existing, after: row, ctx });
     return { ...row, imageUrl: row.imageUrl ? (/^https?:\/\//i.test(row.imageUrl) ? row.imageUrl : await this.storage.presignedDownload(row.imageUrl)) : null };

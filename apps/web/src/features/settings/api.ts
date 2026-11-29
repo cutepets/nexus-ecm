@@ -51,6 +51,7 @@ export interface StorageSettings {
   connectionVerifiedAt?: string | null;
   usage?: {
     databaseBytes: number;
+    orphans?: { available: boolean; total: number; photos: number; documents: number };
     minio: {
       available: boolean;
       totalBytes: number;
@@ -60,6 +61,31 @@ export interface StorageSettings {
       other: { bytes: number; files: number };
     };
   };
+}
+
+export interface OperationalDataDeleteInput {
+  fromDate: string;
+  toDate: string;
+  attendance: boolean;
+  schedules: boolean;
+  files: boolean;
+  currentPassword: string;
+}
+
+export interface OperationalDataDeleteReport {
+  attendance: number;
+  corrections: number;
+  schedules: number;
+  overrides: number;
+  queuedFiles: number;
+  fromDate: string;
+  toDate: string;
+}
+
+export interface OrphanStorageCleanupReport {
+  queued: number;
+  photos: number;
+  documents: number;
 }
 
 export interface StorageMigrationReport {
@@ -118,6 +144,30 @@ export function useMigrateStorageCategory() {
     mutationFn: async (category: "photos" | "documents") =>
       (await api.post<StorageMigrationReport>("/settings/storage/migrate", { category })).data,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["settings", "storage"] }),
+  });
+}
+
+export function useCleanupOrphanStorage() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (currentPassword: string) =>
+      (await api.post<OrphanStorageCleanupReport>("/settings/storage/orphans/cleanup", { currentPassword })).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["settings", "storage"] }),
+  });
+}
+
+export function useBulkDeleteOperationalData() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: OperationalDataDeleteInput) =>
+      (await api.post<OperationalDataDeleteReport>("/settings/maintenance/bulk-delete", input)).data,
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["attendance"] }),
+        queryClient.invalidateQueries({ queryKey: ["calendar"] }),
+        queryClient.invalidateQueries({ queryKey: ["settings", "storage"] }),
+      ]);
+    },
   });
 }
 

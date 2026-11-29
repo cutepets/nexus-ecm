@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CheckCircle2, Cloud, HardDrive, RefreshCw } from "lucide-react";
+import { CheckCircle2, Cloud, HardDrive, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   useSelectStorageProvider,
+  useBulkDeleteOperationalData,
+  useCleanupOrphanStorage,
   useMigrateStorageCategory,
   useStartGoogleDriveOAuth,
   useStorageSettings,
@@ -14,16 +17,24 @@ import {
   useUpdateGoogleDriveOAuthSettings,
 } from "@/features/settings/api";
 
-export function StorageSettings({ canUpdate }: { canUpdate: boolean }) {
+export function StorageSettings({ canUpdate, isAdmin }: { canUpdate: boolean; isAdmin: boolean }) {
   const { data, isLoading, isError } = useStorageSettings();
   const saveOAuth = useUpdateGoogleDriveOAuthSettings();
   const startOAuth = useStartGoogleDriveOAuth();
   const test = useTestGoogleDriveConnection();
   const select = useSelectStorageProvider();
   const migrate = useMigrateStorageCategory();
+  const bulkDelete = useBulkDeleteOperationalData();
+  const cleanupOrphans = useCleanupOrphanStorage();
   const [folderId, setFolderId] = useState("");
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [rangeDialogOpen, setRangeDialogOpen] = useState(false);
+  const [orphanDialogOpen, setOrphanDialogOpen] = useState(false);
+  const [rangePassword, setRangePassword] = useState("");
+  const [orphanPassword, setOrphanPassword] = useState("");
 
   useEffect(() => {
     if (!data) return;
@@ -87,6 +98,32 @@ export function StorageSettings({ canUpdate }: { canUpdate: boolean }) {
     }
   };
 
+  const deleteRange = async () => {
+    try {
+      const result = await bulkDelete.mutateAsync({ fromDate, toDate, attendance: true, schedules: true, files: true, currentPassword: rangePassword });
+      setRangePassword("");
+      setFromDate("");
+      setToDate("");
+      setRangeDialogOpen(false);
+      toast.success(`Đã xóa ${result.attendance} bản ghi chấm công, ${result.corrections} đơn chỉnh công, ${result.schedules} lịch, ${result.overrides} điều chỉnh lịch; ${result.queuedFiles} tệp đã đưa vào hàng đợi dọn.`);
+    } catch (error) {
+      const message = (error as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message;
+      toast.error(Array.isArray(message) ? message.join(" ") : message || "Không xóa được dữ liệu trong khoảng ngày.");
+    }
+  };
+
+  const cleanOrphans = async () => {
+    try {
+      const result = await cleanupOrphans.mutateAsync(orphanPassword);
+      setOrphanPassword("");
+      setOrphanDialogOpen(false);
+      toast.success(`Đã đưa ${result.queued} tệp mồ côi vào hàng đợi dọn (${result.photos} ảnh, ${result.documents} tài liệu).`);
+    } catch (error) {
+      const message = (error as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message;
+      toast.error(Array.isArray(message) ? message.join(" ") : message || "Không dọn được tệp mồ côi.");
+    }
+  };
+
   if (isLoading) return <div className="rounded-card border border-border bg-card p-6 text-sm text-ink-muted">Đang tải cấu hình lưu trữ…</div>;
   if (isError || !data) return <div className="rounded-card border border-border bg-card p-6 text-sm text-red-700">Không tải được cấu hình lưu trữ.</div>;
 
@@ -116,7 +153,7 @@ export function StorageSettings({ canUpdate }: { canUpdate: boolean }) {
       <div className="space-y-4 rounded-2xl border border-border p-4">
         <h3 className="font-semibold text-ink">Dung lượng đang sử dụng</h3>
         {usage && minio ? <>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
             <div className="rounded-xl bg-canvas p-4">
               <p className="text-sm text-ink-muted">Cơ sở dữ liệu</p>
               <p className="mt-1 text-xl font-semibold">{formatBytes(usage.databaseBytes)}</p>
@@ -126,6 +163,14 @@ export function StorageSettings({ canUpdate }: { canUpdate: boolean }) {
               <p className="mt-1 text-xl font-semibold">{minio.available ? formatBytes(minio.totalBytes) : "Không lấy được"}</p>
               {minio.available && <p className="mt-1 text-xs text-ink-muted">{minio.totalFiles.toLocaleString("vi-VN")} tệp</p>}
             </div>
+            {isAdmin && <div className="flex items-center justify-between gap-3 rounded-xl bg-canvas p-4">
+              <div>
+                <p className="text-sm text-ink-muted">File/ảnh mất kết nối</p>
+                <p className="mt-1 text-xl font-semibold">{usage.orphans?.available ? usage.orphans.total.toLocaleString("vi-VN") : "—"} tệp</p>
+                <p className="mt-1 text-xs text-ink-muted">Ảnh {usage.orphans?.available ? usage.orphans.photos.toLocaleString("vi-VN") : "—"} · Tài liệu {usage.orphans?.available ? usage.orphans.documents.toLocaleString("vi-VN") : "—"}</p>
+              </div>
+              <Button type="button" size="sm" variant="secondary" disabled={!canUpdate || cleanupOrphans.isPending || !usage.orphans?.available || usage.orphans.total === 0} onClick={() => setOrphanDialogOpen(true)}>Dọn dẹp</Button>
+            </div>}
           </div>
           <div className="divide-y divide-border rounded-xl border border-border px-4">
             <StorageCategoryRow label="Ảnh" category="photos" value={minio.photos} available={minio.available} canUpdate={canUpdate && data.connectionVerified} pending={migrate.isPending} onMigrate={() => void migrateCategory("photos", "ảnh")} />
@@ -136,6 +181,35 @@ export function StorageSettings({ canUpdate }: { canUpdate: boolean }) {
           </div>
         </> : <p className="text-sm text-ink-muted">Chưa lấy được số liệu dung lượng.</p>}
       </div>
+
+      {isAdmin && <div className="flex justify-end">
+        <Button type="button" variant="danger" disabled={!canUpdate || bulkDelete.isPending} onClick={() => setRangeDialogOpen(true)}><Trash2 className="size-4" /> Xóa hàng loạt</Button>
+      </div>}
+
+      <Dialog open={orphanDialogOpen} onOpenChange={(open) => { setOrphanDialogOpen(open); if (!open) setOrphanPassword(""); }}>
+        <DialogContent className="p-6">
+          <DialogTitle>Dọn dẹp File/ảnh mất kết nối</DialogTitle>
+          <div className="mt-5 space-y-4">
+            <label className="block space-y-1.5 text-sm font-medium">Pass admin<Input type="password" autoComplete="current-password" value={orphanPassword} onChange={(event) => setOrphanPassword(event.target.value)} disabled={!canUpdate} /></label>
+            <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setOrphanDialogOpen(false)}>Hủy</Button><Button type="button" disabled={!canUpdate || cleanupOrphans.isPending || !orphanPassword || !usage?.orphans?.available || usage.orphans.total === 0} onClick={() => void cleanOrphans()}>{cleanupOrphans.isPending ? "Đang dọn…" : "Dọn dẹp"}</Button></div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={rangeDialogOpen} onOpenChange={(open) => { setRangeDialogOpen(open); if (!open) setRangePassword(""); }}>
+        <DialogContent className="p-6">
+          <DialogTitle>Xóa hàng loạt</DialogTitle>
+          <DialogDescription>Xóa lịch sử chấm công, lịch ca, xin phép</DialogDescription>
+          <div className="mt-5 space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1.5 text-sm font-medium">Từ ngày<Input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} disabled={!canUpdate} /></label>
+              <label className="space-y-1.5 text-sm font-medium">Đến ngày<Input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} disabled={!canUpdate} /></label>
+            </div>
+            <label className="block space-y-1.5 text-sm font-medium">Pass admin<Input type="password" autoComplete="current-password" value={rangePassword} onChange={(event) => setRangePassword(event.target.value)} disabled={!canUpdate} /></label>
+            <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setRangeDialogOpen(false)}>Hủy</Button><Button type="button" variant="danger" disabled={!canUpdate || bulkDelete.isPending || !fromDate || !toDate || fromDate > toDate || !rangePassword} onClick={() => void deleteRange()}>{bulkDelete.isPending ? "Đang xóa…" : "Xóa hàng loạt"}</Button></div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <div className="space-y-4 rounded-2xl border border-border p-4">
         <h3 className="font-semibold text-ink">Kết nối Google Drive cá nhân</h3>
