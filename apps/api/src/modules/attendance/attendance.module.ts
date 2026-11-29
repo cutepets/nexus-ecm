@@ -7,8 +7,10 @@ import { SchedulesService } from './schedules.service';
 import { ScheduleResolverService } from './schedule-resolver.service';
 import { WorkRosterService } from './work-roster.service';
 import { WorkRosterAutomationService } from './work-roster-automation.service';
+import { NotificationModule } from '../../core/notification/notification.module';
 
 @Module({
+  imports: [NotificationModule],
   controllers: [AttendanceController, FaceController],
   providers: [AttendanceService, FaceService, SchedulesService, ScheduleResolverService, WorkRosterService, WorkRosterAutomationService],
 })

@@ -40,20 +40,20 @@ model User {
   updatedAt          DateTime  @updatedAt
   deletedAt          DateTime?
 
-  employee          Employee?
-  roles             UserRole[]
-  refreshTokens     RefreshToken[]
-  auditLogs         AuditLog[]
-  notifications     Notification[]
-  documentsOwned    Folder[]
-  documentShares    DocumentShare[]
-  conversations     ConversationMember[]
-  messages          Message[]
-  mentions          MessageMention[]
-  announcements     Announcement[]
-  docOwned          Document[]
-  docVersions       DocumentVersion[]
-  candidatesCreated Candidate[]
+  employee           Employee?
+  roles              UserRole[]
+  refreshTokens      RefreshToken[]
+  auditLogs          AuditLog[]
+  notifications      Notification[]
+  documentsOwned     Folder[]
+  documentShares     DocumentShare[]
+  conversations      ConversationMember[]
+  messages           Message[]
+  mentions           MessageMention[]
+  announcements      Announcement[]
+  docOwned           Document[]
+  docVersions        DocumentVersion[]
+  candidatesCreated  Candidate[]
   leaveRequestEvents LeaveRequestEvent[]
 
   @@index([email])
@@ -86,7 +86,7 @@ model IpSecuritySettings {
 model Role {
   id          String  @id @default(cuid())
   code        String  @unique // stable lowercase identifier, e.g. admin
-  name        String  // editable display name, e.g. Quản trị viên
+  name        String // editable display name, e.g. Quản trị viên
   description String?
   isSystem    Boolean @default(false)
 
@@ -244,6 +244,7 @@ model CompanySetting {
   faceMatchThreshold              Float            @default(0.55)
   faceDuplicateThreshold          Float            @default(0.43)
   faceRecognitionEnabled          Boolean          @default(true)
+  attendancePhotoEnhancementEnabled Boolean        @default(false)
   auditRetentionDays              Int              @default(90)
   rosterAutoGenerateEnabled       Boolean          @default(true)
   rosterGenerationDay             Int              @default(20)
@@ -445,7 +446,6 @@ model Employee {
   primaryBranchId       String?
   departmentId          String?
   positionId            String?
-  managerId             String?
   workStatus            WorkStatus     @default(PROBATION)
   probationDays         Int            @default(20)
   joinDate              DateTime
@@ -460,13 +460,12 @@ model Employee {
   department    Department? @relation("DeptEmployees", fields: [departmentId], references: [id])
   position      Position?   @relation(fields: [positionId], references: [id])
   primaryBranch Branch?     @relation("PrimaryEmployeeBranch", fields: [primaryBranchId], references: [id])
-  manager       Employee?   @relation("EmployeeManager", fields: [managerId], references: [id])
-  reports       Employee[]  @relation("EmployeeManager")
 
   jobHistory                   JobHistory[]
   salaryHistory                SalaryHistory[]
   employmentHistory            EmploymentHistory[]
   documents                    EmployeeDocument[]
+  assets                       EmployeeAsset[]
   faceProfiles                 FaceProfile[]
   attendances                  Attendance[]
   leaveRequests                LeaveRequest[]
@@ -487,6 +486,29 @@ model Employee {
   @@index([primaryBranchId])
   @@index([fullName])
   @@map("employees")
+}
+
+model EmployeeAsset {
+  id               String    @id @default(cuid())
+  employeeId       String
+  name             String
+  category         String?
+  imageUrl         String?
+  quantity         Int       @default(1)
+  condition        String?
+  note             String?
+  issuedAt         DateTime  @default(now())
+  returnedAt       DateTime?
+  issuedByUserId   String?
+  returnedByUserId String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, issuedAt])
+  @@index([employeeId, returnedAt])
+  @@map("employee_assets")
 }
 
 enum EmploymentType {
@@ -1129,21 +1151,21 @@ model LeaveType {
 }
 
 model LeaveRequest {
-  id          String      @id @default(cuid())
-  employeeId  String
-  leaveTypeId String
-  startDate   DateTime    @db.Date
-  endDate     DateTime    @db.Date
-  reason      String
-  documentUrl String?
-  evidencePhotoUrls String[] @default([])
-  status      LeaveStatus @default(PENDING)
-  currentStep Int         @default(1)
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  id                String      @id @default(cuid())
+  employeeId        String
+  leaveTypeId       String
+  startDate         DateTime    @db.Date
+  endDate           DateTime    @db.Date
+  reason            String
+  documentUrl       String?
+  evidencePhotoUrls String[]    @default([])
+  status            LeaveStatus @default(PENDING)
+  currentStep       Int         @default(1)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
 
-  employee  Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  leaveType LeaveType       @relation(fields: [leaveTypeId], references: [id])
+  employee  Employee            @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  leaveType LeaveType           @relation(fields: [leaveTypeId], references: [id])
   approvals LeaveApproval[]
   events    LeaveRequestEvent[]
 
@@ -1178,7 +1200,7 @@ model LeaveRequestEvent {
   createdAt      DateTime @default(now())
 
   leaveRequest LeaveRequest @relation(fields: [leaveRequestId], references: [id], onDelete: Cascade)
-  actor        User?         @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  actor        User?        @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
 
   @@index([leaveRequestId, createdAt])
   @@index([actorUserId])

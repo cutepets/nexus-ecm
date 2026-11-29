@@ -28,7 +28,7 @@ export function RoleAssignmentRulesSettings({
           {positions?.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
         </Select>
       </div>
-      <p className="text-xs text-ink-muted">Chọn phòng ban, chức vụ hoặc cả hai rồi bấm Lưu. Nhân viên khớp điều kiện sẽ được gán vai trò.</p>
+      <p className="text-xs text-ink-muted">Chọn một điều kiện thì chỉ xét điều kiện đó. Chọn cả phòng ban và chức vụ thì nhân viên phải khớp cả hai (AND) mới được gán vai trò.</p>
     </div>
   );
 }

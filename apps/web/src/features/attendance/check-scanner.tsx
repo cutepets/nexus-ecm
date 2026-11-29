@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useFaceCamera } from "./face/useFaceCamera";
+import { captureAttendancePhoto } from "./attendance-photo";
 import { detectSingleFace, descriptorToArray } from "./face/detectFace";
 import { checkQuality } from "./face/quality";
 import {
@@ -88,7 +89,7 @@ export function CheckScanner({
     videoRef,
     ready,
     error: cameraError,
-    capturePhoto,
+    capturePhoto: captureRawPhoto,
     facingMode,
     switchCamera,
     retry,
@@ -99,6 +100,16 @@ export function CheckScanner({
   const manualAttendance = useCreateManualAttendanceRequest();
   const requestOvertime = useCreateOvertimeRequest();
   const { data: policy } = useAttendanceCheckPolicy();
+  const capturePhoto = useCallback(() => {
+    if (!policy?.attendancePhotoEnhancementEnabled) return captureRawPhoto();
+    const video = videoRef.current;
+    if (!video) return captureRawPhoto();
+    try {
+      return captureAttendancePhoto(video) ?? captureRawPhoto();
+    } catch {
+      return captureRawPhoto();
+    }
+  }, [captureRawPhoto, policy?.attendancePhotoEnhancementEnabled, videoRef]);
   const livenessChallengeRequest = useAttendanceLivenessChallenge();
   const canManage = useAuthStore((state) =>
     state.hasPermission("attendance:update"),
@@ -126,6 +137,7 @@ export function CheckScanner({
     accuracyMeters: number;
   } | null>(null);
   const [locationError, setLocationError] = useState("");
+  const [locationLoading, setLocationLoading] = useState(false);
   const [checkedRecord, setCheckedRecord] =
     useState<AttendanceCheckResult | null>(null);
   // Keep the action that produced the receipt. The dashboard summary refetches
@@ -212,22 +224,30 @@ export function CheckScanner({
     );
   }, [checkedRecord, reviewReasons, workSchedules]);
 
-  useEffect(() => {
+  const requestLocation = useCallback(() => {
     if (!navigator.geolocation) {
       setLocationError("Trình duyệt không hỗ trợ định vị GPS.");
       return;
     }
+    setLocationError("");
+    setLocationLoading(true);
     navigator.geolocation.getCurrentPosition(
-      (pos) =>
+      (pos) => {
         setCoords({
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
           accuracyMeters: pos.coords.accuracy,
-        }),
-      () =>
+        });
+        setLocationLoading(false);
+      },
+      (error) => {
         setLocationError(
-          "Không lấy được vị trí. Hãy cấp quyền Vị trí rồi thử lại.",
-        ),
+          error.code === error.PERMISSION_DENIED
+            ? "Quyền Vị trí đang bị từ chối. Hãy bật Vị trí cho Safari trong Cài đặt iPhone rồi thử lại."
+            : "Không lấy được vị trí. Hãy bật Dịch vụ định vị và thử lại.",
+        );
+        setLocationLoading(false);
+      },
       { enableHighAccuracy: true, timeout: 10_000, maximumAge: 0 },
     );
   }, []);
@@ -1050,6 +1070,12 @@ export function CheckScanner({
         </p>
       )}
       <div className="flex justify-center gap-3">
+        {policy?.requireGps && !coords && (
+          <Button onClick={requestLocation} disabled={locationLoading} variant="secondary">
+            {locationLoading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+            {locationLoading ? "Đang lấy vị trí…" : "Cho phép vị trí GPS"}
+          </Button>
+        )}
         {(phase === "error" || cameraError || locationError) && (
           <>
             <Button onClick={tryAgain} variant="secondary">

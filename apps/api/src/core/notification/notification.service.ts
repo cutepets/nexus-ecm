@@ -51,4 +51,25 @@ export class NotificationService {
     });
     await Promise.all(users.map((u) => this.notifyUser(u.id, input)));
   }
+
+  /** Notify active admins and users whose roles grant a review permission. */
+  async notifyPermission(permissionKey: string, input: NotifyInput, excludeUserId?: string) {
+    const users = await this.prisma.user.findMany({
+      where: {
+        isActive: true,
+        roles: {
+          some: {
+            role: {
+              OR: [
+                { code: 'admin' },
+                { permissions: { some: { permission: { key: permissionKey } } } },
+              ],
+            },
+          },
+        },
+      },
+      select: { id: true },
+    });
+    await Promise.all(users.filter(({ id }) => id !== excludeUserId).map(({ id }) => this.notifyUser(id, input)));
+  }
 }

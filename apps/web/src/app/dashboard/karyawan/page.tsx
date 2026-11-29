@@ -12,7 +12,7 @@ import { DataTable } from '@/components/shared/data-table';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { formatCurrency } from '@/lib/utils';
@@ -174,6 +174,7 @@ export default function KaryawanPage() {
           <div className="flex items-center gap-3">
             <span className="relative shrink-0">
               <Avatar className="size-8">
+                {row.original.photoUrl ? <AvatarImage src={row.original.photoUrl} alt={row.original.fullName} /> : null}
                 <AvatarFallback className="text-xs">{initials(row.original.fullName)}</AvatarFallback>
               </Avatar>
               {(() => {

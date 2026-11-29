@@ -47,7 +47,7 @@ export function uploadMyAvatar(file: File) {
 
 export function useUpdateMyProfile() {
   return useMutation({
-    mutationFn: async (payload: { fullName?: string; email?: string; phone?: string; avatarKey?: string; avatarPortraitKey?: string; avatarCropKey?: string; salaryBankName?: string; salaryBankAccount?: string }) =>
+    mutationFn: async (payload: { username?: string; fullName?: string; email?: string; phone?: string; avatarKey?: string; avatarPortraitKey?: string; avatarCropKey?: string; salaryBankName?: string; salaryBankAccount?: string }) =>
       (await api.patch<SelfProfile>('/users/me', payload)).data,
   });
 }

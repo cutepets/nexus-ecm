@@ -120,6 +120,7 @@ export class AuthService {
       permissions: user.permissions,
       permissionScopes: user.permissionScopes,
       employeeId: user.employeeId,
+      isSuperAdmin: user.isSuperAdmin,
     };
 
     const accessToken = await this.jwt.signAsync(accessPayload, {
@@ -169,6 +170,7 @@ export class AuthService {
       permissionScopes: user.permissionScopes,
       employeeId: user.employeeId,
       mustChangePassword: user.mustChangePassword,
+      isSuperAdmin: user.isSuperAdmin,
     };
   }
 

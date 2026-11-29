@@ -211,11 +211,14 @@ export default function KalenderPage() {
             </DropdownMenu>}
           </div>
           <div className="hidden items-center justify-between gap-3 sm:flex">
-            <h3 className="text-base font-medium capitalize">{cursor.toLocaleDateString("vi-VN", { month: "long", year: "numeric" })}</h3>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {canManage && <><Button size="sm" variant="secondary" onClick={() => setCreatingRange(true)}>Tạo</Button><Button size="sm" variant="secondary" onClick={() => { setSelectingDays((value) => !value); setSelectedDays([]); setCopySource(undefined); }}>Chọn nhiều</Button><Button size="sm" variant="secondary" title="Tự động thêm các ca còn trống từ phân công ca định kỳ của nhân viên" disabled={generate.isPending} onClick={() => generate.mutate()}>{generate.isPending ? "Đang xếp ca…" : "Tự động xếp ca"}</Button></>}
-              {month !== currentMonth && <Button variant="secondary" size="sm" onClick={() => { setCursor(new Date()); clearDaySelection(); }}>Về tháng hiện tại</Button>}
-              <Button variant="secondary" size="icon" aria-label="Tháng trước" onClick={() => setCursor(new Date(year, monthIndex - 1, 1))}><ChevronLeft /></Button><Button variant="secondary" size="icon" aria-label="Tháng sau" onClick={() => setCursor(new Date(year, monthIndex + 1, 1))}><ChevronRight /></Button>
+            <div className="flex min-w-0 items-center gap-3">
+              <Button className="shrink-0" variant="secondary" size="icon" aria-label="Tháng trước" onClick={() => setCursor(new Date(year, monthIndex - 1, 1))}><ChevronLeft /></Button>
+              <h3 className="text-base font-medium capitalize">{cursor.toLocaleDateString("vi-VN", { month: "long", year: "numeric" })}</h3>
+              <Button className="shrink-0" variant="secondary" size="icon" aria-label="Tháng sau" onClick={() => setCursor(new Date(year, monthIndex + 1, 1))}><ChevronRight /></Button>
+            </div>
+            <div className="flex shrink-0 flex-nowrap items-center justify-end gap-2">
+              {canManage && <><Button className="shrink-0 whitespace-nowrap" size="sm" variant="secondary" onClick={() => setCreatingRange(true)}>Tạo</Button><Button className="shrink-0 whitespace-nowrap" size="sm" variant="secondary" onClick={() => { setSelectingDays((value) => !value); setSelectedDays([]); setCopySource(undefined); }}>Chọn nhiều</Button><Button className="shrink-0 whitespace-nowrap" size="sm" variant="secondary" title="Tự động thêm các ca còn trống từ phân công ca định kỳ của nhân viên" disabled={generate.isPending} onClick={() => generate.mutate()}>{generate.isPending ? "Đang xếp ca…" : "Tự động xếp ca"}</Button></>}
+              {month !== currentMonth && <Button className="shrink-0 whitespace-nowrap" variant="secondary" size="sm" onClick={() => { setCursor(new Date()); clearDaySelection(); }}>Về tháng hiện tại</Button>}
             </div>
           </div>
         </div>

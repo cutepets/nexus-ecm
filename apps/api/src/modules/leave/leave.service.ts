@@ -9,7 +9,7 @@ import { CreateLeaveRequestDto, DecisionDto, LeaveQueryDto, UpdateLeaveRequestDt
 type DbClient = PrismaService | Prisma.TransactionClient;
 
 const REQUEST_INCLUDE = {
-  employee: { select: { id: true, fullName: true, employeeNo: true, managerId: true } },
+  employee: { select: { id: true, fullName: true, employeeNo: true } },
   leaveType: { select: { id: true, name: true, requiresDoc: true } },
   events: {
     orderBy: { createdAt: 'asc' as const },
@@ -158,6 +158,12 @@ export class LeaveService {
       body: `Pengajuan ${leaveType.name} Anda sedang diproses`,
       data: { requestId: request.id },
     });
+    await this.notify.notifyPermission('leave:approve', {
+      type: 'LEAVE_SUBMITTED',
+      title: 'Có đơn xin phép mới',
+      body: `${employee.fullName} gửi đơn ${leaveType.name} cần phê duyệt`,
+      data: { requestId: request.id, employeeId: employee.id },
+    }, ctx.actorId);
 
     return this.getById(request.id);
   }
@@ -214,6 +220,12 @@ export class LeaveService {
       });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     await this.audit.record({ action: 'UPDATE', entity: 'LeaveRequest', entityId: id, before: request, after: { startDate: start, endDate: end, status: 'PENDING' }, ctx });
+    await this.notify.notifyPermission('leave:approve', {
+      type: 'LEAVE_UPDATED',
+      title: 'Đơn xin phép vừa được cập nhật',
+      body: `${request.employee.fullName} đã cập nhật đơn ${leaveType.name}`,
+      data: { requestId: id, employeeId },
+    }, ctx.actorId);
     return this.getById(id);
   }
 

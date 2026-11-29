@@ -108,6 +108,7 @@ function PolicyPanel() {
     livenessMode: "RANDOM",
     faceDuplicateThreshold: 0.43,
     faceRecognitionEnabled: true,
+    attendancePhotoEnhancementEnabled: false,
     auditRetentionDays: 90,
     rosterAutoGenerateEnabled: true,
     rosterGenerationDay: 20,
@@ -124,6 +125,7 @@ function PolicyPanel() {
           livenessMode: form.livenessMode,
           faceDuplicateThreshold: form.faceDuplicateThreshold,
           faceRecognitionEnabled: form.faceRecognitionEnabled,
+          attendancePhotoEnhancementEnabled: form.attendancePhotoEnhancementEnabled,
           auditRetentionDays: form.auditRetentionDays,
           rosterAutoGenerateEnabled: form.rosterAutoGenerateEnabled,
           rosterGenerationDay: form.rosterGenerationDay,
@@ -188,6 +190,17 @@ function PolicyPanel() {
               ? "Bật nhận diện tự động"
               : "Tắt nhận diện; chụp ảnh và chuyển quản lý kiểm tra thủ công"}
           </span>
+        </div>
+      </label>
+      <label className="space-y-1.5">
+        <span className="text-sm font-medium text-ink">Làm đẹp</span>
+        <div className="flex items-center gap-3 rounded-xl border border-border px-3 py-2.5">
+          <input
+            type="checkbox"
+            checked={form.attendancePhotoEnhancementEnabled}
+            onChange={(e) => setForm({ ...form, attendancePhotoEnhancementEnabled: e.target.checked })}
+            disabled={!canUpdate}
+          />
         </div>
       </label>
       <label className="space-y-1.5">

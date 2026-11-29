@@ -19,6 +19,7 @@ export interface AttendanceRecord {
     | "APPROVED"
     | "REJECTED"
     | null;
+  approvalCorrectionReason?: string | null;
   exceptionType?:
     | "OUTSIDE_GEOFENCE"
     | "WRONG_SCHEDULE"
@@ -284,6 +285,7 @@ export interface AttendanceCheckPolicy {
   requireGps: boolean;
   livenessMode: "NONE" | "BLINK" | "TURN_HEAD" | "SMILE" | "NOD" | "RANDOM";
   faceRecognitionEnabled: boolean;
+  attendancePhotoEnhancementEnabled: boolean;
 }
 
 export function useAttendanceCheckPolicy() {

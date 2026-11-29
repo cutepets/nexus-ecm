@@ -317,7 +317,7 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
           <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuLabel>{user?.email}</DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => router.push('/dashboard/profil')}>
+            <DropdownMenuItem onSelect={() => router.push(profile?.employee?.id ? `/dashboard/karyawan/${profile.employee.id}` : '/dashboard')}>
               <User /> Hồ sơ
             </DropdownMenuItem>
             <DropdownMenuSeparator />

@@ -96,7 +96,7 @@ describe('work roster integration flow', () => {
       $transaction: jest.fn((callback) => callback(tx)),
     };
     const roster = { upsertDay: jest.fn().mockResolvedValue({ id: 'daily-1' }) };
-    const service = new AttendanceService(prisma as never, {} as never, audit as never, {} as never, {} as never, roster as never);
+    const service = new AttendanceService(prisma as never, {} as never, audit as never, {} as never, {} as never, roster as never, { notifyPermission: jest.fn() } as never);
 
     await service.reviewApproval('attendance-1', { decision: 'APPROVED' }, { actorId: 'manager-1' });
 

@@ -1,5 +1,5 @@
-import { BadRequestException, Controller, Get, Header, Put, Query, Req, StreamableFile } from '@nestjs/common';
-import type { Request } from 'express';
+import { BadRequestException, Controller, Get, Put, Query, Req, Res, StreamableFile } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Public } from '../../common/decorators/public.decorator';
@@ -31,14 +31,19 @@ export class StorageController {
   }
 
   @Get('download')
-  @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Serve an object through a short-lived signed URL' })
   async download(
     @Query('key') key: string,
     @Query('expires') expires: string,
     @Query('signature') signature: string,
+    @Res({ passthrough: true }) response: Response,
   ) {
     this.storage.verifySignedRequest('GET', key, expires, signature);
+    response.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+    const cacheableImage = key.startsWith('avatars/')
+      || key.startsWith('company/brand/')
+      || /^employees\/[^/]+\/photo\//.test(key);
+    response.setHeader('Cache-Control', cacheableImage ? 'private, max-age=1800' : 'private, no-store');
     const object = await this.storage.getObjectForDownload(key);
     return new StreamableFile(object.stream, {
       type: object.contentType,

@@ -253,65 +253,41 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
     ),
   },
   {
-    id: "in1",
-    header: "In 1",
-    size: 120,
+    id: "session1",
+    header: "Ca 1",
+    size: 180,
     cell: ({ row }) => {
       const session = row.original.sessions?.find((item) => item.sequence === 1);
       return (
-        <div className="flex items-center gap-2">
-          <span>{sessionTime(row.original, 1, "in")}</span>
-          {session?.checkInPhoto ? (
-            <AuditThumbnail src={session.checkInPhoto} alt="Ảnh In 1" />
-          ) : null}
+        <div className="flex min-w-64 items-center gap-2">
+          <div className="grid shrink-0 gap-1 whitespace-nowrap">
+            <span>In: {sessionTime(row.original, 1, "in")}</span>
+            <span>Out: {sessionTime(row.original, 1, "out")}</span>
+          </div>
+          <div className="flex items-center gap-1">
+            {session?.checkInPhoto ? <AuditThumbnail src={session.checkInPhoto} alt="Ảnh In ca 1" /> : null}
+            {session?.checkOutPhoto ? <AuditThumbnail src={session.checkOutPhoto} alt="Ảnh Out ca 1" /> : null}
+          </div>
         </div>
       );
     },
   },
   {
-    id: "out1",
-    header: "Out 1",
-    size: 120,
-    cell: ({ row }) => {
-      const session = row.original.sessions?.find((item) => item.sequence === 1);
-      return (
-        <div className="flex items-center gap-2">
-          <span>{sessionTime(row.original, 1, "out")}</span>
-          {session?.checkOutPhoto ? (
-            <AuditThumbnail src={session.checkOutPhoto} alt="Ảnh Out 1" />
-          ) : null}
-        </div>
-      );
-    },
-  },
-  {
-    id: "in2",
-    header: "In 2",
-    size: 120,
+    id: "session2",
+    header: "Ca 2",
+    size: 180,
     cell: ({ row }) => {
       const session = row.original.sessions?.find((item) => item.sequence === 2);
       return (
-        <div className="flex items-center gap-2">
-          <span>{sessionTime(row.original, 2, "in")}</span>
-          {session?.checkInPhoto ? (
-            <AuditThumbnail src={session.checkInPhoto} alt="Ảnh In 2" />
-          ) : null}
-        </div>
-      );
-    },
-  },
-  {
-    id: "out2",
-    header: "Out 2",
-    size: 120,
-    cell: ({ row }) => {
-      const session = row.original.sessions?.find((item) => item.sequence === 2);
-      return (
-        <div className="flex items-center gap-2">
-          <span>{sessionTime(row.original, 2, "out")}</span>
-          {session?.checkOutPhoto ? (
-            <AuditThumbnail src={session.checkOutPhoto} alt="Ảnh Out 2" />
-          ) : null}
+        <div className="flex min-w-64 items-center gap-2">
+          <div className="grid shrink-0 gap-1 whitespace-nowrap">
+            <span>In: {sessionTime(row.original, 2, "in")}</span>
+            <span>Out: {sessionTime(row.original, 2, "out")}</span>
+          </div>
+          <div className="flex items-center gap-1">
+            {session?.checkInPhoto ? <AuditThumbnail src={session.checkInPhoto} alt="Ảnh In ca 2" /> : null}
+            {session?.checkOutPhoto ? <AuditThumbnail src={session.checkOutPhoto} alt="Ảnh Out ca 2" /> : null}
+          </div>
         </div>
       );
     },
@@ -345,20 +321,15 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
     cell: ({ row }) => duration(row.original.totalMinutes),
   },
   {
-    id: "lateMinutes",
-    header: "Phút muộn",
-    size: 70,
-    cell: ({ row }) =>
-      row.original.lateMinutes == null ? "—" : `${row.original.lateMinutes}p`,
-  },
-  {
-    id: "latePenalty",
-    header: "Phạt muộn",
+    id: "late",
+    header: "Muộn",
     size: 90,
-    cell: ({ row }) =>
-      row.original.latePenalty == null
-        ? "—"
-        : <div className="text-right">{formatCurrency(row.original.latePenalty)}</div>,
+    cell: ({ row }) => (
+      <div className="grid justify-items-center gap-1 text-center">
+        <span>{row.original.lateMinutes == null ? "—" : `${row.original.lateMinutes}p`}</span>
+        <span className="text-sm text-ink-muted">{row.original.latePenalty == null ? "—" : formatCurrency(row.original.latePenalty)}</span>
+      </div>
+    ),
   },
   {
     accessorKey: "matchScore",
@@ -380,10 +351,21 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
   {
     accessorKey: "approvalDisplayStatus",
     header: "Phê duyệt",
-    size: 90,
-    cell: ({ row }) => (
-      <ApprovalStatus status={row.original.approvalDisplayStatus} />
-    ),
+    size: 120,
+    cell: ({ row }) => {
+      const record = row.original;
+      const items = record.approvalItems ?? [];
+      const reasons = items.length ? [...new Set(items.map((item) => item.type))] : (record.approvalReasons ?? (record.exceptionType ? [record.exceptionType] : []));
+      const approvalLabel = record.approvalCorrectionReason || (reasons.length ? reasons.map((reason) => approvalReasonLabel[reason] ?? reason).join(", ") : "—");
+      return (
+        <div className="grid justify-items-center gap-1 text-center">
+          <span>{approvalLabel}</span>
+          {items.length && !record.approvalCorrectionReason ? items.map((item, index) => (
+            <StatusBadge key={`${item.type}-${index}`} status={item.decision} />
+          )) : <ApprovalStatus status={record.approvalDisplayStatus ?? ((reasons.length || record.approvalRequestNote) ? record.approvalStatus : null)} />}
+        </div>
+      );
+    },
   },
 ];
 
@@ -606,6 +588,7 @@ function AttendanceDayDialog({
   manageMode?: boolean;
 }) {
   const [record, setRecord] = useState<AttendanceRecord | null>(incomingRecord);
+  const canReviewAttendance = useAuthStore((state) => state.hasPermission("attendance:review"));
   const updateAdjustment = useUpdateAttendanceAdjustment();
   const updateSession = useUpdateAttendanceSession();
   const deleteSession = useDeleteAttendanceSession();
@@ -1357,7 +1340,7 @@ function AttendanceDayDialog({
                 ) : null}
               </section>
             ) : null}
-            {reviewMode && record.approvalStatus === "PENDING" ? (
+            {reviewMode && canReviewAttendance && record.approvalStatus === "PENDING" ? (
               <ApprovalItemsReviewer
                 record={record}
                 onDeleted={() => onOpenChange(false)}
@@ -1823,6 +1806,8 @@ function CompanyView() {
   const searchParams = useSearchParams();
   const requestedAttendanceId = searchParams.get("attendanceId") ?? "";
   const requestedReviewMode = searchParams.get("review") === "1";
+  const canReviewAttendance = useAuthStore((state) => state.hasPermission("attendance:review"));
+  const canManageAttendance = useAuthStore((state) => state.hasPermission("attendance:update"));
   const { data: requestedRecord } = useAttendanceDetail(requestedAttendanceId);
   const [filters, setFilters] = useState({
     employeeIds: [] as string[],
@@ -1862,8 +1847,8 @@ function CompanyView() {
   useEffect(() => {
     if (!requestedRecord) return;
     setDialogRecord(requestedRecord);
-    setDialogReviewMode(requestedReviewMode);
-  }, [requestedRecord, requestedReviewMode]);
+    setDialogReviewMode(requestedReviewMode && canReviewAttendance);
+  }, [requestedRecord, requestedReviewMode, canReviewAttendance]);
   const closeDialog = (open: boolean) => {
     if (open) return;
     setDialogRecord(null);
@@ -2030,7 +2015,7 @@ function CompanyView() {
         record={dialogRecord}
         onOpenChange={closeDialog}
         reviewMode={dialogReviewMode}
-        manageMode={!dialogReviewMode}
+        manageMode={!dialogReviewMode && canManageAttendance}
       />
     </div>
   );

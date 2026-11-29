@@ -1,13 +1,14 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Eye, Pencil, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogClose,
   DialogContent,
+  DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -22,6 +23,7 @@ import {
   useSetRolePermissions,
   useSetRoleAssignmentRule,
   useRoleAssignmentRules,
+  useRoleEmployees,
   useUpdateRole,
   type Role,
   type PermissionScope,
@@ -146,6 +148,8 @@ export function RolePermissionsSettings() {
   const [isCreatingRole, setIsCreatingRole] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [employeesOpen, setEmployeesOpen] = useState(false);
+  const { data: roleEmployees, isLoading: roleEmployeesLoading } = useRoleEmployees(selected?.id ?? "", employeesOpen);
   const canManageAssignmentRules = isAdmin;
   useEffect(() => {
     if (!selected && roles?.length) {
@@ -159,7 +163,7 @@ export function RolePermissionsSettings() {
   useEffect(
     () => {
       const scopes = Object.fromEntries(
-        selected?.permissions.map(({ permission, scope }) => [permission.key, selected.code === "admin" ? "ALL" : supportedScope(permission.key, scope)]) ?? [],
+        selected?.permissions.map(({ permission, scope }) => [permission.key, supportedScope(permission.key, scope)]) ?? [],
       );
       setSelectedScopes(scopes);
       setSavedScopes(scopes);
@@ -243,10 +247,12 @@ export function RolePermissionsSettings() {
   );
   const submitEdit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (canManageAssignmentRules && (isCreatingRole || selected?.code !== "admin") && !assignmentRules) return;
+    if (canManageAssignmentRules && !assignmentRules) return;
     const form = new FormData(event.currentTarget);
     const code = isCreatingRole ? String(form.get("code")).trim() : selected?.code;
-    const name = String(form.get("name")).trim();
+    // Disabled inputs are omitted from FormData. The system admin role name is
+    // intentionally immutable, so retain the selected name when that field is disabled.
+    const name = String(form.get("name") ?? selected?.name ?? "").trim();
     if (!name || (isCreatingRole && !code) || (!isCreatingRole && !selected)) return;
     if (isCreatingRole) {
       try {
@@ -273,7 +279,7 @@ export function RolePermissionsSettings() {
     if (!selected) return;
     try {
       if (name !== selected.name) await updateRole.mutateAsync({ id: selected.id, name });
-      if (canManageAssignmentRules && selected.code !== "admin") {
+      if (canManageAssignmentRules) {
         if (!assignmentRules) return;
         await saveAssignmentRule.mutateAsync({ roleId: selected.id, ...pendingRuleConditions });
       }
@@ -283,7 +289,7 @@ export function RolePermissionsSettings() {
       return;
     }
   };
-  const canEditSelectedPermissions = isAdmin && selected?.code !== "admin";
+  const canEditSelectedPermissions = isAdmin;
   const hasPermissionChanges = (permissions ?? []).some(({ key }) =>
     supportedScope(key, selectedScopes[key]) !== supportedScope(key, savedScopes[key]),
   );
@@ -337,6 +343,9 @@ export function RolePermissionsSettings() {
                   <p className="mt-1 text-xs text-ink-muted">Mã: {selected.code}</p>
                 </div>
                 <div className="flex gap-2">
+                  <Button variant="secondary" size="sm" onClick={() => setEmployeesOpen(true)}>
+                    <Eye /> Nhân viên ({selected._count.users})
+                  </Button>
                   {isAdmin && (
                     <Button
                       variant="secondary"
@@ -366,7 +375,7 @@ export function RolePermissionsSettings() {
                     </div>
                     <div className="divide-y divide-border px-4">
                       {group.rows.map(({ label, keys }) => {
-                        const scopes = [...new Set(keys.map((key) => selected.code === "admin" ? "ALL" : supportedScope(key, selectedScopes[key])))];
+                        const scopes = [...new Set(keys.map((key) => supportedScope(key, selectedScopes[key])))];
                         const scope = scopes.length === 1 ? scopes[0] : "MIXED";
                         const options = optionsForPermission(keys[0]);
                         return (
@@ -501,7 +510,7 @@ export function RolePermissionsSettings() {
               placeholder="Tên hiển thị"
               disabled={!isCreatingRole && selected?.code === "admin"}
             />
-            {canManageAssignmentRules && (isCreatingRole || selected?.code !== "admin") && (
+            {canManageAssignmentRules && (
               <>
                 <RoleAssignmentRulesSettings
                   key={selected?.id ?? "new-role"}
@@ -524,11 +533,28 @@ export function RolePermissionsSettings() {
                   Hủy
                 </Button>
               </DialogClose>
-              <Button type="submit" disabled={createRole.isPending || updateRole.isPending || saveAssignmentRule.isPending || (canManageAssignmentRules && (isCreatingRole || selected?.code !== "admin") && (assignmentRulesLoading || !assignmentRules))}>
+              <Button type="submit" disabled={createRole.isPending || updateRole.isPending || saveAssignmentRule.isPending || (canManageAssignmentRules && (assignmentRulesLoading || !assignmentRules))}>
                 {isCreatingRole ? "Tạo" : "Lưu"}
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={employeesOpen} onOpenChange={setEmployeesOpen}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto p-6">
+          <DialogTitle>Nhân viên có vai trò {selected?.name}</DialogTitle>
+          <DialogDescription>Danh sách nhân viên đang được gán trực tiếp hoặc theo điều kiện cho vai trò này.</DialogDescription>
+          <div className="mt-4 divide-y divide-border rounded-xl border border-border">
+            {roleEmployeesLoading && <p className="p-4 text-sm text-ink-muted">Đang tải danh sách…</p>}
+            {!roleEmployeesLoading && !roleEmployees?.length && <p className="p-4 text-sm text-ink-muted">Chưa có nhân viên nào được gán vai trò này.</p>}
+            {roleEmployees?.map((item) => <div key={item.userId} className="flex items-center justify-between gap-3 p-3">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">{item.employee?.fullName ?? item.username}</p>
+                <p className="truncate text-xs text-ink-muted">{item.employee?.employeeNo} · {item.employee?.position?.title ?? "Chưa có chức danh"}{item.employee?.department?.name ? ` · ${item.employee.department.name}` : ""}</p>
+              </div>
+              <Badge tone={item.isActive ? "mint" : "neutral"}>{item.isActive ? "Đang hoạt động" : "Đã khóa"}</Badge>
+            </div>)}
+          </div>
         </DialogContent>
       </Dialog>
     </div>

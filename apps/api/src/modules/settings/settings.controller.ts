@@ -123,6 +123,16 @@ export class SettingsController {
     return this.settings.selectStorageProvider(dto.provider, { actorId: user.id });
   }
 
+  @Post("storage/migrate")
+  @RequirePermissions("settings:update")
+  @ApiOperation({ summary: "Move stored photos or documents from MinIO to Google Drive" })
+  migrateStorage(
+    @Body() dto: { category: "photos" | "documents" },
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.settings.migrateStorageCategory(dto.category, { actorId: user.id });
+  }
+
   @Get("branches")
   @RequirePermissions("branch:read")
   listBranches() {

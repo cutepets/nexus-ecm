@@ -14,26 +14,37 @@ export class RbacService {
   ) {}
 
   async listRoles() {
-    const [roles, catalog] = await Promise.all([
-      this.prisma.role.findMany({
+    const roles = await this.prisma.role.findMany({
         include: { permissions: { include: { permission: true } }, _count: { select: { users: true } } },
         orderBy: { code: 'asc' },
-      }),
-      this.prisma.permission.findMany(),
-    ]);
-    return roles.map((role) => role.code !== 'admin' ? role : {
-      ...role,
-      permissions: catalog.map((permission) => ({
-        roleId: role.id,
-        permissionId: permission.id,
-        scope: 'ALL' as const,
-        permission,
-      })),
+      });
+    const superAdminsInAdminRole = await this.prisma.userRole.count({
+      where: { role: { code: 'admin' }, user: { employee: { is: { employeeNo: 'ADMIN-001' } } } },
     });
+    return roles.map((role) => ({
+      ...role,
+      _count: role.code === 'admin' ? { users: Math.max(0, role._count.users - superAdminsInAdminRole) } : role._count,
+    }));
   }
 
   listPermissions() {
     return this.prisma.permission.findMany({ orderBy: [{ module: 'asc' }, { key: 'asc' }] });
+  }
+
+  async listRoleEmployees(roleId: string) {
+    const role = await this.prisma.role.findUnique({ where: { id: roleId }, select: { id: true } });
+    if (!role) throw new NotFoundException('Role not found');
+    const assignments = await this.prisma.userRole.findMany({
+      where: { roleId, user: { deletedAt: null, employee: { isNot: null } } },
+      select: { user: { select: { id: true, username: true, isActive: true, employee: { select: { employeeNo: true, fullName: true, position: { select: { title: true } }, department: { select: { name: true } } } } } } },
+      orderBy: { user: { employee: { fullName: 'asc' } } },
+    });
+    return assignments.map(({ user }) => ({
+      userId: user.id,
+      username: user.username,
+      isActive: user.isActive,
+      employee: user.employee,
+    })).filter(({ employee }) => employee?.employeeNo.toUpperCase() !== 'ADMIN-001');
   }
 
   async createRole(code: string, name: string, description?: string) {
@@ -46,7 +57,7 @@ export class RbacService {
     const role = await this.prisma.role.findUnique({ where: { id: roleId } });
     if (!role) throw new NotFoundException('Role not found');
     const permissions = await this.prisma.permission.findMany({
-      where: role.code === 'admin' ? {} : { key: { in: permissionGrants.filter(({ scope }) => scope !== 'NONE').map(({ key }) => key) } },
+      where: { key: { in: permissionGrants.filter(({ scope }) => scope !== 'NONE').map(({ key }) => key) } },
     });
     const scopeByKey = new Map(permissionGrants.map(({ key, scope }) => [key, scope]));
     if (role.code !== 'admin' && !canGrantFullPermissionSet && permissions.length === await this.prisma.permission.count()) {
@@ -59,7 +70,7 @@ export class RbacService {
         data: permissions.map((permission) => ({
           roleId,
           permissionId: permission.id,
-          scope: role.code === 'admin' ? 'ALL' : scopeByKey.get(permission.key) === 'BRANCH'
+          scope: scopeByKey.get(permission.key) === 'BRANCH'
             ? 'BRANCH'
             : scopeByKey.get(permission.key) === 'SELF' ? 'SELF' : 'ALL',
         })),
@@ -100,7 +111,6 @@ export class RbacService {
   async setRoleAssignmentRule(roleId: string, dto: SetRoleAssignmentRuleDto, actorId: string) {
     const role = await this.prisma.role.findUnique({ where: { id: roleId }, select: { id: true, code: true, name: true } });
     if (!role) throw new NotFoundException('Role not found');
-    if (role.code === 'admin') throw new BadRequestException('ADMIN is assigned explicitly and cannot be assigned by an automatic rule');
 
     const departmentId = dto.departmentId || null;
     const positionId = dto.positionId || null;
@@ -145,7 +155,6 @@ export class RbacService {
       this.prisma.position.findMany({ where: { id: { in: [...new Set(rules.flatMap((rule) => rule.positionId ? [rule.positionId] : []))] } }, select: { id: true } }),
     ]);
     if (roles.length !== roleIds.length) throw new BadRequestException('A selected role does not exist');
-    if (roles.some((role) => role.code === 'admin')) throw new BadRequestException('ADMIN is assigned explicitly and cannot be assigned by an automatic rule');
     if (departments.length !== new Set(rules.flatMap((rule) => rule.departmentId ? [rule.departmentId] : [])).size ||
         positions.length !== new Set(rules.flatMap((rule) => rule.positionId ? [rule.positionId] : [])).size) {
       throw new BadRequestException('A selected department or position does not exist');

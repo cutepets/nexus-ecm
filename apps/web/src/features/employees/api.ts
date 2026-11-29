@@ -63,6 +63,50 @@ export function useEmployee(id: string) {
   });
 }
 
+export interface EmployeeAssetRecord {
+  id: string; employeeId: string; name: string; category: string | null; imageUrl: string | null;
+  quantity: number; condition: string | null; note: string | null; issuedAt: string; returnedAt: string | null;
+  issuedByUserId: string | null; returnedByUserId: string | null;
+  issuedByUser: { id: string; fullName: string; username: string } | null;
+  returnedByUser: { id: string; fullName: string; username: string } | null;
+}
+
+export function useEmployeeAssets(employeeId: string) {
+  return useQuery({
+    queryKey: ['employees', 'assets', employeeId],
+    queryFn: async () => (await api.get<EmployeeAssetRecord[]>(`/employees/${employeeId}/assets`)).data,
+    enabled: !!employeeId,
+  });
+}
+
+export function useCreateEmployeeAsset(employeeId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: Record<string, unknown>) => (await api.post(`/employees/${employeeId}/assets`, payload)).data,
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['employees', 'assets', employeeId] }); toast.success('Đã ghi nhận cấp tài sản'); },
+    onError: (e) => toast.error(errMsg(e, 'Không thể cấp tài sản')),
+  });
+}
+
+export function useUpdateEmployeeAsset(employeeId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ assetId, payload }: { assetId: string; payload: Record<string, unknown> }) =>
+      (await api.put(`/employees/${employeeId}/assets/${assetId}`, payload)).data,
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['employees', 'assets', employeeId] }); toast.success('Đã cập nhật tài sản'); },
+    onError: (e) => toast.error(errMsg(e, 'Không thể cập nhật tài sản')),
+  });
+}
+
+export function useReturnEmployeeAsset(employeeId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (assetId: string) => (await api.post(`/employees/${employeeId}/assets/${assetId}/return`)).data,
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['employees', 'assets', employeeId] }); toast.success('Đã ghi nhận trả tài sản'); },
+    onError: (e) => toast.error(errMsg(e, 'Không thể ghi nhận trả tài sản')),
+  });
+}
+
 export function useCreateEmployee() {
   const qc = useQueryClient();
   return useMutation({

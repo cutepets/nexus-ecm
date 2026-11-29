@@ -118,6 +118,12 @@ export class UpdateUserAccountDto {
 
 /** Fields an authenticated person may change on their own account. */
 export class UpdateMyProfileDto {
+  @ApiProperty({ required: false, example: 'store.owner.2026' })
+  @IsOptional()
+  @IsString()
+  @Matches(USERNAME_PATTERN, { message: 'Username must be 3-32 lowercase characters and contain only letters, numbers, dot, underscore, or hyphen' })
+  username?: string;
+
   @ApiProperty({ required: false, example: 'Nguyen Van A' })
   @IsOptional()
   @IsString()

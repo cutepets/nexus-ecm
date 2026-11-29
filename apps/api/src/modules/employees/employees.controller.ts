@@ -20,6 +20,7 @@ import { EmployeesService } from './employees.service';
 import { CreateEmployeeDto, UpdateEmployeeDto, EmployeeQueryDto, PermanentDeleteEmployeeDto, TerminateEmployeeDto } from './dto/employee.dto';
 import { CreateJobHistoryDto, CreateSalaryHistoryDto } from './dto/history.dto';
 import { CreateDocumentDto, PresignCreateEmployeeUploadDto, PresignUploadDto } from './dto/document.dto';
+import { CreateEmployeeAssetDto } from './dto/asset.dto';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 import { branchIdsForPeriod, CurrentUser, permissionScope, RequestUser } from '../../common/decorators/current-user.decorator';
 import { EmployeesExcelService } from './employees-excel.service';
@@ -203,6 +204,7 @@ export class EmployeesController {
     return this.employees.permanentlyDelete(id, dto.currentPassword, {
       actorId: user.id,
       actorRoles: user.roles,
+      isSuperAdmin: user.isSuperAdmin,
     });
   }
 
@@ -241,6 +243,30 @@ export class EmployeesController {
   }
 
   // ---- Documents (presigned upload flow) ----
+
+  @Get(':id/assets')
+  @RequirePermissions('employee:read')
+  listAssets(@Param('id') id: string) {
+    return this.employees.listAssets(id);
+  }
+
+  @Post(':id/assets')
+  @RequirePermissions('employee:update')
+  createAsset(@Param('id') id: string, @Body() dto: CreateEmployeeAssetDto, @CurrentUser() user: RequestUser) {
+    return this.employees.createAsset(id, dto, { actorId: user.id });
+  }
+
+  @Put(':id/assets/:assetId')
+  @RequirePermissions('employee:update')
+  updateAsset(@Param('id') id: string, @Param('assetId') assetId: string, @Body() dto: CreateEmployeeAssetDto, @CurrentUser() user: RequestUser) {
+    return this.employees.updateAsset(id, assetId, dto, { actorId: user.id });
+  }
+
+  @Post(':id/assets/:assetId/return')
+  @RequirePermissions('employee:update')
+  returnAsset(@Param('id') id: string, @Param('assetId') assetId: string, @CurrentUser() user: RequestUser) {
+    return this.employees.returnAsset(id, assetId, { actorId: user.id });
+  }
 
   @Post(':id/uploads')
   @RequirePermissions('employee:update')

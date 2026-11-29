@@ -47,6 +47,26 @@ export interface StorageSettings {
   oauthRedirectUri: string;
   connectionVerified: boolean;
   connectionVerifiedAt?: string | null;
+  usage?: {
+    databaseBytes: number;
+    minio: {
+      available: boolean;
+      totalBytes: number;
+      totalFiles: number;
+      photos: { bytes: number; files: number };
+      documents: { bytes: number; files: number };
+      other: { bytes: number; files: number };
+    };
+  };
+}
+
+export interface StorageMigrationReport {
+  scanned: number;
+  bytesScanned: number;
+  migrated: number;
+  alreadyPresent: number;
+  deletedFromMinio: number;
+  failures: Array<{ key: string; message: string }>;
 }
 
 export function useStorageSettings(enabled = true) {
@@ -90,6 +110,15 @@ export function useSelectStorageProvider() {
   });
 }
 
+export function useMigrateStorageCategory() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (category: "photos" | "documents") =>
+      (await api.post<StorageMigrationReport>("/settings/storage/migrate", { category })).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["settings", "storage"] }),
+  });
+}
+
 function resolveLogoUrl<T extends { logoUrl?: string | null }>(value: T): T {
   return value.logoUrl
     ? { ...value, logoUrl: new URL(value.logoUrl, `${api.defaults.baseURL}/`).toString() }
@@ -125,6 +154,7 @@ export interface AttendancePolicy {
   livenessMode: CompanySetting["livenessMode"];
   faceDuplicateThreshold: number;
   faceRecognitionEnabled: boolean;
+  attendancePhotoEnhancementEnabled: boolean;
   auditRetentionDays: number;
   rosterAutoGenerateEnabled: boolean;
   rosterGenerationDay: number;

@@ -155,10 +155,6 @@ export class CreateEmployeeDto {
   positionId?: string;
 
   @ApiProperty({ required: false })
-  @IsOptional()
-  @IsString()
-  managerId?: string;
-
   @ApiProperty({ enum: WORK_STATUS, required: false, default: 'PROBATION' })
   @IsOptional()
   @IsEnum(WORK_STATUS)

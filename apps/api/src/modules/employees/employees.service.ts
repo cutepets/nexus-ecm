@@ -7,6 +7,7 @@ import { AuditService, AuditContext } from '../../core/audit/audit.service';
 import { CreateEmployeeDto, UpdateEmployeeDto, EmployeeQueryDto, TerminateEmployeeDto } from './dto/employee.dto';
 import { CreateJobHistoryDto, CreateSalaryHistoryDto } from './dto/history.dto';
 import { CreateDocumentDto, PresignCreateEmployeeUploadDto, PresignUploadDto } from './dto/document.dto';
+import { CreateEmployeeAssetDto } from './dto/asset.dto';
 import { normalizeVietnamesePhone } from '../../common/utils/login-identifier';
 import { workDateInTimeZone } from '../../common/utils/company-time';
 import { RoleAssignmentService } from '../rbac/role-assignment.service';
@@ -33,7 +34,6 @@ const LIST_SELECT = {
   department: { select: { id: true, name: true, code: true } },
   position: { select: { id: true, title: true } },
   primaryBranch: { select: { id: true, code: true, name: true, address: true } },
-  manager: { select: { id: true, fullName: true, employeeNo: true } },
   branchAssignments: {
     where: { effectiveTo: null },
     select: { id: true, branch: { select: { id: true, code: true, name: true, address: true } } },
@@ -212,7 +212,16 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       this.prisma.employee.count({ where }),
     ]);
 
-    return { items, total, page, pageSize, totalPages: Math.ceil(total / pageSize) };
+    const itemsWithPhotoUrls = await Promise.all(items.map(async (employee) => ({
+      ...employee,
+      photoUrl: employee.photoUrl
+        ? /^https?:\/\//i.test(employee.photoUrl)
+          ? employee.photoUrl
+          : await this.storage.presignedDownload(employee.photoUrl, 3600)
+        : null,
+    })));
+
+    return { items: itemsWithPhotoUrls, total, page, pageSize, totalPages: Math.ceil(total / pageSize) };
   }
 
   async getById(id: string, includeCompensation = false, access?: EmployeeReadScope) {
@@ -223,7 +232,6 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         department: { select: { id: true, name: true, code: true } },
         position: { select: { id: true, title: true } },
         primaryBranch: { select: { id: true, code: true, name: true, address: true } },
-        manager: { select: { id: true, fullName: true, employeeNo: true } },
         jobHistory: {
           include: {
             position: { select: { id: true, title: true } },
@@ -252,11 +260,17 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     });
     if (!employee) throw new NotFoundException('Không tìm thấy nhân viên');
 
+    const historyCreatorIds = [...new Set(employee.employmentHistory.map((entry) => entry.createdById).filter((value): value is string => !!value))];
+    const historyCreators = historyCreatorIds.length
+      ? await this.prisma.user.findMany({ where: { id: { in: historyCreatorIds } }, select: { id: true, fullName: true, username: true } })
+      : [];
+    const historyCreatorById = new Map(historyCreators.map((creator) => [creator.id, creator]));
+
     // Turn stored object keys into temporary viewable URLs.
     const photoUrl = employee.photoUrl
       ? /^https?:\/\//i.test(employee.photoUrl)
         ? employee.photoUrl
-        : await this.storage.presignedDownload(employee.photoUrl)
+        : await this.storage.presignedDownload(employee.photoUrl, 3600)
       : null;
     const documents = await Promise.all(
       employee.documents.map(async (d) => ({ ...d, fileUrl: await this.storage.presignedDownload(d.fileUrl) })),
@@ -264,6 +278,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
 
     const employmentHistory = await Promise.all(employee.employmentHistory.map(async (entry) => ({
       ...entry,
+      createdBy: entry.createdById ? historyCreatorById.get(entry.createdById) ?? null : null,
       documents: await Promise.all(entry.documents.map(async (document) => ({
         ...document,
         fileUrl: await this.storage.presignedDownload(document.fileUrl),
@@ -346,7 +361,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           basicSalary: dto.basicSalary, spaBonusPercent: dto.spaBonusPercent,
           employmentType: dto.employmentType ?? 'FULL_TIME', primaryBranchId: dto.primaryBranchId,
           departmentId: dto.departmentId, positionId: dto.positionId,
-          managerId: dto.managerId, workStatus: dto.workStatus ?? 'PROBATION',
+          workStatus: dto.workStatus ?? 'PROBATION',
           probationDays: dto.probationDays ?? 20,
           joinDate: new Date(dto.joinDate), exitDate: dto.exitDate ? new Date(dto.exitDate) : null,
           photoUrl: dto.photoUrl,
@@ -622,9 +637,6 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         });
       }
 
-      // Manager references do not cascade. Reassign reports to no manager before
-      // deleting the otherwise history-free employee.
-      await tx.employee.updateMany({ where: { managerId: id }, data: { managerId: null } });
       await tx.employee.delete({ where: { id } });
       if (employee.userId) {
         await this.ensureNotLastActiveSuperAdmin(tx, employee.userId);
@@ -651,9 +663,9 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
   async permanentlyDelete(
     id: string,
     currentPassword: string,
-    ctx: AuditContext & { actorRoles: string[] },
+    ctx: AuditContext & { actorRoles: string[]; isSuperAdmin?: boolean },
   ) {
-    if (!ctx.actorRoles.includes('admin')) {
+    if (!ctx.isSuperAdmin) {
       throw new ForbiddenException('Chỉ admin mới được xóa vĩnh viễn nhân viên');
     }
 
@@ -709,10 +721,9 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           typeof key === 'string' && key.length > 0 && !key.startsWith('data:') && !key.startsWith('http'),
       );
 
-      // These fields are scalar owner references, not foreign keys. Preserve
-      // shared records while preventing them from retaining a deleted identity.
+      // Project manager references are scalar owner IDs, not foreign keys.
+      // Preserve shared records while preventing them from retaining a deleted identity.
       await Promise.all([
-        tx.employee.updateMany({ where: { managerId: id }, data: { managerId: null } }),
         tx.project.updateMany({ where: { managerId: id }, data: { managerId: null } }),
         tx.integrationKpiEvent.deleteMany({ where: { employeeId: id } }),
         tx.folder.updateMany({ where: { ownerId: employee.userId }, data: { ownerId: null } }),
@@ -881,6 +892,63 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     });
     await this.audit.record({ action: 'CREATE', entity: 'SalaryHistory', entityId: entry.id, after: entry, ctx });
     return entry;
+  }
+
+  async listAssets(employeeId: string) {
+    await this.ensureExists(employeeId);
+    const rows = await this.prisma.employeeAsset.findMany({ where: { employeeId }, orderBy: { issuedAt: 'desc' } });
+    const actorIds = [...new Set(rows.flatMap((row) => [row.issuedByUserId, row.returnedByUserId]).filter((value): value is string => !!value))];
+    const actors = actorIds.length
+      ? await this.prisma.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, fullName: true, username: true } })
+      : [];
+    const actorById = new Map(actors.map((actor) => [actor.id, actor]));
+    return Promise.all(rows.map(async (row) => ({
+      ...row,
+      issuedByUser: row.issuedByUserId ? actorById.get(row.issuedByUserId) ?? null : null,
+      returnedByUser: row.returnedByUserId ? actorById.get(row.returnedByUserId) ?? null : null,
+      imageUrl: row.imageUrl ? (/^https?:\/\//i.test(row.imageUrl) ? row.imageUrl : await this.storage.presignedDownload(row.imageUrl)) : null,
+    })));
+  }
+
+  async createAsset(employeeId: string, dto: CreateEmployeeAssetDto, ctx: AuditContext) {
+    await this.ensureExists(employeeId);
+    const { imageData, ...assetData } = dto;
+    const imageUrl = imageData
+      ? await this.storage.putBase64Image(`employees/${employeeId}/assets`, imageData)
+      : assetData.imageUrl;
+    const row = await this.prisma.employeeAsset.create({
+      data: { employeeId, ...assetData, imageUrl, issuedByUserId: ctx.actorId },
+    });
+    await this.audit.record({ action: 'CREATE', entity: 'EmployeeAsset', entityId: row.id, after: row, ctx });
+    return { ...row, imageUrl: row.imageUrl ? (/^https?:\/\//i.test(row.imageUrl) ? row.imageUrl : await this.storage.presignedDownload(row.imageUrl)) : null };
+  }
+
+  async returnAsset(employeeId: string, assetId: string, ctx: AuditContext) {
+    const existing = await this.prisma.employeeAsset.findFirst({ where: { id: assetId, employeeId } });
+    if (!existing) throw new NotFoundException('Không tìm thấy tài sản đã cấp.');
+    if (existing.returnedAt) throw new BadRequestException('Tài sản này đã được ghi nhận trả.');
+    const row = await this.prisma.employeeAsset.update({
+      where: { id: assetId }, data: { returnedAt: new Date(), returnedByUserId: ctx.actorId },
+    });
+    await this.audit.record({ action: 'UPDATE', entity: 'EmployeeAsset', entityId: row.id, before: existing, after: row, ctx });
+    return row;
+  }
+
+  async updateAsset(employeeId: string, assetId: string, dto: CreateEmployeeAssetDto, ctx: AuditContext) {
+    const existing = await this.prisma.employeeAsset.findFirst({ where: { id: assetId, employeeId } });
+    if (!existing) throw new NotFoundException('Không tìm thấy tài sản đã cấp.');
+    const { imageData, ...assetData } = dto;
+    const imageUrl = imageData
+      ? await this.storage.putBase64Image(`employees/${employeeId}/assets`, imageData)
+      : assetData.imageUrl ?? existing.imageUrl;
+    const row = await this.prisma.employeeAsset.update({
+      where: { id: assetId }, data: { ...assetData, imageUrl },
+    });
+    if (imageData && existing.imageUrl && !/^https?:\/\//i.test(existing.imageUrl)) {
+      await this.storage.remove(existing.imageUrl);
+    }
+    await this.audit.record({ action: 'UPDATE', entity: 'EmployeeAsset', entityId: row.id, before: existing, after: row, ctx });
+    return { ...row, imageUrl: row.imageUrl ? (/^https?:\/\//i.test(row.imageUrl) ? row.imageUrl : await this.storage.presignedDownload(row.imageUrl)) : null };
   }
 
   // ---- Documents (presigned upload flow) ----

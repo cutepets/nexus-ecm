@@ -25,6 +25,13 @@ export class RbacController {
     return this.rbac.listPermissions();
   }
 
+  @Get('roles/:id/employees')
+  @RequirePermissions('rbac:read')
+  @ApiOperation({ summary: 'List employees assigned to a role' })
+  listRoleEmployees(@Param('id') id: string) {
+    return this.rbac.listRoleEmployees(id);
+  }
+
   @Get('role-assignment-rules')
   @RequirePermissions('rbac:read')
   @ApiOperation({ summary: 'List automatic role assignment rules' })

@@ -7,6 +7,7 @@ Source code and Prisma migrations are authoritative. Start with [`docs/system-ma
 - For unfamiliar code, use GitNexus query/context. Before editing a function, class, or method, run upstream impact analysis and report direct callers, affected flows, and risk. Stop and warn before HIGH/CRITICAL changes.
 - Never rewrite an applied migration. Back up production data before migrations.
 - Use synthetic demo data only; never add real employee biometrics, credentials, or personal data to seeds, tests, or docs.
+- Keep Nexus ECM screens concise: prefer clear titles, labels, and actions; omit explanatory helper text, subtitles, and recommendations unless the user asks for them or the task cannot be completed without them.
 - Before committing, run GitNexus change detection. After major code changes, refresh the index and preserve embeddings if `.gitnexus/meta.json` reports any.
 
 ## Local development

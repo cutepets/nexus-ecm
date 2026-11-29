@@ -13,7 +13,7 @@ import {
 
 const userWithRoles = {
   roles: { include: { role: { include: { permissions: { include: { permission: true } } } } } },
-  employee: { select: { id: true, branchAssignments: { select: { branchId: true, effectiveFrom: true, effectiveTo: true } } } },
+  employee: { select: { id: true, employeeNo: true, branchAssignments: { select: { branchId: true, effectiveFrom: true, effectiveTo: true } } } },
 } as const;
 
 type UserWithRoles = Prisma.UserGetPayload<{ include: typeof userWithRoles }>;
@@ -40,6 +40,7 @@ export interface ResolvedUser {
   permissionScopes: Record<string, 'ALL' | 'BRANCH' | 'SELF'>;
   branchAssignments: { branchId: string; effectiveFrom: Date; effectiveTo: Date | null }[];
   employeeId: string | null;
+  isSuperAdmin: boolean;
 }
 
 @Injectable()
@@ -69,12 +70,12 @@ export class UsersService {
     const originalKey = user.avatarUrl ?? user.employee?.photoUrl ?? null;
     return {
       id: user.id, username: user.username, fullName: user.fullName, email: user.email, phone: user.phone,
-      avatarUrl: portraitKey ? await this.storage.presignedDownload(portraitKey) : null,
-      avatarOriginalUrl: originalKey ? await this.storage.presignedDownload(originalKey) : null,
-      avatarCropUrl: user.avatarCropUrl ? await this.storage.presignedDownload(user.avatarCropUrl) : null,
+      avatarUrl: portraitKey ? await this.storage.presignedDownload(portraitKey, 3600) : null,
+      avatarOriginalUrl: originalKey ? await this.storage.presignedDownload(originalKey, 3600) : null,
+      avatarCropUrl: user.avatarCropUrl ? await this.storage.presignedDownload(user.avatarCropUrl, 3600) : null,
       employee: user.employee ? {
         ...user.employee,
-        photoUrl: user.employee.photoUrl ? await this.storage.presignedDownload(user.employee.photoUrl) : null,
+        photoUrl: user.employee.photoUrl ? await this.storage.presignedDownload(user.employee.photoUrl, 3600) : null,
       } : null,
     };
   }
@@ -87,8 +88,11 @@ export class UsersService {
     return this.storage.presignedUpload(key);
   }
 
-  async updateMyProfile(userId: string, dto: { fullName?: string; email?: string; phone?: string; avatarKey?: string; avatarPortraitKey?: string; avatarCropKey?: string; salaryBankName?: string; salaryBankAccount?: string }, ctx: AuditContext) {
+  async updateMyProfile(userId: string, dto: { username?: string; fullName?: string; email?: string; phone?: string; avatarKey?: string; avatarPortraitKey?: string; avatarCropKey?: string; salaryBankName?: string; salaryBankAccount?: string }, ctx: AuditContext) {
     const before = await this.requireAccount(userId);
+    if (dto.username !== undefined && before.employee?.employeeNo.toUpperCase() !== 'ADMIN-001') {
+      throw new BadRequestException('Only the ADMIN employee account may change its username here');
+    }
     const identity = this.normalizeAccountInput(dto);
     await this.assertIdentifiersAvailable(identity, userId);
     if (dto.avatarKey && !dto.avatarKey.startsWith(`avatars/${userId}/`)) {
@@ -131,6 +135,7 @@ export class UsersService {
         });
       }
     });
+    if (identity.username) await this.revokeActiveSessions(userId);
     await this.audit.record({ action: 'UPDATE', entity: 'User', entityId: userId, before: this.auditSnapshot(before), after: { selfProfileUpdated: true }, ctx });
     return this.getMyProfile(userId);
   }
@@ -344,7 +349,8 @@ export class UsersService {
         if (!current || scopeRank[scope] > scopeRank[current]) merged.set(key, scope);
         return merged;
       }, new Map<string, 'ALL' | 'BRANCH' | 'SELF'>());
-    if (roles.includes('admin')) {
+    const isSuperAdmin = user.employee?.employeeNo.toUpperCase() === 'ADMIN-001';
+    if (isSuperAdmin) {
       const catalog = await this.prisma.permission.findMany({ select: { key: true } });
       catalog.forEach(({ key }) => scopeMap.set(key, 'ALL'));
     }
@@ -367,6 +373,7 @@ export class UsersService {
       permissionScopes,
       branchAssignments: user.employee?.branchAssignments ?? [],
       employeeId: user.employee?.id ?? null,
+      isSuperAdmin,
     };
   }
 
@@ -421,9 +428,9 @@ export class UsersService {
   }
 
   private async ensureSuperAdminRemains(account: AccountUser) {
-    if (!account.isActive || !account.roles.some(({ role }) => role.code === 'admin')) return;
+    if (!account.isActive || account.employee?.employeeNo.toUpperCase() !== 'ADMIN-001') return;
     const activeAdmins = await this.prisma.user.count({
-      where: { deletedAt: null, isActive: true, roles: { some: { role: { code: 'admin' } } } },
+      where: { deletedAt: null, isActive: true, employee: { is: { employeeNo: 'ADMIN-001' } } },
     });
     if (activeAdmins <= 1) throw new BadRequestException('The last active store admin cannot be changed');
   }

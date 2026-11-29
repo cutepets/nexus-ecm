@@ -12,6 +12,7 @@ import { AuditService, AuditContext } from "../../core/audit/audit.service";
 import { FaceService } from "./face.service";
 import { ScheduleResolverService } from "./schedule-resolver.service";
 import { WorkRosterService } from "./work-roster.service";
+import { NotificationService } from "../../core/notification/notification.service";
 import {
   CheckDto,
   CreateAttendanceSessionDto,
@@ -92,6 +93,7 @@ export class AttendanceService {
     private readonly face: FaceService,
     private readonly scheduleResolver: ScheduleResolverService,
     private readonly workRoster: WorkRosterService,
+    private readonly notifications: NotificationService,
   ) {}
 
   async checkIn(dto: CheckDto, ctx: AuditContext) {
@@ -641,6 +643,12 @@ export class AttendanceService {
       after: { action: dto.action, exceptionTypes },
       ctx,
     });
+    await this.notifications.notifyPermission("attendance:review", {
+      type: "ATTENDANCE_APPROVAL_SUBMITTED",
+      title: "Có yêu cầu chấm công mới",
+      body: `${employee.fullName} gửi yêu cầu chấm công cần phê duyệt`,
+      data: { attendanceId: record.id, employeeId: employee.id },
+    }, ctx.actorId);
     return { ...this.withoutAuditPhotoKeys(record), employee };
   }
 
@@ -1736,14 +1744,21 @@ export class AttendanceService {
   }
 
   async checkPolicy() {
-    const setting = await this.prisma.companySetting.findUnique({
-      where: { id: "default" },
-      select: { requireGps: true, livenessMode: true, faceRecognitionEnabled: true },
-    });
+    const [setting] = await this.prisma.$queryRaw<Array<{
+      livenessMode: string | null;
+      faceRecognitionEnabled: boolean | null;
+      attendancePhotoEnhancementEnabled: boolean | null;
+    }>>`SELECT
+      "livenessMode"::text AS "livenessMode",
+      "faceRecognitionEnabled",
+      "attendancePhotoEnhancementEnabled"
+    FROM "company_settings" WHERE id = 'default' LIMIT 1`;
     return {
       requireGps: true,
       livenessMode: this.normalizedLivenessPolicy(setting?.livenessMode),
       faceRecognitionEnabled: setting?.faceRecognitionEnabled ?? true,
+      attendancePhotoEnhancementEnabled:
+        setting?.attendancePhotoEnhancementEnabled ?? false,
     };
   }
 
@@ -1870,18 +1885,18 @@ export class AttendanceService {
     );
     const corrections = await this.prisma.attendanceCorrectionRequest.findMany({
       where: { attendanceId: { in: records.map((record) => record.id) } },
-      select: { attendanceId: true, status: true },
+      select: { attendanceId: true, status: true, reason: true },
       orderBy: { updatedAt: "desc" },
     });
-    const correctionStatusByAttendance = new Map<string, string>();
+    const correctionByAttendance = new Map<string, { status: string; reason: string }>();
     for (const correction of corrections) {
       if (
         correction.attendanceId &&
-        !correctionStatusByAttendance.has(correction.attendanceId)
+        !correctionByAttendance.has(correction.attendanceId)
       )
-        correctionStatusByAttendance.set(
+        correctionByAttendance.set(
           correction.attendanceId,
-          correction.status,
+          { status: correction.status, reason: correction.reason },
         );
     }
     const assignments =
@@ -1959,6 +1974,7 @@ export class AttendanceService {
           : [];
         const approvalUpdate = (record.approvalUpdate ??
           {}) as unknown as AttendanceApprovalUpdate;
+        const correction = correctionByAttendance.get(record.id);
         const overtimeApproved =
           record.overtimeRequests.some(
             (request) => request.status === "APPROVED",
@@ -1966,6 +1982,11 @@ export class AttendanceService {
           approvalUpdate.items?.some(
             (item) => item.type === "OVERTIME" && item.decision === "APPROVED",
           );
+        const lateArrivalApproved = record.latePenaltyWaived || Boolean(
+          approvalUpdate.items?.some(
+            (item) => item.type === "LATE_ARRIVAL" && item.decision === "APPROVED",
+          ),
+        );
         let totalMinutes = 0;
         let calculatedLateMinutes = 0;
         for (const [index, segment] of segments.entries()) {
@@ -1976,10 +1997,9 @@ export class AttendanceService {
           const start = startHour * 60 + startMinute;
           const end = endHour * 60 + endMinute;
           const checkIn = minutesInTimeZone(session.checkInAt, timezone);
-          calculatedLateMinutes += Math.max(
-            0,
-            checkIn - start,
-          );
+          if (!lateArrivalApproved) {
+            calculatedLateMinutes += Math.max(0, checkIn - start);
+          }
           if (!session.checkOutAt) continue;
           const checkOut = minutesInTimeZone(session.checkOutAt, timezone);
           totalMinutes += Math.max(
@@ -2003,8 +2023,9 @@ export class AttendanceService {
           approvalItems:
             approvalUpdate.items ??
             (record.exceptionType
-              ? [{ type: record.exceptionType, decision: "PENDING" as const }]
+              ? [{ type: record.exceptionType, decision: record.approvalStatus }]
               : []),
+          approvalCorrectionReason: correction?.reason ?? null,
           sessions: await Promise.all(
             record.sessions.map(
               async ({
@@ -2043,8 +2064,8 @@ export class AttendanceService {
             null,
           manualScheduleTimes: approvalUpdate.manualScheduleTimes ?? null,
           approvalDisplayStatus:
-            correctionStatusByAttendance.get(record.id) ??
-            (record.approvalRequestNote
+            correction?.status ??
+            (record.approvalRequestNote || approvalUpdate.items?.length || record.exceptionType
               ? (approvalUpdate.reviewState ?? record.approvalStatus)
               : null),
         };

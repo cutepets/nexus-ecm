@@ -8,10 +8,12 @@ export interface Permission { id: string; key: string; module: string; descripti
 export type PermissionScope = 'ALL' | 'BRANCH' | 'SELF' | 'NONE';
 export interface Role { id: string; code: string; name: string; description?: string | null; isSystem: boolean; permissions: { scope: Exclude<PermissionScope, 'NONE'>; permission: Permission }[]; _count: { users: number }; }
 export interface RoleAssignmentRule { id: string; name: string; departmentId: string | null; positionId: string | null; roleId: string; isActive: boolean; role: { id: string; code: string; name: string }; }
+export interface RoleEmployee { userId: string; username: string; isActive: boolean; employee: { employeeNo: string; fullName: string; position: { title: string } | null; department: { name: string } | null } | null; }
 const key = ['rbac'] as const;
 const error = (e: unknown, fallback: string) => (e as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message ?? fallback;
 
 export function useRoles() { return useQuery({ queryKey: [...key, 'roles'], queryFn: async () => (await api.get<Role[]>('/rbac/roles')).data }); }
+export function useRoleEmployees(roleId: string, enabled: boolean) { return useQuery({ queryKey: [...key, 'roles', roleId, 'employees'], enabled: Boolean(roleId) && enabled, queryFn: async () => (await api.get<RoleEmployee[]>(`/rbac/roles/${roleId}/employees`)).data }); }
 export function usePermissions() { return useQuery({ queryKey: [...key, 'permissions'], queryFn: async () => (await api.get<Permission[]>('/rbac/permissions')).data }); }
 export function useRoleAssignmentRules() { return useQuery({ queryKey: [...key, 'assignment-rules'], queryFn: async () => (await api.get<RoleAssignmentRule[]>('/rbac/role-assignment-rules')).data }); }
 export function useSetRoleAssignmentRule() { const qc = useQueryClient(); return useMutation({ mutationFn: async ({ roleId, departmentId, positionId }: { roleId: string; departmentId: string | null; positionId: string | null }) => (await api.put<RoleAssignmentRule[]>(`/rbac/roles/${roleId}/assignment-rule`, { departmentId, positionId })).data, onSuccess: () => { void qc.invalidateQueries({ queryKey: key }); toast.success('Đã lưu điều kiện tự gán vai trò'); }, onError: (e) => toast.error(String(error(e, 'Không thể lưu điều kiện tự gán vai trò'))) }); }

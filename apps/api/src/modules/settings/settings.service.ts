@@ -9,7 +9,7 @@ import * as argon2 from "argon2";
 import { createHash, randomBytes } from "node:crypto";
 import { AuditContext, AuditService } from "../../core/audit/audit.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
-import { StorageService } from "../../core/storage/storage.service";
+import { StorageService, type StorageObjectCategory } from "../../core/storage/storage.service";
 import { CryptoService } from "../../core/crypto/crypto.service";
 import { GoogleDriveStorageProvider } from "../../core/storage/google-drive-storage.provider";
 import {
@@ -84,6 +84,8 @@ export class SettingsService {
       googleDriveOAuthEmail: string | null;
       googleDriveConnectionVerifiedAt: Date | null;
     }>>`SELECT "storageProvider"::text AS "storageProvider", "googleDriveFolderId", "googleDriveOAuthClientId", "googleDriveOAuthClientSecretEnc", "googleDriveOAuthRefreshTokenEnc", "googleDriveOAuthEmail", "googleDriveConnectionVerifiedAt" FROM "company_settings" WHERE id = 'default' LIMIT 1`;
+    const [databaseSize] = await this.prisma.$queryRaw<Array<{ bytes: bigint }>>`
+      SELECT pg_database_size(current_database())::bigint AS bytes`;
     const environmentProvider = process.env.STORAGE_PROVIDER?.trim().toUpperCase();
     return {
       storageProvider: setting?.storageProvider ?? (environmentProvider === "GOOGLE_DRIVE" ? "GOOGLE_DRIVE" : "MINIO"),
@@ -95,7 +97,37 @@ export class SettingsService {
       oauthRedirectUri: this.googleDrive.oauthRedirectUri(),
       connectionVerified: await this.googleDrive.isConfigured(),
       connectionVerifiedAt: setting?.googleDriveConnectionVerifiedAt,
+      usage: {
+        databaseBytes: Number(databaseSize?.bytes ?? 0),
+        minio: await this.storage.getMinioStorageUsage(),
+      },
     };
+  }
+
+  async migrateStorageCategory(category: StorageObjectCategory, ctx: AuditContext) {
+    if (category !== "photos" && category !== "documents") {
+      throw new BadRequestException("Loại dữ liệu cần chuyển không hợp lệ.");
+    }
+    const report = await this.storage.migrateMinioToGoogleDrive({
+      dryRun: false,
+      deleteMinio: true,
+      category,
+    });
+    await this.audit.record({
+      action: "UPDATE",
+      entity: "StorageMigration",
+      entityId: category,
+      after: {
+        category,
+        scanned: report.scanned,
+        migrated: report.migrated,
+        alreadyPresent: report.alreadyPresent,
+        deletedFromMinio: report.deletedFromMinio,
+        failures: report.failures.length,
+      },
+      ctx,
+    });
+    return report;
   }
 
   async updateGoogleDriveOAuthSettings(
@@ -272,18 +304,27 @@ export class SettingsService {
 
   async getAttendancePolicy() {
     await this.companyRecord();
-    return this.prisma.companySetting.findUniqueOrThrow({
-      where: { id: "default" },
-      select: {
-        requireGps: true,
-        livenessMode: true,
-        faceDuplicateThreshold: true,
-        faceRecognitionEnabled: true,
-        auditRetentionDays: true,
-        rosterAutoGenerateEnabled: true,
-        rosterGenerationDay: true,
-      },
-    });
+    const [setting] = await this.prisma.$queryRaw<Array<{
+      requireGps: boolean;
+      livenessMode: string;
+      faceDuplicateThreshold: number;
+      faceRecognitionEnabled: boolean;
+      attendancePhotoEnhancementEnabled: boolean;
+      auditRetentionDays: number;
+      rosterAutoGenerateEnabled: boolean;
+      rosterGenerationDay: number;
+    }>>`SELECT
+      "requireGps",
+      "livenessMode"::text AS "livenessMode",
+      "faceDuplicateThreshold",
+      "faceRecognitionEnabled",
+      "attendancePhotoEnhancementEnabled",
+      "auditRetentionDays",
+      "rosterAutoGenerateEnabled",
+      "rosterGenerationDay"
+    FROM "company_settings" WHERE id = 'default' LIMIT 1`;
+    if (!setting) throw new NotFoundException("Company settings not found");
+    return setting;
   }
 
   async updateAttendancePolicy(
@@ -291,11 +332,24 @@ export class SettingsService {
     ctx: AuditContext,
   ) {
     const before = await this.getAttendancePolicy();
-    const updated = await this.prisma.companySetting.update({
-      where: { id: "default" },
-      data: { ...dto, requireGps: true },
+    const { attendancePhotoEnhancementEnabled, ...policyDto } = dto;
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const record = await tx.companySetting.update({
+        where: { id: "default" },
+        data: { ...policyDto, requireGps: true },
+      });
+      if (attendancePhotoEnhancementEnabled !== undefined) {
+        await tx.$executeRaw`UPDATE "company_settings"
+          SET "attendancePhotoEnhancementEnabled" = ${attendancePhotoEnhancementEnabled}
+          WHERE id = 'default'`;
+      }
+      return record;
     });
-    const after = this.attendancePolicySnapshot(updated);
+    const after = {
+      ...this.attendancePolicySnapshot(updated),
+      attendancePhotoEnhancementEnabled:
+        attendancePhotoEnhancementEnabled ?? before.attendancePhotoEnhancementEnabled,
+    };
     await this.audit.record({
       action: "UPDATE",
       entity: "AttendancePolicy",

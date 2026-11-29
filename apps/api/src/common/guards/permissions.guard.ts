@@ -18,7 +18,7 @@ export class PermissionsGuard implements CanActivate {
     if (!user) throw new ForbiddenException('Not authenticated');
 
     // admin owns the store and bypasses granular checks.
-    if (user.roles.includes('admin')) return true;
+    if (user.isSuperAdmin) return true;
 
     const has = required.every((p) => user.permissions.includes(p));
     if (!has) {

@@ -132,6 +132,10 @@ export class UpdateAttendancePolicyDto {
   faceRecognitionEnabled?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  attendancePhotoEnhancementEnabled?: boolean;
+
+  @IsOptional()
   @IsInt()
   @Min(1)
   @Max(3650)

@@ -45,7 +45,6 @@ export interface EmployeeListItem {
   salaryBankAccount?: string | null;
   employmentType?: 'FULL_TIME' | 'PART_TIME';
   exitDate?: string | null;
-  manager?: Pick<EmployeeListItem, 'id' | 'fullName' | 'employeeNo'> | null;
   primaryBranch?: { id: string; code: string; name: string; address?: string | null } | null;
   branchAssignments?: { id: string; branch: { id: string; code: string; name: string; address?: string | null } }[];
   workScheduleAssignments?: { id: string; workSchedule: { id: string; name: string; startTime: string; endTime: string } }[];
@@ -83,6 +82,8 @@ export interface EmploymentHistoryEntry {
   decisionNumber?: string | null;
   changes: { field: string; before: unknown; after: unknown }[];
   createdAt: string;
+  createdById?: string | null;
+  createdBy?: { id: string; fullName: string; username: string } | null;
   documents: EmployeeDocument[];
 }
 
@@ -96,7 +97,6 @@ export interface EmployeeDocument {
 }
 
 export interface EmployeeDetail extends EmployeeListItem {
-  managerId?: string | null;
   jobHistory: JobHistoryEntry[];
   salaryHistory: SalaryHistoryEntry[];
   employmentHistory: EmploymentHistoryEntry[];
