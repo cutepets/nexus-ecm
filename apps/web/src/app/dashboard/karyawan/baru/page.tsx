@@ -14,11 +14,10 @@ export default function NewEmployeePage() {
       <PageHeader title="Thêm nhân viên" />
       <EmployeeForm
         submitting={create.isPending}
-        onSubmit={(values) =>
-          create.mutate(values, {
-            onSuccess: (emp) => router.push(`/dashboard/karyawan/${emp.id}`),
-          })
-        }
+        onSubmit={async (values) => {
+          const employee = await create.mutateAsync(values);
+          router.push(`/dashboard/karyawan/${employee.id}`);
+        }}
       />
     </div>
   );

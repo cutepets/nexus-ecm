@@ -145,10 +145,10 @@ export class UpdateMyProfileDto {
   @IsString()
   avatarKey?: string;
 
-  @ApiProperty({ required: false, description: 'Object key for the square avatar crop used in circular UI avatars' })
+  @ApiProperty({ required: false, nullable: true, description: 'Object key for the square avatar crop used in circular UI avatars; null clears the previous crop' })
   @IsOptional()
   @IsString()
-  avatarCropKey?: string;
+  avatarCropKey?: string | null;
 
   @ApiProperty({ required: false, description: 'Object key for the portrait-ratio employee photo crop' })
   @IsOptional()

@@ -65,6 +65,8 @@ interface Props { defaultValues?: Partial<EmployeeDetail>; employeeId?: string; 
 export function EmployeeForm({ defaultValues, employeeId, submitting, onSubmit, onSaved }: Props) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
+  const submitLockRef = useRef(false);
+  const [preparingSubmit, setPreparingSubmit] = useState(false);
   const isCreate = !defaultValues;
   const canManageCompensation = useAuthStore((state) => state.hasPermission('payroll:update'));
   const [fullName, setFullName] = useState(defaultValues?.fullName ?? '');
@@ -110,6 +112,7 @@ export function EmployeeForm({ defaultValues, employeeId, submitting, onSubmit, 
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submitLockRef.current || submitting) return;
     const raw = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
     if (raw.basicSalary !== undefined) raw.basicSalary = raw.basicSalary.replace(/\D/g, '');
     raw.gender = gender; raw.employmentType = employmentType;
@@ -136,6 +139,8 @@ export function EmployeeForm({ defaultValues, employeeId, submitting, onSubmit, 
       if (payload.spaBonusPercent !== undefined) payload.spaBonusPercent = Number(payload.spaBonusPercent);
     }
     try {
+      submitLockRef.current = true;
+      setPreparingSubmit(true);
       if (isCreate && idCardFiles.prepare) {
         const files = await idCardFiles.prepare();
         if (files.front || files.back) Object.assign(payload, await uploadNewEmployeeIdentityCards(files));
@@ -148,6 +153,9 @@ export function EmployeeForm({ defaultValues, employeeId, submitting, onSubmit, 
       onSaved?.();
     } catch (error) {
       setErrors({ form: submitErrorMessage(error) });
+    } finally {
+      submitLockRef.current = false;
+      setPreparingSubmit(false);
     }
   };
 
@@ -189,7 +197,7 @@ export function EmployeeForm({ defaultValues, employeeId, submitting, onSubmit, 
         </div>
       </div>
     </div>
-    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 p-4 backdrop-blur"><div className="mx-auto flex max-w-7xl justify-end gap-3"><Button type="button" variant="secondary" onClick={() => router.back()}>Hủy</Button><Button type="submit" disabled={submitting}>{submitting ? 'Đang lưu…' : isCreate ? 'Thêm' : 'Lưu'}</Button></div></div>
+    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 p-4 backdrop-blur"><div className="mx-auto flex max-w-7xl justify-end gap-3"><Button type="button" variant="secondary" onClick={() => router.back()}>Hủy</Button><Button type="submit" disabled={submitting || preparingSubmit}>{submitting || preparingSubmit ? 'Đang lưu…' : isCreate ? 'Thêm' : 'Lưu'}</Button></div></div>
   </form>;
 }
 

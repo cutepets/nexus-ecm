@@ -18,6 +18,7 @@ export function SelfProfileActions() {
   const update = useUpdateMyProfile();
   const changePassword = useChangeMyPassword();
   const fileRef = useRef<HTMLInputElement>(null);
+  const savingProfileRef = useRef(false);
   const [editOpen, setEditOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [salaryBankName, setSalaryBankName] = useState('');
@@ -29,6 +30,7 @@ export function SelfProfileActions() {
   const [avatarCropPreview, setAvatarCropPreview] = useState<string | null>(null);
   const [avatarCropFile, setAvatarCropFile] = useState<File | null>(null);
   const [cropCandidate, setCropCandidate] = useState<{ file: File; sourceUrl: string; shape: 'circle' | 'portrait' } | null>(null);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -52,6 +54,8 @@ export function SelfProfileActions() {
     const sourceUrl = URL.createObjectURL(file);
     setAvatarFile(file);
     setAvatarPreview(URL.createObjectURL(file));
+    setAvatarPortraitFile(null);
+    setAvatarCropFile(null);
     setCropCandidate({ file, sourceUrl, shape: 'portrait' });
     event.target.value = '';
   };
@@ -85,7 +89,13 @@ export function SelfProfileActions() {
 
   const saveProfile = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!profile) return;
+    if (!profile || savingProfileRef.current) return;
+    if (avatarFile && !avatarPortraitFile) {
+      toast.error('Hoàn tất căn ảnh chân dung trước khi lưu ảnh mới.');
+      return;
+    }
+    savingProfileRef.current = true;
+    setIsSavingProfile(true);
     try {
       const avatarKey = avatarFile ? await uploadMyAvatar(avatarFile) : undefined;
       const avatarPortraitKey = avatarPortraitFile ? await uploadMyAvatar(avatarPortraitFile) : undefined;
@@ -93,7 +103,7 @@ export function SelfProfileActions() {
       const result = await update.mutateAsync({
         avatarKey,
         avatarPortraitKey,
-        avatarCropKey,
+        avatarCropKey: avatarFile && !avatarCropFile ? null : avatarCropKey,
         ...(profile.employee?.employeeNo.toUpperCase() === 'ADMIN-001' && username.trim().toLowerCase() !== profile.username ? { username: username.trim().toLowerCase() } : {}),
         ...(profile.employee ? { salaryBankName: salaryBankName.trim(), salaryBankAccount: salaryBankAccount.trim() } : {}),
       });
@@ -126,6 +136,9 @@ export function SelfProfileActions() {
       toast.success('Đã lưu cập nhật cá nhân');
     } catch {
       toast.error('Không thể lưu cập nhật. Vui lòng thử lại.');
+    } finally {
+      savingProfileRef.current = false;
+      setIsSavingProfile(false);
     }
   };
 
@@ -173,7 +186,7 @@ export function SelfProfileActions() {
               </div>
             </section>}
           </div>
-          <div className="flex justify-end"><Button disabled={update.isPending} type="submit"><Save />{update.isPending ? 'Đang lưu…' : 'Lưu'}</Button></div>
+          <div className="flex justify-end"><Button disabled={isSavingProfile || update.isPending} type="submit"><Save />{isSavingProfile || update.isPending ? 'Đang lưu…' : 'Lưu'}</Button></div>
         </form>}
       </DialogContent>
     </Dialog>

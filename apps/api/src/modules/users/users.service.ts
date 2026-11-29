@@ -90,7 +90,7 @@ export class UsersService {
     return this.storage.presignedUpload(key);
   }
 
-  async updateMyProfile(userId: string, dto: { username?: string; fullName?: string; email?: string; phone?: string; avatarKey?: string; avatarPortraitKey?: string; avatarCropKey?: string; salaryBankName?: string; salaryBankAccount?: string }, ctx: AuditContext) {
+  async updateMyProfile(userId: string, dto: { username?: string; fullName?: string; email?: string; phone?: string; avatarKey?: string; avatarPortraitKey?: string; avatarCropKey?: string | null; salaryBankName?: string; salaryBankAccount?: string }, ctx: AuditContext) {
     const before = await this.requireAccount(userId);
     if (dto.username !== undefined && before.employee?.employeeNo.toUpperCase() !== 'ADMIN-001') {
       throw new BadRequestException('Only the ADMIN employee account may change its username here');
@@ -120,7 +120,7 @@ export class UsersService {
           ...identity,
           ...(dto.avatarKey ? { avatarUrl: dto.avatarKey } : {}),
           ...(dto.avatarPortraitKey ? { avatarPortraitUrl: dto.avatarPortraitKey } : {}),
-          ...(dto.avatarCropKey ? { avatarCropUrl: dto.avatarCropKey } : {}),
+          ...(dto.avatarCropKey !== undefined ? { avatarCropUrl: dto.avatarCropKey } : {}),
         },
       });
       // Keep the employee directory in sync with the account identity.
@@ -142,7 +142,7 @@ export class UsersService {
         [
           dto.avatarKey ? before.avatarUrl : undefined,
           dto.avatarPortraitKey ? before.avatarPortraitUrl : undefined,
-          dto.avatarCropKey ? before.avatarCropUrl : undefined,
+          dto.avatarCropKey !== undefined ? before.avatarCropUrl : undefined,
           dto.avatarKey || dto.avatarPortraitKey ? before.employee?.photoUrl : undefined,
         ],
         'AVATAR_REPLACED',

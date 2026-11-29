@@ -9,6 +9,7 @@
     "lint": "eslint \"src/**/*.ts\"",
     "typecheck": "tsc --noEmit",
     "storage:migrate-drive": "node dist/core/storage/migrate-storage-to-google-drive.js",
+    "storage:migrate-brand-images": "node dist/core/storage/migrate-brand-images-to-minio.js",
     "storage:inventory": "node dist/core/storage/storage-inventory.js",
     "test": "jest"
   },

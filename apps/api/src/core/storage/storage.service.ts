@@ -127,11 +127,29 @@ export class StorageService implements OnModuleInit {
   }
 
   async getObjectForDownload(key: string) {
+    if (this.prefersMinio(key)) {
+      try {
+        return await this.getMinioObject(key);
+      } catch (minioError) {
+        // Keep existing Drive-backed avatars and logos readable during the
+        // gradual cutover. New writes for these namespaces always go to MinIO.
+        if (await this.googleDrive.isConfigured()) {
+          const driveObject = await this.googleDrive.getObject(key);
+          if (driveObject) return driveObject;
+        }
+        throw minioError;
+      }
+    }
+
     if (await this.googleDrive.isConfigured()) {
       const driveObject = await this.googleDrive.getObject(key);
       if (driveObject) return driveObject;
     }
 
+    return this.getMinioObject(key);
+  }
+
+  private async getMinioObject(key: string) {
     const [metadata, stream] = await Promise.all([
       this.client.statObject(this.bucket, key),
       this.client.getObject(this.bucket, key),
@@ -157,11 +175,15 @@ export class StorageService implements OnModuleInit {
   }
 
   async putObjectStream(key: string, stream: Readable, size: number | undefined, contentType: string) {
-    if (await this.usesGoogleDrive()) {
+    if (!this.prefersMinio(key) && await this.usesGoogleDrive()) {
       await this.googleDrive.putObjectStream(key, stream, size, contentType);
       return;
     }
     await this.client.putObject(this.bucket, key, stream, size, { 'Content-Type': contentType });
+  }
+
+  private prefersMinio(key: string) {
+    return key.startsWith('avatars/') || key.startsWith('company/brand/');
   }
 
   /** Server-side upload of an in-memory buffer (e.g. a base64 audit photo). */
@@ -327,6 +349,65 @@ export class StorageService implements OnModuleInit {
     return report;
   }
 
+  async migrateGoogleDriveObjectToMinio(key: string): Promise<'migrated' | 'already-present'> {
+    if (!this.prefersMinio(key)) {
+      throw new Error(`Key is outside the MinIO image namespaces: ${key}`);
+    }
+    if (!(await this.googleDrive.isConfigured())) {
+      throw new Error('Google Drive must be connected before migrating existing images');
+    }
+
+    const source = await this.googleDrive.getObject(key);
+    if (!source) throw new Error(`Google Drive object was not found: ${key}`);
+    const sourceHash = await this.hashReadableStream(source.stream);
+
+    let existingMinio: Awaited<ReturnType<StorageService['getMinioObject']>> | null = null;
+    try {
+      existingMinio = await this.getMinioObject(key);
+    } catch (error) {
+      if (!this.isMinioObjectNotFound(error)) throw error;
+    }
+    if (existingMinio) {
+      const existingHash = await this.hashReadableStream(existingMinio.stream);
+      if (existingMinio.size !== source.size || existingHash !== sourceHash) {
+        throw new Error(`MinIO already contains different content for key: ${key}`);
+      }
+      return 'already-present';
+    }
+
+    const copy = await this.googleDrive.getObject(key);
+    if (!copy) throw new Error(`Google Drive object disappeared before copy: ${key}`);
+    const uploadHash = createHash('sha256');
+    const hashingStream = new Transform({
+      transform(chunk: Buffer, _encoding, callback) {
+        uploadHash.update(chunk);
+        callback(null, chunk);
+      },
+    });
+    const streamPipeline = pipeline(copy.stream, hashingStream);
+    try {
+      await Promise.all([
+        this.client.putObject(this.bucket, key, hashingStream, copy.size, { 'Content-Type': copy.contentType }),
+        streamPipeline,
+      ]);
+    } catch (error) {
+      copy.stream.destroy();
+      hashingStream.destroy();
+      await streamPipeline.catch(() => undefined);
+      throw error;
+    }
+    if (uploadHash.digest('hex') !== sourceHash) {
+      throw new Error(`MinIO copy verification failed; Google Drive copy was kept: ${key}`);
+    }
+
+    const verified = await this.getMinioObject(key);
+    const verifiedHash = await this.hashReadableStream(verified.stream);
+    if (verified.size !== copy.size || verifiedHash !== sourceHash) {
+      throw new Error(`MinIO verification failed; Google Drive copy was kept: ${key}`);
+    }
+    return 'migrated';
+  }
+
   private async migrateObjectToGoogleDrive(key: string, deleteMinio: boolean): Promise<'migrated' | 'already-present'> {
     const metadata = await this.client.statObject(this.bucket, key);
     const contentType = String(metadata.metaData['content-type'] ?? 'application/octet-stream');
@@ -380,6 +461,11 @@ export class StorageService implements OnModuleInit {
     const hash = createHash('sha256');
     for await (const chunk of stream) hash.update(chunk as Buffer);
     return hash.digest('hex');
+  }
+
+  private isMinioObjectNotFound(error: unknown) {
+    const code = (error as { code?: string } | null)?.code;
+    return code === 'NotFound' || code === 'NoSuchKey' || code === 'NoSuchObject';
   }
 
   private signedProxyUrl(path: 'upload' | 'download', method: 'GET' | 'PUT', key: string, expirySeconds: number) {
