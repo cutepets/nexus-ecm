@@ -25,7 +25,7 @@ export function EmployeeStructureSettings() {
     { id: 'positions', label: 'Chức vụ', icon: <BriefcaseBusiness size={16} />, permission: 'employee:read' },
   ];
   const tabs = allTabs.filter((tab) => hasPermission(tab.permission));
-  const [tab, setTab] = useState<StructureTab>('departments');
+  const [tab, setTab] = useState<StructureTab>('branches');
   if (!tabs.length) return null;
   const selectedTab = tabs.some((item) => item.id === tab) ? tab : tabs[0].id;
 

@@ -3,13 +3,13 @@
 import type { FaceDetection } from "./detectFace";
 
 export type LivenessChallenge = "turnLeft" | "turnRight" | "smile" | "nod";
-export type LivenessStage = "baseline" | "challenge" | "recover" | "passed";
+export type LivenessStage = "baseline" | "challenge" | "passed";
 
 export const CHALLENGE_LABEL: Record<LivenessChallenge, string> = {
-  turnLeft: "Quay đầu sang bên trái của bạn, rồi nhìn thẳng lại camera",
-  turnRight: "Quay đầu sang bên phải của bạn, rồi nhìn thẳng lại camera",
-  smile: "Mỉm cười, rồi trở lại nét mặt bình thường",
-  nod: "Gật đầu xuống một lần, rồi nhìn thẳng lại camera",
+  turnLeft: "Quay đầu sang bên trái và giữ tư thế một chút",
+  turnRight: "Quay đầu sang bên phải và giữ tư thế một chút",
+  smile: "Mỉm cười và giữ một chút",
+  nod: "Gật đầu xuống và giữ một chút",
 };
 
 type FaceMetrics = {
@@ -17,6 +17,10 @@ type FaceMetrics = {
   noseOffset: number;
   verticalNoseOffset: number;
   happiness: number;
+  centerX: number;
+  centerY: number;
+  boxWidth: number;
+  boxHeight: number;
 };
 const distance = (a: { x: number; y: number }, b: { x: number; y: number }) =>
   Math.hypot(a.x - b.x, a.y - b.y);
@@ -41,19 +45,26 @@ function metricsOf(detection: FaceDetection): FaceMetrics {
   const eyeCentre = (meanX(leftEye) + meanX(rightEye)) / 2;
   const verticalEyeCentre = (meanY(leftEye) + meanY(rightEye)) / 2;
   const eyeDistance = Math.max(Math.abs(meanX(rightEye) - meanX(leftEye)), 1);
+  const box = detection.detection.box;
   return {
     eyeRatio: (eyeRatio(leftEye) + eyeRatio(rightEye)) / 2,
     noseOffset: (meanX(landmarks.getNose()) - eyeCentre) / eyeDistance,
     verticalNoseOffset:
       (meanY(landmarks.getNose()) - verticalEyeCentre) / eyeDistance,
     happiness: detection.expressions.happy,
+    centerX: box.x + box.width / 2,
+    centerY: box.y + box.height / 2,
+    boxWidth: box.width,
+    boxHeight: box.height,
   };
 }
 
-/** Requires `neutral → action → neutral`; a pre-posed still image cannot pass. */
+/** Requires a stable, neutral portrait before a live gesture can pass. */
 export class LivenessTracker {
   private stage: LivenessStage = "baseline";
-  private neutralFrames = 0;
+  private stableFrames = 0;
+  private challengeFrames = 0;
+  private stableReference: FaceMetrics | null = null;
   private baseline: FaceMetrics | null = null;
   private actionStartedAt: number | null = null;
   private completedAt: number | null = null;
@@ -64,32 +75,37 @@ export class LivenessTracker {
     const current = metricsOf(detection);
     if (this.stage === "baseline") {
       if (!this.isNeutral(current, null)) {
-        this.neutralFrames = 0;
+        this.stableFrames = 0;
+        this.stableReference = null;
         return this.stage;
       }
-      this.neutralFrames += 1;
-      if (this.neutralFrames >= 7) {
+      if (
+        !this.stableReference ||
+        !this.isStable(current, this.stableReference)
+      ) {
+        this.stableReference = current;
+        this.stableFrames = 1;
+        return this.stage;
+      }
+      this.stableFrames += 1;
+      if (this.stableFrames >= 7) {
         this.baseline = current;
-        this.neutralFrames = 0;
+        this.challengeFrames = 0;
         this.stage = "challenge";
       }
       return this.stage;
     }
     if (this.stage === "challenge") {
       if (this.matchesChallenge(current)) {
-        this.actionStartedAt = Date.now();
-        this.neutralFrames = 0;
-        this.stage = "recover";
-      }
-      return this.stage;
-    }
-    if (this.stage === "recover") {
-      this.neutralFrames = this.isNeutral(current, this.baseline)
-        ? this.neutralFrames + 1
-        : 0;
-      if (this.neutralFrames >= 5) {
-        this.completedAt = Date.now();
-        this.stage = "passed";
+        this.actionStartedAt ??= Date.now();
+        this.challengeFrames += 1;
+        if (this.challengeFrames >= 3) {
+          this.completedAt = Date.now();
+          this.stage = "passed";
+        }
+      } else {
+        this.actionStartedAt = null;
+        this.challengeFrames = 0;
       }
     }
     return this.stage;
@@ -98,8 +114,8 @@ export class LivenessTracker {
   audit() {
     return {
       challenge: this.challenge,
-      baselineFramesRequired: 7,
-      recoveryFramesRequired: 5,
+      stableFramesRequired: 7,
+      challengeFramesRequired: 3,
       actionDurationMs:
         this.actionStartedAt && this.completedAt
           ? this.completedAt - this.actionStartedAt
@@ -117,6 +133,20 @@ export class LivenessTracker {
           (baseline?.verticalNoseOffset ?? current.verticalNoseOffset),
       ) <= 0.11 &&
       current.happiness <= 0.35
+    );
+  }
+
+  private isStable(current: FaceMetrics, reference: FaceMetrics) {
+    return (
+      Math.abs(current.eyeRatio - reference.eyeRatio) <= 0.08 &&
+      Math.abs(current.noseOffset - reference.noseOffset) <= 0.08 &&
+      Math.abs(current.verticalNoseOffset - reference.verticalNoseOffset) <=
+        0.08 &&
+      Math.abs(current.happiness - reference.happiness) <= 0.15 &&
+      Math.abs(current.centerX - reference.centerX) <= reference.boxWidth * 0.1 &&
+      Math.abs(current.centerY - reference.centerY) <= reference.boxHeight * 0.1 &&
+      Math.abs(current.boxWidth - reference.boxWidth) <= reference.boxWidth * 0.1 &&
+      Math.abs(current.boxHeight - reference.boxHeight) <= reference.boxHeight * 0.1
     );
   }
 

@@ -66,6 +66,7 @@ export function WorkPermissionDialog({
   open,
   onOpenChange,
   employeeId,
+  employeeName,
   workDate,
   entry,
   canRequestAttendance,
@@ -74,8 +75,9 @@ export function WorkPermissionDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   employeeId: string;
+  employeeName: string;
   workDate: string;
-  entry: RosterEntry;
+  entry: RosterEntry | null;
   canRequestAttendance: boolean;
   canRequestLeave: boolean;
 }) {
@@ -93,6 +95,7 @@ export function WorkPermissionDialog({
   const [leaveTypeId, setLeaveTypeId] = useState("");
 
   const isHistorical = workDate <= todayInVietnam();
+  const canRequestLateArrival = workDate >= todayInVietnam();
   const attendance = useAttendanceList(workDate, open);
   const record = attendance.data?.find((item) => item.employee.id === employeeId);
   const schedules = useManualAttendanceWorkSchedules(open);
@@ -116,12 +119,12 @@ export function WorkPermissionDialog({
     setToDate(workDate);
     setNote("");
     setEvidencePhotos([]);
-    setCheckIn(entry.segments[0]?.startTime ?? "");
+    setCheckIn(entry?.segments[0]?.startTime ?? "");
     setCheckOut("");
     setLateArrivalTime("");
     setOvertimeMinutes("");
     setWorkScheduleId("");
-    setBranchIds(entry.segments.map((segment) => segment.branch.id));
+    setBranchIds(entry?.segments.map((segment) => segment.branch.id) ?? []);
     setLeaveTypeId("");
   }, [canRequestLeave, entry, isHistorical, open, workDate]);
 
@@ -137,8 +140,8 @@ export function WorkPermissionDialog({
   useEffect(() => {
     if (!selectedSchedule) return;
     const count = selectedSchedule.secondStartTime && selectedSchedule.secondEndTime ? 2 : 1;
-    setBranchIds((current) => Array.from({ length: count }, (_, index) => current[index] ?? entry.segments[0]?.branch.id ?? branches.data?.[0]?.id ?? ""));
-  }, [branches.data, entry.segments, selectedSchedule]);
+    setBranchIds((current) => Array.from({ length: count }, (_, index) => current[index] ?? entry?.segments[0]?.branch.id ?? branches.data?.[0]?.id ?? ""));
+  }, [branches.data, entry?.segments, selectedSchedule]);
 
   const addPhotos = async (files: FileList | null) => {
     const selected = Array.from(files ?? []).filter((file) => file.type.startsWith("image/")).slice(0, 5 - evidencePhotos.length);
@@ -211,7 +214,7 @@ export function WorkPermissionDialog({
       <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto border-amber-200 bg-amber-50/40 p-6">
         <DialogTitle>Xin phép</DialogTitle>
         <DialogDescription>
-          {entry.employee.fullName} · {workDate} · {entry.scheduleName}
+          {employeeName} · {workDate} · {entry?.scheduleName ?? "Chưa xếp ca"}
         </DialogDescription>
         <div className="mt-5 space-y-4">
           <label className="block text-sm font-medium">
@@ -220,13 +223,14 @@ export function WorkPermissionDialog({
               {isHistorical ? <>
                 {canRequestAttendance ? <>
                   <option value="MISSED_PUNCH">Báo quên chấm</option>
-                  <option value="WRONG_SCHEDULE">Xin đổi ca</option>
+                  <option value="WRONG_SCHEDULE">Đổi/Bổ xung ca</option>
+                  {canRequestLateArrival ? <option value="LATE_ARRIVAL">Xin đi muộn</option> : null}
                   <option value="OVERTIME">Xin làm thêm</option>
                 </> : null}
               </> : <>
                 {canRequestLeave ? <option value="LEAVE">Xin nghỉ</option> : null}
                 {canRequestAttendance ? <>
-                  <option value="WRONG_SCHEDULE">Xin đổi ca</option>
+                  <option value="WRONG_SCHEDULE">Đổi/Bổ xung ca</option>
                   <option value="LATE_ARRIVAL">Xin đi muộn</option>
                 </> : null}
               </>}
@@ -256,7 +260,7 @@ export function WorkPermissionDialog({
             </label>
             {Array.from({ length: segmentCount }, (_, index) => <label className="block text-sm" key={index}>Chi nhánh khung {index + 1}
               <Select className="mt-1" value={branchIds[index] ?? ""} onChange={(event) => setBranchIds((current) => current.map((id, item) => item === index ? event.target.value : id))}>
-                {(branches.data ?? entry.segments.map((segment) => segment.branch)).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                {(branches.data ?? entry?.segments.map((segment) => segment.branch) ?? []).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
               </Select>
             </label>)}
           </div> : null}
@@ -271,10 +275,16 @@ export function WorkPermissionDialog({
           </label>
           <div>
             <span className="text-sm font-medium">Ảnh chứng minh (tùy chọn, tối đa 5 ảnh)</span>
-            <label className="mt-1 flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-border bg-card px-3 py-4 text-sm text-ink-muted">
-              <input type="file" accept="image/*" capture="environment" multiple className="sr-only" onChange={(event) => void addPhotos(event.target.files)} />
-              Tải lên / chụp ảnh chứng minh
-            </label>
+            <div className="mt-1 grid grid-cols-2 gap-2">
+              <label className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-card px-3 py-2 text-center text-sm text-ink-muted">
+                <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(event) => { const files = event.target.files; event.target.value = ""; void addPhotos(files); }} />
+                Chụp ảnh
+              </label>
+              <label className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-card px-3 py-2 text-center text-sm text-ink-muted">
+                <input type="file" accept="image/*" multiple className="sr-only" onChange={(event) => { const files = event.target.files; event.target.value = ""; void addPhotos(files); }} />
+                Chọn ảnh / file
+              </label>
+            </div>
             {evidencePhotos.length ? <div className="mt-2 grid grid-cols-3 gap-2">
               {evidencePhotos.map((photo, index) => <div className="relative" key={`${photo.slice(-12)}-${index}`}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}

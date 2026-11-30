@@ -289,6 +289,7 @@ export class TimesheetsService {
     attendance:
       | {
           id: string;
+          approvalUpdate?: Prisma.JsonValue | null;
           sessions: { checkInAt: Date; checkOutAt: Date | null }[];
           overtimeRequests: { status: string; requestedMinutes: number }[];
         }
@@ -343,6 +344,13 @@ export class TimesheetsService {
     const missingPunch = Boolean(
       attendance && attendance.sessions.some((session) => !session.checkOutAt),
     );
+    const approvalUpdate = attendance?.approvalUpdate as
+      | { items?: Array<{ type?: string; decision?: string; missingPunchPenalty?: number }> }
+      | null
+      | undefined;
+    const approvedMissedPunch = approvalUpdate?.items?.find(
+      (item) => item.type === "MISSED_PUNCH" && item.decision === "APPROVED",
+    );
     const overtimeMinutes = Math.max(0, workedMinutes - scheduledMinutes);
     const overtimeApprovedMinutes =
       attendance?.overtimeRequests
@@ -367,9 +375,11 @@ export class TimesheetsService {
         config.latePenaltyPerMinute,
       ),
       missingPunch,
-      missingPunchPenalty: missingPunch
-        ? config.missingPunchPenalty
-        : new Prisma.Decimal(0),
+      missingPunchPenalty: approvedMissedPunch?.missingPunchPenalty !== undefined
+        ? new Prisma.Decimal(approvedMissedPunch.missingPunchPenalty)
+        : missingPunch
+          ? config.missingPunchPenalty
+          : new Prisma.Decimal(0),
       overtimeMinutes,
       overtimeApprovedMinutes,
       sourceSnapshot: {

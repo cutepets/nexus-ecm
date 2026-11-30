@@ -47,6 +47,7 @@ export interface AttendanceRecord {
     branchLocationId?: string;
     targetEmployeeId?: string;
     overtimeMinutes?: number;
+    missingPunchPenalty?: number;
   }>;
   approvalRequestNote?: string | null;
   approvalEvidencePhotos?: string[];
@@ -64,6 +65,7 @@ export interface AttendanceRecord {
   totalMinutes?: number;
   lateMinutes?: number | null;
   latePenalty?: number | null;
+  missingPunchPenalty?: number | null;
   manualReward?: number | null;
   attendanceBranchName?: string | null;
   sessions?: {
@@ -442,6 +444,7 @@ export function useReviewAttendanceApproval() {
         branchLocationId?: string;
         targetEmployeeId?: string;
         overtimeMinutes?: number;
+        missingPunchPenalty?: number;
       }>;
     }) =>
       (

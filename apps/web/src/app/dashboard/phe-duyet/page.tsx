@@ -35,7 +35,7 @@ function legacyAttendanceItem(record: AttendanceRecord): ApprovalItem | null {
 }
 
 const attendanceReasonLabel: Record<string, string> = {
-  WRONG_SCHEDULE: "Đổi ca / sai ca",
+  WRONG_SCHEDULE: "Đổi/Bổ xung ca",
   GPS_UNAVAILABLE: "Lỗi GPS hoặc vị trí",
   FACE_UNRECOGNIZED: "Lỗi nhận diện khuôn mặt",
   MISSED_PUNCH: "Quên chấm công",

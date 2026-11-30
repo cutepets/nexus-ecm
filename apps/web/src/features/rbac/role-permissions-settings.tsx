@@ -38,52 +38,86 @@ const crudRows = (prefix: string, subject: string, compact = false) => [
   { label: compact ? "Xóa" : `Xóa ${subject}`, matches: (key: string) => key === `${prefix}:delete` },
 ];
 
-const permissionGroups = [
-  { label: "Chấm công", rows: [
-    ...crudRows("attendance", "bản ghi chấm công", true),
-    { label: "Đăng ký khuôn mặt chấm công", matches: (key: string) => key === "attendance:face:enroll" },
-  ] },
-  { label: "Lịch", rows: crudRows("attendance-policy", "lịch làm việc", true) },
-  { label: "Nhân viên", rows: [
-    ...crudRows("employee", "hồ sơ nhân viên", true),
-    { label: "Xem bảng lương", matches: (key: string) => key === "payroll:read" },
-    { label: "Cập nhật bảng lương", matches: (key: string) => key === "payroll:update" },
-    { label: "Đặt lại mật khẩu nhân viên", matches: (key: string) => key === "user:reset-password" },
-  ] },
-  { label: "Ứng viên", rows: crudRows("candidate", "ứng viên", true) },
-  { label: "Lịch sử chấm công", rows: crudRows("attendance-correction", "yêu cầu điều chỉnh chấm công", true) },
-  { label: "Phê duyệt", rows: [
-    { label: "Tạo đơn nghỉ phép", matches: (key: string) => key === "leave:create" },
-    { label: "Xem đơn nghỉ phép", matches: (key: string) => key === "leave:read" },
-    { label: "Phê duyệt đơn nghỉ phép", matches: (key: string) => key === "leave:approve" },
-    { label: "Duyệt chấm công", matches: (key: string) => key === "attendance:review" },
-    { label: "Duyệt điều chỉnh chấm công", matches: (key: string) => key === "attendance:correction:approve" },
-  ] },
-  { label: "Thông báo", rows: [
-    { label: "Xem thông báo cá nhân", matches: (key: string) => key === "notification:read" },
-    { label: "Tạo thông báo nội bộ", matches: (key: string) => key === "announcement:create" },
-  ] },
-  { label: "Tổng quan", rows: [
-    { label: "Xem trang tổng quan", matches: (key: string) => key === "dashboard:read" },
-  ] },
-  { label: "Nhật ký hoạt động", rows: [
-    { label: "Xem nhật ký hoạt động", matches: (key: string) => key === "audit:read" },
-  ] },
-  { label: "Báo cáo", rows: [
-    { label: "Xuất báo cáo", matches: (key: string) => key === "report:export" },
-  ] },
-  { label: "Dự án", rows: crudRows("project", "dự án", true) },
-  { label: "Công việc", rows: crudRows("task", "công việc", true) },
-  { label: "Tài liệu", rows: crudRows("document", "tài liệu", true) },
-  { label: "Trò chuyện", rows: [
-    { label: "Tạo cuộc trò chuyện", matches: (key: string) => key === "chat:create" },
-    { label: "Xem cuộc trò chuyện", matches: (key: string) => key === "chat:read" },
-  ] },
-  { label: "Cài đặt", rows: [
-    { label: "Xem cấu hình, chi nhánh, tích hợp, vai trò và tài khoản", matches: (key: string) => ["settings:read", "branch:read", "integration:read", "rbac:read", "user:read"].includes(key) },
-    { label: "Sửa cấu hình và quản lý vai trò, tài khoản", matches: (key: string) => ["settings:update", "branch:create", "branch:update", "integration:create", "integration:update", "rbac:create", "rbac:update", "user:update", "user:manage-roles"].includes(key) },
-    { label: "Xóa cấu hình, vai trò và tài khoản", matches: (key: string) => ["branch:delete", "integration:delete", "rbac:delete", "user:delete"].includes(key) },
-  ] },
+type PermissionRowDefinition = { label: string; matches: (key: string) => boolean };
+type PermissionGroupDefinition = { label: string; rows: PermissionRowDefinition[] };
+type PermissionSectionDefinition = { label: string; description: string; groups: PermissionGroupDefinition[] };
+
+const permissionSections: PermissionSectionDefinition[] = [
+  {
+    label: "Quyền quản lý",
+    description: "Nhân sự, vận hành, phê duyệt, báo cáo và cấu hình hệ thống.",
+    groups: [
+      { label: "Chấm công & duyệt", rows: [
+        { label: "Cập nhật bản ghi", matches: (key) => key === "attendance:update" },
+        { label: "Xóa bản ghi", matches: (key) => key === "attendance:delete" },
+        { label: "Duyệt chấm công", matches: (key) => key === "attendance:review" },
+        { label: "Duyệt điều chỉnh chấm công", matches: (key) => key === "attendance:correction:approve" },
+        { label: "Đăng ký khuôn mặt nhân viên", matches: (key) => key === "attendance:face:enroll" },
+      ] },
+      { label: "Lịch & ca làm", rows: crudRows("attendance-policy", "lịch làm việc", true) },
+      { label: "Nhân sự & tuyển dụng", rows: [
+        { label: "Tạo hồ sơ nhân viên", matches: (key) => key === "employee:create" },
+        { label: "Xóa hồ sơ nhân viên", matches: (key) => key === "employee:delete" },
+        ...crudRows("candidate", "ứng viên", true),
+      ] },
+      { label: "Đơn điều chỉnh chấm công", rows: crudRows("attendance-correction", "yêu cầu điều chỉnh", true) },
+      { label: "Phê duyệt", rows: [
+        { label: "Phê duyệt đơn nghỉ phép", matches: (key) => key === "leave:approve" },
+      ] },
+      { label: "Bảng công & lương", rows: [
+        { label: "Cập nhật bảng công và lương", matches: (key) => key === "payroll:update" },
+      ] },
+      { label: "Thông báo nội bộ", rows: [
+        { label: "Tạo thông báo nội bộ", matches: (key) => key === "announcement:create" },
+      ] },
+      { label: "Báo cáo & nhật ký", rows: [
+        { label: "Xem nhật ký hoạt động", matches: (key) => key === "audit:read" },
+        { label: "Xuất báo cáo", matches: (key) => key === "report:export" },
+      ] },
+      { label: "Cài đặt chung", rows: [
+        { label: "Xem cài đặt công ty và bảo mật", matches: (key) => key === "settings:read" },
+        { label: "Cập nhật cài đặt công ty và bảo mật", matches: (key) => key === "settings:update" },
+      ] },
+      { label: "Chi nhánh", rows: crudRows("branch", "chi nhánh", true) },
+      { label: "Tích hợp", rows: crudRows("integration", "tích hợp", true) },
+      { label: "Vai trò & quyền", rows: crudRows("rbac", "vai trò và quyền", true) },
+      { label: "Tài khoản", rows: [
+        { label: "Xem tài khoản", matches: (key) => key === "user:read" },
+        { label: "Cập nhật tài khoản", matches: (key) => key === "user:update" },
+        { label: "Xóa tài khoản", matches: (key) => key === "user:delete" },
+        { label: "Đặt lại mật khẩu nhân viên", matches: (key) => key === "user:reset-password" },
+        { label: "Quản lý vai trò tài khoản", matches: (key) => key === "user:manage-roles" },
+      ] },
+    ],
+  },
+  {
+    label: "Quyền nhân viên",
+    description: "Các quyền tự phục vụ và cộng tác. Có thể cấp nhóm quyền này cho vai trò quản lý nếu phù hợp; phạm vi từng quyền giới hạn dữ liệu được truy cập.",
+    groups: [
+      { label: "Chấm công cá nhân", rows: [
+        { label: "Chấm công", matches: (key) => key === "attendance:create" },
+        { label: "Xem chấm công", matches: (key) => key === "attendance:read" },
+      ] },
+      { label: "Xin phép", rows: [
+        { label: "Tạo đơn nghỉ phép", matches: (key) => key === "leave:create" },
+        { label: "Xem đơn nghỉ phép", matches: (key) => key === "leave:read" },
+      ] },
+      { label: "Hồ sơ & trang cá nhân", rows: [
+        { label: "Xem hồ sơ nhân viên", matches: (key) => key === "employee:read" },
+        { label: "Cập nhật hồ sơ nhân viên", matches: (key) => key === "employee:update" },
+        { label: "Xem trang tổng quan", matches: (key) => key === "dashboard:read" },
+        { label: "Xem bảng công và lương", matches: (key) => key === "payroll:read" },
+        { label: "Xem thông báo cá nhân", matches: (key) => key === "notification:read" },
+      ] },
+      { label: "Dự án", rows: crudRows("project", "dự án", true) },
+      { label: "Công việc", rows: crudRows("task", "công việc", true) },
+      { label: "Tài liệu", rows: crudRows("document", "tài liệu", true) },
+      { label: "Trò chuyện", rows: [
+        { label: "Tạo cuộc trò chuyện", matches: (key) => key === "chat:create" },
+        { label: "Xem cuộc trò chuyện", matches: (key) => key === "chat:read" },
+      ] },
+    ],
+  },
 ];
 
 const scopeOptions: { value: PermissionScope; label: string }[] = [
@@ -177,16 +211,23 @@ export function RolePermissionsSettings() {
   }, [assignmentRules, isCreatingRole, selected?.id]);
   const grouped = useMemo(
     () => {
-      const groups: { label: string; rows: { label: string; keys: string[] }[] }[] = permissionGroups
-        .map((group) => ({
-          label: group.label,
-          rows: group.rows.map((row) => ({
-            label: row.label,
-            keys: (permissions ?? []).filter(({ key }) => row.matches(key)).map(({ key }) => key),
-          })).filter((row) => row.keys.length),
+      type GroupedRow = { label: string; keys: string[] };
+      type GroupedGroup = { label: string; rows: GroupedRow[] };
+      type GroupedSection = { label: string; description: string; groups: GroupedGroup[] };
+      const sections: GroupedSection[] = permissionSections
+        .map((section) => ({
+          label: section.label,
+          description: section.description,
+          groups: section.groups.map((group) => ({
+            label: group.label,
+            rows: group.rows.map((row) => ({
+              label: row.label,
+              keys: (permissions ?? []).filter(({ key }) => row.matches(key)).map(({ key }) => key),
+            })).filter((row) => row.keys.length),
+          })).filter((group) => group.rows.length),
         }))
-        .filter((group) => group.rows.length);
-      const mappedKeys = new Set(groups.flatMap((group) => group.rows.flatMap((row) => row.keys)));
+        .filter((section) => section.groups.length);
+      const mappedKeys = new Set(sections.flatMap((section) => section.groups.flatMap((group) => group.rows.flatMap((row) => row.keys))));
       const moduleLabels: Record<string, string> = {
         audit: "Nhật ký hoạt động",
         dashboard: "Tổng quan",
@@ -235,13 +276,17 @@ export function RolePermissionsSettings() {
         rows.push({ label, keys: [key] });
         unmappedByModule.set(module, rows);
       });
-      for (const [module, rows] of unmappedByModule) {
-        const label = moduleLabels[module] ?? "Chức năng hệ thống";
-        const existing = groups.find((group) => group.label === label);
-        if (existing) existing.rows.push(...rows);
-        else groups.push({ label, rows });
+      const unclassifiedGroups = [...unmappedByModule].map(([module, rows]) => ({
+        label: moduleLabels[module] ?? "Chức năng hệ thống",
+        rows,
+      }));
+      if (unclassifiedGroups.length) {
+        sections.find((section) => section.label === "Quyền quản lý")?.groups.push({
+          label: "Chưa phân loại",
+          rows: unclassifiedGroups.flatMap((group) => group.rows),
+        });
       }
-      return groups;
+      return sections;
     },
     [permissions],
   );
@@ -366,39 +411,49 @@ export function RolePermissionsSettings() {
                   )}
                 </div>
               </div>
-              <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                {grouped.map((group) => (
-                  <section key={group.label} className="min-w-0 overflow-hidden rounded-xl border border-border bg-card">
-                    <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                      <h3 className="text-sm font-semibold">{group.label}</h3>
-                      <span className="text-xs text-ink-muted">{group.rows.length} quyền</span>
+              <div className="mt-5 space-y-6">
+                {grouped.map((section) => (
+                  <section key={section.label} className="space-y-3">
+                    <div>
+                      <h3 className="text-base font-semibold text-ink">{section.label}</h3>
+                      <p className="mt-1 text-sm text-ink-muted">{section.description}</p>
                     </div>
-                    <div className="divide-y divide-border px-4">
-                      {group.rows.map(({ label, keys }) => {
-                        const scopes = [...new Set(keys.map((key) => supportedScope(key, selectedScopes[key])))];
-                        const scope = scopes.length === 1 ? scopes[0] : "MIXED";
-                        const options = optionsForPermission(keys[0]);
-                        return (
-                          <div key={label} className="grid grid-cols-[minmax(0,1fr)_9rem] items-center gap-3 py-3">
-                            <div className="min-w-0">
-                              <p className="text-sm font-medium">{label}</p>
-                            </div>
-                            <Select
-                              className="w-full"
-                              aria-label={`Phạm vi ${label}`}
-                              value={scope}
-                              disabled={!canEditSelectedPermissions}
-                              onChange={(event) => setSelectedScopes((current) => ({
-                                ...current,
-                                ...Object.fromEntries(keys.map((key) => [key, supportedScope(key, event.target.value as PermissionScope)])),
-                              }))}
-                            >
-                              {scope === "MIXED" && <option value="MIXED" disabled>Khác nhau</option>}
-                              {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                            </Select>
+                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                      {section.groups.map((group) => (
+                        <section key={group.label} className="min-w-0 overflow-hidden rounded-xl border border-border bg-card">
+                          <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                            <h4 className="text-sm font-semibold">{group.label}</h4>
+                            <span className="text-xs text-ink-muted">{group.rows.length} quyền</span>
                           </div>
-                        );
-                      })}
+                          <div className="divide-y divide-border px-4">
+                            {group.rows.map(({ label, keys }) => {
+                              const scopes = [...new Set(keys.map((key) => supportedScope(key, selectedScopes[key])))];
+                              const scope = scopes.length === 1 ? scopes[0] : "MIXED";
+                              const options = optionsForPermission(keys[0]);
+                              return (
+                                <div key={label} className="grid grid-cols-[minmax(0,1fr)_9rem] items-center gap-3 py-3">
+                                  <div className="min-w-0">
+                                    <p className="text-sm font-medium">{label}</p>
+                                  </div>
+                                  <Select
+                                    className="w-full"
+                                    aria-label={`Phạm vi ${label}`}
+                                    value={scope}
+                                    disabled={!canEditSelectedPermissions}
+                                    onChange={(event) => setSelectedScopes((current) => ({
+                                      ...current,
+                                      ...Object.fromEntries(keys.map((key) => [key, supportedScope(key, event.target.value as PermissionScope)])),
+                                    }))}
+                                  >
+                                    {scope === "MIXED" && <option value="MIXED" disabled>Khác nhau</option>}
+                                    {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                                  </Select>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </section>
+                      ))}
                     </div>
                   </section>
                 ))}

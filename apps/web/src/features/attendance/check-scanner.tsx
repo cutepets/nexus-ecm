@@ -14,6 +14,11 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useFaceCamera } from "./face/useFaceCamera";
 import { captureAttendancePhoto } from "./attendance-photo";
+import {
+  getAttendanceLocation,
+  isNearAttendanceLocation,
+  readAttendanceLocation,
+} from "./attendance-location";
 import { detectSingleFace, descriptorToArray } from "./face/detectFace";
 import { checkQuality } from "./face/quality";
 import {
@@ -103,7 +108,10 @@ export function CheckScanner({
     approvalEmployeeId ?? "",
   );
   const selectedEmployeeId = approvalEmployeeId ?? manualEmployeeId;
-  const { data: eligibleLocations } = useEligibleLocations(selectedEmployeeId);
+  const {
+    data: eligibleLocations,
+    isLoading: eligibleLocationsLoading,
+  } = useEligibleLocations(selectedEmployeeId);
   const { data: workSchedules } = useManualAttendanceWorkSchedules(
     Boolean(selectedEmployeeId),
   );
@@ -180,7 +188,7 @@ export function CheckScanner({
   const attendancePhotoRef = useRef<string | undefined>();
   const livenessTokenRef = useRef<string | undefined>();
 
-  const autoLocationRequestedRef = useRef(false);
+  const autoLocationRequestedForRef = useRef<string>();
 
   useEffect(() => {
     if (!reviewReasons.includes("MISSED_PUNCH") || !checkedRecord) return;
@@ -226,54 +234,47 @@ export function CheckScanner({
     );
   }, [checkedRecord, reviewReasons, workSchedules]);
 
-  const requestLocation = useCallback(() => {
-    if (!navigator.geolocation) {
-      setLocationError("Trình duyệt không hỗ trợ định vị GPS.");
+  const requestLocation = useCallback((forceFresh = true) => {
+    const cached = forceFresh ? null : readAttendanceLocation();
+    if (
+      cached &&
+      eligibleLocations?.length &&
+      isNearAttendanceLocation(cached, eligibleLocations)
+    ) {
+      setCoords({
+        lat: cached.lat,
+        lng: cached.lng,
+        accuracyMeters: cached.accuracyMeters,
+      });
+      setLocationError("");
+      setLocationLoading(false);
+      setHint("Đang khởi động camera…");
       return;
     }
+
     setLocationError("");
     setLocationLoading(true);
     setHint("Đang xác định vị trí…");
-    const getPosition = (options: PositionOptions) =>
-      new Promise<GeolocationPosition>((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, options);
-      });
-    const savePosition = (pos: GeolocationPosition) => {
-      if (pos.coords.accuracy > 200) {
-        throw new Error("Vị trí GPS chưa đủ chính xác. Hãy thử lại ở nơi thoáng hơn.");
-      }
-      setCoords({
-        lat: pos.coords.latitude,
-        lng: pos.coords.longitude,
-        accuracyMeters: pos.coords.accuracy,
-      });
-      setLocationLoading(false);
-      setHint("Đang khởi động camera…");
-    };
-
-    void (async () => {
-      try {
-        const recent = await getPosition({
-          enableHighAccuracy: false,
-          timeout: 3_000,
-          maximumAge: 30_000,
+    void getAttendanceLocation(forceFresh || Boolean(cached))
+      .then((fix) => {
+        const isNearBranch = Boolean(
+          eligibleLocations?.length &&
+            isNearAttendanceLocation(fix, eligibleLocations),
+        );
+        setCoords({
+          lat: fix.lat,
+          lng: fix.lng,
+          accuracyMeters: fix.accuracyMeters,
         });
-        if (recent.coords.accuracy <= 200) {
-          savePosition(recent);
-          return;
-        }
-      } catch {
-        // Escalate to a fresh, more accurate fix below.
-      }
-
-      try {
-        const precise = await getPosition({
-          enableHighAccuracy: true,
-          timeout: 10_000,
-          maximumAge: 0,
-        });
-        savePosition(precise);
-      } catch (error) {
+        setLocationError(
+          isNearBranch || !eligibleLocations?.length
+            ? ""
+            : "Vị trí vẫn ngoài phạm vi các điểm chấm công. Hãy đến gần chi nhánh rồi định vị lại.",
+        );
+        setLocationLoading(false);
+        setHint("Đang khởi động camera…");
+      })
+      .catch((error: unknown) => {
         const geolocationError = error as GeolocationPositionError;
         setLocationError(
           geolocationError.code === geolocationError.PERMISSION_DENIED
@@ -283,15 +284,16 @@ export function CheckScanner({
               : "Không lấy được vị trí GPS. Hãy bật Dịch vụ định vị và thử lại.",
         );
         setLocationLoading(false);
-      }
-    })();
-  }, []);
+      });
+  }, [eligibleLocations]);
 
   useEffect(() => {
-    if (autoLocationRequestedRef.current) return;
-    autoLocationRequestedRef.current = true;
-    requestLocation();
-  }, [requestLocation]);
+    if (selectedEmployeeId && eligibleLocationsLoading) return;
+    const requestKey = selectedEmployeeId || "no-employee";
+    if (autoLocationRequestedForRef.current === requestKey) return;
+    autoLocationRequestedForRef.current = requestKey;
+    requestLocation(false);
+  }, [eligibleLocationsLoading, requestLocation, selectedEmployeeId]);
 
   const stopLoop = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -429,12 +431,13 @@ export function CheckScanner({
       trackerRef.current = activeChallenge
         ? new LivenessTracker(activeChallenge)
         : null;
+      let portraitCaptured = false;
       setPhase(activeChallenge ? "liveness" : "submitting");
       setHint(
         !policy.faceRecognitionEnabled
           ? "Đang chụp ảnh để quản lý kiểm tra thủ công…"
           : activeChallenge
-            ? "Giữ mặt thẳng, mở mắt và nhìn vào camera…"
+            ? "Giữ điện thoại thẳng, đặt khuôn mặt giữa khung và giữ yên…"
             : "Đang tìm khuôn mặt…",
       );
       if (!policy.faceRecognitionEnabled) {
@@ -478,26 +481,48 @@ export function CheckScanner({
           rafRef.current = requestAnimationFrame(tick);
           return;
         }
+        if (activeChallenge && !portraitCaptured) {
+          const frame = videoRef.current;
+          const box = detection.detection.box;
+          const centered = Boolean(
+            frame?.videoWidth &&
+              frame.videoHeight &&
+              Math.abs(box.x + box.width / 2 - frame.videoWidth / 2) <=
+                frame.videoWidth * 0.18 &&
+              Math.abs(box.y + box.height / 2 - frame.videoHeight / 2) <=
+                frame.videoHeight * 0.18,
+          );
+          if (!centered) {
+            trackerRef.current = new LivenessTracker(activeChallenge);
+            setHint("Giữ điện thoại thẳng và đặt khuôn mặt chính giữa khung chân dung");
+            rafRef.current = requestAnimationFrame(tick);
+            return;
+          }
+        }
         if (!activeChallenge) {
           submit(detection, null);
           return;
         }
         const stage = trackerRef.current?.update(detection) ?? "baseline";
         if (stage === "baseline") {
-          setHint("Giữ mặt thẳng, mở mắt và nhìn vào camera…");
+          setHint("Giữ mặt thẳng, mở mắt, nhìn vào camera và giữ yên để chụp chân dung…");
           rafRef.current = requestAnimationFrame(tick);
           return;
         }
         if (stage === "challenge") {
-          if (!attendancePhotoRef.current)
-            attendancePhotoRef.current = capturePhoto() ?? undefined;
+          if (!portraitCaptured) {
+            const portrait = capturePhoto();
+            if (!portrait) {
+              trackerRef.current = new LivenessTracker(activeChallenge);
+              setHint("Chưa chụp được ảnh. Hãy giữ yên và căn giữa khuôn mặt rồi thử lại…");
+              rafRef.current = requestAnimationFrame(tick);
+              return;
+            }
+            attendancePhotoRef.current = portrait;
+            portraitCaptured = true;
+          }
           setChallenge(activeChallenge);
           setHint(CHALLENGE_LABEL[activeChallenge]);
-          rafRef.current = requestAnimationFrame(tick);
-          return;
-        }
-        if (stage === "recover") {
-          setHint("Tốt, hãy nhìn thẳng lại camera để hoàn tất…");
           rafRef.current = requestAnimationFrame(tick);
           return;
         }
@@ -1093,11 +1118,24 @@ export function CheckScanner({
           <div className="relative aspect-[3/4] overflow-hidden rounded-card border border-border bg-ink/90 sm:aspect-[4/3]">
             <video
               ref={videoRef}
-              className="h-full w-full -scale-x-100 object-contain"
+              className="h-full w-full -scale-x-100 object-cover object-center"
               muted
               playsInline
             />
-            <div className="pointer-events-none absolute inset-6 rounded-2xl border-2 border-white/40" />
+            <div className="pointer-events-none absolute left-1/2 top-1/2 h-[96%] w-[91%] -translate-x-1/2 -translate-y-1/2 sm:w-[54%]">
+              <svg
+                aria-hidden="true"
+                className="h-full w-full"
+                viewBox="0 0 100 115"
+                preserveAspectRatio="xMidYMid meet"
+                fill="none"
+              >
+                <g stroke="white" strokeOpacity=".5" strokeLinecap="round" strokeLinejoin="round">
+                  <path strokeWidth=".55" d="M50 8C34 8 25 21 25 39c0 17 11 32 25 32s25-15 25-32C75 21 66 8 50 8Z" />
+                  <path strokeWidth=".55" d="M44 68c0 5-2 9-7 11-14 2-24 9-28 23M56 68c0 5 2 9 7 11 14 2 24 9 28 23" />
+                </g>
+              </svg>
+            </div>
             <Button
               type="button"
               variant="secondary"
@@ -1134,10 +1172,10 @@ export function CheckScanner({
         </p>
       )}
       <div className="flex justify-center gap-3">
-        {!coords && !locationLoading && locationError && (
-          <Button onClick={requestLocation} disabled={locationLoading} variant="secondary">
+        {!locationLoading && locationError && (
+          <Button onClick={() => requestLocation()} disabled={locationLoading} variant="secondary">
             <RefreshCw />
-            Thử lại vị trí GPS
+            Quét lại vị trí GPS
           </Button>
         )}
         {(phase === "error" || cameraError || locationError) && (

@@ -1339,7 +1339,7 @@ export default function AbsensiPage() {
 }
 
 const approvalReasonLabel: Record<string, string> = {
-  WRONG_SCHEDULE: "Đổi ca / sai ca",
+  WRONG_SCHEDULE: "Đổi/Bổ xung ca",
   GPS_UNAVAILABLE: "Lỗi GPS",
   FACE_UNRECOGNIZED: "Lỗi nhận diện",
   MISSED_PUNCH: "Quên chấm công",
@@ -1503,6 +1503,9 @@ function ApprovalItemsReviewer({
         proposedCheckOut: toWorkDateIso(item.proposedCheckOut),
         proposedCheckIn2: toWorkDateIso(item.proposedCheckIn2),
         proposedCheckOut2: toWorkDateIso(item.proposedCheckOut2),
+        ...(item.type === "MISSED_PUNCH"
+          ? { missingPunchPenalty: item.missingPunchPenalty ?? record.missingPunchPenalty ?? 0 }
+          : {}),
       })),
     });
   };
@@ -1583,6 +1586,24 @@ function ApprovalItemsReviewer({
               </Button>
             </div>
           </div>
+          {item.type === "MISSED_PUNCH" ? (
+            <label className="mt-2 block max-w-xs text-xs font-medium text-ink-muted">
+              Phạt quên chấm (đ)
+              <Input
+                className="mt-1"
+                type="number"
+                min="0"
+                step="1000"
+                value={item.missingPunchPenalty ?? record.missingPunchPenalty ?? 0}
+                onChange={(event) =>
+                  updateItem(item.type, {
+                    missingPunchPenalty:
+                      event.target.value === "" ? undefined : Number(event.target.value),
+                  })
+                }
+              />
+            </label>
+          ) : null}
           {editingItem === item.type ? (
             <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50/60 p-2">
               {item.type === "MISSED_PUNCH" ? (

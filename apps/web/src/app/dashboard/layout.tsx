@@ -10,13 +10,16 @@ import { Topbar } from '@/components/shell/topbar';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api-client';
 import { PasswordOnboardingDialog } from '@/features/auth/password-onboarding-dialog';
+import { getAttendanceLocation } from '@/features/attendance/attendance-location';
 import { canAccessNavItem, findNavItemForPath } from '@/lib/nav';
+import type { AuthUser } from '@nexus/shared';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const accessToken = useAuthStore((s) => s.accessToken);
   const hasPermission = useAuthStore((s) => s.hasPermission);
+  const setAuth = useAuthStore((s) => s.setAuth);
   const [hydrated, setHydrated] = useState(() => useAuthStore.persist.hasHydrated());
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const routeItem = findNavItemForPath(pathname);
@@ -27,6 +30,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     enabled: hydrated && Boolean(accessToken) && canViewRoute,
     retry: 0,
     staleTime: 30_000,
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+  });
+  const currentUser = useQuery({
+    queryKey: ['auth', 'me', accessToken],
+    queryFn: async () => (await api.get<AuthUser>('/auth/me')).data,
+    enabled: hydrated && Boolean(accessToken),
+    retry: false,
+    staleTime: 0,
     refetchInterval: 60_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
@@ -51,6 +64,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, []);
 
   useEffect(() => {
+    if (!hydrated || !accessToken || !currentUser.data) return;
+    const auth = useAuthStore.getState();
+    // Ignore a response from a session that was logged out or replaced while
+    // the request was in flight.
+    if (auth.accessToken !== accessToken || !auth.refreshToken) return;
+    if (JSON.stringify(auth.user) === JSON.stringify(currentUser.data)) return;
+    setAuth({
+      user: currentUser.data,
+      accessToken: auth.accessToken,
+      refreshToken: auth.refreshToken,
+    });
+  }, [accessToken, currentUser.data, hydrated, setAuth]);
+
+  useEffect(() => {
     if (!hydrated || accessToken) return;
     // Prefer App Router navigation. The page-load fallback is needed for
     // embedded previews where client-side navigation can be intercepted.
@@ -64,6 +91,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   useEffect(() => {
     if (hydrated && accessToken && !canViewRoute) router.replace('/dashboard');
   }, [accessToken, canViewRoute, hydrated, router]);
+
+  useEffect(() => {
+    if (!hydrated || !accessToken) return;
+    void getAttendanceLocation().catch(() => undefined);
+  }, [accessToken, hydrated]);
 
   if (!hydrated) {
     return (

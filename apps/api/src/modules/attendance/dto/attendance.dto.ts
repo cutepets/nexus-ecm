@@ -333,6 +333,7 @@ export class ReviewAttendanceDto {
     branchLocationId?: string;
     targetEmployeeId?: string;
     overtimeMinutes?: number;
+    missingPunchPenalty?: number;
   }>;
 
   @IsOptional()

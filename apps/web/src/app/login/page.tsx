@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLogin } from '@/features/auth/api';
 import { useCompanyBranding } from '@/features/settings/api';
@@ -12,8 +12,13 @@ export default function LoginPage() {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
+  const [isEmbeddedBrowser, setIsEmbeddedBrowser] = useState(false);
   const loginError = (login.error as { response?: { data?: { message?: string | string[] } } } | null)?.response?.data?.message;
   const loginErrorCode = Array.isArray(loginError) ? loginError[0] : loginError;
+
+  useEffect(() => {
+    setIsEmbeddedBrowser(/Zalo|FBAN|FBAV|Instagram|Messenger|Line\/|TikTok|;\s?wv\)/i.test(navigator.userAgent));
+  }, []);
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,6 +45,14 @@ export default function LoginPage() {
           <p className="mt-1 text-sm text-ink-muted">Phần mềm quản lý nhân sự &amp; chấm công</p>
           <p className="mt-1 text-sm text-ink-muted">Đăng nhập vào tài khoản của bạn</p>
         </div>
+
+        {isEmbeddedBrowser ? (
+          <div role="alert" className="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+            <p className="font-semibold">Trình duyệt bạn đang dùng không đạt chuẩn.</p>
+            <p className="mt-1">Vui lòng sao chép liên kết này và mở bằng Chrome, Cốc Cốc hoặc Safari để đăng nhập.</p>
+            <p className="mt-1">Khi chấm công, hãy cấp đủ quyền sử dụng camera và vị trí.</p>
+          </div>
+        ) : null}
 
         <form onSubmit={onSubmit} className="space-y-4">
           <div>

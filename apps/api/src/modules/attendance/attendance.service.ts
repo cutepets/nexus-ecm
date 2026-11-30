@@ -60,6 +60,7 @@ type AttendanceApprovalUpdate = {
     branchLocationId?: string;
     targetEmployeeId?: string;
     overtimeMinutes?: number;
+    missingPunchPenalty?: number;
   }>;
   targetEmployeeId?: string;
   branchLocationId?: string;
@@ -915,6 +916,22 @@ export class AttendanceService {
         .filter((item) => item.decision === "APPROVED")
         .map((item) => item.type),
     );
+    const approvedMissedPunch = items.find(
+      (item) => item.type === "MISSED_PUNCH" && item.decision === "APPROVED",
+    );
+    if (
+      approvedMissedPunch?.missingPunchPenalty !== undefined &&
+      (!Number.isFinite(approvedMissedPunch.missingPunchPenalty) ||
+        approvedMissedPunch.missingPunchPenalty < 0)
+    )
+      throw new BadRequestException("Mức phạt quên chấm không hợp lệ");
+    if (approvedMissedPunch && approvedMissedPunch.missingPunchPenalty === undefined) {
+      const setting = await this.prisma.companySetting.findUnique({
+        where: { id: "default" },
+        select: { missingPunchPenalty: true },
+      });
+      approvedMissedPunch.missingPunchPenalty = Number(setting?.missingPunchPenalty ?? 0);
+    }
     const hasPendingItems = items.some((item) => item.decision === "PENDING");
     const overallDecision = hasPendingItems
       ? "PENDING"
@@ -1925,7 +1942,7 @@ export class AttendanceService {
     });
     const setting = await this.prisma.companySetting.findUnique({
       where: { id: "default" },
-      select: { timezone: true, latePenaltyPerMinute: true },
+      select: { timezone: true, latePenaltyPerMinute: true, missingPunchPenalty: true },
     });
     const timezone = setting?.timezone ?? "Asia/Ho_Chi_Minh";
     const attendanceRows = await Promise.all(
@@ -1973,6 +1990,11 @@ export class AttendanceService {
           : [];
         const approvalUpdate = (record.approvalUpdate ??
           {}) as unknown as AttendanceApprovalUpdate;
+        const approvalReasons = approvalUpdate.exceptionTypes ??
+          (record.exceptionType ? [record.exceptionType] : []);
+        const missedPunchItem = approvalUpdate.items?.find(
+          (item) => item.type === "MISSED_PUNCH",
+        );
         const correction = correctionByAttendance.get(record.id);
         const overtimeApproved =
           record.overtimeRequests.some(
@@ -2016,9 +2038,7 @@ export class AttendanceService {
           .find(Boolean);
         return {
           ...this.withoutAuditPhotoKeys(record),
-          approvalReasons:
-            approvalUpdate.exceptionTypes ??
-            (record.exceptionType ? [record.exceptionType] : []),
+          approvalReasons,
           approvalItems:
             approvalUpdate.items ??
             (record.exceptionType
@@ -2055,6 +2075,9 @@ export class AttendanceService {
                 ? 0
                 : Number(setting?.latePenaltyPerMinute ?? 0) *
                   calculatedLateMinutes))
+            : null,
+          missingPunchPenalty: approvalReasons.includes("MISSED_PUNCH")
+            ? Number(missedPunchItem?.missingPunchPenalty ?? setting?.missingPunchPenalty ?? 0)
             : null,
           manualReward: approvalUpdate.manualReward ?? null,
           workScheduleName:
@@ -2261,11 +2284,20 @@ export class AttendanceService {
     } = record;
     const approvalUpdate = (record.approvalUpdate ??
       {}) as unknown as AttendanceApprovalUpdate;
+    const approvalReasons = approvalUpdate.exceptionTypes ??
+      (record.exceptionType ? [record.exceptionType] : []);
+    const missedPunchItem = approvalUpdate.items?.find(
+      (item) => item.type === "MISSED_PUNCH",
+    );
+    const missingPunchSetting = approvalReasons.includes("MISSED_PUNCH")
+      ? await this.prisma.companySetting.findUnique({
+          where: { id: "default" },
+          select: { missingPunchPenalty: true },
+        })
+      : null;
     return {
       ...safe,
-      approvalReasons:
-        approvalUpdate.exceptionTypes ??
-        (record.exceptionType ? [record.exceptionType] : []),
+      approvalReasons,
       approvalItems:
         approvalUpdate.items ??
         (record.exceptionType
@@ -2276,6 +2308,9 @@ export class AttendanceService {
       ...(approvalUpdate.manualLatePenalty !== undefined
         ? { latePenalty: approvalUpdate.manualLatePenalty }
         : {}),
+      missingPunchPenalty: approvalReasons.includes("MISSED_PUNCH")
+        ? Number(missedPunchItem?.missingPunchPenalty ?? missingPunchSetting?.missingPunchPenalty ?? 0)
+        : null,
       sessions,
       approvalDisplayStatus:
         latestCorrection?.status ??

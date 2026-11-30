@@ -42,10 +42,12 @@ export default function KalenderPage() {
   const [addingShiftDate, setAddingShiftDate] = useState<string>();
   const [permissionOpen, setPermissionOpen] = useState(false);
   const [permissionEntry, setPermissionEntry] = useState<RosterEntry | null>(null);
+  const [permissionDate, setPermissionDate] = useState<string>();
   const month = monthKey(cursor);
   const { data: roster, isLoading } = useWorkRoster(month, true, true);
   const canManage = useAuthStore((state) => state.hasPermission("attendance-policy:update"));
   const employeeId = useAuthStore((state) => state.user?.employeeId);
+  const employeeName = useAuthStore((state) => state.user?.fullName ?? "");
   const canRequestAttendance = useAuthStore((state) => state.hasPermission("attendance:create"));
   const canRequestLeave = useAuthStore((state) => state.hasPermission("leave:create"));
   const generate = useGenerateWorkRoster(month);
@@ -153,9 +155,10 @@ export default function KalenderPage() {
     setSelectedDate(undefined);
     window.setTimeout(() => setAddingShiftDate(workDate), 0);
   };
-  const openPermissionDialog = (entry: RosterEntry | undefined) => {
-    if (!entry || !employeeId || entry.employee.id !== employeeId) return;
-    setPermissionEntry(entry);
+  const openPermissionDialog = (entry: RosterEntry | undefined, workDate: string) => {
+    if (!employeeId || (entry && entry.employee.id !== employeeId)) return;
+    setPermissionEntry(entry ?? null);
+    setPermissionDate(workDate);
     setPermissionOpen(true);
   };
   const removeSelectedEntry = () => {
@@ -275,7 +278,7 @@ export default function KalenderPage() {
         </div>        <section className="mt-4 space-y-2 border-t border-border pt-3 sm:hidden" aria-live="polite">
           <div className="flex items-center justify-between gap-2">
             <h4 className="min-w-0 truncate text-sm font-semibold capitalize">{new Date(`${mobileSelectedDate}T12:00:00`).toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "long" })}</h4>
-            {mobileEmployeeEntry && canRequestOnDate(mobileSelectedDate) ? <Button className="min-h-11 bg-purple-800 px-4 font-semibold text-white shadow-md hover:bg-purple-900 focus-visible:ring-2 focus-visible:ring-purple-500" onClick={() => openPermissionDialog(mobileEmployeeEntry)}><CalendarDays className="size-4" />Xin phép</Button> : null}
+            {employeeId && canRequestOnDate(mobileSelectedDate) ? <Button className="min-h-11 bg-purple-800 px-4 font-semibold text-white shadow-md hover:bg-purple-900 focus-visible:ring-2 focus-visible:ring-purple-500" onClick={() => openPermissionDialog(mobileEmployeeEntry, mobileSelectedDate)}><CalendarDays className="size-4" />Xin phép</Button> : null}
             {canManage && <div className="flex shrink-0 gap-2"><Button size="icon" variant="secondary" className="min-h-11 min-w-11" aria-label="Sao chép lịch ngày này" title="Sao chép lịch" disabled={!mobileSelectedEntries.length} onClick={() => setCopyingDate(mobileSelectedDate)}><Copy className="size-4" /></Button><Button size="icon" className="min-h-11 min-w-11" aria-label="Thêm ca ngày này" title="Thêm ca" onClick={() => setAddingShiftDate(mobileSelectedDate)}><Plus className="size-4" /></Button></div>}
           </div>
           {mobileSelectedEntries.length ? <div className="space-y-2">{mobileSelectedEntries.map(renderShiftEntry)}</div> : <p className="rounded-xl bg-canvas p-3 text-sm text-ink-muted">Chưa có ca trong ngày này.</p>}
@@ -285,7 +288,7 @@ export default function KalenderPage() {
         <DialogContent className="max-h-[85vh] max-w-5xl overflow-y-auto p-6">
           <DialogTitle>Nhân viên ngày {selectedDate}</DialogTitle>
           <DialogDescription>Danh sách ca tại cửa hàng đang chọn.</DialogDescription>
-          {selectedDate && selectedEmployeeEntry && canRequestOnDate(selectedDate) ? <div className="mt-4 flex justify-end"><Button className="min-h-11 bg-purple-800 px-5 font-semibold text-white shadow-md hover:bg-purple-900 focus-visible:ring-2 focus-visible:ring-purple-500" onClick={() => openPermissionDialog(selectedEmployeeEntry)}><CalendarDays className="size-4" />Xin phép</Button></div> : null}
+          {selectedDate && employeeId && canRequestOnDate(selectedDate) ? <div className="mt-4 flex justify-end"><Button className="min-h-11 bg-purple-800 px-5 font-semibold text-white shadow-md hover:bg-purple-900 focus-visible:ring-2 focus-visible:ring-purple-500" onClick={() => openPermissionDialog(selectedEmployeeEntry, selectedDate)}><CalendarDays className="size-4" />Xin phép</Button></div> : null}
           {canManage && <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button size="sm" variant="secondary" disabled={!selectedEntries.length} onClick={openCopyDialog}><Copy />Copy ngày</Button>
             <Button size="sm" onClick={openAddShiftDialog}><Plus />Thêm</Button>
@@ -304,11 +307,12 @@ export default function KalenderPage() {
           </div>
         </DialogContent>
       </Dialog>
-      {permissionEntry && employeeId ? <WorkPermissionDialog
+      {permissionOpen && permissionDate && employeeId ? <WorkPermissionDialog
         open={permissionOpen}
         onOpenChange={setPermissionOpen}
         employeeId={employeeId}
-        workDate={permissionEntry.workDate.slice(0, 10)}
+        employeeName={employeeName}
+        workDate={permissionDate}
         entry={permissionEntry}
         canRequestAttendance={canRequestAttendance}
         canRequestLeave={canRequestLeave}
