@@ -20,11 +20,22 @@ import {
 } from "@/components/ui/dialog";
 import { useAuthStore } from "@/stores/auth-store";
 import { formatCurrency } from "@/lib/utils";
+import { api } from "@/lib/api-client";
 import { Input } from "@/components/ui/input";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
+import {
+  ApprovalRequestDialog,
+  type ApprovalRequest,
+} from "@/features/approvals/approval-request-dialog";
 import { useEmployees } from "@/features/employees/api";
 import { useBranches } from "@/features/settings/api";
+import {
+  findPreferredAttendanceLocation,
+  getAttendanceLocation,
+  type AttendanceLocationFix,
+  type PreferredAttendanceLocation,
+} from "@/features/attendance/attendance-location";
 import {
   useAttendanceHistory,
   useAttendanceList,
@@ -51,13 +62,40 @@ const ScannerLoading = () => (
     Đang tải bộ quét camera…
   </div>
 );
+const ManualAttendanceLoading = () => (
+  <Dialog open>
+    <DialogContent>
+      <DialogTitle>Chấm công thủ công</DialogTitle>
+      <div
+        className="flex min-h-28 items-center justify-center text-sm text-ink-muted"
+        role="status"
+        aria-live="polite"
+      >
+        Đang tải biểu mẫu chấm công…
+      </div>
+    </DialogContent>
+  </Dialog>
+);
 
 const CheckScanner = dynamic(
-  () => import("@/features/attendance/check-scanner").then((module) => module.CheckScanner),
+  () =>
+    import("@/features/attendance/check-scanner").then(
+      (module) => module.CheckScanner,
+    ),
   { ssr: false, loading: ScannerLoading },
 );
+const ManualAttendanceDialog = dynamic(
+  () =>
+    import("@/features/attendance/manual-attendance-dialog").then(
+      (module) => module.ManualAttendanceDialog,
+    ),
+  { ssr: false, loading: ManualAttendanceLoading },
+);
 const EnrollScanner = dynamic(
-  () => import("@/features/attendance/enroll-scanner").then((module) => module.EnrollScanner),
+  () =>
+    import("@/features/attendance/enroll-scanner").then(
+      (module) => module.EnrollScanner,
+    ),
   { ssr: false, loading: ScannerLoading },
 );
 
@@ -76,6 +114,7 @@ function dateOf(v: string) {
 }
 
 function inputTimeOf(v?: string | null) {
+  if (v && /^\d{2}:\d{2}$/.test(v)) return v;
   return v
     ? new Date(v).toLocaleTimeString("en-GB", {
         timeZone: "Asia/Ho_Chi_Minh",
@@ -169,55 +208,109 @@ function dateTimeOf(value?: string | null) {
     : "";
 }
 
-function AuditThumbnail({ src, alt }: { src?: string | null; alt: string }) {
-  const [showPreview, setShowPreview] = useState(false);
-  const [cursor, setCursor] = useState({ x: 0, y: 0 });
+function AuditThumbnail({
+  src,
+  alt,
+  attendanceId,
+  employeeId,
+  workDate,
+  sequence,
+  photoType,
+}: {
+  src?: string | null;
+  alt: string;
+  attendanceId: string;
+  employeeId: string;
+  workDate: string;
+  sequence: number;
+  photoType: "checkIn" | "checkOut";
+}) {
+  const [open, setOpen] = useState(false);
+  const [freshSrc, setFreshSrc] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
   if (!src) return null;
+
+  const loadFullImage = async () => {
+    setOpen(true);
+    setLoading(true);
+    setFailed(false);
+    try {
+      // Attendance list URLs expire after five minutes. Refresh on demand so an older page still opens the image.
+      const { data } = await api.get<AttendanceRecord[]>("/attendance", {
+        params: { date: workDate.slice(0, 10), employeeId },
+      });
+      const session = data
+        .find((record) => record.id === attendanceId)
+        ?.sessions?.find((item) => item.sequence === sequence);
+      const url =
+        photoType === "checkIn"
+          ? session?.checkInPhoto
+          : session?.checkOutPhoto;
+      if (!url) throw new Error("Attendance photo is unavailable");
+      setFreshSrc(url);
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
-    <a
-      href={src}
-      target="_blank"
-      rel="noreferrer"
-      className="relative block w-fit"
-      onClick={(event) => event.stopPropagation()}
-      onMouseEnter={() => setShowPreview(true)}
-      onMouseLeave={() => setShowPreview(false)}
-      onMouseMove={(event) => setCursor({ x: event.clientX, y: event.clientY })}
-      title="Rê chuột để phóng to · bấm để mở ảnh"
-    >
-      <Image
-        src={src}
-        alt={alt}
-        width={44}
-        height={44}
-        sizes="44px"
-        className="size-11 rounded-lg border border-border object-cover"
-      />
-      {showPreview && typeof document !== "undefined"
-        ? createPortal(
-            <span
-              className="pointer-events-none fixed z-[100] w-72 rounded-2xl border border-border bg-card p-2 shadow-card-hover"
-              style={{
-                left: Math.min(cursor.x + 16, window.innerWidth - 304),
-                top: Math.min(cursor.y + 16, window.innerHeight - 250),
-              }}
+    <>
+      <button
+        type="button"
+        className="block w-fit"
+        onClick={(event) => {
+          event.stopPropagation();
+          void loadFullImage();
+        }}
+        title="Bấm để mở ảnh"
+        aria-label={`Mở ${alt}`}
+      >
+        <Image
+          src={src}
+          alt={alt}
+          width={44}
+          height={44}
+          sizes="44px"
+          className="size-11 rounded-lg border border-border object-cover"
+        />
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-3xl p-4">
+          <DialogTitle>{alt}</DialogTitle>
+          {loading ? (
+            <div
+              className="flex min-h-48 items-center justify-center text-sm text-ink-muted"
+              role="status"
             >
-              <Image
-                src={src}
-                alt={alt}
-                width={288}
-                height={216}
-                sizes="288px"
-                className="max-h-56 w-full rounded-xl object-contain"
-              />
-            </span>,
-            document.body,
-          )
-        : null}
-    </a>
+              Đang tải ảnh…
+            </div>
+          ) : failed ? (
+            <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-sm text-ink-muted">
+              <p>Không thể tải ảnh chấm công.</p>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => void loadFullImage()}
+              >
+                Thử lại
+              </Button>
+            </div>
+          ) : freshSrc ? (
+            // eslint-disable-next-line @next/next/no-img-element -- signed audit URLs must bypass the Next optimizer.
+            <img
+              src={freshSrc}
+              alt={alt}
+              className="max-h-[75vh] w-full rounded-lg object-contain"
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
-
 const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
   {
     id: "workDate",
@@ -249,7 +342,9 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
     header: "Ca 1",
     size: 180,
     cell: ({ row }) => {
-      const session = row.original.sessions?.find((item) => item.sequence === 1);
+      const session = row.original.sessions?.find(
+        (item) => item.sequence === 1,
+      );
       return (
         <div className="flex min-w-64 items-center gap-2">
           <div className="grid shrink-0 gap-1 whitespace-nowrap">
@@ -257,8 +352,28 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
             <span>Out: {sessionTime(row.original, 1, "out")}</span>
           </div>
           <div className="flex items-center gap-1">
-            {session?.checkInPhoto ? <AuditThumbnail src={session.checkInPhoto} alt="Ảnh In ca 1" /> : null}
-            {session?.checkOutPhoto ? <AuditThumbnail src={session.checkOutPhoto} alt="Ảnh Out ca 1" /> : null}
+            {session?.checkInPhoto ? (
+              <AuditThumbnail
+                src={session.checkInPhoto}
+                alt="Ảnh In ca 1"
+                attendanceId={row.original.id}
+                employeeId={row.original.employee.id}
+                workDate={row.original.workDate}
+                sequence={1}
+                photoType="checkIn"
+              />
+            ) : null}
+            {session?.checkOutPhoto ? (
+              <AuditThumbnail
+                src={session.checkOutPhoto}
+                alt="Ảnh Out ca 1"
+                attendanceId={row.original.id}
+                employeeId={row.original.employee.id}
+                workDate={row.original.workDate}
+                sequence={1}
+                photoType="checkOut"
+              />
+            ) : null}
           </div>
         </div>
       );
@@ -269,7 +384,9 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
     header: "Ca 2",
     size: 180,
     cell: ({ row }) => {
-      const session = row.original.sessions?.find((item) => item.sequence === 2);
+      const session = row.original.sessions?.find(
+        (item) => item.sequence === 2,
+      );
       return (
         <div className="flex min-w-64 items-center gap-2">
           <div className="grid shrink-0 gap-1 whitespace-nowrap">
@@ -277,8 +394,28 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
             <span>Out: {sessionTime(row.original, 2, "out")}</span>
           </div>
           <div className="flex items-center gap-1">
-            {session?.checkInPhoto ? <AuditThumbnail src={session.checkInPhoto} alt="Ảnh In ca 2" /> : null}
-            {session?.checkOutPhoto ? <AuditThumbnail src={session.checkOutPhoto} alt="Ảnh Out ca 2" /> : null}
+            {session?.checkInPhoto ? (
+              <AuditThumbnail
+                src={session.checkInPhoto}
+                alt="Ảnh In ca 2"
+                attendanceId={row.original.id}
+                employeeId={row.original.employee.id}
+                workDate={row.original.workDate}
+                sequence={2}
+                photoType="checkIn"
+              />
+            ) : null}
+            {session?.checkOutPhoto ? (
+              <AuditThumbnail
+                src={session.checkOutPhoto}
+                alt="Ảnh Out ca 2"
+                attendanceId={row.original.id}
+                employeeId={row.original.employee.id}
+                workDate={row.original.workDate}
+                sequence={2}
+                photoType="checkOut"
+              />
+            ) : null}
           </div>
         </div>
       );
@@ -298,7 +435,9 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
       <div className="grid gap-1">
         <span>{row.original.workScheduleName ?? ""}</span>
         {row.original.workScheduleTimes?.length ? (
-          <span className="text-xs text-ink-muted">{row.original.workScheduleTimes.join(" · ")}</span>
+          <span className="text-xs text-ink-muted">
+            {row.original.workScheduleTimes.join(" · ")}
+          </span>
         ) : null}
         {row.original.exceptionType === "WRONG_SCHEDULE" && (
           <span className="text-xs font-medium text-amber-700">Sai lịch</span>
@@ -318,8 +457,16 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
     size: 90,
     cell: ({ row }) => (
       <div className="grid justify-items-center gap-1 text-center">
-        <span>{row.original.lateMinutes == null ? "" : `${row.original.lateMinutes}p`}</span>
-        <span className="text-sm text-ink-muted">{row.original.latePenalty == null ? "" : formatCurrency(row.original.latePenalty)}</span>
+        <span>
+          {row.original.lateMinutes == null
+            ? ""
+            : `${row.original.lateMinutes}p`}
+        </span>
+        <span className="text-sm text-ink-muted">
+          {row.original.latePenalty == null
+            ? ""
+            : formatCurrency(row.original.latePenalty)}
+        </span>
       </div>
     ),
   },
@@ -336,9 +483,12 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
     accessorKey: "status",
     header: "Trạng thái",
     size: 90,
-    cell: ({ row }) => row.original.status === "NOT_ARRIVED"
-      ? <Badge tone="neutral">Chưa đến</Badge>
-      : <StatusBadge status={row.original.status} />,
+    cell: ({ row }) =>
+      row.original.status === "NOT_ARRIVED" ? (
+        <Badge tone="neutral">Chưa đến</Badge>
+      ) : (
+        <StatusBadge status={row.original.status} />
+      ),
   },
   {
     accessorKey: "approvalDisplayStatus",
@@ -347,14 +497,26 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
     cell: ({ row }) => {
       const record = row.original;
       const items = record.approvalItems ?? [];
-      const reasons = items.length ? [...new Set(items.map((item) => item.type))] : (record.approvalReasons ?? (record.exceptionType ? [record.exceptionType] : []));
-      const approvalLabel = record.approvalCorrectionReason || (reasons.length ? reasons.map((reason) => approvalReasonLabel[reason] ?? reason).join(", ") : "");
+      const reason =
+        items[0]?.type ?? record.approvalReasons?.[0] ?? record.exceptionType;
+      const approvalLabel =
+        record.approvalCorrectionReason ||
+        (reason ? (approvalReasonLabel[reason] ?? reason) : "");
       return (
         <div className="grid justify-items-center gap-1 text-center">
           <span>{approvalLabel}</span>
-          {items.length && !record.approvalCorrectionReason ? items.map((item, index) => (
-            <StatusBadge key={`${item.type}-${index}`} status={item.decision} />
-          )) : <ApprovalStatus status={record.approvalDisplayStatus ?? ((reasons.length || record.approvalRequestNote) ? record.approvalStatus : null)} />}
+          {items[0] && !record.approvalCorrectionReason ? (
+            <StatusBadge status={items[0].decision} />
+          ) : (
+            <ApprovalStatus
+              status={
+                record.approvalDisplayStatus ??
+                (reason || record.approvalRequestNote
+                  ? record.approvalStatus
+                  : null)
+              }
+            />
+          )}
         </div>
       );
     },
@@ -379,7 +541,11 @@ const SESSION_DETAIL_COLUMNS: ColumnDef<AttendanceSessionTableRow>[] = [
     cell: ({ row }) => (
       <PunchPhotoThumbnail
         label="Ảnh In 1"
-        src={row.original.record.sessions?.find((session) => session.sequence === 1)?.checkInPhoto}
+        src={
+          row.original.record.sessions?.find(
+            (session) => session.sequence === 1,
+          )?.checkInPhoto
+        }
       />
     ),
   },
@@ -394,7 +560,11 @@ const SESSION_DETAIL_COLUMNS: ColumnDef<AttendanceSessionTableRow>[] = [
     cell: ({ row }) => (
       <PunchPhotoThumbnail
         label="Ảnh Out 1"
-        src={row.original.record.sessions?.find((session) => session.sequence === 1)?.checkOutPhoto}
+        src={
+          row.original.record.sessions?.find(
+            (session) => session.sequence === 1,
+          )?.checkOutPhoto
+        }
       />
     ),
   },
@@ -409,7 +579,11 @@ const SESSION_DETAIL_COLUMNS: ColumnDef<AttendanceSessionTableRow>[] = [
     cell: ({ row }) => (
       <PunchPhotoThumbnail
         label="Ảnh In 2"
-        src={row.original.record.sessions?.find((session) => session.sequence === 2)?.checkInPhoto}
+        src={
+          row.original.record.sessions?.find(
+            (session) => session.sequence === 2,
+          )?.checkInPhoto
+        }
       />
     ),
   },
@@ -424,7 +598,11 @@ const SESSION_DETAIL_COLUMNS: ColumnDef<AttendanceSessionTableRow>[] = [
     cell: ({ row }) => (
       <PunchPhotoThumbnail
         label="Ảnh Out 2"
-        src={row.original.record.sessions?.find((session) => session.sequence === 2)?.checkOutPhoto}
+        src={
+          row.original.record.sessions?.find(
+            (session) => session.sequence === 2,
+          )?.checkOutPhoto
+        }
       />
     ),
   },
@@ -439,34 +617,108 @@ function PunchCameraDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const employeeId = useAuthStore((state) => state.user?.employeeId);
+  const { data: eligibleLocations } = useEligibleLocations(employeeId ?? "");
   const { data: summary } = useMyAttendanceSummary();
   const latest = summary?.today?.sessions.at(-1);
   const kind = !latest || latest.checkOutAt ? "check-in" : "check-out";
+  const [preflightCoords, setPreflightCoords] =
+    useState<AttendanceLocationFix | null>(null);
+  const locationRequestRef = useRef<{
+    employeeId: string;
+    promise: Promise<AttendanceLocationFix>;
+  } | null>(null);
+  const [mode, setMode] = useState<"camera" | "manual">("camera");
+  const [manualSession, setManualSession] = useState<{
+    photo?: string;
+    coords: { lat: number; lng: number; accuracyMeters: number } | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!employeeId) return;
+    const existingRequest = locationRequestRef.current;
+    const request =
+      existingRequest?.employeeId === employeeId
+        ? existingRequest.promise
+        : getAttendanceLocation(true);
+    locationRequestRef.current = { employeeId, promise: request };
+    let cancelled = false;
+    void request
+      .then((fix) => {
+        if (!cancelled) setPreflightCoords(fix);
+      })
+      .catch(() => {
+        if (!cancelled) setPreflightCoords(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [employeeId]);
+
+  const preflightLocation: PreferredAttendanceLocation | null = useMemo(
+    () =>
+      preflightCoords && eligibleLocations
+        ? findPreferredAttendanceLocation(preflightCoords, eligibleLocations)
+        : null,
+    [eligibleLocations, preflightCoords],
+  );
+
+  useEffect(() => {
+    if (open) return;
+    setMode("camera");
+    setManualSession(null);
+  }, [open]);
+
+  const closePunch = () => {
+    setMode("camera");
+    setManualSession(null);
+    onOpenChange(false);
+  };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="top-1/2 max-h-[92vh] max-w-xl -translate-y-1/2 overflow-y-auto p-5">
-        <DialogTitle>Chấm công cá nhân</DialogTitle>
-        <DialogDescription className="mt-1 text-sm text-ink-muted">
-          Camera chỉ ghi nhận lượt chấm cho tài khoản đang đăng nhập.
-        </DialogDescription>
-        {employeeId ? (
-          <div className="mt-4">
+    <>
+      <Dialog
+        open={open && mode === "camera"}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) closePunch();
+        }}
+      >
+        <DialogContent className="left-0 top-0 h-[100dvh] max-h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 md:left-1/2 md:top-1/2 md:h-[min(88dvh,48rem)] md:max-h-[88dvh] md:w-[min(92vw,60rem)] md:max-w-[60rem] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl md:border">
+          <DialogTitle className="sr-only">Chấm công cá nhân</DialogTitle>
+          {employeeId ? (
             <CheckScanner
               key={`${employeeId}-${kind}`}
               kind={kind}
               approvalEmployeeId={employeeId}
-              onPunchCompleted={() => onOpenChange(false)}
-              onExit={() => onOpenChange(false)}
+              initialLocation={preflightCoords}
+              preflightLocation={preflightLocation}
+              onPunchCompleted={closePunch}
+              onManualRequired={(data) => {
+                setManualSession(data);
+                setMode("manual");
+              }}
+              onExit={closePunch}
             />
-          </div>
-        ) : (
-          <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
-            Tài khoản này chưa được liên kết với hồ sơ nhân viên.
-          </p>
-        )}
-      </DialogContent>
-    </Dialog>
+          ) : (
+            <p className="m-5 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+              Tài khoản này chưa được liên kết với hồ sơ nhân viên.
+            </p>
+          )}
+        </DialogContent>
+      </Dialog>
+      {employeeId && open && mode === "manual" ? (
+        <ManualAttendanceDialog
+          open
+          employeeId={employeeId}
+          kind={kind}
+          initialPhoto={manualSession?.photo}
+          coords={manualSession?.coords ?? null}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) closePunch();
+          }}
+          onCompleted={closePunch}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -577,19 +829,31 @@ function AttendanceDayDialog({
   onOpenChange,
   reviewMode = false,
   manageMode = false,
+  canManageAttendance = false,
 }: {
   record: AttendanceRecord | null;
   onOpenChange: (open: boolean) => void;
   reviewMode?: boolean;
   manageMode?: boolean;
+  canManageAttendance?: boolean;
 }) {
   const [record, setRecord] = useState<AttendanceRecord | null>(incomingRecord);
-  const canReviewAttendance = useAuthStore((state) => state.hasPermission("attendance:review"));
+  const canReviewAttendance = useAuthStore((state) =>
+    state.hasPermission("attendance:review"),
+  );
+  const hasApprovedLateArrival = Boolean(
+    record?.latePenaltyWaived ||
+    record?.approvalItems?.some(
+      (item) => item.type === "LATE_ARRIVAL" && item.decision === "APPROVED",
+    ),
+  );
   const updateAdjustment = useUpdateAttendanceAdjustment();
   const updateSession = useUpdateAttendanceSession();
   const deleteSession = useDeleteAttendanceSession();
   const createSession = useCreateAttendanceSession();
-  const { data: schedules } = useManualAttendanceWorkSchedules(manageMode);
+  const { data: schedules } = useManualAttendanceWorkSchedules(
+    manageMode || canManageAttendance,
+  );
   const [editingRecord, setEditingRecord] = useState(false);
   const [scheduleId, setScheduleId] = useState("");
   const [manualScheduleTimes, setManualScheduleTimes] = useState({
@@ -600,6 +864,7 @@ function AttendanceDayDialog({
   });
   const [latePenalty, setLatePenalty] = useState("");
   const [reward, setReward] = useState("");
+  const [latePenaltyWaived, setLatePenaltyWaived] = useState(false);
   const [sessionEdits, setSessionEdits] = useState<
     Record<string, { checkInAt?: string; checkOutAt?: string }>
   >({});
@@ -611,24 +876,29 @@ function AttendanceDayDialog({
     id: string;
     sequence: number;
   } | null>(null);
+  const [approvalDetailOpen, setApprovalDetailOpen] = useState(false);
   useEffect(() => {
     setRecord(incomingRecord);
     setEditingRecord(false);
     setSessionEdits({});
     setNewSession(null);
     setScheduleId("");
-    setManualScheduleTimes(incomingRecord?.manualScheduleTimes ?? {
-      startTime: "",
-      endTime: "",
-      secondStartTime: "",
-      secondEndTime: "",
-    });
+    setLatePenaltyWaived(incomingRecord?.latePenaltyWaived ?? false);
+    setManualScheduleTimes(
+      incomingRecord?.manualScheduleTimes ?? {
+        startTime: "",
+        endTime: "",
+        secondStartTime: "",
+        secondEndTime: "",
+      },
+    );
   }, [incomingRecord]);
   const cancelEdit = () => {
     setEditingRecord(false);
     setScheduleId("");
     setLatePenalty("");
     setReward("");
+    setLatePenaltyWaived(record?.latePenaltyWaived ?? false);
     setSessionEdits({});
     setNewSession(null);
     setManualScheduleTimes({
@@ -643,8 +913,14 @@ function AttendanceDayDialog({
     if (
       scheduleId === "MANUAL" &&
       Object.values(manualScheduleTimes).some((value) => !value)
-    ) return;
-    if (scheduleId || latePenalty || reward)
+    )
+      return;
+    if (
+      scheduleId ||
+      latePenalty ||
+      reward ||
+      latePenaltyWaived !== (record.latePenaltyWaived ?? false)
+    )
       updateAdjustment.mutate(
         {
           id: record.id,
@@ -654,12 +930,23 @@ function AttendanceDayDialog({
               ? { workScheduleId: scheduleId }
               : {}),
           ...(latePenalty ? { latePenalty: moneyValue(latePenalty) } : {}),
+          ...(latePenaltyWaived !== (record.latePenaltyWaived ?? false)
+            ? { latePenaltyWaived }
+            : {}),
           ...(reward ? { reward: moneyValue(reward) } : {}),
         },
         {
           onSuccess: (updated) =>
             setRecord((current) =>
-              current ? { ...current, ...updated } : current,
+              current
+                ? {
+                    ...current,
+                    ...updated,
+                    ...(latePenaltyWaived
+                      ? { lateMinutes: 0, latePenalty: 0 }
+                      : {}),
+                  }
+                : current,
             ),
         },
       );
@@ -669,10 +956,20 @@ function AttendanceDayDialog({
           attendanceId: record.id,
           sessionId,
           ...(edit.checkInAt
-            ? { checkInAt: attendanceDateTimeToIso(record.workDate, edit.checkInAt) }
+            ? {
+                checkInAt: attendanceDateTimeToIso(
+                  record.workDate,
+                  edit.checkInAt,
+                ),
+              }
             : {}),
           ...(edit.checkOutAt
-            ? { checkOutAt: attendanceDateTimeToIso(record.workDate, edit.checkOutAt) }
+            ? {
+                checkOutAt: attendanceDateTimeToIso(
+                  record.workDate,
+                  edit.checkOutAt,
+                ),
+              }
             : {}),
         },
         {
@@ -696,9 +993,17 @@ function AttendanceDayDialog({
       createSession.mutate(
         {
           attendanceId: record.id,
-          checkInAt: attendanceDateTimeToIso(record.workDate, newSession.checkInAt),
+          checkInAt: attendanceDateTimeToIso(
+            record.workDate,
+            newSession.checkInAt,
+          ),
           ...(newSession.checkOutAt
-            ? { checkOutAt: attendanceDateTimeToIso(record.workDate, newSession.checkOutAt) }
+            ? {
+                checkOutAt: attendanceDateTimeToIso(
+                  record.workDate,
+                  newSession.checkOutAt,
+                ),
+              }
             : {}),
         },
         {
@@ -727,7 +1032,8 @@ function AttendanceDayDialog({
         >
           <DialogContent className="top-1/2 max-h-[90vh] max-w-4xl -translate-y-1/2 overflow-y-auto p-6">
             <DialogTitle className="text-xl font-bold">
-              Chỉnh sửa chấm công ngày {dateOf(record.workDate)}
+              {record.employee.fullName} · Chấm công ngày{" "}
+              {dateOf(record.workDate)}
             </DialogTitle>
             <div className="mt-5 space-y-4">
               <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border border-border bg-canvas/50 p-4 text-sm sm:grid-cols-4">
@@ -755,39 +1061,13 @@ function AttendanceDayDialog({
                     {record.attendanceBranchName ?? ""}
                   </dd>
                 </div>
-                <div>
-                  <dt className="font-bold text-ink-muted">Ca làm</dt>
-                  <dd className="mt-1 font-medium">
-                    {record.workScheduleName ?? ""}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="font-bold text-ink-muted">Đi muộn</dt>
-                  <dd className="mt-1 font-medium">
-                    {record.lateMinutes ?? 0} phút
-                  </dd>
-                </div>
-                <div>
-                  <dt className="font-bold text-ink-muted">Phạt</dt>
-                  <dd className="mt-1 text-right font-medium">
-                    {record.latePenalty == null
-                      ? ""
-                      : formatMoney(record.latePenalty)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="font-bold text-ink-muted">Thưởng</dt>
-                  <dd className="mt-1 text-right font-medium">
-                    {record.manualReward == null
-                      ? ""
-                      : formatMoney(record.manualReward)}
-                  </dd>
-                </div>
               </dl>
               <section className="rounded-xl border border-border bg-canvas/40 p-4">
                 <div className="flex items-center justify-between gap-3">
                   <h3 className="font-bold text-ink">
-                    Chỉnh sửa bản ghi chấm công
+                    {editingRecord
+                      ? "Chỉnh sửa bản ghi chấm công"
+                      : "Chi tiết bản ghi chấm công"}
                   </h3>
                   {!editingRecord && (
                     <Button
@@ -807,20 +1087,82 @@ function AttendanceDayDialog({
                     </Button>
                   )}
                 </div>
-                {editingRecord ? (
+                {!editingRecord ? (
                   <div className="mt-4 space-y-4">
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <label className="text-sm font-medium">
+                    <div className="grid gap-4 sm:grid-cols-4">
+                      <div className="text-sm font-medium">
+                        <span className="block">Ca làm</span>
+                        <div className="mt-1 rounded-lg border border-border bg-canvas/50 px-3 py-2 text-ink-muted">
+                          {record.manualWorkScheduleName ??
+                            record.workScheduleName ??
+                            "Chưa có ca"}
+                        </div>
+                      </div>
+                      <div className="text-sm font-medium">
+                        <span className="block">Đi muộn</span>
+                        <div className="mt-1 rounded-lg border border-border bg-canvas/50 px-3 py-2 text-ink-muted">
+                          {record.lateMinutes ?? 0} phút
+                        </div>
+                      </div>
+                      <div className="text-sm font-medium">
+                        <span className="block">Phạt (đ)</span>
+                        <div className="mt-1 rounded-lg border border-border bg-canvas/50 px-3 py-2 text-right text-ink-muted">
+                          {record.latePenalty == null
+                            ? "0đ"
+                            : formatMoney(record.latePenalty)}
+                        </div>
+                      </div>
+                      <div className="text-sm font-medium">
+                        <span className="block">Thưởng (đ)</span>
+                        <div className="mt-1 rounded-lg border border-border bg-canvas/50 px-3 py-2 text-right text-ink-muted">
+                          {record.manualReward == null
+                            ? "0đ"
+                            : formatMoney(record.manualReward)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      {record.sessions?.map((session) => (
+                        <div
+                          key={session.id}
+                          className="rounded-xl border border-border p-5"
+                        >
+                          <p className="text-2xl font-semibold">Ca {session.sequence}</p>
+                          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                            <div className="text-base text-ink-muted">
+                              <span className="block">Giờ vào</span>
+                              <div className="mt-2 flex h-16 items-center rounded-xl border border-border bg-canvas/50 px-5 text-xl text-ink">
+                                {timeInputOf(session.checkInAt) || "--:--:--"}
+                              </div>
+                            </div>
+                            <div className="text-base text-ink-muted">
+                              <span className="block">Giờ ra</span>
+                              <div className="mt-2 flex h-16 items-center rounded-xl border border-border bg-canvas/50 px-5 text-xl text-ink">
+                                {timeInputOf(session.checkOutAt) || "--:--:--"}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-4 space-y-4">
+                    <div className="grid gap-4 sm:grid-cols-4">
+                      <label className="text-lg font-medium">
                         Ca làm
                         <Select
-                          className="mt-1"
+                          className="mt-2 h-16 rounded-xl px-5 text-xl"
                           value={scheduleId}
                           onChange={(event) =>
                             setScheduleId(event.target.value)
                           }
                         >
                           <option value="">
-                            Giữ ca hiện tại{record.workScheduleName ? ` (${record.workScheduleName})` : ""}
+                            Giữ ca hiện tại
+                            {record.workScheduleName
+                              ? ` (${record.workScheduleName})`
+                              : ""}
                           </option>
                           <option value="MANUAL">Thủ công</option>
                           {schedules?.map((schedule) => (
@@ -831,14 +1173,40 @@ function AttendanceDayDialog({
                           ))}
                         </Select>
                       </label>
+                      <div className="text-lg font-medium">
+                        <span className="block">Đi muộn</span>
+                        <div className="mt-2 flex h-16 items-center rounded-xl border border-border bg-canvas/50 px-5 text-xl text-ink-muted">
+                          {record.lateMinutes ?? 0} phút
+                        </div>
+                      </div>
+                      <label className="text-lg font-medium">
+                        Phạt (đ)
+                        <MoneyInput
+                          className="mt-2 h-16 rounded-xl px-5 text-xl text-right"
+                          placeholder={formatMoney(record.latePenalty)}
+                          value={latePenalty}
+                          onValueChange={setLatePenalty}
+                        />
+                      </label>
+                      <label className="text-lg font-medium">
+                        Thưởng (đ)
+                        <MoneyInput
+                          className="mt-2 h-16 rounded-xl px-5 text-xl text-right"
+                          placeholder={formatMoney(record.manualReward)}
+                          value={reward}
+                          onValueChange={setReward}
+                        />
+                      </label>
                       {scheduleId === "MANUAL" ? (
-                        <div className="grid gap-2 sm:col-span-3 sm:grid-cols-4">
-                          {([
-                            ["startTime", "Giờ bắt đầu ca 1"],
-                            ["endTime", "Giờ kết thúc ca 1"],
-                            ["secondStartTime", "Giờ bắt đầu ca 2"],
-                            ["secondEndTime", "Giờ kết thúc ca 2"],
-                          ] as const).map(([key, label]) => (
+                        <div className="grid gap-2 sm:col-span-4 sm:grid-cols-4">
+                          {(
+                            [
+                              ["startTime", "Giờ bắt đầu ca 1"],
+                              ["endTime", "Giờ kết thúc ca 1"],
+                              ["secondStartTime", "Giờ bắt đầu ca 2"],
+                              ["secondEndTime", "Giờ kết thúc ca 2"],
+                            ] as const
+                          ).map(([key, label]) => (
                             <label key={key} className="text-sm font-medium">
                               {label}
                               <Input
@@ -856,59 +1224,39 @@ function AttendanceDayDialog({
                             </label>
                           ))}
                         </div>
-                      ) : null}
-                      <label className="text-sm font-medium">
-                        Phạt (đ)
-                        <MoneyInput
-                          className="mt-1 text-right"
-                          placeholder={formatMoney(record.latePenalty)}
-                          value={latePenalty}
-                          onValueChange={setLatePenalty}
-                        />
-                      </label>
-                      <label className="text-sm font-medium">
-                        Thưởng (đ)
-                        <MoneyInput
-                          className="mt-1 text-right"
-                          placeholder={formatMoney(record.manualReward)}
-                          value={reward}
-                          onValueChange={setReward}
-                        />
-                      </label>
+                      ) : null}{" "}
+                      {hasApprovedLateArrival ? (
+                        <label className="flex items-center gap-2 sm:col-span-4 text-sm font-medium">
+                          <input
+                            type="checkbox"
+                            checked={latePenaltyWaived}
+                            onChange={(event) =>
+                              setLatePenaltyWaived(event.target.checked)
+                            }
+                          />
+                          Miễn đi muộn theo đơn đã duyệt
+                        </label>
+                      ) : null}{" "}
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid gap-4 sm:grid-cols-2">
                       {record.sessions?.map((session) => (
                         <div
                           key={session.id}
-                          className="rounded-lg border border-border p-3"
+                          className="rounded-xl border border-border p-5"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="font-semibold">
+                          <div>
+                            <p className="text-2xl font-semibold">
                               Ca {session.sequence}
                             </p>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              className="text-red-600 hover:bg-red-50 hover:text-red-700"
-                              aria-label={`Xóa ca ${session.sequence}`}
-                              title={`Xóa ca ${session.sequence}`}
-                              onClick={() =>
-                                setDeleteSessionId({
-                                  id: session.id,
-                                  sequence: session.sequence,
-                                })
-                              }
-                            >
-                              <Trash2 />
-                            </Button>
                           </div>
-                          <label className="mt-2 block text-xs text-ink-muted">
+                          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                          <label className="block text-base text-ink-muted">
                             Giờ vào
                             <Input
-                              className="mt-1"
-                              type="time"
-                              step={1}
+                              className="mt-2 h-16 rounded-xl px-5 text-xl text-ink"
+                              type="text"
+                              inputMode="numeric"
+                              placeholder="--:--:--"
                               value={
                                 sessionEdits[session.id]?.checkInAt ??
                                 timeInputOf(session.checkInAt)
@@ -924,12 +1272,13 @@ function AttendanceDayDialog({
                               }
                             />
                           </label>
-                          <label className="mt-2 block text-xs text-ink-muted">
+                          <label className="block text-base text-ink-muted">
                             Giờ ra
                             <Input
-                              className="mt-1"
-                              type="time"
-                              step={1}
+                              className="mt-2 h-16 rounded-xl px-5 text-xl text-ink"
+                              type="text"
+                              inputMode="numeric"
+                              placeholder="--:--:--"
                               value={
                                 sessionEdits[session.id]?.checkOutAt ??
                                 timeInputOf(session.checkOutAt)
@@ -945,6 +1294,7 @@ function AttendanceDayDialog({
                               }
                             />
                           </label>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1031,7 +1381,9 @@ function AttendanceDayDialog({
                           updateSession.isPending ||
                           createSession.isPending ||
                           (scheduleId === "MANUAL" &&
-                            Object.values(manualScheduleTimes).some((value) => !value))
+                            Object.values(manualScheduleTimes).some(
+                              (value) => !value,
+                            ))
                         }
                         onClick={saveRecord}
                       >
@@ -1039,9 +1391,12 @@ function AttendanceDayDialog({
                       </Button>
                     </div>
                   </div>
-                ) : null}
+                )}
               </section>
-              <ApprovalDecisionSummary record={record} />
+              <AttendanceApprovalSummary
+                record={record}
+                onDetails={() => setApprovalDetailOpen(true)}
+              />
               {record.approvalRequestNote || record.approvalItems?.length ? (
                 <ApprovalRequestHistory attendanceId={record.id} />
               ) : null}
@@ -1084,248 +1439,340 @@ function AttendanceDayDialog({
             );
           }}
         />
+        <ApprovalRequestDialog
+          open={approvalDetailOpen}
+          onOpenChange={setApprovalDetailOpen}
+          value={
+            record?.approvalItems?.length || record?.approvalRequestNote
+              ? ({
+                  kind: "ATTENDANCE",
+                  request: record,
+                } satisfies ApprovalRequest)
+              : null
+          }
+        />
       </>
     );
   return (
-    <Dialog
-      open={Boolean(record)}
-      onOpenChange={(open) => {
-        if (!open && editingRecord) return;
-        onOpenChange(open);
-      }}
-    >
-      <DialogContent className="top-1/2 max-h-[90vh] max-w-4xl -translate-y-1/2 overflow-y-auto p-6">
-        <DialogTitle className="text-xl font-bold">
-          {reviewMode ? "Phê duyệt chấm công" : "Chi tiết chấm công"} ngày{" "}
-          {record ? dateOf(record.workDate) : ""}
-        </DialogTitle>
-        {record ? (
-          <div className="mt-5 space-y-4">
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border border-border bg-canvas/50 p-4 text-sm sm:grid-cols-4">
-              <div>
-                <dt className="font-bold text-ink-muted">Trạng thái</dt>
-                <dd className="mt-1">
-                  <StatusBadge status={record.status} />
-                </dd>
-              </div>
-              <div>
-                <dt className="font-bold text-ink-muted">Phê duyệt</dt>
-                <dd className="mt-1">
-                  <ApprovalStatus status={record.approvalDisplayStatus} />
-                </dd>
-              </div>
-              <div>
-                <dt className="font-bold text-ink-muted">Tổng giờ</dt>
-                <dd className="mt-1 font-medium">
-                  {duration(record.totalMinutes)}
-                </dd>
-              </div>
-              <div>
-                <dt className="font-bold text-ink-muted">Chi nhánh</dt>
-                <dd className="mt-1 font-medium">
-                  {record.attendanceBranchName ?? ""}
-                </dd>
-              </div>
-              <div>
-                <dt className="font-bold text-ink-muted">Ca làm</dt>
-                <dd className="mt-1 font-medium">
-                  {record.workScheduleName ?? ""}
-                </dd>
-              </div>
-              <div>
-                <dt className="font-bold text-ink-muted">Đi muộn</dt>
-                <dd className="mt-1 font-medium">
-                  {record.lateMinutes ?? 0} phút
-                </dd>
-              </div>
-              <div>
-                <dt className="font-bold text-ink-muted">Phạt</dt>
-                <dd className="mt-1 text-right font-medium">
-                  {record.latePenalty == null
-                    ? ""
-                    : formatMoney(record.latePenalty)}
-                </dd>
-              </div>
-              <div>
-                <dt className="font-bold text-ink-muted">Thưởng</dt>
-                <dd className="mt-1 text-right font-medium">
-                  {record.manualReward == null
-                    ? ""
-                    : formatMoney(record.manualReward)}
-                </dd>
-              </div>
-            </dl>
-            <DataTable
-              tableId="attendance-session-details"
-              columns={SESSION_DETAIL_COLUMNS}
-              data={[{ id: record.id, record }]}
-              searchable={false}
-              contentSized
-              pageSize={1}
-            />
-            {manageMode ? (
+    <>
+      <Dialog
+        open={Boolean(record)}
+        onOpenChange={(open) => {
+          if (!open && editingRecord) return;
+          onOpenChange(open);
+        }}
+      >
+        <DialogContent className="top-1/2 max-h-[90vh] max-w-4xl -translate-y-1/2 overflow-y-auto p-6">
+          <DialogTitle className="text-xl font-bold">
+            {record?.employee.fullName ? `${record.employee.fullName} · ` : ""}
+            {reviewMode ? "Phê duyệt chấm công ngày" : "Chấm công ngày"}{" "}
+            {record ? dateOf(record.workDate) : ""}
+          </DialogTitle>
+          {record ? (
+            <div className="mt-5 space-y-4">
+              <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border border-border bg-canvas/50 p-4 text-sm sm:grid-cols-4">
+                <div>
+                  <dt className="font-bold text-ink-muted">Trạng thái</dt>
+                  <dd className="mt-1">
+                    <StatusBadge status={record.status} />
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-bold text-ink-muted">Phê duyệt</dt>
+                  <dd className="mt-1">
+                    <ApprovalStatus status={record.approvalDisplayStatus} />
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-bold text-ink-muted">Tổng giờ</dt>
+                  <dd className="mt-1 font-medium">
+                    {duration(record.totalMinutes)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-bold text-ink-muted">Chi nhánh</dt>
+                  <dd className="mt-1 font-medium">
+                    {record.attendanceBranchName ?? ""}
+                  </dd>
+                </div>
+              </dl>
               <section className="rounded-xl border border-border bg-canvas/40 p-4">
                 <div className="flex items-center justify-between gap-3">
                   <h3 className="font-bold text-ink">
-                    Chỉnh sửa bản ghi chấm công
+                    Chi tiết bản ghi chấm công
                   </h3>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => setEditingRecord((value) => !value)}
-                  >
-                    <Pencil />
-                    {editingRecord ? "Đóng" : "Sửa"}
-                  </Button>
-                </div>
-                {editingRecord ? (
-                  <div className="mt-4 space-y-4">
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <label className="text-sm font-medium">
-                        Ca làm
-                        <Select
-                          className="mt-1"
-                          value={scheduleId}
-                          onChange={(event) =>
-                            setScheduleId(event.target.value)
-                          }
-                        >
-                          <option value="">
-                            Giữ ca hiện tại{record.workScheduleName ? ` (${record.workScheduleName})` : ""}
-                          </option>
-                          {schedules?.map((schedule) => (
-                            <option key={schedule.id} value={schedule.id}>
-                              {schedule.name} · {schedule.startTime}–
-                              {schedule.endTime}
-                            </option>
-                          ))}
-                        </Select>
-                      </label>
-                      <label className="text-sm font-medium">
-                        Phạt (đ)
-                        <MoneyInput
-                          className="mt-1 text-right"
-                          placeholder={formatMoney(record.latePenalty)}
-                          value={latePenalty}
-                          onValueChange={setLatePenalty}
-                        />
-                      </label>
-                      <label className="text-sm font-medium">
-                        Thưởng (đ)
-                        <MoneyInput
-                          className="mt-1 text-right"
-                          placeholder={formatMoney(record.manualReward)}
-                          value={reward}
-                          onValueChange={setReward}
-                        />
-                      </label>
-                    </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {record.sessions?.map((session) => (
-                        <div
-                          key={session.id}
-                          className="rounded-lg border border-border p-3"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="font-semibold">
-                              Ca {session.sequence}
-                            </p>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              className="text-red-600 hover:bg-red-50 hover:text-red-700"
-                              aria-label={`Xóa ca ${session.sequence}`}
-                              title={`Xóa ca ${session.sequence}`}
-                              disabled={deleteSession.isPending}
-                              onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `Xóa toàn bộ dữ liệu chấm của ca ${session.sequence}?`,
-                                  )
-                                )
-                                  deleteSession.mutate(
-                                    {
-                                      attendanceId: record.id,
-                                      sessionId: session.id,
-                                    },
-                                    { onSuccess: () => onOpenChange(false) },
-                                  );
-                              }}
-                            >
-                              <Trash2 />
-                            </Button>
-                          </div>
-                          <label className="mt-2 block text-xs text-ink-muted">
-                            Giờ vào
-                            <Input
-                              className="mt-1"
-                              type="time"
-                              step={1}
-                              defaultValue={timeInputOf(session.checkInAt)}
-                              onChange={(event) =>
-                                setSessionEdits((current) => ({
-                                  ...current,
-                                  [session.id]: {
-                                    ...current[session.id],
-                                    checkInAt: event.target.value,
-                                  },
-                                }))
-                              }
-                            />
-                          </label>
-                          <label className="mt-2 block text-xs text-ink-muted">
-                            Giờ ra
-                            <Input
-                              className="mt-1"
-                              type="time"
-                              step={1}
-                              defaultValue={timeInputOf(session.checkOutAt)}
-                              onChange={(event) =>
-                                setSessionEdits((current) => ({
-                                  ...current,
-                                  [session.id]: {
-                                    ...current[session.id],
-                                    checkOutAt: event.target.value,
-                                  },
-                                }))
-                              }
-                            />
-                          </label>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="flex justify-end">
-                      <Button
-                        type="button"
-                        disabled={
-                          updateAdjustment.isPending || updateSession.isPending
+                  {canManageAttendance ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        if (!editingRecord && record.manualScheduleTimes) {
+                          setScheduleId("MANUAL");
+                          setManualScheduleTimes(record.manualScheduleTimes);
                         }
-                        onClick={saveRecord}
-                      >
-                        Lưu
-                      </Button>
+                        setEditingRecord((value) => !value);
+                      }}
+                    >
+                      <Pencil />
+                      {editingRecord ? "Đóng" : "Sửa"}
+                    </Button>
+                  ) : null}
+                </div>
+                <div className="mt-4 space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-4">
+                    <div className="text-sm font-medium">
+                      <span className="block">Ca làm</span>
+                      <div className="mt-1 rounded-lg border border-border bg-canvas/50 px-3 py-2 text-ink-muted">
+                        {record.manualWorkScheduleName ??
+                          record.workScheduleName ??
+                          "Chưa có ca"}
+                      </div>
+                    </div>
+                    <div className="text-sm font-medium">
+                      <span className="block">Đi muộn</span>
+                      <div className="mt-1 rounded-lg border border-border bg-canvas/50 px-3 py-2 text-ink-muted">
+                        {record.lateMinutes ?? 0} phút
+                      </div>
+                    </div>
+                    <div className="text-sm font-medium">
+                      <span className="block">Phạt (đ)</span>
+                      <div className="mt-1 rounded-lg border border-border bg-canvas/50 px-3 py-2 text-right text-ink-muted">
+                        {record.latePenalty == null
+                          ? "0đ"
+                          : formatMoney(record.latePenalty)}
+                      </div>
+                    </div>
+                    <div className="text-sm font-medium">
+                      <span className="block">Thưởng (đ)</span>
+                      <div className="mt-1 rounded-lg border border-border bg-canvas/50 px-3 py-2 text-right text-ink-muted">
+                        {record.manualReward == null
+                          ? "0đ"
+                          : formatMoney(record.manualReward)}
+                      </div>
                     </div>
                   </div>
-                ) : null}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {record.sessions?.map((session) => (
+                      <div
+                        key={session.id}
+                        className="rounded-xl border border-border p-5"
+                      >
+                        <p className="text-2xl font-semibold">Ca {session.sequence}</p>
+                        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                          <div className="text-base text-ink-muted">
+                            <span className="block">Giờ vào</span>
+                            <div className="mt-2 flex h-16 items-center rounded-xl border border-border bg-canvas/50 px-5 text-xl text-ink">
+                              {timeInputOf(session.checkInAt) || "--:--:--"}
+                            </div>
+                          </div>
+                          <div className="text-base text-ink-muted">
+                            <span className="block">Giờ ra</span>
+                            <div className="mt-2 flex h-16 items-center rounded-xl border border-border bg-canvas/50 px-5 text-xl text-ink">
+                              {timeInputOf(session.checkOutAt) || "--:--:--"}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </section>
-            ) : null}
-            {reviewMode && canReviewAttendance && record.approvalStatus === "PENDING" ? (
-              <ApprovalItemsReviewer
-                record={record}
-                onDeleted={() => onOpenChange(false)}
-              />
-            ) : (
-              <ApprovalDecisionSummary record={record} />
-            )}
-            {record.approvalRequestNote || record.approvalItems?.length ? (
-              <ApprovalRequestHistory attendanceId={record.id} />
-            ) : null}
-          </div>
-        ) : null}
-      </DialogContent>
-    </Dialog>
+              {canManageAttendance && editingRecord ? (
+                <section className="rounded-xl border border-border bg-canvas/40 p-4">
+                  <div className="hidden">
+                    <h3 className="font-bold text-ink">
+                      Chỉnh sửa bản ghi chấm công
+                    </h3>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setEditingRecord((value) => !value)}
+                    >
+                      <Pencil />
+                      {editingRecord ? "Đóng" : "Sửa"}
+                    </Button>
+                  </div>
+                  {editingRecord ? (
+                    <div className="mt-4 space-y-4">
+                      <div className="grid gap-4 sm:grid-cols-4">
+                        <label className="text-lg font-medium">
+                          Ca làm
+                          <Select
+                            className="mt-2 h-16 rounded-xl px-5 text-xl"
+                            value={scheduleId}
+                            onChange={(event) =>
+                              setScheduleId(event.target.value)
+                            }
+                          >
+                            <option value="">
+                              Giữ ca hiện tại
+                              {record.workScheduleName
+                                ? ` (${record.workScheduleName})`
+                                : ""}
+                            </option>
+                            {schedules?.map((schedule) => (
+                              <option key={schedule.id} value={schedule.id}>
+                                {schedule.name} · {schedule.startTime}–
+                                {schedule.endTime}
+                              </option>
+                            ))}
+                          </Select>
+                        </label>
+                        <div className="text-lg font-medium">
+                          <span className="block">Đi muộn</span>
+                          <div className="mt-2 flex h-16 items-center rounded-xl border border-border bg-canvas/50 px-5 text-xl text-ink-muted">
+                            {record.lateMinutes ?? 0} phút
+                          </div>
+                        </div>
+                        <label className="text-lg font-medium">
+                          Phạt (đ)
+                          <MoneyInput
+                            className="mt-2 h-16 rounded-xl px-5 text-xl text-right"
+                            placeholder={formatMoney(record.latePenalty)}
+                            value={latePenalty}
+                            onValueChange={setLatePenalty}
+                          />
+                        </label>
+                        <label className="text-lg font-medium">
+                          Thưởng (đ)
+                          <MoneyInput
+                            className="mt-2 h-16 rounded-xl px-5 text-xl text-right"
+                            placeholder={formatMoney(record.manualReward)}
+                            value={reward}
+                            onValueChange={setReward}
+                          />
+                        </label>
+                      </div>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        {record.sessions?.map((session) => (
+                          <div
+                            key={session.id}
+                            className="rounded-xl border border-border p-5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="font-semibold">
+                                Ca {session.sequence}
+                              </p>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="hidden text-red-600 hover:bg-red-50 hover:text-red-700"
+                                aria-label={`Xóa ca ${session.sequence}`}
+                                title={`Xóa ca ${session.sequence}`}
+                                disabled={deleteSession.isPending}
+                                onClick={() => {
+                                  if (
+                                    window.confirm(
+                                      `Xóa toàn bộ dữ liệu chấm của ca ${session.sequence}?`,
+                                    )
+                                  )
+                                    deleteSession.mutate(
+                                      {
+                                        attendanceId: record.id,
+                                        sessionId: session.id,
+                                      },
+                                      { onSuccess: () => onOpenChange(false) },
+                                    );
+                                }}
+                              >
+                                <Trash2 />
+                              </Button>
+                            </div>
+                            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                            <label className="block text-base text-ink-muted">
+                              Giờ vào
+                              <Input
+                                className="mt-2 h-16 rounded-xl px-5 text-xl text-ink"
+                                type="text"
+                                inputMode="numeric"
+                                placeholder="--:--:--"
+                                defaultValue={timeInputOf(session.checkInAt)}
+                                onChange={(event) =>
+                                  setSessionEdits((current) => ({
+                                    ...current,
+                                    [session.id]: {
+                                      ...current[session.id],
+                                      checkInAt: event.target.value,
+                                    },
+                                  }))
+                                }
+                              />
+                            </label>
+                            <label className="block text-base text-ink-muted">
+                              Giờ ra
+                              <Input
+                                className="mt-2 h-16 rounded-xl px-5 text-xl text-ink"
+                                type="text"
+                                inputMode="numeric"
+                                placeholder="--:--:--"
+                                defaultValue={timeInputOf(session.checkOutAt)}
+                                onChange={(event) =>
+                                  setSessionEdits((current) => ({
+                                    ...current,
+                                    [session.id]: {
+                                      ...current[session.id],
+                                      checkOutAt: event.target.value,
+                                    },
+                                  }))
+                                }
+                              />
+                            </label>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex justify-end">
+                        <Button
+                          type="button"
+                          disabled={
+                            updateAdjustment.isPending ||
+                            updateSession.isPending
+                          }
+                          onClick={saveRecord}
+                        >
+                          Lưu
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+                </section>
+              ) : null}
+              {reviewMode &&
+              canReviewAttendance &&
+              record.approvalStatus === "PENDING" ? (
+                <ApprovalItemsReviewer
+                  record={record}
+                  onDeleted={() => onOpenChange(false)}
+                />
+              ) : (
+                <AttendanceApprovalSummary
+                  record={record}
+                  onDetails={() => setApprovalDetailOpen(true)}
+                />
+              )}
+              {record.approvalRequestNote || record.approvalItems?.length ? (
+                <ApprovalRequestHistory attendanceId={record.id} />
+              ) : null}
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+      <ApprovalRequestDialog
+        open={approvalDetailOpen}
+        onOpenChange={setApprovalDetailOpen}
+        value={
+          record?.approvalItems?.length || record?.approvalRequestNote
+            ? ({
+                kind: "ATTENDANCE",
+                request: record,
+              } satisfies ApprovalRequest)
+            : null
+        }
+      />
+    </>
   );
 }
 
@@ -1369,56 +1816,45 @@ function approvalItemDetail(
   return null;
 }
 
-function ApprovalDecisionSummary({ record }: { record: AttendanceRecord }) {
-  const items = record.approvalItems ?? [];
-  if (!record.approvalRequestNote && !items.length) return null;
+function AttendanceApprovalSummary({
+  record,
+  onDetails,
+}: {
+  record: AttendanceRecord;
+  onDetails: () => void;
+}) {
+  const item = record.approvalItems?.[0];
+  if (!record.approvalRequestNote && !item) return null;
   return (
     <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-sm">
-      <h3 className="font-bold text-amber-950">Chi tiết đơn xin duyệt</h3>
-      {record.approvalRequestNote ? (
-        <p className="mt-1 text-amber-950">
-          <span className="font-medium">Giải trình:</span>{" "}
-          {record.approvalRequestNote}
-        </p>
-      ) : null}
-      <div className="mt-3 space-y-2">
-        {items.map((item) => (
-          <div
-            key={item.type}
-            className={
-              item.decision === "REJECTED"
-                ? "rounded-lg border border-red-200 bg-red-50 p-3 opacity-80"
-                : "rounded-lg border border-amber-100 bg-white/80 p-3"
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h3 className="font-bold text-amber-950">??n xin duy?t</h3>
+          <p className="mt-1 text-amber-950">
+            Lo?i xin duy?t:{" "}
+            {approvalReasonLabel[item?.type ?? "OTHER"] ??
+              item?.type ??
+              "C?p nh?t ch?m c?ng"}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <StatusBadge
+            status={
+              item?.decision ??
+              record.approvalDisplayStatus ??
+              record.approvalStatus
             }
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={onDetails}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <p
-                  className={
-                    item.decision === "REJECTED"
-                      ? "font-semibold line-through"
-                      : "font-semibold"
-                  }
-                >
-                  {approvalReasonLabel[item.type] ?? item.type}
-                </p>
-                {approvalItemDetail(item) ? (
-                  <span className="font-medium text-amber-900">
-                    — {approvalItemDetail(item)}
-                  </span>
-                ) : null}
-              </div>
-              <StatusBadge status={item.decision} />
-            </div>
-          </div>
-        ))}
+            Chi ti?t
+          </Button>
+        </div>
       </div>
-      {record.approvalReviewNote ? (
-        <p className="mt-3 rounded-md bg-card/70 px-2 py-1.5 text-xs text-ink-muted">
-          <span className="font-medium">Phản hồi của quản lý:</span>{" "}
-          {record.approvalReviewNote}
-        </p>
-      ) : null}
     </section>
   );
 }
@@ -1433,7 +1869,9 @@ function ApprovalItemsReviewer({
   const review = useReviewAttendanceApproval();
   const deleteApproval = useDeleteAttendanceApprovalRequest();
   const isAdmin = useAuthStore(
-    (state) => state.user?.roles.some((role) => role === "admin" || role === "ADMIN") ?? false,
+    (state) =>
+      state.user?.roles.some((role) => role === "admin" || role === "ADMIN") ??
+      false,
   );
   const [reviewNote, setReviewNote] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -1451,19 +1889,16 @@ function ApprovalItemsReviewer({
     branchLocationId?: string;
     targetEmployeeId?: string;
   };
-  const [items, setItems] = useState<ReviewItem[]>(
+  const [item, setItem] = useState<ReviewItem>(
     () =>
-      record.approvalItems ?? [
-        { type: record.exceptionType ?? "OTHER", decision: "PENDING" },
-      ],
+      record.approvalItems?.[0] ?? {
+        type: record.exceptionType ?? "OTHER",
+        decision: "PENDING",
+      },
   );
   const [editingItem, setEditingItem] = useState<string | null>(null);
-  const updateItem = (type: string, patch: Partial<ReviewItem>) =>
-    setItems((current) =>
-      current.map((item) =>
-        item.type === type ? { ...item, ...patch } : item,
-      ),
-    );
+  const updateItem = (patch: Partial<ReviewItem>) =>
+    setItem((current) => ({ ...current, ...patch }));
   const workDate = record.workDate.slice(0, 10);
   const toWorkDateIso = (value?: string) => {
     if (!value) return undefined;
@@ -1488,25 +1923,35 @@ function ApprovalItemsReviewer({
       });
       return;
     }
-    const allItems = items.map((item) => ({
-      ...item,
-      decision: (item.decision === "PENDING" ? decision : item.decision) as
-        | "APPROVED"
-        | "REJECTED",
-    })) as Array<ReviewItem & { decision: "APPROVED" | "REJECTED" }>;
     review.mutate({
       id: record.id,
+      decision,
       note: reviewNote.trim() || undefined,
-      itemReviews: allItems.map((item) => ({
-        ...item,
-        proposedCheckIn: toWorkDateIso(item.proposedCheckIn),
-        proposedCheckOut: toWorkDateIso(item.proposedCheckOut),
-        proposedCheckIn2: toWorkDateIso(item.proposedCheckIn2),
-        proposedCheckOut2: toWorkDateIso(item.proposedCheckOut2),
-        ...(item.type === "MISSED_PUNCH"
-          ? { missingPunchPenalty: item.missingPunchPenalty ?? record.missingPunchPenalty ?? 0 }
-          : {}),
-      })),
+      ...(item.type === "MISSED_PUNCH"
+        ? {
+            proposedCheckIn: toWorkDateIso(item.proposedCheckIn),
+            proposedCheckOut: toWorkDateIso(item.proposedCheckOut),
+            proposedCheckIn2: toWorkDateIso(item.proposedCheckIn2),
+            proposedCheckOut2: toWorkDateIso(item.proposedCheckOut2),
+            missingPunchPenalty:
+              item.missingPunchPenalty ?? record.missingPunchPenalty ?? 0,
+          }
+        : {}),
+      ...(item.type === "WRONG_SCHEDULE"
+        ? {
+            workScheduleId: item.workScheduleId,
+            workScheduleBranchIds: item.workScheduleBranchIds,
+          }
+        : {}),
+      ...(item.type === "GPS_UNAVAILABLE"
+        ? { branchLocationId: item.branchLocationId }
+        : {}),
+      ...(item.type === "FACE_UNRECOGNIZED"
+        ? { targetEmployeeId: item.targetEmployeeId }
+        : {}),
+      ...(item.type === "OVERTIME"
+        ? { overtimeMinutes: item.overtimeMinutes }
+        : {}),
     });
   };
   return (
@@ -1534,7 +1979,7 @@ function ApprovalItemsReviewer({
           </Button>
         ) : null}
       </div>
-      {items.map((item) => (
+      {
         <div
           key={item.type}
           className={
@@ -1568,39 +2013,24 @@ function ApprovalItemsReviewer({
               >
                 <Pencil />
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={item.decision === "APPROVED" ? "primary" : "secondary"}
-                onClick={() => updateItem(item.type, { decision: "APPROVED" })}
-              >
-                ✓
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={item.decision === "REJECTED" ? "danger" : "secondary"}
-                onClick={() => updateItem(item.type, { decision: "REJECTED" })}
-              >
-                ✕
-              </Button>
             </div>
           </div>
           {item.type === "MISSED_PUNCH" ? (
             <label className="mt-2 block max-w-xs text-xs font-medium text-ink-muted">
               Phạt quên chấm (đ)
               <Input
-                className="mt-1"
-                type="number"
-                min="0"
-                step="1000"
-                value={item.missingPunchPenalty ?? record.missingPunchPenalty ?? 0}
-                onChange={(event) =>
-                  updateItem(item.type, {
-                    missingPunchPenalty:
-                      event.target.value === "" ? undefined : Number(event.target.value),
-                  })
-                }
+                className="mt-1 text-right"
+                type="text"
+                inputMode="numeric"
+                value={new Intl.NumberFormat("vi-VN").format(
+                  item.missingPunchPenalty ?? record.missingPunchPenalty ?? 0,
+                )}
+                onChange={(event) => {
+                  const amount = event.target.value.replace(/\D/g, "");
+                  updateItem({
+                    missingPunchPenalty: amount ? Number(amount) : 0,
+                  });
+                }}
               />
             </label>
           ) : null}
@@ -1614,7 +2044,7 @@ function ApprovalItemsReviewer({
                       type="time"
                       value={inputTimeOf(item.proposedCheckIn)}
                       onChange={(event) =>
-                        updateItem(item.type, {
+                        updateItem({
                           proposedCheckIn: event.target.value,
                         })
                       }
@@ -1626,7 +2056,7 @@ function ApprovalItemsReviewer({
                       type="time"
                       value={inputTimeOf(item.proposedCheckOut)}
                       onChange={(event) =>
-                        updateItem(item.type, {
+                        updateItem({
                           proposedCheckOut: event.target.value,
                         })
                       }
@@ -1638,7 +2068,7 @@ function ApprovalItemsReviewer({
                       type="time"
                       value={inputTimeOf(item.proposedCheckIn2)}
                       onChange={(event) =>
-                        updateItem(item.type, {
+                        updateItem({
                           proposedCheckIn2: event.target.value,
                         })
                       }
@@ -1650,7 +2080,7 @@ function ApprovalItemsReviewer({
                       type="time"
                       value={inputTimeOf(item.proposedCheckOut2)}
                       onChange={(event) =>
-                        updateItem(item.type, {
+                        updateItem({
                           proposedCheckOut2: event.target.value,
                         })
                       }
@@ -1665,7 +2095,7 @@ function ApprovalItemsReviewer({
                     const schedule = schedules?.find(
                       (entry) => entry.id === event.target.value,
                     );
-                    updateItem(item.type, {
+                    updateItem({
                       workScheduleId: event.target.value,
                       workScheduleName: schedule?.name,
                     });
@@ -1683,7 +2113,7 @@ function ApprovalItemsReviewer({
                 <Select
                   value={item.branchLocationId ?? ""}
                   onChange={(event) =>
-                    updateItem(item.type, {
+                    updateItem({
                       branchLocationId: event.target.value,
                     })
                   }
@@ -1700,7 +2130,7 @@ function ApprovalItemsReviewer({
                 <Select
                   value={item.targetEmployeeId ?? ""}
                   onChange={(event) =>
-                    updateItem(item.type, {
+                    updateItem({
                       targetEmployeeId: event.target.value,
                     })
                   }
@@ -1723,7 +2153,7 @@ function ApprovalItemsReviewer({
                     max="1440"
                     value={item.overtimeMinutes ?? ""}
                     onChange={(event) =>
-                      updateItem(item.type, {
+                      updateItem({
                         overtimeMinutes:
                           Number(event.target.value) || undefined,
                       })
@@ -1734,7 +2164,7 @@ function ApprovalItemsReviewer({
             </div>
           ) : null}
         </div>
-      ))}
+      }
       <label className="block text-sm font-medium">
         Phản hồi của quản lý (áp dụng chung)
         <textarea
@@ -1798,8 +2228,12 @@ function CompanyView() {
   const searchParams = useSearchParams();
   const requestedAttendanceId = searchParams.get("attendanceId") ?? "";
   const requestedReviewMode = searchParams.get("review") === "1";
-  const canReviewAttendance = useAuthStore((state) => state.hasPermission("attendance:review"));
-  const canManageAttendance = useAuthStore((state) => state.hasPermission("attendance:update"));
+  const canReviewAttendance = useAuthStore((state) =>
+    state.hasPermission("attendance:review"),
+  );
+  const canManageAttendance = useAuthStore((state) =>
+    state.hasPermission("attendance:update"),
+  );
   const { data: requestedRecord } = useAttendanceDetail(requestedAttendanceId);
   const [filters, setFilters] = useState({
     employeeIds: [] as string[],
@@ -1807,7 +2241,9 @@ function CompanyView() {
     to: "",
     status: "",
   });
-  const hasActiveFilters = filters.employeeIds.length > 0 || Boolean(filters.from || filters.to || filters.status);
+  const hasActiveFilters =
+    filters.employeeIds.length > 0 ||
+    Boolean(filters.from || filters.to || filters.status);
   const [employeeSearch, setEmployeeSearch] = useState("");
   const [employeeFilterOpen, setEmployeeFilterOpen] = useState(false);
   const query = useMemo(
@@ -1816,7 +2252,9 @@ function CompanyView() {
         ? { employeeId: filters.employeeIds.join(",") }
         : {}),
       ...Object.fromEntries(
-        Object.entries(filters).filter(([key, value]) => key !== "employeeIds" && Boolean(value)),
+        Object.entries(filters).filter(
+          ([key, value]) => key !== "employeeIds" && Boolean(value),
+        ),
       ),
     }),
     [filters],
@@ -1855,142 +2293,157 @@ function CompanyView() {
         <DataTable
           tableId="attendance-records"
           fillAvailableHeight
-          toolbarContent={(
-          <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end">
-          <div className="relative min-w-0 space-y-1 lg:min-w-56 lg:flex-1">
-            <label htmlFor="attendance-employee-filter" className="sr-only">
-              Nhân viên
-            </label>
-            <Input
-              id="attendance-employee-filter"
-              aria-label="Employee"
-              role="combobox"
-              aria-expanded={employeeFilterOpen}
-              aria-controls="attendance-employee-options"
-              autoComplete="off"
-              value={employeeFilterOpen ? employeeSearch : filters.employeeIds.length
-                ? `${filters.employeeIds.length} lựa chọn`
-                : "0 lựa chọn"}
-              placeholder="0 lựa chọn"
-              onFocus={() => {
-                setEmployeeSearch("");
-                setEmployeeFilterOpen(true);
-              }}
-              onChange={(event) => {
-                setEmployeeSearch(event.target.value);
-                setEmployeeFilterOpen(true);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setEmployeeFilterOpen(false);
-              }}
-            />
-            {employeeFilterOpen ? (
-              <div
-                id="attendance-employee-options"
-                role="listbox"
-                aria-multiselectable="true"
-                className="absolute left-0 right-0 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-lg"
-              >
-                <button
+          toolbarContent={
+            <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end">
+              <div className="relative min-w-0 space-y-1 lg:min-w-56 lg:flex-1">
+                <label htmlFor="attendance-employee-filter" className="sr-only">
+                  Nhân viên
+                </label>
+                <Input
+                  id="attendance-employee-filter"
+                  aria-label="Employee"
+                  role="combobox"
+                  aria-expanded={employeeFilterOpen}
+                  aria-controls="attendance-employee-options"
+                  autoComplete="off"
+                  value={
+                    employeeFilterOpen
+                      ? employeeSearch
+                      : filters.employeeIds.length
+                        ? `${filters.employeeIds.length} lựa chọn`
+                        : "0 lựa chọn"
+                  }
+                  placeholder="0 lựa chọn"
+                  onFocus={() => {
+                    setEmployeeSearch("");
+                    setEmployeeFilterOpen(true);
+                  }}
+                  onChange={(event) => {
+                    setEmployeeSearch(event.target.value);
+                    setEmployeeFilterOpen(true);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") setEmployeeFilterOpen(false);
+                  }}
+                />
+                {employeeFilterOpen ? (
+                  <div
+                    id="attendance-employee-options"
+                    role="listbox"
+                    aria-multiselectable="true"
+                    className="absolute left-0 right-0 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-lg"
+                  >
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={filters.employeeIds.length === 0}
+                      className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-muted"
+                      onClick={() => {
+                        setFilters({ ...filters, employeeIds: [] });
+                        setEmployeeSearch("");
+                        setEmployeeFilterOpen(false);
+                      }}
+                    >
+                      Bỏ chọn tất cả
+                    </button>
+                    {matchingEmployees?.map((employee) => (
+                      <button
+                        key={employee.id}
+                        type="button"
+                        role="option"
+                        aria-selected={filters.employeeIds.includes(
+                          employee.id,
+                        )}
+                        className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-muted"
+                        onClick={() => {
+                          setFilters({
+                            ...filters,
+                            employeeIds: filters.employeeIds.includes(
+                              employee.id,
+                            )
+                              ? filters.employeeIds.filter(
+                                  (id) => id !== employee.id,
+                                )
+                              : [...filters.employeeIds, employee.id],
+                          });
+                          setEmployeeSearch("");
+                        }}
+                      >
+                        <span className="mr-2 inline-flex size-4 items-center justify-center rounded border border-border text-xs">
+                          {filters.employeeIds.includes(employee.id) ? "✓" : ""}
+                        </span>
+                        {employee.fullName} · {employee.employeeNo}
+                      </button>
+                    ))}
+                    {matchingEmployees?.length === 0 ? (
+                      <p className="px-3 py-2 text-sm text-ink-muted">
+                        Không tìm thấy nhân viên
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+              <div className="space-y-1">
+                <Input
+                  type="date"
+                  aria-label="Date"
+                  value={filters.from}
+                  onChange={(event) =>
+                    setFilters({ ...filters, from: event.target.value })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <Input
+                  type="date"
+                  aria-label="Date"
+                  value={filters.to}
+                  onChange={(event) =>
+                    setFilters({ ...filters, to: event.target.value })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <Select
+                  aria-label="Status"
+                  value={filters.status}
+                  onChange={(event) =>
+                    setFilters({ ...filters, status: event.target.value })
+                  }
+                >
+                  <option value="">Tất cả trạng thái</option>
+                  <option value="PRESENT">Có mặt</option>
+                  <option value="LATE">Đi muộn</option>
+                  <option value="NOT_ARRIVED">Chưa đến</option>
+                  <option value="ABSENT">Vắng mặt</option>
+                  <option value="LEAVE">Nghỉ phép</option>
+                  <option value="PERMIT">Nghỉ có phép</option>
+                </Select>
+              </div>
+              {hasActiveFilters && (
+                <Button
                   type="button"
-                  role="option"
-                  aria-selected={filters.employeeIds.length === 0}
-                  className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-muted"
+                  variant="secondary"
+                  size="icon"
+                  className="h-11 w-11 justify-self-start"
+                  aria-label={"B\u1ecf b\u1ed9 l\u1ecdc"}
+                  title={"B\u1ecf b\u1ed9 l\u1ecdc"}
                   onClick={() => {
-                    setFilters({ ...filters, employeeIds: [] });
+                    setFilters({
+                      employeeIds: [],
+                      from: "",
+                      to: "",
+                      status: "",
+                    });
                     setEmployeeSearch("");
                     setEmployeeFilterOpen(false);
                   }}
                 >
-                  Bỏ chọn tất cả
-                </button>
-                {matchingEmployees?.map((employee) => (
-                  <button
-                    key={employee.id}
-                    type="button"
-                    role="option"
-                    aria-selected={filters.employeeIds.includes(employee.id)}
-                    className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-muted"
-                    onClick={() => {
-                      setFilters({
-                        ...filters,
-                        employeeIds: filters.employeeIds.includes(employee.id)
-                          ? filters.employeeIds.filter((id) => id !== employee.id)
-                          : [...filters.employeeIds, employee.id],
-                      });
-                      setEmployeeSearch("");
-                    }}
-                  >
-                    <span className="mr-2 inline-flex size-4 items-center justify-center rounded border border-border text-xs">
-                      {filters.employeeIds.includes(employee.id) ? "✓" : ""}
-                    </span>
-                    {employee.fullName} · {employee.employeeNo}
-                  </button>
-                ))}
-                {matchingEmployees?.length === 0 ? (
-                  <p className="px-3 py-2 text-sm text-ink-muted">
-                    Không tìm thấy nhân viên
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-          <div className="space-y-1">
-            <Input
-              type="date"
-              aria-label="Date"
-              value={filters.from}
-              onChange={(event) =>
-                setFilters({ ...filters, from: event.target.value })
-              }
-            />
-          </div>
-          <div className="space-y-1">
-            <Input
-              type="date"
-              aria-label="Date"
-              value={filters.to}
-              onChange={(event) =>
-                setFilters({ ...filters, to: event.target.value })
-              }
-            />
-          </div>
-          <div className="space-y-1">
-            <Select
-              aria-label="Status"
-              value={filters.status}
-              onChange={(event) =>
-                setFilters({ ...filters, status: event.target.value })
-              }
-            >
-              <option value="">Tất cả trạng thái</option>
-              <option value="PRESENT">Có mặt</option>
-              <option value="LATE">Đi muộn</option>
-              <option value="NOT_ARRIVED">Chưa đến</option>
-              <option value="ABSENT">Vắng mặt</option>
-              <option value="LEAVE">Nghỉ phép</option>
-              <option value="PERMIT">Nghỉ có phép</option>
-            </Select>
-          </div>
-          {hasActiveFilters && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="icon"
-              className="h-11 w-11 justify-self-start"
-              aria-label={"B\u1ecf b\u1ed9 l\u1ecdc"}
-              title={"B\u1ecf b\u1ed9 l\u1ecdc"}
-              onClick={() => {
-                setFilters({ employeeIds: [], from: "", to: "", status: "" });
-                setEmployeeSearch("");
-                setEmployeeFilterOpen(false);
-              }}
-            >
-              <X />
-            </Button>
-          )}
-          </div>
-          )}
+                  <X />
+                </Button>
+              )}
+            </div>
+          }
           columns={COMPANY_HISTORY_COLUMNS}
           data={list ?? []}
           loading={isLoading}
@@ -2001,7 +2454,8 @@ function CompanyView() {
               <span className="inline-flex items-center gap-2">
                 <span>{dateOf(date)}</span>
                 <span className="font-normal text-ink-muted">
-                  {new Set(records.map((record) => record.employee.id)).size} nhân viên
+                  {new Set(records.map((record) => record.employee.id)).size}{" "}
+                  nhân viên
                 </span>
               </span>
             ),
@@ -2019,6 +2473,7 @@ function CompanyView() {
         onOpenChange={closeDialog}
         reviewMode={dialogReviewMode}
         manageMode={!dialogReviewMode && canManageAttendance}
+        canManageAttendance={canManageAttendance}
       />
     </div>
   );
@@ -2066,13 +2521,21 @@ function PersonalView() {
   );
   const [punchOpen, setPunchOpen] = useState(false);
   const [faceEnrollOpen, setFaceEnrollOpen] = useState(false);
-  useEffect(() => { if (me?.enrolled === false) setFaceEnrollOpen(true); }, [me?.enrolled]);
-  const todayKey = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
-  const { data: todayRecords } = useAttendanceList(todayKey, Boolean(employeeId));
+  useEffect(() => {
+    if (me?.enrolled === false) setFaceEnrollOpen(true);
+  }, [me?.enrolled]);
+  const todayKey = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+  }).format(new Date());
+  const { data: todayRecords } = useAttendanceList(
+    todayKey,
+    Boolean(employeeId),
+  );
   const todayRecord = todayRecords?.[0];
   const today = me?.today;
   const attendanceStatus = todayRecord?.status ?? today?.status;
-  const sessionCount = todayRecord?.sessions?.length ?? today?.sessions.length ?? 0;
+  const sessionCount =
+    todayRecord?.sessions?.length ?? today?.sessions.length ?? 0;
 
   return (
     <div className="space-y-6">
@@ -2084,9 +2547,11 @@ function PersonalView() {
           <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             {attendanceStatus ? (
               <>
-                {attendanceStatus === "NOT_ARRIVED"
-                  ? <Badge tone="neutral">Chưa đến</Badge>
-                  : <StatusBadge status={attendanceStatus} />}
+                {attendanceStatus === "NOT_ARRIVED" ? (
+                  <Badge tone="neutral">Chưa đến</Badge>
+                ) : (
+                  <StatusBadge status={attendanceStatus} />
+                )}
                 <ApprovalStatus status={today?.approvalDisplayStatus} />
               </>
             ) : (
@@ -2099,7 +2564,10 @@ function PersonalView() {
             </span>
           </div>
         </div>
-        <Button className="min-h-11 w-full shrink-0 sm:w-auto" onClick={() => setPunchOpen(true)}>
+        <Button
+          className="min-h-11 w-full shrink-0 sm:w-auto"
+          onClick={() => setPunchOpen(true)}
+        >
           <Fingerprint /> Chấm công
         </Button>
       </div>
@@ -2107,17 +2575,37 @@ function PersonalView() {
 
       {me && !me.enrolled && (
         <div className="rounded-card border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-          Khuôn mặt của bạn chưa được đăng ký. Hãy hoàn tất đăng ký để sử dụng chấm công.
+          Khuôn mặt của bạn chưa được đăng ký. Hãy hoàn tất đăng ký để sử dụng
+          chấm công.
         </div>
       )}
-      {employeeId && <Dialog open={faceEnrollOpen && !me?.enrolled} onOpenChange={setFaceEnrollOpen}>
-        <DialogContent className="top-1/2 max-h-[92dvh] -translate-y-1/2 overflow-y-auto p-4 sm:p-6">
-          <DialogTitle>Đăng ký khuôn mặt chấm công</DialogTitle>
-          <DialogDescription className="mb-4">Chỉ cần đăng ký một lần. Muốn cập nhật, hãy liên hệ quản lý để xóa mẫu hiện tại trước.</DialogDescription>
-          <EnrollScanner employeeId={employeeId} onComplete={() => setFaceEnrollOpen(false)} />
-          <div className="mt-3 flex justify-end"><Button type="button" variant="secondary" onClick={() => setFaceEnrollOpen(false)}>Để sau</Button></div>
-        </DialogContent>
-      </Dialog>}
+      {employeeId && (
+        <Dialog
+          open={faceEnrollOpen && !me?.enrolled}
+          onOpenChange={setFaceEnrollOpen}
+        >
+          <DialogContent className="top-1/2 max-h-[92dvh] -translate-y-1/2 overflow-y-auto p-4 sm:p-6">
+            <DialogTitle>Đăng ký khuôn mặt chấm công</DialogTitle>
+            <DialogDescription className="mb-4">
+              Chỉ cần đăng ký một lần. Muốn cập nhật, hãy liên hệ quản lý để xóa
+              mẫu hiện tại trước.
+            </DialogDescription>
+            <EnrollScanner
+              employeeId={employeeId}
+              onComplete={() => setFaceEnrollOpen(false)}
+            />
+            <div className="mt-3 flex justify-end">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setFaceEnrollOpen(false)}
+              >
+                Để sau
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
 
       <section className="rounded-card border border-border bg-card p-4 shadow-card sm:p-6">
         <DataTable
@@ -2134,86 +2622,107 @@ function PersonalView() {
           }}
           toolbarContent={
             <div className="grid w-full min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:flex xl:w-auto xl:flex-wrap">
-
-          <div className="space-y-1">
-            <Input
-              type="date"
-              aria-label="Date"
-              value={filters.from}
-              onChange={(event) =>
-                setFilters({ ...filters, from: event.target.value })
-              }
-            />
-          </div>
-          <div className="space-y-1">
-            <Input
-              type="date"
-              aria-label="Date"
-              value={filters.to}
-              onChange={(event) =>
-                setFilters({ ...filters, to: event.target.value })
-              }
-            />
-          </div>
-          <div className="space-y-1">
-            <Select
-              aria-label="Status"
-              value={filters.status}
-              onChange={(event) =>
-                setFilters({ ...filters, status: event.target.value })
-              }
-            >
-              <option value="">Tất cả trạng thái</option>
-              <option value="PRESENT">Có mặt</option>
-              <option value="LATE">Đi muộn</option>
-              <option value="NOT_ARRIVED">Chưa đến</option>
-              <option value="ABSENT">Vắng mặt</option>
-              <option value="LEAVE">Nghỉ phép</option>
-              <option value="PERMIT">Nghỉ có phép</option>
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <Select
-              aria-label="Approval status"
-              value={filters.approvalStatus}
-              onChange={(event) =>
-                setFilters({ ...filters, approvalStatus: event.target.value })
-              }
-            >
-              <option value="">Tất cả</option>
-              <option value="PENDING">Chờ duyệt</option>
-              <option value="APPROVED">Đã duyệt</option>
-              <option value="REJECTED">Từ chối</option>
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <Select aria-label="Branch" value={filters.branchId} onChange={(event) => setFilters({ ...filters, branchId: event.target.value })}>
-              <option value="">T&#7845;t c&#7843; chi nh&#225;nh</option>
-              {branches?.filter((branch) => branch.isActive).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-            </Select>
-          </div>
-          {hasActiveFilters && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="icon"
-              className="h-11 w-11 justify-self-start"
-              aria-label={"B\u1ecf b\u1ed9 l\u1ecdc"}
-              title={"B\u1ecf b\u1ed9 l\u1ecdc"}
-              onClick={() =>
-                setFilters({ from: "", to: "", branchId: "", status: "", approvalStatus: "" })
-              }
-            >
-              <X />
-            </Button>
-          )}
-                    </div>
+              <div className="space-y-1">
+                <Input
+                  type="date"
+                  aria-label="Date"
+                  value={filters.from}
+                  onChange={(event) =>
+                    setFilters({ ...filters, from: event.target.value })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <Input
+                  type="date"
+                  aria-label="Date"
+                  value={filters.to}
+                  onChange={(event) =>
+                    setFilters({ ...filters, to: event.target.value })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <Select
+                  aria-label="Status"
+                  value={filters.status}
+                  onChange={(event) =>
+                    setFilters({ ...filters, status: event.target.value })
+                  }
+                >
+                  <option value="">Tất cả trạng thái</option>
+                  <option value="PRESENT">Có mặt</option>
+                  <option value="LATE">Đi muộn</option>
+                  <option value="NOT_ARRIVED">Chưa đến</option>
+                  <option value="ABSENT">Vắng mặt</option>
+                  <option value="LEAVE">Nghỉ phép</option>
+                  <option value="PERMIT">Nghỉ có phép</option>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Select
+                  aria-label="Approval status"
+                  value={filters.approvalStatus}
+                  onChange={(event) =>
+                    setFilters({
+                      ...filters,
+                      approvalStatus: event.target.value,
+                    })
+                  }
+                >
+                  <option value="">Tất cả</option>
+                  <option value="PENDING">Chờ duyệt</option>
+                  <option value="APPROVED">Đã duyệt</option>
+                  <option value="REJECTED">Từ chối</option>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Select
+                  aria-label="Branch"
+                  value={filters.branchId}
+                  onChange={(event) =>
+                    setFilters({ ...filters, branchId: event.target.value })
+                  }
+                >
+                  <option value="">T&#7845;t c&#7843; chi nh&#225;nh</option>
+                  {branches
+                    ?.filter((branch) => branch.isActive)
+                    .map((branch) => (
+                      <option key={branch.id} value={branch.id}>
+                        {branch.name}
+                      </option>
+                    ))}
+                </Select>
+              </div>
+              {hasActiveFilters && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="icon"
+                  className="h-11 w-11 justify-self-start"
+                  aria-label={"B\u1ecf b\u1ed9 l\u1ecdc"}
+                  title={"B\u1ecf b\u1ed9 l\u1ecdc"}
+                  onClick={() =>
+                    setFilters({
+                      from: "",
+                      to: "",
+                      branchId: "",
+                      status: "",
+                      approvalStatus: "",
+                    })
+                  }
+                >
+                  <X />
+                </Button>
+              )}
+            </div>
           }
         />
       </section>
       <AttendanceDayDialog
         record={detailRecord}
         onOpenChange={(open) => !open && setDetailRecord(null)}
+        canManageAttendance={false}
       />
     </div>
   );

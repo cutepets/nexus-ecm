@@ -51,7 +51,7 @@ function metricsOf(detection: FaceDetection): FaceMetrics {
     noseOffset: (meanX(landmarks.getNose()) - eyeCentre) / eyeDistance,
     verticalNoseOffset:
       (meanY(landmarks.getNose()) - verticalEyeCentre) / eyeDistance,
-    happiness: detection.expressions.happy,
+    happiness: detection.expressions?.happy ?? 0,
     centerX: box.x + box.width / 2,
     centerY: box.y + box.height / 2,
     boxWidth: box.width,

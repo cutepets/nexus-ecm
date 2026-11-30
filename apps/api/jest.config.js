@@ -5,4 +5,7 @@ module.exports = {
   rootDir: 'src',
   testRegex: '.*\\.spec\\.ts$',
   moduleFileExtensions: ['ts', 'js', 'json'],
+  moduleNameMapper: {
+    '^@nexus/database$': '<rootDir>/../../../packages/database/src/index.ts',
+  },
 };

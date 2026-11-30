@@ -1,8 +1,9 @@
 # Face-API model weights
 
-The attendance face recognition (Phase 5) loads model weights from `/models`
-(this folder) **in the browser**. The weight files are not committed; download
-them once:
+The attendance face recognition (Phase 5) loads model weights from `/models/v1`
+in the browser. The versioned weight files are committed. To update them,
+increment the model URL version in `features/attendance/face/loadModels.ts`
+and `scripts/download-face-models.mjs`, then download them once:
 
 ```bash
 # from apps/web

@@ -11,6 +11,20 @@ export interface AttendanceLocationTarget {
   radiusMeters: number;
 }
 
+export interface AttendanceLocationCandidate extends AttendanceLocationTarget {
+  id: string;
+  branchId: string;
+  branchName: string;
+  name: string;
+  isPrimaryBranch: boolean;
+}
+
+export interface PreferredAttendanceLocation {
+  location: AttendanceLocationCandidate;
+  distanceMeters: number;
+  inRange: boolean;
+}
+
 export const ATTENDANCE_LOCATION_TTL_MS = 5 * 60 * 1000;
 
 const STORAGE_KEY = "nexus-attendance-location";
@@ -57,6 +71,40 @@ export function isNearAttendanceLocation(
       6_371_000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     return distanceMeters <= target.radiusMeters;
   });
+}
+
+export function findPreferredAttendanceLocation(
+  fix: Pick<AttendanceLocationFix, "lat" | "lng">,
+  locations: AttendanceLocationCandidate[],
+): PreferredAttendanceLocation | null {
+  const toRadians = (value: number) => (value * Math.PI) / 180;
+  const measured = locations
+    .map((location) => {
+      const dLat = toRadians(location.latitude - fix.lat);
+      const dLng = toRadians(location.longitude - fix.lng);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRadians(fix.lat)) *
+          Math.cos(toRadians(location.latitude)) *
+          Math.sin(dLng / 2) ** 2;
+      const distanceMeters =
+        6_371_000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      return { location, distanceMeters };
+    })
+    .sort((a, b) => a.distanceMeters - b.distanceMeters);
+  if (!measured.length) return null;
+
+  const withinRange = measured.filter(
+    ({ location, distanceMeters }) => distanceMeters <= location.radiusMeters,
+  );
+  const selected =
+    withinRange.find(({ location }) => location.isPrimaryBranch) ??
+    withinRange.find(({ location }) => !location.isPrimaryBranch) ??
+    measured[0];
+  return {
+    ...selected,
+    inRange: selected.distanceMeters <= selected.location.radiusMeters,
+  };
 }
 
 function getPosition(options: PositionOptions) {

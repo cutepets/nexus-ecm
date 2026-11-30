@@ -3,7 +3,6 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
-  UnauthorizedException,
 } from "@nestjs/common";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { StorageService } from "../../core/storage/storage.service";
@@ -12,7 +11,6 @@ import { AuditService, AuditContext } from "../../core/audit/audit.service";
 import { EnrollFaceDto } from "./dto/face.dto";
 import {
   bufferToEmbedding,
-  distanceToConfidence,
   embeddingToBuffer,
   minDistance,
 } from "./embedding.util";
@@ -36,47 +34,6 @@ export class FaceService {
     return profiles.map((p) =>
       bufferToEmbedding(this.crypto.decrypt(Buffer.from(p.embedding))),
     );
-  }
-
-  /** Identifies only within server-provided, location-eligible staff. */
-  async identify(probe: number[], candidateEmployeeIds: string[]) {
-    const thresholds = await this.faceThresholds();
-    if (!candidateEmployeeIds.length)
-      throw new UnauthorizedException("Không tìm thấy khuôn mặt phù hợp");
-    const profiles = await this.prisma.faceProfile.findMany({
-      where: {
-        employeeId: { in: candidateEmployeeIds },
-        employee: { deletedAt: null },
-      },
-      select: { employeeId: true, embedding: true },
-    });
-    const nearestByEmployee = new Map<string, number>();
-    for (const profile of profiles) {
-      const distance = minDistance(probe, [
-        bufferToEmbedding(this.crypto.decrypt(Buffer.from(profile.embedding))),
-      ]);
-      const current = nearestByEmployee.get(profile.employeeId);
-      if (current === undefined || distance < current)
-        nearestByEmployee.set(profile.employeeId, distance);
-    }
-    const matches = [...nearestByEmployee.entries()].sort(
-      (a, b) => a[1] - b[1],
-    );
-    const best = matches[0];
-    const ambiguous = matches[1] && best && matches[1][1] - best[1] < 0.04;
-    if (!best || best[1] > thresholds.match || ambiguous)
-      throw new UnauthorizedException("Không tìm thấy khuôn mặt phù hợp");
-
-    const employee = await this.prisma.employee.findFirst({
-      where: { id: best[0], deletedAt: null },
-      select: { id: true, fullName: true },
-    });
-    if (!employee)
-      throw new UnauthorizedException("Không tìm thấy khuôn mặt phù hợp");
-    return {
-      employee,
-      matchScore: Number(distanceToConfidence(best[1]).toFixed(4)),
-    };
   }
 
   async enroll(dto: EnrollFaceDto, ctx: AuditContext) {

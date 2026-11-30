@@ -63,7 +63,6 @@ export default function LoginPage() {
               type="text"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="admin, 0901234567 hoặc admin@gmail.com"
               autoComplete="username"
               autoCapitalize="none"
               spellCheck={false}

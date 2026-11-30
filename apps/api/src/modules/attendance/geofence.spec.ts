@@ -1,4 +1,4 @@
-import { haversineMeters } from './attendance.service';
+import { haversineMeters } from './geofence';
 
 describe('haversine geofence distance', () => {
   it('returns zero at the same point', () => {

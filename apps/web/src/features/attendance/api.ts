@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api-client";
+import type { AttendanceLocationCandidate } from "./attendance-location";
 
 export interface AttendanceRecord {
   id: string;
@@ -64,6 +65,7 @@ export interface AttendanceRecord {
   isScheduledPlaceholder?: boolean;
   totalMinutes?: number;
   lateMinutes?: number | null;
+  latePenaltyWaived?: boolean;
   latePenalty?: number | null;
   missingPunchPenalty?: number | null;
   manualReward?: number | null;
@@ -152,19 +154,12 @@ export interface AttendanceSummary {
   counts: Record<string, number>;
 }
 
-export interface EligibleLocation {
-  id: string;
-  name: string;
-  branchName: string;
-  latitude: number;
-  longitude: number;
-  radiusMeters: number;
+export interface EligibleLocation extends AttendanceLocationCandidate {
   allowRemote: boolean;
 }
 
 interface CheckPayload {
   employeeId?: string;
-  borrowedAttendanceConfirmed?: boolean;
   embedding?: number[];
   livenessPassed?: boolean;
   livenessChallenge?: "NONE" | "TURN_LEFT" | "TURN_RIGHT" | "SMILE" | "NOD";
@@ -203,7 +198,10 @@ export interface AttendanceHistoryFilters {
   status?: string;
   approvalStatus?: "APPROVED" | "PENDING" | "REJECTED";
 }
-export function useAttendanceHistory(filters: AttendanceHistoryFilters, enabled = true) {
+export function useAttendanceHistory(
+  filters: AttendanceHistoryFilters,
+  enabled = true,
+) {
   return useQuery({
     queryKey: ["attendance", "history", filters],
     queryFn: async () =>
@@ -323,10 +321,7 @@ export interface ApprovalRequestPayload {
   workDate?: string;
   attendanceId?: string;
   action: "CHECK_IN" | "CHECK_OUT" | "REVIEW";
-  exceptionType: NonNullable<AttendanceRecord["exceptionType"]>;
-  exceptionTypes?: Array<
-    NonNullable<AttendanceRecord["exceptionType"]> | "OVERTIME"
-  >;
+  exceptionType: NonNullable<AttendanceRecord["exceptionType"]> | "OVERTIME";
   note: string;
   lat?: number;
   lng?: number;
@@ -342,6 +337,7 @@ export interface ApprovalRequestPayload {
   proposedCheckIn2?: string;
   proposedCheckOut2?: string;
   overtimeMinutes?: number;
+  missingPunchPenalty?: number;
   deviceInfo?: Record<string, unknown>;
 }
 
@@ -427,31 +423,45 @@ export function useReviewAttendanceApproval() {
       id,
       decision,
       note,
-      itemReviews,
+      proposedCheckIn,
+      proposedCheckOut,
+      proposedCheckIn2,
+      proposedCheckOut2,
+      workScheduleId,
+      workScheduleBranchIds,
+      branchLocationId,
+      targetEmployeeId,
+      overtimeMinutes,
+      missingPunchPenalty,
     }: {
       id: string;
       decision?: "APPROVED" | "REJECTED" | "NEEDS_MORE_INFO";
       note?: string;
-      itemReviews?: Array<{
-        type: string;
-        decision: "APPROVED" | "REJECTED";
-        note?: string;
-        proposedCheckIn?: string;
-        proposedCheckOut?: string;
-        proposedCheckIn2?: string;
-        proposedCheckOut2?: string;
-        workScheduleId?: string;
-        branchLocationId?: string;
-        targetEmployeeId?: string;
-        overtimeMinutes?: number;
-        missingPunchPenalty?: number;
-      }>;
+      proposedCheckIn?: string;
+      proposedCheckOut?: string;
+      proposedCheckIn2?: string;
+      proposedCheckOut2?: string;
+      workScheduleId?: string;
+      workScheduleBranchIds?: string[];
+      branchLocationId?: string;
+      targetEmployeeId?: string;
+      overtimeMinutes?: number;
+      missingPunchPenalty?: number;
     }) =>
       (
         await api.put<AttendanceRecord>(`/attendance/${id}/review`, {
           decision,
           note,
-          itemReviews,
+          proposedCheckIn,
+          proposedCheckOut,
+          proposedCheckIn2,
+          proposedCheckOut2,
+          workScheduleId,
+          workScheduleBranchIds,
+          branchLocationId,
+          targetEmployeeId,
+          overtimeMinutes,
+          missingPunchPenalty,
         })
       ).data,
     onSuccess: (_record, variables) => {
@@ -511,6 +521,7 @@ export function useUpdateAttendanceAdjustment() {
         secondEndTime: string;
       };
       latePenalty?: number;
+      latePenaltyWaived?: boolean;
       reward?: number;
     }) =>
       (await api.put<AttendanceRecord>(`/attendance/${id}/adjustment`, payload))
@@ -621,7 +632,8 @@ export function useEnrollFace() {
 export function usePurgeFace() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (employeeId: string) => (await api.delete(`/attendance/face/${employeeId}`)).data,
+    mutationFn: async (employeeId: string) =>
+      (await api.delete(`/attendance/face/${employeeId}`)).data,
     onSuccess: (_data, employeeId) => {
       void qc.invalidateQueries({ queryKey: keys.faceStatus(employeeId) });
       void qc.invalidateQueries({ queryKey: ["attendance"] });
@@ -636,10 +648,7 @@ export function useCheck(kind: "check-in" | "check-out") {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (payload: CheckPayload) => {
-      const path = payload.borrowedAttendanceConfirmed
-        ? `/attendance/${kind}/identify`
-        : `/attendance/${kind}`;
-      const { data } = await api.post(path, payload);
+      const { data } = await api.post(`/attendance/${kind}`, payload);
       return data as AttendanceCheckResult;
     },
     onSuccess: (record) => {
@@ -658,41 +667,50 @@ export function useCheck(kind: "check-in" | "check-out") {
       toast.custom(
         (id) =>
           createPortal(
+            createElement(
+              "div",
+              {
+                className:
+                  "pointer-events-auto fixed inset-0 z-[9999] flex items-center justify-center bg-black/35 p-4",
+                role: "status",
+                "aria-live": "assertive",
+                onClick: () => toast.dismiss(id),
+              },
+              createElement(
+                "div",
+                {
+                  className: `flex w-full max-w-lg items-center gap-5 rounded-3xl border-4 border-white px-6 py-7 text-white shadow-2xl sm:px-9 sm:py-9 ${kind === "check-in" ? "bg-emerald-600" : "bg-sky-700"}`,
+                },
+                createElement(CheckCircle2, {
+                  className: "size-14 shrink-0 sm:size-16",
+                  strokeWidth: 2.5,
+                }),
                 createElement(
                   "div",
-                  {
-                    className: "pointer-events-auto fixed inset-0 z-[9999] flex items-center justify-center bg-black/35 p-4",
-                    role: "status",
-                    "aria-live": "assertive",
-                    onClick: () => toast.dismiss(id),
-                  },
+                  { className: "min-w-0" },
                   createElement(
-                    "div",
+                    "p",
                     {
-                      className: `flex w-full max-w-lg items-center gap-5 rounded-3xl border-4 border-white px-6 py-7 text-white shadow-2xl sm:px-9 sm:py-9 ${kind === "check-in" ? "bg-emerald-600" : "bg-sky-700"}`,
+                      className:
+                        "text-2xl font-extrabold leading-tight sm:text-3xl",
                     },
-                    createElement(CheckCircle2, { className: "size-14 shrink-0 sm:size-16", strokeWidth: 2.5 }),
-                    createElement(
-                      "div",
-                      { className: "min-w-0" },
-                      createElement(
-                        "p",
-                        { className: "text-2xl font-extrabold leading-tight sm:text-3xl" },
-                        kind === "check-in" ? "Check-in thành công" : "Check-out thành công",
-                      ),
-                      time
-                        ? createElement(
-                            "p",
-                            {
-                              className: `mt-2 text-lg font-medium sm:text-xl ${kind === "check-in" ? "text-emerald-50" : "text-sky-50"}`,
-                            },
-                            `Bạn vừa chấm lúc ${time}`,
-                          )
-                        : null,
-                    ),
+                    kind === "check-in"
+                      ? "Check-in thành công"
+                      : "Check-out thành công",
                   ),
+                  time
+                    ? createElement(
+                        "p",
+                        {
+                          className: `mt-2 text-lg font-medium sm:text-xl ${kind === "check-in" ? "text-emerald-50" : "text-sky-50"}`,
+                        },
+                        `Bạn vừa chấm lúc ${time}`,
+                      )
+                    : null,
                 ),
-                document.body,
+              ),
+            ),
+            document.body,
           ),
         { duration: 1500 },
       );

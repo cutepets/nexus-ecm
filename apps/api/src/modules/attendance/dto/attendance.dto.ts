@@ -3,7 +3,6 @@ import { Type } from "class-transformer";
 import {
   ArrayMinSize,
   ArrayMaxSize,
-  Equals,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -82,56 +81,6 @@ export class CheckDto {
   deviceInfo?: Record<string, unknown>;
 }
 
-/** Kiosk/mobile check without exposing or selecting an employee identity. */
-export class IdentifyCheckDto {
-  @ApiProperty({
-    description:
-      "Explicit confirmation that the device is being borrowed to punch for the face being identified",
-  })
-  @IsBoolean()
-  @Equals(true)
-  borrowedAttendanceConfirmed!: boolean;
-
-  @ApiProperty({
-    type: [Number],
-    description: "128-d descriptor from the browser",
-  })
-  @IsArray()
-  @ArrayMinSize(1)
-  embedding!: number[];
-
-  @IsBoolean()
-  livenessPassed!: boolean;
-
-  @IsOptional()
-  @IsIn(["NONE", "TURN_LEFT", "TURN_RIGHT", "SMILE", "NOD"])
-  livenessChallenge?: "NONE" | "TURN_LEFT" | "TURN_RIGHT" | "SMILE" | "NOD";
-
-  @IsOptional()
-  @IsString()
-  livenessToken?: string;
-
-  @IsOptional()
-  @IsNumber()
-  lat?: number;
-
-  @IsOptional()
-  @IsNumber()
-  lng?: number;
-
-  @IsOptional()
-  @IsNumber()
-  accuracyMeters?: number;
-
-  @IsOptional()
-  @IsString()
-  photo?: string;
-
-  @IsOptional()
-  @IsObject()
-  deviceInfo?: Record<string, unknown>;
-}
-
 export class CreateAttendanceApprovalRequestDto {
   @IsString()
   employeeId!: string;
@@ -166,36 +115,8 @@ export class CreateAttendanceApprovalRequestDto {
     | "GPS_UNAVAILABLE"
     | "MISSED_PUNCH"
     | "LATE_ARRIVAL"
-    | "OTHER";
-
-  /** Several fixes can be requested against the same attendance day. */
-  @IsOptional()
-  @IsArray()
-  @ArrayMinSize(1)
-  @ArrayMaxSize(6)
-  @IsIn(
-    [
-      "OUTSIDE_GEOFENCE",
-      "WRONG_SCHEDULE",
-      "FACE_UNRECOGNIZED",
-      "GPS_UNAVAILABLE",
-      "MISSED_PUNCH",
-      "LATE_ARRIVAL",
-      "OTHER",
-      "OVERTIME",
-    ],
-    { each: true },
-  )
-  exceptionTypes?: Array<
-    | "OUTSIDE_GEOFENCE"
-    | "WRONG_SCHEDULE"
-    | "FACE_UNRECOGNIZED"
-    | "GPS_UNAVAILABLE"
-    | "MISSED_PUNCH"
-    | "LATE_ARRIVAL"
     | "OTHER"
-    | "OVERTIME"
-  >;
+    | "OVERTIME";
 
   @IsOptional()
   @IsNumber()
@@ -316,25 +237,46 @@ export class ReviewAttendanceDto {
   decision?: "APPROVED" | "REJECTED" | "NEEDS_MORE_INFO";
 
   @IsOptional()
+  @IsDateString()
+  proposedCheckIn?: string;
+
+  @IsOptional()
+  @IsDateString()
+  proposedCheckOut?: string;
+
+  @IsOptional()
+  @IsDateString()
+  proposedCheckIn2?: string;
+
+  @IsOptional()
+  @IsDateString()
+  proposedCheckOut2?: string;
+
+  @IsOptional()
+  @IsString()
+  workScheduleId?: string;
+
+  @IsOptional()
   @IsArray()
-  @ArrayMinSize(1)
-  @IsObject({ each: true })
-  itemReviews?: Array<{
-    type: string;
-    decision: "APPROVED" | "REJECTED";
-    note?: string;
-    proposedCheckIn?: string;
-    proposedCheckOut?: string;
-    proposedCheckIn2?: string;
-    proposedCheckOut2?: string;
-    workScheduleId?: string;
-    workScheduleBranchIds?: string[];
-    workScheduleName?: string;
-    branchLocationId?: string;
-    targetEmployeeId?: string;
-    overtimeMinutes?: number;
-    missingPunchPenalty?: number;
-  }>;
+  @ArrayMaxSize(2)
+  @IsString({ each: true })
+  workScheduleBranchIds?: string[];
+
+  @IsOptional()
+  @IsString()
+  branchLocationId?: string;
+
+  @IsOptional()
+  @IsString()
+  targetEmployeeId?: string;
+
+  @IsOptional()
+  @IsNumber()
+  overtimeMinutes?: number;
+
+  @IsOptional()
+  @IsNumber()
+  missingPunchPenalty?: number;
 
   @IsOptional()
   @IsString()
@@ -389,6 +331,10 @@ export class UpdateAttendanceAdjustmentDto {
   @IsOptional()
   @IsNumber()
   latePenalty?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  latePenaltyWaived?: boolean;
 
   @IsOptional()
   @IsNumber()

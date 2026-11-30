@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const BASE = 'https://raw.githubusercontent.com/vladmandic/face-api/master/model';
+const MODEL_VERSION = 'v1';
 
 // Manifest + shard files for each model we load in the browser.
 const FILES = [
@@ -21,7 +22,13 @@ const FILES = [
   'face_expression_model.bin',
 ];
 
-const outDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'models');
+const outDir = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '..',
+  'public',
+  'models',
+  MODEL_VERSION,
+);
 
 await mkdir(outDir, { recursive: true });
 
@@ -38,4 +45,4 @@ for (const file of FILES) {
   console.log(`ok (${(buf.length / 1024).toFixed(0)} KB)`);
 }
 
-console.log('✅ Face models ready in public/models');
+console.log(`✅ Face models ready in public/models/${MODEL_VERSION}`);

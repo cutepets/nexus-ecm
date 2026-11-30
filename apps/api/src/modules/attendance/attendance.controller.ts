@@ -19,7 +19,6 @@ import {
   CreateManualAttendanceRequestDto,
   CreateAttendanceCorrectionDto,
   CreateOvertimeRequestDto,
-  IdentifyCheckDto,
   ReviewAttendanceDto,
   ReviewAttendanceCorrectionDto,
   UpdateAttendanceCorrectionDto,
@@ -73,20 +72,6 @@ export class AttendanceController {
     });
   }
 
-  @Post("check-in/identify")
-  @RequirePermissions("attendance:create")
-  @Throttle({ default: { limit: 12, ttl: 60_000 } })
-  @ApiOperation({
-    summary:
-      "Borrowed-device 1:N face check-in; explicit confirmation required",
-  })
-  checkInIdentified(
-    @Body() dto: IdentifyCheckDto,
-    @CurrentUser() user: RequestUser,
-  ) {
-    return this.attendance.checkInIdentified(dto, { actorId: user.id });
-  }
-
   @Post("check-out")
   @RequirePermissions("attendance:create")
   @ApiOperation({ summary: "Face check-out for the current day" })
@@ -94,20 +79,6 @@ export class AttendanceController {
     return this.attendance.checkOut(this.resolveSelf(dto, user), {
       actorId: user.id,
     });
-  }
-
-  @Post("check-out/identify")
-  @RequirePermissions("attendance:create")
-  @Throttle({ default: { limit: 12, ttl: 60_000 } })
-  @ApiOperation({
-    summary:
-      "Borrowed-device 1:N face check-out; explicit confirmation required",
-  })
-  checkOutIdentified(
-    @Body() dto: IdentifyCheckDto,
-    @CurrentUser() user: RequestUser,
-  ) {
-    return this.attendance.checkOutIdentified(dto, { actorId: user.id });
   }
 
   @Get("check-policy")

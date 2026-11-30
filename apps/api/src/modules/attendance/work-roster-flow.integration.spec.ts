@@ -22,12 +22,12 @@ describe('work roster integration flow', () => {
             dailySchedules: [
               {
                 id: 'mine', workDate: new Date('2026-12-02'), workScheduleId: 'split', scheduleName: 'Ca gãy',
-                employee: { id: 'employee-1', fullName: 'Nhân viên A', employeeNo: 'A-001', photoUrl: 'avatars/employee-1.jpg' },
+                employee: { id: 'employee-1', fullName: 'Nhân viên A', employeeNo: 'A-001', photoUrl: 'avatars/employee-1.jpg', user: { avatarCropUrl: null } },
                 segments: [{ branch: { id: 'hn', code: 'HN', name: 'Hà Nội' } }],
               },
               {
                 id: 'colleague', workDate: new Date('2026-12-02'), workScheduleId: 'normal', scheduleName: 'Ca thường',
-                employee: { id: 'employee-2', fullName: 'Nhân viên B', employeeNo: 'B-001', photoUrl: null },
+                employee: { id: 'employee-2', fullName: 'Nhân viên B', employeeNo: 'B-001', photoUrl: null, user: { avatarCropUrl: null } },
                 segments: [{ branch: { id: 'hn', code: 'HN', name: 'Hà Nội' } }],
               },
             ],
@@ -47,6 +47,7 @@ describe('work roster integration flow', () => {
           .mockResolvedValueOnce([{ segments: [{ branchId: 'hn' }] }]),
         create: jest.fn(async ({ data }) => { created.push(data); return data; }),
       },
+      leaveRequest: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const service = new WorkRosterService(prisma as never, audit as never, storage as never);
 
@@ -64,24 +65,23 @@ describe('work roster integration flow', () => {
     expect(visible.entries[0].employee.photoUrl).toBe('signed:avatars/employee-1.jpg');
   });
 
-  it('automatically generates next month and locks only past published days', async () => {
+  it('automatically generates next month on the configured generation day', async () => {
     const prisma = {
       companySetting: { upsert: jest.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh', rosterAutoGenerateEnabled: true, rosterGenerationDay: 20, rosterAutoLockEnabled: true }) },
       workRosterMonth: { findUnique: jest.fn().mockResolvedValue(null) },
     };
-    const rosters = { generate: jest.fn().mockResolvedValue({}), lockPastDays: jest.fn().mockResolvedValue({ count: 3 }) };
+    const rosters = { generate: jest.fn().mockResolvedValue({}) };
     const automation = new WorkRosterAutomationService(prisma as never, rosters as never);
 
     await automation.runOnce(new Date('2026-11-20T03:00:00.000Z'));
 
     expect(rosters.generate).toHaveBeenCalledWith('2026-12', { actorId: 'system:monthly-roster' });
-    expect(rosters.lockPastDays).toHaveBeenCalledWith(new Date('2026-11-20T00:00:00.000Z'));
   });
 
   it('writes an approved shift-change request into the daily roster', async () => {
     const before = {
       id: 'attendance-1', employeeId: 'employee-1', workDate: new Date('2026-12-02'), approvalStatus: 'PENDING',
-      approvalUpdate: { exceptionTypes: ['WRONG_SCHEDULE'], items: [{ type: 'WRONG_SCHEDULE', decision: 'PENDING', workScheduleId: 'split', workScheduleBranchIds: ['hn', 'hcm'] }] },
+      approvalUpdate: { items: [{ type: 'WRONG_SCHEDULE', decision: 'PENDING', workScheduleId: 'split', workScheduleBranchIds: ['hn', 'hcm'] }] },
       exceptionType: 'WRONG_SCHEDULE',
     };
     const tx = {
@@ -102,7 +102,7 @@ describe('work roster integration flow', () => {
 
     expect(roster.upsertDay).toHaveBeenCalledWith(
       tx, 'employee-1', before.workDate, 'split', ['hn', 'hcm'],
-      expect.any(String), 'SHIFT_CHANGE_APPROVED', 'manager-1', true,
+      expect.any(String), 'SHIFT_CHANGE_APPROVED', 'manager-1',
     );
   });
 });

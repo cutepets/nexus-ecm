@@ -40,7 +40,7 @@ export function useEmployeeBranches() {
 
 // ---- Employees ----
 
-export function useEmployees(filters: EmployeeFilters) {
+export function useEmployees(filters: EmployeeFilters, enabled = true) {
   return useQuery({
     queryKey: keys.list(filters),
     queryFn: async () => {
@@ -49,6 +49,7 @@ export function useEmployees(filters: EmployeeFilters) {
       });
       return data;
     },
+    enabled,
   });
 }
 

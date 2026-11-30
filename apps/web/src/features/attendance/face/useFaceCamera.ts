@@ -5,6 +5,8 @@ import { loadModels } from './loadModels';
 
 interface UseFaceCameraResult {
   videoRef: React.RefObject<HTMLVideoElement>;
+  cameraReady: boolean;
+  recognitionReady: boolean;
   ready: boolean;
   error: string | null;
   capturePhoto: (maxWidth?: number) => string | null;
@@ -12,6 +14,13 @@ interface UseFaceCameraResult {
   switchCamera: () => void;
   retry: () => void;
   stopCamera: () => void;
+}
+
+interface UseFaceCameraOptions {
+  enabled?: boolean;
+  modelPolicyReady?: boolean;
+  faceRecognitionEnabled?: boolean;
+  livenessMode?: "NONE" | "TURN_HEAD" | "SMILE" | "NOD" | "RANDOM";
 }
 
 // Camera hardware can only serve one reliable stream per app.  Keeping both
@@ -100,35 +109,35 @@ function cameraErrorMessage(error: unknown) {
   return 'Không thể khởi động camera. Hãy tải lại trang; nếu vẫn lỗi, mở bằng Safari/Chrome và kiểm tra quyền Camera.';
 }
 
-export function useFaceCamera({ enabled = true }: { enabled?: boolean } = {}): UseFaceCameraResult {
+export function useFaceCamera({
+  enabled = true,
+  modelPolicyReady = true,
+  faceRecognitionEnabled = true,
+  livenessMode = "NONE",
+}: UseFaceCameraOptions = {}): UseFaceCameraResult {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const [ready, setReady] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [recognitionReady, setRecognitionReady] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [recognitionError, setRecognitionError] = useState<string | null>(null);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!enabled) {
-      setReady(false);
-      setError(null);
+      setCameraReady(false);
+      setCameraError(null);
       return;
     }
     let cancelled = false;
     let localStream: MediaStream | null = null;
     const video = videoRef.current;
 
-    void (async () => {
+    const startCamera = async () => {
       try {
-        setReady(false);
-        setError(null);
-        // Fetch face models while the browser opens the camera so the two
-        // startup waits overlap instead of delaying the preview sequentially.
-        const modelsPromise = loadModels().then(
-          () => null,
-          (modelError: unknown) => modelError,
-        );
-
+        setCameraReady(false);
+        setCameraError(null);
         try {
           localStream = await acquireStream(facingMode);
         } catch (firstError) {
@@ -138,12 +147,6 @@ export function useFaceCamera({ enabled = true }: { enabled?: boolean } = {}): U
           localStream = await acquireStream(facingMode);
         }
         if (cancelled) { releaseStream(localStream, video); return; }
-
-        const modelsError = await modelsPromise;
-        if (modelsError) {
-          throw new Error('Không tải được bộ nhận diện khuôn mặt. Kiểm tra kết nối mạng rồi tải lại trang.');
-        }
-
         streamRef.current = localStream;
         if (!video) throw new DOMException('Không tìm thấy khung camera', 'AbortError');
         managedVideos.add(video);
@@ -154,13 +157,17 @@ export function useFaceCamera({ enabled = true }: { enabled?: boolean } = {}): U
           throw new Error('Đã mở được camera nhưng trình duyệt không phát được hình xem trước. Hãy tải lại trang hoặc mở bằng Safari/Chrome.');
         }
         if (cancelled) { releaseStream(localStream, video); return; }
-        setReady(true);
+        setCameraReady(true);
       } catch (caught) {
+        cancelled = true;
         releaseStream(localStream, video);
         if (streamRef.current === localStream) streamRef.current = null;
-        setError(cameraErrorMessage(caught));
+        setCameraReady(false);
+        setCameraError(cameraErrorMessage(caught));
       }
-    })();
+    };
+
+    void startCamera();
 
     return () => {
       cancelled = true;
@@ -168,6 +175,46 @@ export function useFaceCamera({ enabled = true }: { enabled?: boolean } = {}): U
       if (streamRef.current === localStream) streamRef.current = null;
     };
   }, [attempt, facingMode, enabled]);
+
+  useEffect(() => {
+    if (!enabled || !modelPolicyReady) {
+      setRecognitionReady(false);
+      setRecognitionError(null);
+      return;
+    }
+    if (!faceRecognitionEnabled) {
+      setRecognitionReady(true);
+      setRecognitionError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setRecognitionReady(false);
+    setRecognitionError(null);
+    void loadModels({
+      includeExpressions: livenessMode !== "NONE",
+    })
+      .then(() => {
+        if (!cancelled) setRecognitionReady(true);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setRecognitionError(
+            "Không tải được bộ nhận diện khuôn mặt. Kiểm tra kết nối mạng rồi thử lại.",
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    attempt,
+    enabled,
+    faceRecognitionEnabled,
+    livenessMode,
+    modelPolicyReady,
+  ]);
 
   const capturePhoto = useCallback((maxWidth = 960): string | null => {
     const video = videoRef.current;
@@ -187,14 +234,16 @@ export function useFaceCamera({ enabled = true }: { enabled?: boolean } = {}): U
       releaseStream(streamRef.current, videoRef.current);
     } finally {
       streamRef.current = null;
-      setReady(false);
+      setCameraReady(false);
     }
   }, []);
 
   return {
     videoRef,
-    ready,
-    error,
+    cameraReady,
+    recognitionReady,
+    ready: cameraReady && recognitionReady,
+    error: cameraError ?? recognitionError,
     capturePhoto,
     facingMode,
     switchCamera: () => setFacingMode((value) => value === 'user' ? 'environment' : 'user'),
