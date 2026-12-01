@@ -388,22 +388,6 @@ async function main() {
         },
       });
     }
-    const overtimeAttendanceId = attendanceIds.get("2026-11-20")!;
-    await prisma.attendanceOvertimeRequest.upsert({
-      where: { attendanceId: overtimeAttendanceId },
-      update: {
-        requestedMinutes: 45,
-        reason: "DEMO: bàn giao cuối ca",
-        status: "APPROVED",
-      },
-      create: {
-        attendanceId: overtimeAttendanceId,
-        employeeId: demoEmployee.id,
-        requestedMinutes: 45,
-        reason: "DEMO: bàn giao cuối ca",
-        status: "APPROVED",
-      },
-    });
     const missingDate = workday("2026-11-19");
     const correction = await prisma.attendanceCorrectionRequest.findFirst({
       where: {
