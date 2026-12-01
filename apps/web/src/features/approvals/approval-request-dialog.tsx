@@ -616,7 +616,7 @@ export function ApprovalRequestDialog({
                         disabled={
                           reviewRequest.isPending ||
                           (firstItem?.type === "OVERTIME" &&
-                          (overtimeApprovedMinutes === "" && !firstItem?.overtimeMinutes) ||
+                            ((overtimeApprovedMinutes === "" && !firstItem.overtimeMinutes) ||
                               !Number.isInteger(Number(overtimeApprovedMinutes)) ||
                               Number(overtimeApprovedMinutes) < 0 ||
                               Number(overtimeApprovedMinutes) > 1440))
