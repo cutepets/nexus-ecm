@@ -5,7 +5,7 @@ Follow [`AGENTS.md`](AGENTS.md) for change rules and [`docs/system-map.md`](docs
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
-This project is indexed by GitNexus as **nexus-ecm** (3669 symbols, 10045 relationships, 299 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
+This project is indexed by GitNexus as **nexus-ecm** (3668 symbols, 10045 relationships, 299 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
 
 > If any GitNexus tool warns the index is stale, run `npx gitnexus analyze` in terminal first.
 
