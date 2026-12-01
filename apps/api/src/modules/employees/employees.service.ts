@@ -1184,7 +1184,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     const id = employee.id;
     const [
       attendance, leaveRequests, jobHistory, salaryHistory, employmentHistory, documents, faceProfiles,
-      corrections, overtime, timesheets, integrationKpi, projectMemberships,
+      corrections, timesheets, integrationKpi, projectMemberships,
       taskAssignments, taskComments, leaveApprovals, auditLogs,
     ] = await Promise.all([
       db.attendance.count({ where: { employeeId: id } }),
@@ -1195,7 +1195,6 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       db.employeeDocument.count({ where: { employeeId: id } }),
       db.faceProfile.count({ where: { employeeId: id } }),
       db.attendanceCorrectionRequest.count({ where: { employeeId: id } }),
-      db.attendanceOvertimeRequest.count({ where: { employeeId: id } }),
       db.timesheetEntry.count({ where: { employeeId: id } }),
       db.integrationKpiEvent.count({ where: { employeeId: id } }),
       db.projectMember.count({ where: { employeeId: id } }),
@@ -1213,7 +1212,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     ]);
     const history = {
       attendance, leaveRequests, jobHistory, salaryHistory, employmentHistory, documents, faceProfiles,
-      corrections, overtime, timesheets, integrationKpi, projectMemberships,
+      corrections, timesheets, integrationKpi, projectMemberships,
       taskAssignments, taskComments, leaveApprovals, auditLogs,
     };
     const total = Object.values(history).reduce((sum, count) => sum + count, 0);

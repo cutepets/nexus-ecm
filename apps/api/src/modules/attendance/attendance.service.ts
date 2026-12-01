@@ -957,12 +957,10 @@ export class AttendanceService {
     if (
       dto.decision === "APPROVED" &&
       overtimeItem &&
-      dto.overtimeApprovedMinutes === undefined &&
-      dto.overtimeMinutes === undefined
+      dto.overtimeApprovedMinutes === undefined
     )
       throw new BadRequestException("Hãy nhập số phút làm thêm được duyệt");
-    const approvedOvertimeMinutes =
-      dto.overtimeApprovedMinutes ?? dto.overtimeMinutes;
+    const approvedOvertimeMinutes = dto.overtimeApprovedMinutes;
     if (
       overtimeItem &&
       approvedOvertimeMinutes !== undefined &&

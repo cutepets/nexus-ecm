@@ -11,6 +11,7 @@ import {
   IsObject,
   IsOptional,
   IsInt,
+  Max,
   Matches,
   Min,
   ValidateNested,

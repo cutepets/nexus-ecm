@@ -69,7 +69,7 @@ function attendanceItemDetail(
       ? `Ca mới: ${item.workScheduleName}`
       : "Thay đổi ca làm";
   if (item.type === "OVERTIME")
-    return `Thời gian: ${item.overtimeMinutes ?? 0} phút`;
+    return `Xin ${item.overtimeMinutes ?? 0} phút${item.decision === "APPROVED" ? ` · Duyệt ${item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 0} phút` : ""}`;
   if (item.type === "MISSED_PUNCH")
     return [
       item.proposedCheckIn && `Vào 1: ${requestedTime(item.proposedCheckIn)}`,
@@ -343,7 +343,11 @@ export function ApprovalRequestDialog({
           ? { targetEmployeeId: firstItem.targetEmployeeId }
           : {}),
         ...(decision === "APPROVED" && firstItem?.type === "OVERTIME"
-          ? { overtimeApprovedMinutes: Number(overtimeApprovedMinutes) }
+          ? {
+              overtimeApprovedMinutes: Number(
+                overtimeApprovedMinutes || firstItem.overtimeMinutes || 0,
+              ),
+            }
           : {}),
       },
       { onSuccess: () => onOpenChange(false) },
@@ -612,7 +616,7 @@ export function ApprovalRequestDialog({
                         disabled={
                           reviewRequest.isPending ||
                           (firstItem?.type === "OVERTIME" &&
-                            (overtimeApprovedMinutes === "" ||
+                          (overtimeApprovedMinutes === "" && !firstItem?.overtimeMinutes) ||
                               !Number.isInteger(Number(overtimeApprovedMinutes)) ||
                               Number(overtimeApprovedMinutes) < 0 ||
                               Number(overtimeApprovedMinutes) > 1440))

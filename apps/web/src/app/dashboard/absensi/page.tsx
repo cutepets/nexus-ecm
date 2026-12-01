@@ -1099,7 +1099,14 @@ function AttendanceDayDialog({
                       onClick={() => {
                         if (record.manualScheduleTimes) {
                           setScheduleId("MANUAL");
-                          setManualScheduleTimes(record.manualScheduleTimes);
+                          setManualScheduleTimes({
+                            startTime: record.manualScheduleTimes.startTime,
+                            endTime: record.manualScheduleTimes.endTime,
+                            secondStartTime:
+                              record.manualScheduleTimes.secondStartTime ?? "",
+                            secondEndTime:
+                              record.manualScheduleTimes.secondEndTime ?? "",
+                          });
                         }
                         setEditingRecord(true);
                       }}
@@ -1521,7 +1528,14 @@ function AttendanceDayDialog({
                       onClick={() => {
                         if (!editingRecord && record.manualScheduleTimes) {
                           setScheduleId("MANUAL");
-                          setManualScheduleTimes(record.manualScheduleTimes);
+                          setManualScheduleTimes({
+                            startTime: record.manualScheduleTimes.startTime,
+                            endTime: record.manualScheduleTimes.endTime,
+                            secondStartTime:
+                              record.manualScheduleTimes.secondStartTime ?? "",
+                            secondEndTime:
+                              record.manualScheduleTimes.secondEndTime ?? "",
+                          });
                         }
                         setEditingRecord((value) => !value);
                       }}
@@ -1818,7 +1832,7 @@ function approvalItemDetail(
       ? `Giờ đến dự kiến: ${inputTimeOf(item.proposedCheckIn)}`
       : "Xin miễn phạt đi muộn";
   if (item.type === "OVERTIME")
-    return `Làm thêm: ${item.overtimeMinutes ?? 0} phút`;
+    return `Xin ${item.overtimeMinutes ?? 0} phút${item.decision === "APPROVED" ? ` · Duyệt ${item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 0} phút` : ""}`;
   if (item.type === "GPS_UNAVAILABLE") return "Cập nhật lại điểm chấm đã chọn";
   if (item.type === "FACE_UNRECOGNIZED")
     return "Gắn lại lượt chấm cho tài khoản đã chọn";
@@ -2217,10 +2231,11 @@ function ApprovalItemsReviewer({
           disabled={
             review.isPending ||
             (item.type === "OVERTIME" &&
-              (item.overtimeApprovedMinutes === undefined ||
-                !Number.isInteger(item.overtimeApprovedMinutes) ||
-                item.overtimeApprovedMinutes < 0 ||
-                item.overtimeApprovedMinutes > 1440))
+              (!Number.isInteger(
+                item.overtimeApprovedMinutes ?? item.overtimeMinutes,
+              ) ||
+                (item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? -1) < 0 ||
+                (item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 1441) > 1440))
           }
           onClick={() => saveDecision("APPROVED")}
         >
