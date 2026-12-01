@@ -2170,8 +2170,9 @@ function ApprovalItemsReviewer({
                     }
                     onChange={(event) =>
                       updateItem({
-                        overtimeApprovedMinutes:
-                          Number(event.target.value) || undefined,
+                        overtimeApprovedMinutes: event.target.value === ""
+                          ? undefined
+                          : Number(event.target.value),
                       })
                     }
                   />
@@ -2213,7 +2214,14 @@ function ApprovalItemsReviewer({
         <Button
           type="button"
           size="sm"
-          disabled={review.isPending}
+          disabled={
+            review.isPending ||
+            (item.type === "OVERTIME" &&
+              (item.overtimeApprovedMinutes === undefined ||
+                !Number.isInteger(item.overtimeApprovedMinutes) ||
+                item.overtimeApprovedMinutes < 0 ||
+                item.overtimeApprovedMinutes > 1440))
+          }
           onClick={() => saveDecision("APPROVED")}
         >
           Duyệt
