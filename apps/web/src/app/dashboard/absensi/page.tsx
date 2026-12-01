@@ -878,9 +878,16 @@ function AttendanceDayDialog({
   };
   const saveRecord = () => {
     if (!record) return;
+    const hasSecondManualSession = Boolean(
+      manualScheduleTimes.secondStartTime || manualScheduleTimes.secondEndTime,
+    );
     if (
       scheduleId === "MANUAL" &&
-      Object.values(manualScheduleTimes).some((value) => !value)
+      (!manualScheduleTimes.startTime ||
+        !manualScheduleTimes.endTime ||
+        (hasSecondManualSession &&
+          (!manualScheduleTimes.secondStartTime ||
+            !manualScheduleTimes.secondEndTime)))
     )
       return;
     if (
@@ -893,7 +900,19 @@ function AttendanceDayDialog({
         {
           id: record.id,
           ...(scheduleId === "MANUAL"
-            ? { manualScheduleTimes }
+            ? {
+                manualScheduleTimes: {
+                  startTime: manualScheduleTimes.startTime,
+                  endTime: manualScheduleTimes.endTime,
+                  ...(manualScheduleTimes.secondStartTime &&
+                  manualScheduleTimes.secondEndTime
+                    ? {
+                        secondStartTime: manualScheduleTimes.secondStartTime,
+                        secondEndTime: manualScheduleTimes.secondEndTime,
+                      }
+                    : {}),
+                },
+              }
             : scheduleId
               ? { workScheduleId: scheduleId }
               : {}),
@@ -1055,9 +1074,10 @@ function AttendanceDayDialog({
                           updateSession.isPending ||
                           createSession.isPending ||
                           (scheduleId === "MANUAL" &&
-                            Object.values(manualScheduleTimes).some(
-                              (value) => !value,
-                            ))
+                            (!manualScheduleTimes.startTime ||
+                              !manualScheduleTimes.endTime ||
+                              (Boolean(manualScheduleTimes.secondStartTime) !==
+                                Boolean(manualScheduleTimes.secondEndTime))))
                         }
                         onClick={saveRecord}
                       >
@@ -1239,10 +1259,27 @@ function AttendanceDayDialog({
                           key={session.id}
                           className="rounded-xl border border-border p-4"
                         >
-                          <div>
+                          <div className="flex items-center justify-between gap-2">
                             <p className="text-lg font-semibold">
                               Ca {session.sequence}
                             </p>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="size-8 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                              aria-label={`Xóa ca ${session.sequence}`}
+                              title={`Xóa ca ${session.sequence}`}
+                              disabled={deleteSession.isPending}
+                              onClick={() =>
+                                setDeleteSessionId({
+                                  id: session.id,
+                                  sequence: session.sequence,
+                                })
+                              }
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
                           </div>
                           <div className="mt-4 grid gap-3 sm:grid-cols-2">
                           <label className="block text-sm text-ink-muted">
@@ -2495,6 +2532,7 @@ function PersonalView() {
     approvalStatus: "",
   });
   const hasActiveFilters = Object.values(filters).some(Boolean);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [detailRecord, setDetailRecord] = useState<AttendanceRecord | null>(
     null,
   );
@@ -2644,11 +2682,12 @@ function PersonalView() {
             if (!record.isScheduledPlaceholder) setDetailRecord(record);
           }}
           toolbarContent={
-            <div className="grid w-full min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:flex xl:w-auto xl:flex-wrap">
+            <>
+            <div className="hidden w-full min-w-0 gap-2 lg:flex lg:w-auto lg:flex-wrap">
               <div className="space-y-1">
                 <Input
                   type="date"
-                  aria-label="Date"
+                  aria-label="Từ ngày"
                   value={filters.from}
                   onChange={(event) =>
                     setFilters({ ...filters, from: event.target.value })
@@ -2658,7 +2697,7 @@ function PersonalView() {
               <div className="space-y-1">
                 <Input
                   type="date"
-                  aria-label="Date"
+                  aria-label="Đến ngày"
                   value={filters.to}
                   onChange={(event) =>
                     setFilters({ ...filters, to: event.target.value })
@@ -2667,7 +2706,7 @@ function PersonalView() {
               </div>
               <div className="space-y-1">
                 <Select
-                  aria-label="Status"
+                  aria-label="Trạng thái"
                   value={filters.status}
                   onChange={(event) =>
                     setFilters({ ...filters, status: event.target.value })
@@ -2684,7 +2723,7 @@ function PersonalView() {
               </div>
               <div className="space-y-1">
                 <Select
-                  aria-label="Approval status"
+                  aria-label="Trạng thái duyệt"
                   value={filters.approvalStatus}
                   onChange={(event) =>
                     setFilters({
@@ -2693,7 +2732,7 @@ function PersonalView() {
                     })
                   }
                 >
-                  <option value="">Tất cả</option>
+                  <option value="">Tất cả trạng thái duyệt</option>
                   <option value="PENDING">Chờ duyệt</option>
                   <option value="APPROVED">Đã duyệt</option>
                   <option value="REJECTED">Từ chối</option>
@@ -2701,7 +2740,7 @@ function PersonalView() {
               </div>
               <div className="space-y-1">
                 <Select
-                  aria-label="Branch"
+                  aria-label="Chi nhánh"
                   value={filters.branchId}
                   onChange={(event) =>
                     setFilters({ ...filters, branchId: event.target.value })
@@ -2739,6 +2778,108 @@ function PersonalView() {
                 </Button>
               )}
             </div>
+            <div className="relative ml-auto lg:hidden">
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-11 bg-card"
+                aria-expanded={filtersOpen}
+                onClick={() => setFiltersOpen((open) => !open)}
+              >
+                <Filter className="size-4" /> Lọc
+                {hasActiveFilters ? (
+                  <span
+                    className="ml-1 inline-flex size-2 rounded-full bg-primary"
+                    aria-label="Đang áp dụng bộ lọc"
+                  />
+                ) : null}
+              </Button>
+              {filtersOpen ? (
+                <div className="absolute right-0 top-full z-50 mt-2 grid w-[min(22rem,calc(100vw-2rem))] grid-cols-1 gap-3 rounded-2xl border border-border bg-card p-3 shadow-xl">
+                  <Input
+                    type="date"
+                    aria-label="Từ ngày"
+                    value={filters.from}
+                    onChange={(event) =>
+                      setFilters({ ...filters, from: event.target.value })
+                    }
+                  />
+                  <Input
+                    type="date"
+                    aria-label="Đến ngày"
+                    value={filters.to}
+                    onChange={(event) =>
+                      setFilters({ ...filters, to: event.target.value })
+                    }
+                  />
+                  <Select
+                    aria-label="Trạng thái"
+                    value={filters.status}
+                    onChange={(event) =>
+                      setFilters({ ...filters, status: event.target.value })
+                    }
+                  >
+                    <option value="">Tất cả trạng thái</option>
+                    <option value="PRESENT">Có mặt</option>
+                    <option value="LATE">Đi muộn</option>
+                    <option value="NOT_ARRIVED">Chưa đến</option>
+                    <option value="ABSENT">Vắng mặt</option>
+                    <option value="LEAVE">Nghỉ phép</option>
+                    <option value="PERMIT">Nghỉ có phép</option>
+                  </Select>
+                  <Select
+                    aria-label="Trạng thái duyệt"
+                    value={filters.approvalStatus}
+                    onChange={(event) =>
+                      setFilters({
+                        ...filters,
+                        approvalStatus: event.target.value,
+                      })
+                    }
+                  >
+                    <option value="">Tất cả trạng thái duyệt</option>
+                    <option value="PENDING">Chờ duyệt</option>
+                    <option value="APPROVED">Đã duyệt</option>
+                    <option value="REJECTED">Từ chối</option>
+                  </Select>
+                  <Select
+                    aria-label="Chi nhánh"
+                    value={filters.branchId}
+                    onChange={(event) =>
+                      setFilters({ ...filters, branchId: event.target.value })
+                    }
+                  >
+                    <option value="">Tất cả chi nhánh</option>
+                    {branches
+                      ?.filter((branch) => branch.isActive)
+                      .map((branch) => (
+                        <option key={branch.id} value={branch.id}>
+                          {branch.name}
+                        </option>
+                      ))}
+                  </Select>
+                  {hasActiveFilters ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="justify-self-start"
+                      onClick={() =>
+                        setFilters({
+                          from: "",
+                          to: "",
+                          branchId: "",
+                          status: "",
+                          approvalStatus: "",
+                        })
+                      }
+                    >
+                      Bỏ bộ lọc
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+            </>
           }
         />
       </section>

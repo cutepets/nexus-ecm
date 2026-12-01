@@ -10,7 +10,9 @@ import {
   IsNumber,
   IsObject,
   IsOptional,
+  IsInt,
   Matches,
+  Min,
   ValidateNested,
   IsString,
   MaxLength,
@@ -150,6 +152,13 @@ export class CreateAttendanceApprovalRequestDto {
   @IsString({ each: true })
   @MaxLength(8_000_000, { each: true })
   evidencePhotos?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  removeEvidencePhotoIndexes?: number[];
 
   @IsOptional()
   @IsString()
@@ -314,11 +323,13 @@ export class ManualScheduleTimesDto {
   @Matches(/^([01]\d|2[0-3]):[0-5]\d$/)
   endTime!: string;
 
+  @IsOptional()
   @Matches(/^([01]\d|2[0-3]):[0-5]\d$/)
-  secondStartTime!: string;
+  secondStartTime?: string;
 
+  @IsOptional()
   @Matches(/^([01]\d|2[0-3]):[0-5]\d$/)
-  secondEndTime!: string;
+  secondEndTime?: string;
 }
 
 export class UpdateAttendanceAdjustmentDto {

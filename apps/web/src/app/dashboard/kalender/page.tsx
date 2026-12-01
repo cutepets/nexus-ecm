@@ -317,13 +317,20 @@ export default function KalenderPage() {
       </section>
       <Dialog open={Boolean(selectedDate)} onOpenChange={(open) => !open && setSelectedDate(undefined)}>
         <DialogContent className="max-h-[85vh] max-w-5xl overflow-y-auto p-6">
-          <DialogTitle>Nhân viên ngày {selectedDate}</DialogTitle>
-          <DialogDescription>Danh sách ca tại cửa hàng đang chọn.</DialogDescription>
-          {selectedDate && employeeId && canRequestOnDate(selectedDate) ? <div className="mt-4 flex justify-end"><Button className="min-h-11 bg-purple-800 px-5 font-semibold text-white shadow-md hover:bg-purple-900 focus-visible:ring-2 focus-visible:ring-purple-500" onClick={() => openPermissionDialog(selectedEmployeeEntry, selectedDate)}><CalendarDays className="size-4" />Xin phép</Button></div> : null}
-          {canManage && <div className="mt-4 flex flex-wrap justify-end gap-2">
-            <Button size="sm" variant="secondary" disabled={!selectedEntries.length} onClick={openCopyDialog}><Copy />Copy ngày</Button>
-            <Button size="sm" onClick={openAddShiftDialog}><Plus />Thêm</Button>
-          </div>}
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <DialogTitle>Nhân viên ngày {selectedDate}</DialogTitle>
+              <DialogDescription>Danh sách ca tại cửa hàng đang chọn.</DialogDescription>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {selectedDate && employeeId && canRequestOnDate(selectedDate) ? <Button className="h-11 px-4 text-sm font-medium bg-purple-800 text-white shadow-md hover:bg-purple-900 focus-visible:ring-2 focus-visible:ring-purple-500" onClick={() => openPermissionDialog(selectedEmployeeEntry, selectedDate)}><CalendarDays className="size-4" />Xin phép</Button> : null}
+              {canManage ? <>
+                <Button className="h-11 px-4 text-sm font-medium" variant="secondary" disabled={!selectedEntries.length} onClick={openCopyDialog}><Copy />Copy ngày</Button>
+                <Button className="h-11 px-4 text-sm font-medium" onClick={openAddShiftDialog}><Plus />Thêm</Button>
+              </> : null}
+              <Button type="button" size="icon" variant="ghost" className="size-8" aria-label="Đóng chi tiết lịch làm" title="Đóng" onClick={() => setSelectedDate(undefined)}><X className="size-4" /></Button>
+            </div>
+          </div>
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <section className="min-w-0 space-y-2">
               <h3 className="text-sm font-semibold text-ink">Part Time</h3>

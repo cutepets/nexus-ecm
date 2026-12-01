@@ -77,8 +77,8 @@ type AttendanceApprovalUpdate = {
   manualScheduleTimes?: {
     startTime: string;
     endTime: string;
-    secondStartTime: string;
-    secondEndTime: string;
+    secondStartTime?: string;
+    secondEndTime?: string;
   };
 };
 
@@ -483,10 +483,16 @@ export class AttendanceService {
           dto.photo,
         )
       : undefined;
-    const existingEvidencePhotoUrls =
+    const currentEvidencePhotoUrls =
       existing?.approvalStatus === "PENDING"
         ? existing.approvalEvidencePhotoUrls
         : [];
+    const removedEvidencePhotoUrls = (dto.removeEvidencePhotoIndexes ?? [])
+      .map((index) => currentEvidencePhotoUrls[index])
+      .filter((key): key is string => Boolean(key));
+    const existingEvidencePhotoUrls = currentEvidencePhotoUrls.filter(
+      (_, index) => !dto.removeEvidencePhotoIndexes?.includes(index),
+    );
     if (
       existingEvidencePhotoUrls.length + (dto.evidencePhotos?.length ?? 0) >
       5
@@ -640,6 +646,7 @@ export class AttendanceService {
                 ...common,
               },
             });
+    await Promise.all(removedEvidencePhotoUrls.map((key) => this.storage.remove(key)));
     await this.audit.record({
       action: existing?.approvalStatus === "PENDING" ? "UPDATE" : "CREATE",
       entity: "AttendanceApprovalRequest",
@@ -1405,13 +1412,17 @@ export class AttendanceService {
         const [hours, minutes] = value.split(":").map(Number);
         return hours * 60 + minutes;
       };
+      const { startTime, endTime, secondStartTime, secondEndTime } =
+        dto.manualScheduleTimes;
+      const hasSecondStart = Boolean(secondStartTime);
+      const hasSecondEnd = Boolean(secondEndTime);
       if (
-        toMinutes(dto.manualScheduleTimes.endTime) <=
-          toMinutes(dto.manualScheduleTimes.startTime) ||
-        toMinutes(dto.manualScheduleTimes.secondEndTime) <=
-          toMinutes(dto.manualScheduleTimes.secondStartTime) ||
-        toMinutes(dto.manualScheduleTimes.secondStartTime) <
-          toMinutes(dto.manualScheduleTimes.endTime)
+        toMinutes(endTime) <= toMinutes(startTime) ||
+        hasSecondStart !== hasSecondEnd ||
+        (hasSecondStart &&
+          hasSecondEnd &&
+          (toMinutes(secondEndTime!) <= toMinutes(secondStartTime!) ||
+            toMinutes(secondStartTime!) < toMinutes(endTime)))
       )
         throw new BadRequestException("Giờ ca thủ công không hợp lệ");
     }
@@ -2550,6 +2561,11 @@ export class AttendanceService {
               0,
           )
         : null,
+      approvalEvidencePhotos: await Promise.all(
+        record.approvalEvidencePhotoUrls.map((key) =>
+          this.storage.presignedDownload(key),
+        ),
+      ),
       sessions,
       approvalDisplayStatus:
         latestCorrection?.status ??

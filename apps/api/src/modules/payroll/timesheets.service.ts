@@ -171,7 +171,7 @@ export class TimesheetsService {
           `${employee.id}:${this.isoDay(workDate)}`,
         );
         const approvalUpdate = attendance?.approvalUpdate as
-          | { manualScheduleTimes?: { startTime: string; endTime: string; secondStartTime: string; secondEndTime: string } }
+          | { manualScheduleTimes?: { startTime: string; endTime: string; secondStartTime?: string; secondEndTime?: string } }
           | null;
         const manualSchedule = approvalUpdate?.manualScheduleTimes;
         const resolvedSchedule = manualSchedule

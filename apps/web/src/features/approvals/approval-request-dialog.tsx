@@ -3,18 +3,24 @@
 import { Clock3, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   type AttendanceRecord,
   type ApprovalRequestPayload,
+  useAttendanceBranchOptions,
   useAttendanceDetail,
   useAttendanceApprovalHistory,
   useCreateAttendanceApprovalRequest,
+  useDeleteAttendanceApprovalRequest,
+  useEligibleLocations,
+  useManualAttendanceWorkSchedules,
   useReviewAttendanceApproval,
 } from "@/features/attendance/api";
+import { useEmployees } from "@/features/employees/api";
 import type { LeaveRequest } from "@/features/leave/api";
 import {
   useDecideLeave,
@@ -45,10 +51,14 @@ function requestedTime(value?: string | null) {
   return Number.isNaN(date.getTime())
     ? value
     : new Intl.DateTimeFormat("vi-VN", {
-        timeZone: "Asia/Ho_Chi_Minh",
-        hour: "2-digit",
-        minute: "2-digit",
-      }).format(date);
+      timeZone: "Asia/Ho_Chi_Minh",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(date);
+}
+
+function requestedDateTime(workDate: string, time: string) {
+  return time ? new Date(`${workDate.slice(0, 10)}T${time}:00+07:00`).toISOString() : undefined;
 }
 
 function attendanceItemDetail(
@@ -138,32 +148,53 @@ export function ApprovalRequestDialog({
     : leaveData?.status;
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const employeeId = useAuthStore((state) => state.user?.employeeId);
+  const isAdmin = useAuthStore((state) =>
+    Boolean(state.user?.roles.includes("admin")),
+  );
   const canReviewAttendance = hasPermission("attendance:review");
   const isOwner = Boolean(attendance && employeeId === attendance.employee.id);
   const isEditableStatus = status === "PENDING" || status === "NEEDS_MORE_INFO";
   const canEditAttendance = Boolean(isOwner && isEditableStatus);
   const canEditLeave = Boolean(
     leaveData &&
-      employeeId === leaveData.employee.id &&
-      hasPermission("leave:create") &&
-      ["PENDING", "NEEDS_MORE_INFO", "REJECTED"].includes(leaveData.status),
+    employeeId === leaveData.employee.id &&
+    hasPermission("leave:create") &&
+    ["PENDING", "NEEDS_MORE_INFO", "REJECTED"].includes(leaveData.status),
   );
   const canProcessAttendance = Boolean(
     attendance && canReviewAttendance && (isEditableStatus || status === "APPROVED"),
   );
   const canProcessLeave = Boolean(
     leaveData &&
-      hasPermission("leave:approve") &&
-      (isEditableStatus || leaveData.status === "APPROVED"),
+    hasPermission("leave:approve") &&
+    (isEditableStatus || leaveData.status === "APPROVED"),
   );
   const canDeleteLeave = Boolean(
     leaveData &&
-      hasPermission("leave:approve") &&
-      ["PENDING", "NEEDS_MORE_INFO"].includes(leaveData.status),
+    hasPermission("leave:approve") &&
+    ["PENDING", "NEEDS_MORE_INFO"].includes(leaveData.status),
+  );
+  const canDeleteAttendance = Boolean(
+    attendance &&
+      isAdmin &&
+      ["PENDING", "NEEDS_MORE_INFO"].includes(status ?? ""),
   );
   const [editing, setEditing] = useState(false);
+  const [confirmDeleteAttendanceOpen, setConfirmDeleteAttendanceOpen] = useState(false);
   const [attendanceDetailOpen, setAttendanceDetailOpen] = useState(false);
   const [note, setNote] = useState(attendance?.approvalRequestNote ?? "");
+  const [requestType, setRequestType] = useState("");
+  const [checkIn, setCheckIn] = useState("");
+  const [checkOut, setCheckOut] = useState("");
+  const [checkIn2, setCheckIn2] = useState("");
+  const [checkOut2, setCheckOut2] = useState("");
+  const [overtimeMinutes, setOvertimeMinutes] = useState("");
+  const [workScheduleId, setWorkScheduleId] = useState("");
+  const [workScheduleBranchIds, setWorkScheduleBranchIds] = useState<string[]>([]);
+  const [branchLocationId, setBranchLocationId] = useState("");
+  const [targetEmployeeId, setTargetEmployeeId] = useState("");
+  const [evidencePhotos, setEvidencePhotos] = useState<string[]>([]);
+  const [removedEvidencePhotoIndexes, setRemovedEvidencePhotoIndexes] = useState<number[]>([]);
   const [leaveReason, setLeaveReason] = useState(leaveData?.reason ?? "");
   const [leaveStartDate, setLeaveStartDate] = useState("");
   const [leaveEndDate, setLeaveEndDate] = useState("");
@@ -178,10 +209,55 @@ export function ApprovalRequestDialog({
   const updateLeave = useUpdateLeave(leaveData?.id ?? "");
   const decideLeave = useDecideLeave(leaveData?.id ?? "");
   const deleteLeave = useDeleteLeaveAsManager();
+  const deleteAttendance = useDeleteAttendanceApprovalRequest();
   const withdrawLeave = useWithdrawLeave();
-  const firstItem = attendance?.approvalItems?.[0];
+  const firstItem = attendanceDetail?.approvalItems?.[0] ?? attendance?.approvalItems?.[0];
+  const { data: schedules } = useManualAttendanceWorkSchedules(
+    Boolean(open && editing && attendance),
+  );
+  const { data: branches } = useAttendanceBranchOptions(
+    Boolean(open && editing && attendance && requestType === "WRONG_SCHEDULE"),
+  );
+  const { data: locations } = useEligibleLocations(
+    attendance?.employee.id ?? "",
+  );
+  const { data: employees } = useEmployees(
+    { pageSize: 100, sortBy: "fullName", sortOrder: "asc" },
+    Boolean(open && editing && requestType === "FACE_UNRECOGNIZED"),
+  );
+  const selectedSchedule = schedules?.find((schedule) => schedule.id === workScheduleId);
+  const scheduleSegmentCount = selectedSchedule?.secondStartTime && selectedSchedule.secondEndTime ? 2 : 1;
+  const remainingEvidenceCount = (attendanceDetail?.approvalEvidencePhotos?.length ?? 0) - removedEvidencePhotoIndexes.length + evidencePhotos.length;
+  const attendanceEditInvalid =
+    note.trim().length < 5 ||
+    remainingEvidenceCount > 5 ||
+    (requestType === "MISSED_PUNCH" && !checkIn && !checkOut && !checkIn2 && !checkOut2) ||
+    (requestType === "WRONG_SCHEDULE" && (!workScheduleId || workScheduleBranchIds.length !== scheduleSegmentCount || workScheduleBranchIds.some((id) => !id))) ||
+    (requestType === "GPS_UNAVAILABLE" && !branchLocationId) ||
+    (requestType === "FACE_UNRECOGNIZED" && !targetEmployeeId) ||
+    (requestType === "OVERTIME" && (Number(overtimeMinutes) < 1 || Number(overtimeMinutes) > 1440));
+  useEffect(() => {
+    if (requestType !== "WRONG_SCHEDULE" || !selectedSchedule || !branches?.length) return;
+    const count = selectedSchedule.secondStartTime && selectedSchedule.secondEndTime ? 2 : 1;
+    setWorkScheduleBranchIds((current) =>
+      Array.from({ length: count }, (_, index) => current[index] ?? branches[0]?.id ?? ""),
+    );
+  }, [branches, requestType, selectedSchedule]);
   useEffect(() => {
     setNote(attendance?.approvalRequestNote ?? "");
+    const item = attendanceDetail?.approvalItems?.[0] ?? attendance?.approvalItems?.[0];
+    setRequestType(item?.type ?? attendance?.exceptionType ?? "OTHER");
+    setCheckIn(requestedTime(item?.proposedCheckIn));
+    setCheckOut(requestedTime(item?.proposedCheckOut));
+    setCheckIn2(requestedTime(item?.proposedCheckIn2));
+    setCheckOut2(requestedTime(item?.proposedCheckOut2));
+    setOvertimeMinutes(item?.overtimeMinutes ? String(item.overtimeMinutes) : "");
+    setWorkScheduleId(item?.workScheduleId ?? "");
+    setWorkScheduleBranchIds(item?.workScheduleBranchIds ?? []);
+    setBranchLocationId(item?.branchLocationId ?? "");
+    setTargetEmployeeId(item?.targetEmployeeId ?? "");
+    setEvidencePhotos([]);
+    setRemovedEvidencePhotoIndexes([]);
     setLeaveReason(leaveData?.reason ?? "");
     setLeaveStartDate(leaveData ? new Date(leaveData.startDate).toISOString().slice(0, 10) : "");
     setLeaveEndDate(leaveData ? new Date(leaveData.endDate).toISOString().slice(0, 10) : "");
@@ -192,32 +268,45 @@ export function ApprovalRequestDialog({
   }, [
     attendance?.id,
     attendance?.approvalRequestNote,
+    attendance?.workDate,
+    attendance?.exceptionType,
+    attendance?.approvalItems,
+    attendanceDetail?.approvalItems,
     leaveData?.id,
     leaveData?.reason,
     leaveData?.startDate,
     leaveData?.endDate,
   ]);
   const saveEdit = () => {
-    if (!attendance || !firstItem || note.trim().length < 5) return;
+    if (!attendance || note.trim().length < 5) return;
+    const type = requestType as ApprovalRequestPayload["exceptionType"];
+    if (type === "MISSED_PUNCH" && !checkIn && !checkOut && !checkIn2 && !checkOut2) return;
+    if (type === "WRONG_SCHEDULE" && (!workScheduleId || workScheduleBranchIds.some((id) => !id))) return;
+    if (type === "GPS_UNAVAILABLE" && !branchLocationId) return;
+    if (type === "FACE_UNRECOGNIZED" && !targetEmployeeId) return;
+    if (type === "OVERTIME" && Number(overtimeMinutes) < 1) return;
+    const workDate = attendance.workDate.slice(0, 10);
     updateRequest.mutate(
       {
         employeeId: attendance.employee.id,
         attendanceId: attendance.id,
-        workDate: attendance.workDate,
+        workDate,
         action: "REVIEW",
-        exceptionType:
-          firstItem.type as ApprovalRequestPayload["exceptionType"],
+        exceptionType: type,
         note: note.trim(),
-        proposedCheckIn: firstItem.proposedCheckIn,
-        proposedCheckOut: firstItem.proposedCheckOut,
-        proposedCheckIn2: firstItem.proposedCheckIn2,
-        proposedCheckOut2: firstItem.proposedCheckOut2,
-        overtimeMinutes: firstItem.overtimeMinutes,
-        workScheduleId: firstItem.workScheduleId,
-        branchLocationId: firstItem.branchLocationId,
-        targetEmployeeId: firstItem.targetEmployeeId,
+        proposedCheckIn: requestedDateTime(workDate, checkIn),
+        proposedCheckOut: requestedDateTime(workDate, checkOut),
+        proposedCheckIn2: requestedDateTime(workDate, checkIn2),
+        proposedCheckOut2: requestedDateTime(workDate, checkOut2),
+        overtimeMinutes: type === "OVERTIME" ? Number(overtimeMinutes) : undefined,
+        workScheduleId: type === "WRONG_SCHEDULE" ? workScheduleId : undefined,
+        workScheduleBranchIds: type === "WRONG_SCHEDULE" ? workScheduleBranchIds : undefined,
+        branchLocationId: type === "GPS_UNAVAILABLE" ? branchLocationId : undefined,
+        targetEmployeeId: type === "FACE_UNRECOGNIZED" ? targetEmployeeId : undefined,
+        evidencePhotos: evidencePhotos.length ? evidencePhotos : undefined,
+        removeEvidencePhotoIndexes: removedEvidencePhotoIndexes.length ? removedEvidencePhotoIndexes : undefined,
       },
-      { onSuccess: () => setEditing(false) },
+      { onSuccess: () => { setEditing(false); setEvidencePhotos([]); setRemovedEvidencePhotoIndexes([]); } },
     );
   };
   const decide = (decision: "APPROVED" | "REJECTED" | "NEEDS_MORE_INFO" | "CANCEL_APPROVAL") => {
@@ -229,19 +318,19 @@ export function ApprovalRequestDialog({
         note: reviewNote.trim() || undefined,
         ...(decision === "APPROVED" && firstItem?.type === "MISSED_PUNCH"
           ? {
-              proposedCheckIn: firstItem.proposedCheckIn,
-              proposedCheckOut: firstItem.proposedCheckOut,
-              proposedCheckIn2: firstItem.proposedCheckIn2,
-              proposedCheckOut2: firstItem.proposedCheckOut2,
-              missingPunchPenalty:
-                firstItem.missingPunchPenalty ?? attendance.missingPunchPenalty ?? 0,
-            }
+            proposedCheckIn: firstItem.proposedCheckIn,
+            proposedCheckOut: firstItem.proposedCheckOut,
+            proposedCheckIn2: firstItem.proposedCheckIn2,
+            proposedCheckOut2: firstItem.proposedCheckOut2,
+            missingPunchPenalty:
+              firstItem.missingPunchPenalty ?? attendance.missingPunchPenalty ?? 0,
+          }
           : {}),
         ...(decision === "APPROVED" && firstItem?.type === "WRONG_SCHEDULE"
           ? {
-              workScheduleId: firstItem.workScheduleId,
-              workScheduleBranchIds: firstItem.workScheduleBranchIds,
-            }
+            workScheduleId: firstItem.workScheduleId,
+            workScheduleBranchIds: firstItem.workScheduleBranchIds,
+          }
           : {}),
         ...(decision === "APPROVED" && firstItem?.type === "GPS_UNAVAILABLE"
           ? { branchLocationId: firstItem.branchLocationId }
@@ -269,132 +358,238 @@ export function ApprovalRequestDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90dvh] max-w-5xl overflow-y-auto p-6">
         <div className="flex items-center justify-between gap-4">
-        <DialogTitle>
-          {leave ? "Chi tiết phiếu duyệt" : "Chi tiết phiếu duyệt"}
-        </DialogTitle>
-        {canDeleteLeave ? <Button type="button" variant="danger" size="sm" disabled={deleteLeave.isPending} onClick={() => window.confirm("Xóa phiếu này? Lịch sử thao tác sẽ được giữ lại.") && deleteLeave.mutate(leaveData!.id, { onSuccess: () => onOpenChange(false) })}><Trash2 /> Xóa phiếu</Button> : null}
+          <DialogTitle>
+            {leave ? "Chi tiết phiếu duyệt" : "Chi tiết phiếu duyệt"}
+          </DialogTitle>
+          <div className="flex items-center gap-2">
+            {canDeleteAttendance ? <Button type="button" variant="danger" size="icon" aria-label="Xóa phiếu xin duyệt" title="Xóa phiếu xin duyệt" disabled={deleteAttendance.isPending} onClick={() => setConfirmDeleteAttendanceOpen(true)}><Trash2 /></Button> : null}
+            {canDeleteLeave ? <Button type="button" variant="danger" size="sm" disabled={deleteLeave.isPending} onClick={() => window.confirm("Xóa phiếu này? Lịch sử thao tác sẽ được giữ lại.") && deleteLeave.mutate(leaveData!.id, { onSuccess: () => onOpenChange(false) })}><Trash2 /></Button> : null}
+            <Button type="button" variant="ghost" size="icon" aria-label="Đóng chi tiết phiếu duyệt" title="Đóng" onClick={() => onOpenChange(false)}><X /></Button>
+          </div>
         </div>
         {attendance ? (
           <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)]">
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-canvas/50 p-4">
-              <div>
-                <p className="font-semibold">{attendance.employee.fullName}</p>
-                <p className="text-sm text-ink-muted">
-                  Chấm công ngày{" "}
-                  {new Date(attendance.workDate).toLocaleDateString("vi-VN")}
-                </p>
-              </div>
-              {status ? <StatusBadge status={status} /> : null}
-            </div>
-            <Button type="button" variant="secondary" onClick={() => setAttendanceDetailOpen(true)}>
-              <Clock3 /> Chi tiết chấm công
-            </Button>
-            <section className="space-y-3 rounded-xl border border-border p-4">
-              <h3 className="font-semibold">
-                {attendance.approvalItems?.length
-                  ? `Đơn xin ${ATTENDANCE_REASON[attendance.approvalItems[0].type]?.toLocaleLowerCase("vi-VN") ?? "chấm công"}`
-                  : "Đơn xin chấm công"}
-              </h3>
-              <div className="text-sm">
-                <p className="text-xs text-ink-muted">Thời gian xin</p>
-                <p>{new Date(attendance.workDate).toLocaleDateString("vi-VN")}</p>
-                {attendance.approvalItems?.map((item, index) => attendanceItemDetail(item) ? (
-                  <p key={`${item.type}-time-${index}`} className="mt-1 text-ink-muted">{attendanceItemDetail(item)}</p>
-                ) : null)}
-              </div>
-              <div>
-                <p className="text-sm font-medium">Nội dung</p>
-                <p className="mt-1 whitespace-pre-wrap text-sm text-ink-muted">{attendance.approvalRequestNote || "—"}</p>
-              </div>
-            </section>
-            <div className="space-y-2">
-              {(attendance.approvalItems ?? []).map((item, index) => (
-                <div
-                  key={`${item.type}-${index}`}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4"
-                >
-                  <div>
-                    {item.note ? (
-                      <p className="mt-1 text-sm text-ink-muted">{item.note}</p>
-                    ) : null}
-                  </div>
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-canvas/50 p-4">
+                <div>
+                  <p className="font-semibold">{attendance.employee.fullName}</p>
+                  <p className="text-sm text-ink-muted">
+                    Chấm công ngày{" "}
+                    {new Date(attendance.workDate).toLocaleDateString("vi-VN")}
+                  </p>
                 </div>
-              ))}
-            </div>
-            {attendance.approvalReviewNote ? (
-              <p className="text-sm text-ink-muted">
-                Phản hồi: {attendance.approvalReviewNote}
-              </p>
-            ) : null}
-            {canEditAttendance ? (
-              <section className="rounded-xl border border-border p-4">
-                {!editing ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => setEditing(true)}
+                {status ? <StatusBadge status={status} /> : null}
+              </div>
+              <Button type="button" variant="secondary" onClick={() => setAttendanceDetailOpen(true)}>
+                <Clock3 /> Chi tiết chấm công
+              </Button>
+              <section className="space-y-3 rounded-xl border border-border p-4">
+                <h3 className="font-semibold">
+                  {attendance.approvalItems?.length
+                    ? `Đơn xin ${ATTENDANCE_REASON[attendance.approvalItems[0].type]?.toLocaleLowerCase("vi-VN") ?? "chấm công"}`
+                    : "Đơn xin chấm công"}
+                </h3>
+                <div className="text-sm">
+                  <p className="text-xs text-ink-muted">Thời gian xin</p>
+                  <p>{new Date(attendance.workDate).toLocaleDateString("vi-VN")}</p>
+                  {attendance.approvalItems?.map((item, index) => attendanceItemDetail(item) ? (
+                    <p key={`${item.type}-time-${index}`} className="mt-1 text-ink-muted">{attendanceItemDetail(item)}</p>
+                  ) : null)}
+                </div>
+                <div>
+                  <p className="text-sm font-medium">Nội dung</p>
+                  <p className="mt-1 whitespace-pre-wrap text-sm text-ink-muted">{attendance.approvalRequestNote || "—"}</p>
+                </div>
+              </section>
+              <div className="space-y-2">
+                {(attendance.approvalItems ?? []).map((item, index) => (
+                  <div
+                    key={`${item.type}-${index}`}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4"
                   >
-                    <Pencil /> Sửa phiếu
-                  </Button>
-                ) : (
-                  <div className="space-y-3">
-                    <label className="block text-sm font-medium">
-                      Nội dung xin duyệt
-                      <textarea
-                        value={note}
-                        onChange={(event) => setNote(event.target.value)}
-                        className="mt-1 min-h-24 w-full rounded-xl border border-border px-3 py-2 text-sm"
-                        maxLength={1000}
-                      />
-                    </label>
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() => setEditing(false)}
-                      >
-                        Hủy
-                      </Button>
-                      <Button
-                        type="button"
-                        disabled={
-                          updateRequest.isPending || note.trim().length < 5
-                        }
-                        onClick={saveEdit}
-                      >
-                        Lưu thay đổi
-                      </Button>
+                    <div>
+                      {item.note ? (
+                        <p className="mt-1 text-sm text-ink-muted">{item.note}</p>
+                      ) : null}
                     </div>
                   </div>
-                )}
-              </section>
-            ) : null}
-            {canProcessAttendance ? (
-              <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-                <label className="block text-sm font-medium text-amber-950">
-                  {status === "APPROVED" ? "Ghi chú hủy duyệt (không bắt buộc)" : "Ghi chú hoặc nội dung cần nhân viên bổ sung"}
-                  <textarea
-                    value={reviewNote}
-                    onChange={(event) => setReviewNote(event.target.value)}
-                    className="mt-1 min-h-20 w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-sm font-normal"
-                    maxLength={1000}
-                  />
-                </label>
-                <div className="mt-3 flex flex-wrap justify-end gap-2">
-                  {status === "APPROVED" ? (
-                    <Button type="button" variant="secondary" disabled={reviewRequest.isPending} onClick={() => decide("CANCEL_APPROVAL")}>
-                      <X /> Hủy duyệt
+                ))}
+              </div>
+              {attendance.approvalReviewNote ? (
+                <p className="text-sm text-ink-muted">
+                  Phản hồi: {attendance.approvalReviewNote}
+                </p>
+              ) : null}
+              {canEditAttendance ? (
+                <section className="rounded-xl border border-border p-4">
+                  {!editing ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => setEditing(true)}
+                    >
+                      <Pencil /> Sửa phiếu
                     </Button>
-                  ) : <>
-                    <Button type="button" variant="danger" disabled={reviewRequest.isPending} onClick={() => decide("REJECTED")}>Từ chối</Button>
-                    <Button type="button" variant="secondary" disabled={reviewRequest.isPending || !reviewNote.trim()} onClick={() => decide("NEEDS_MORE_INFO")}>Cần bổ sung</Button>
-                    <Button type="button" disabled={reviewRequest.isPending} onClick={() => decide("APPROVED")}>Duyệt</Button>
-                  </>}
-                </div>
-              </section>
-            ) : null}
-          </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <label className="block text-sm font-medium">
+                        Loại xin duyệt
+                        <Select
+                          className="mt-1"
+                          value={requestType}
+                          onChange={(event) => setRequestType(event.target.value)}
+                        >
+                          <option value="MISSED_PUNCH">Quên chấm công</option>
+                          <option value="WRONG_SCHEDULE">Đổi / bổ sung ca</option>
+                          <option value="GPS_UNAVAILABLE">Lỗi GPS</option>
+                          <option value="OUTSIDE_GEOFENCE">Ngoài vùng chấm công</option>
+                          <option value="FACE_UNRECOGNIZED">Lỗi nhận diện</option>
+                          <option value="LATE_ARRIVAL">Xin đi muộn</option>
+                          <option value="OVERTIME">Làm thêm giờ</option>
+                          <option value="OTHER">Lý do khác</option>
+                        </Select>
+                      </label>
+                      {requestType === "MISSED_PUNCH" || requestType === "LATE_ARRIVAL" ? (
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="text-sm">
+                            Giờ vào
+                            <Input className="mt-1" type="time" value={checkIn} onChange={(event) => setCheckIn(event.target.value)} />
+                          </label>
+                          <label className="text-sm">
+                            Giờ ra
+                            <Input className="mt-1" type="time" value={checkOut} onChange={(event) => setCheckOut(event.target.value)} />
+                          </label>
+                          {requestType === "MISSED_PUNCH" ? (
+                            <>
+                              <label className="text-sm">Giờ vào ca 2<Input className="mt-1" type="time" value={checkIn2} onChange={(event) => setCheckIn2(event.target.value)} /></label>
+                              <label className="text-sm">Giờ ra ca 2<Input className="mt-1" type="time" value={checkOut2} onChange={(event) => setCheckOut2(event.target.value)} /></label>
+                            </>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      {requestType === "WRONG_SCHEDULE" ? (
+                        <div className="space-y-3">
+                          <label className="block text-sm">
+                            Ca muốn đổi sang
+                            <Select className="mt-1" value={workScheduleId} onChange={(event) => setWorkScheduleId(event.target.value)}>
+                              <option value="">Chọn ca</option>
+                              {(schedules ?? []).map((schedule) => <option key={schedule.id} value={schedule.id}>{schedule.name} · {schedule.startTime}–{schedule.endTime}</option>)}
+                            </Select>
+                          </label>
+                          {Array.from({ length: scheduleSegmentCount }, (_, index) => (
+                            <label className="block text-sm" key={index}>
+                              Chi nhánh
+                              <Select className="mt-1" value={workScheduleBranchIds[index] ?? ""} onChange={(event) => setWorkScheduleBranchIds((current) => current.map((id, item) => item === index ? event.target.value : id))}>
+                                <option value="">Chọn chi nhánh</option>
+                                {(branches ?? []).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                              </Select>
+                            </label>
+                          ))}
+                        </div>
+                      ) : null}
+                      {requestType === "GPS_UNAVAILABLE" ? (
+                        <label className="block text-sm">
+                          Chi nhánh / điểm chấm công
+                          <Select className="mt-1" value={branchLocationId} onChange={(event) => setBranchLocationId(event.target.value)}>
+                            <option value="">Chọn địa điểm</option>
+                            {(locations ?? []).map((location) => <option key={location.id} value={location.id}>{location.branchName} · {location.name}</option>)}
+                          </Select>
+                        </label>
+                      ) : null}
+                      {requestType === "FACE_UNRECOGNIZED" ? (
+                        <label className="block text-sm">
+                          Nhân viên cần gắn lượt chấm
+                          <Select className="mt-1" value={targetEmployeeId} onChange={(event) => setTargetEmployeeId(event.target.value)}>
+                            <option value="">Chọn nhân viên</option>
+                            {(employees?.items ?? []).map((employee) => <option key={employee.id} value={employee.id}>{employee.fullName} · {employee.employeeNo}</option>)}
+                          </Select>
+                        </label>
+                      ) : null}
+                      {requestType === "OVERTIME" ? (
+                        <label className="block text-sm">Số phút xin làm thêm<Input className="mt-1" type="number" min="1" max="1440" value={overtimeMinutes} onChange={(event) => setOvertimeMinutes(event.target.value)} /></label>
+                      ) : null}
+                      <label className="block text-sm font-medium">
+                        Nội dung
+                        <textarea
+                          value={note}
+                          onChange={(event) => setNote(event.target.value)}
+                          className="mt-1 min-h-24 w-full rounded-xl border border-border px-3 py-2 text-sm"
+                          maxLength={1000}
+                        />
+                      </label>
+                      <label className="block text-sm font-medium">
+                        Thêm ảnh chứng minh (tùy chọn, tối đa 5 ảnh)
+                        <Input className="mt-1" type="file" accept="image/*" multiple onChange={async (event) => {
+                          const files = Array.from(event.target.files ?? []).slice(0, Math.max(0, 5 - ((attendanceDetail?.approvalEvidencePhotos?.length ?? 0) - removedEvidencePhotoIndexes.length) - evidencePhotos.length));
+                          const photos = await Promise.all(files.map(readEvidencePhoto));
+                          setEvidencePhotos((current) => [...current, ...photos].slice(0, 5));
+                          event.target.value = "";
+                        }} />
+                      </label>
+                      {(attendanceDetail?.approvalEvidencePhotos?.length ?? 0) > 0 ? (
+                        <div>
+                          <p className="text-sm font-medium">Ảnh chứng minh đã gửi</p>
+                          <div className="mt-2 grid grid-cols-3 gap-2">
+                            {attendanceDetail?.approvalEvidencePhotos?.map((photo, index) => removedEvidencePhotoIndexes.includes(index) ? null : (
+                              <div key={`${photo.slice(-16)}-${index}`}>
+                                <a href={photo} target="_blank" rel="noreferrer">
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img src={photo} alt={`Ảnh chứng minh ${index + 1}`} className="aspect-square w-full rounded-lg object-cover" />
+                                </a>
+                                <button type="button" className="mt-1 text-xs text-rose-600" onClick={() => setRemovedEvidencePhotoIndexes((current) => [...current, index])}>Gỡ ảnh</button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                      <p className="text-xs text-ink-muted">Ngày xin gắn với ngày chấm công {new Date(attendance.workDate).toLocaleDateString("vi-VN")}.</p>
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => setEditing(false)}
+                        >
+
+                        </Button>
+                        <Button
+                          type="button"
+                          disabled={
+                            updateRequest.isPending || attendanceEditInvalid
+                          }
+                          onClick={saveEdit}
+                        >
+                          Lưu thay đổi
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              ) : null}
+              {canProcessAttendance ? (
+                <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+                  <label className="block text-sm font-medium text-amber-950">
+                    {status === "APPROVED" ? "Ghi chú hủy duyệt (không bắt buộc)" : "Ghi chú hoặc nội dung cần nhân viên bổ sung"}
+                    <textarea
+                      value={reviewNote}
+                      onChange={(event) => setReviewNote(event.target.value)}
+                      className="mt-1 min-h-20 w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-sm font-normal"
+                      maxLength={1000}
+                    />
+                  </label>
+                  <div className="mt-3 flex flex-wrap justify-end gap-2">
+                    {status === "APPROVED" ? (
+                      <Button type="button" variant="secondary" disabled={reviewRequest.isPending} onClick={() => decide("CANCEL_APPROVAL")}>
+                        <X /> Hủy duyệt
+                      </Button>
+                    ) : <>
+                      <Button type="button" variant="danger" disabled={reviewRequest.isPending} onClick={() => decide("REJECTED")}>Từ chối</Button>
+                      <Button type="button" variant="secondary" disabled={reviewRequest.isPending || !reviewNote.trim()} onClick={() => decide("NEEDS_MORE_INFO")}>Cần bổ sung</Button>
+                      <Button type="button" disabled={reviewRequest.isPending} onClick={() => decide("APPROVED")}>Duyệt</Button>
+                    </>}
+                  </div>
+                </section>
+              ) : null}
+            </div>
             <section className="rounded-xl border border-border p-4">
               <h3 className="mb-3 font-medium">Lịch sử thao tác</h3>
               {historyQuery.data?.length ? (
@@ -411,144 +606,144 @@ export function ApprovalRequestDialog({
           </div>
         ) : leaveData ? (
           <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)]">
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-canvas/50 p-4">
-              <div>
-                <p className="font-semibold">{leaveData.employee.fullName}</p>
-                <p className="text-sm text-ink-muted">
-                  {leaveData.leaveType.name} · {leaveData.employee.employeeNo}
-                </p>
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-canvas/50 p-4">
+                <div>
+                  <p className="font-semibold">{leaveData.employee.fullName}</p>
+                  <p className="text-sm text-ink-muted">
+                    {leaveData.leaveType.name} · {leaveData.employee.employeeNo}
+                  </p>
+                </div>
+                <StatusBadge status={leaveData.status} />
               </div>
-              <StatusBadge status={leaveData.status} />
-            </div>
-            <section className="rounded-xl border border-border p-4">
-              <h3 className="font-semibold">{leaveData.leaveType.name}</h3>
-              {editing && canEditLeave ? (
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <label className="space-y-1 text-sm">Từ ngày<Input type="date" value={leaveStartDate} onChange={(event) => setLeaveStartDate(event.target.value)} /></label>
-                  <label className="space-y-1 text-sm">Đến ngày<Input type="date" value={leaveEndDate} onChange={(event) => setLeaveEndDate(event.target.value)} /></label>
-                </div>
-              ) : (
-                <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
-                  <div><p className="text-xs text-ink-muted">Thời gian xin · Bắt đầu</p><p>{new Date(leaveData.startDate).toLocaleDateString("vi-VN")}</p></div>
-                  <div><p className="text-xs text-ink-muted">Kết thúc</p><p>{new Date(leaveData.endDate).toLocaleDateString("vi-VN")}</p></div>
-                </div>
-              )}
-              <label className="mt-3 block text-sm font-medium">Nội dung
-              {canEditLeave && editing ? (
-                <Textarea
-                  value={leaveReason}
-                  onChange={(event) => setLeaveReason(event.target.value)}
-                  className="mt-1 min-h-24"
-                />
-              ) : (
-                <span className="mt-1 block whitespace-pre-wrap font-normal text-ink-muted">{leaveData.reason}</span>
-              )}
-              </label>
-              {editing && canEditLeave ? (
-                <div className="mt-3 space-y-2">
-                  <label className="block text-sm font-medium">Ảnh minh chứng<input type="file" accept="image/*" multiple disabled={(leaveData.evidencePhotos?.length ?? 0) + leavePhotos.length >= 5} onChange={async (event) => {
-                    const input = event.currentTarget;
-                    const files = Array.from(input.files ?? []).slice(0, Math.max(0, 5 - (leaveData.evidencePhotos?.length ?? 0) - leavePhotos.length));
-                    const encoded = await Promise.all(files.map(readEvidencePhoto));
-                    setLeavePhotos((current) => [...current, ...encoded].slice(0, 5 - (leaveData.evidencePhotos?.length ?? 0)));
-                    input.value = "";
-                  }} className="mt-1 block w-full rounded-lg border border-border p-2" /></label>
-                  {leavePhotos.length ? <p className="text-xs text-ink-muted">Đã chọn thêm {leavePhotos.length} ảnh.</p> : null}
-                </div>
-              ) : null}
-              {canEditLeave ? (
-                <div className="mt-3 flex justify-end gap-2">
-                  {editing ? (
-                    <>
+              <section className="rounded-xl border border-border p-4">
+                <h3 className="font-semibold">{leaveData.leaveType.name}</h3>
+                {editing && canEditLeave ? (
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <label className="space-y-1 text-sm">Từ ngày<Input type="date" value={leaveStartDate} onChange={(event) => setLeaveStartDate(event.target.value)} /></label>
+                    <label className="space-y-1 text-sm">Đến ngày<Input type="date" value={leaveEndDate} onChange={(event) => setLeaveEndDate(event.target.value)} /></label>
+                  </div>
+                ) : (
+                  <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                    <div><p className="text-xs text-ink-muted">Thời gian xin · Bắt đầu</p><p>{new Date(leaveData.startDate).toLocaleDateString("vi-VN")}</p></div>
+                    <div><p className="text-xs text-ink-muted">Kết thúc</p><p>{new Date(leaveData.endDate).toLocaleDateString("vi-VN")}</p></div>
+                  </div>
+                )}
+                <label className="mt-3 block text-sm font-medium">Nội dung
+                  {canEditLeave && editing ? (
+                    <Textarea
+                      value={leaveReason}
+                      onChange={(event) => setLeaveReason(event.target.value)}
+                      className="mt-1 min-h-24"
+                    />
+                  ) : (
+                    <span className="mt-1 block whitespace-pre-wrap font-normal text-ink-muted">{leaveData.reason}</span>
+                  )}
+                </label>
+                {editing && canEditLeave ? (
+                  <div className="mt-3 space-y-2">
+                    <label className="block text-sm font-medium">Ảnh minh chứng<input type="file" accept="image/*" multiple disabled={(leaveData.evidencePhotos?.length ?? 0) + leavePhotos.length >= 5} onChange={async (event) => {
+                      const input = event.currentTarget;
+                      const files = Array.from(input.files ?? []).slice(0, Math.max(0, 5 - (leaveData.evidencePhotos?.length ?? 0) - leavePhotos.length));
+                      const encoded = await Promise.all(files.map(readEvidencePhoto));
+                      setLeavePhotos((current) => [...current, ...encoded].slice(0, 5 - (leaveData.evidencePhotos?.length ?? 0)));
+                      input.value = "";
+                    }} className="mt-1 block w-full rounded-lg border border-border p-2" /></label>
+                    {leavePhotos.length ? <p className="text-xs text-ink-muted">Đã chọn thêm {leavePhotos.length} ảnh.</p> : null}
+                  </div>
+                ) : null}
+                {canEditLeave ? (
+                  <div className="mt-3 flex justify-end gap-2">
+                    {editing ? (
+                      <>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => setEditing(false)}
+                        >
+                          Hủy
+                        </Button>
+                        <Button
+                          type="button"
+                          disabled={
+                            updateLeave.isPending || leaveReason.trim().length < 3 || !leaveStartDate || !leaveEndDate
+                          }
+                          onClick={() =>
+                            updateLeave.mutate(
+                              { startDate: leaveStartDate, endDate: leaveEndDate, reason: leaveReason.trim(), ...(leavePhotos.length ? { evidencePhotos: [...(leaveData.evidencePhotos ?? []), ...leavePhotos] } : {}) },
+                              { onSuccess: () => { setEditing(false); setLeavePhotos([]); } },
+                            )
+                          }
+                        >
+                          Lưu thay đổi
+                        </Button>
+                      </>
+                    ) : (
                       <Button
                         type="button"
                         variant="secondary"
-                        onClick={() => setEditing(false)}
+                        onClick={() => setEditing(true)}
                       >
-                        Hủy
+                        <Pencil /> Sửa phiếu
+                      </Button>
+                    )}
+                  </div>
+                ) : null}
+              </section>
+              {leaveData.evidencePhotos?.length ? (
+                <section className="rounded-xl border border-border p-4">
+                  <h3 className="mb-3 font-medium">Ảnh chứng minh</h3>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {leaveData.evidencePhotos.map((photo, index) => <a key={`${photo.slice(-12)}-${index}`} href={photo} target="_blank" rel="noreferrer"><img src={photo} alt={`Ảnh chứng minh ${index + 1}`} className="aspect-square w-full rounded-lg object-cover" /></a>)}
+                  </div>
+                </section>
+              ) : null}
+              {employeeId === leaveData.employee.id && ["PENDING", "NEEDS_MORE_INFO"].includes(leaveData.status) ? (
+                <div className="flex justify-end"><Button type="button" variant="secondary" disabled={withdrawLeave.isPending} onClick={() => window.confirm("Bạn có muốn rút đơn này?") && withdrawLeave.mutate(leaveData.id, { onSuccess: () => onOpenChange(false) })}>Rút đơn</Button></div>
+              ) : null}
+              {canProcessLeave ? (
+                <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+                  <label className="block text-sm font-medium text-amber-950">
+                    {leaveData.status === "APPROVED" ? "Ghi chú hủy duyệt (không bắt buộc)" : "Ghi chú hoặc nội dung cần nhân viên bổ sung"}
+                    <Textarea
+                      value={reviewNote}
+                      onChange={(event) => setReviewNote(event.target.value)}
+                      className="mt-1 min-h-20 border-amber-200 bg-white font-normal"
+                      maxLength={1000}
+                    />
+                  </label>
+                  <div className="mt-3 flex justify-end gap-2">
+                    {leaveData.status === "APPROVED" ? (
+                      <Button type="button" variant="secondary" disabled={decideLeave.isPending} onClick={() => decideLeave.mutate({ decision: "CANCEL_APPROVAL", comment: reviewNote.trim() || undefined }, { onSuccess: () => onOpenChange(false) })}><X /> Hủy duyệt</Button>
+                    ) : <>
+                      <Button
+                        type="button"
+                        variant="danger"
+                        disabled={decideLeave.isPending}
+                        onClick={() => decideLeaveRequest("REJECTED")}
+                      >
+                        Từ chối
                       </Button>
                       <Button
                         type="button"
-                        disabled={
-                          updateLeave.isPending || leaveReason.trim().length < 3 || !leaveStartDate || !leaveEndDate
-                        }
-                        onClick={() =>
-                          updateLeave.mutate(
-                            { startDate: leaveStartDate, endDate: leaveEndDate, reason: leaveReason.trim(), ...(leavePhotos.length ? { evidencePhotos: [...(leaveData.evidencePhotos ?? []), ...leavePhotos] } : {}) },
-                            { onSuccess: () => { setEditing(false); setLeavePhotos([]); } },
-                          )
-                        }
+                        variant="secondary"
+                        disabled={decideLeave.isPending || !reviewNote.trim()}
+                        onClick={() => decideLeaveRequest("NEEDS_MORE_INFO")}
                       >
-                        Lưu thay đổi
+                        Cần bổ sung
                       </Button>
-                    </>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => setEditing(true)}
-                    >
-                      <Pencil /> Sửa phiếu
-                    </Button>
-                  )}
-                </div>
+                      <Button
+                        type="button"
+                        disabled={decideLeave.isPending}
+                        onClick={() => decideLeaveRequest("APPROVED")}
+                      >
+                        Duyệt
+                      </Button>
+                    </>}
+                  </div>
+                </section>
               ) : null}
-            </section>
-            {leaveData.evidencePhotos?.length ? (
-              <section className="rounded-xl border border-border p-4">
-                <h3 className="mb-3 font-medium">Ảnh chứng minh</h3>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {leaveData.evidencePhotos.map((photo, index) => <a key={`${photo.slice(-12)}-${index}`} href={photo} target="_blank" rel="noreferrer"><img src={photo} alt={`Ảnh chứng minh ${index + 1}`} className="aspect-square w-full rounded-lg object-cover" /></a>)}
-                </div>
-              </section>
-            ) : null}
-            {employeeId === leaveData.employee.id && ["PENDING", "NEEDS_MORE_INFO"].includes(leaveData.status) ? (
-              <div className="flex justify-end"><Button type="button" variant="secondary" disabled={withdrawLeave.isPending} onClick={() => window.confirm("Bạn có muốn rút đơn này?") && withdrawLeave.mutate(leaveData.id, { onSuccess: () => onOpenChange(false) })}>Rút đơn</Button></div>
-            ) : null}
-            {canProcessLeave ? (
-              <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-                <label className="block text-sm font-medium text-amber-950">
-                  {leaveData.status === "APPROVED" ? "Ghi chú hủy duyệt (không bắt buộc)" : "Ghi chú hoặc nội dung cần nhân viên bổ sung"}
-                  <Textarea
-                    value={reviewNote}
-                    onChange={(event) => setReviewNote(event.target.value)}
-                    className="mt-1 min-h-20 border-amber-200 bg-white font-normal"
-                    maxLength={1000}
-                  />
-                </label>
-                <div className="mt-3 flex justify-end gap-2">
-                  {leaveData.status === "APPROVED" ? (
-                    <Button type="button" variant="secondary" disabled={decideLeave.isPending} onClick={() => decideLeave.mutate({ decision: "CANCEL_APPROVAL", comment: reviewNote.trim() || undefined }, { onSuccess: () => onOpenChange(false) })}><X /> Hủy duyệt</Button>
-                  ) : <>
-                  <Button
-                    type="button"
-                    variant="danger"
-                    disabled={decideLeave.isPending}
-                    onClick={() => decideLeaveRequest("REJECTED")}
-                  >
-                    Từ chối
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={decideLeave.isPending || !reviewNote.trim()}
-                    onClick={() => decideLeaveRequest("NEEDS_MORE_INFO")}
-                  >
-                    Cần bổ sung
-                  </Button>
-                  <Button
-                    type="button"
-                    disabled={decideLeave.isPending}
-                    onClick={() => decideLeaveRequest("APPROVED")}
-                  >
-                    Duyệt
-                  </Button>
-                  </>}
-                </div>
-              </section>
-            ) : null}
-          </div>
+            </div>
             <section className="rounded-xl border border-border p-4">
               <h3 className="mb-3 font-medium">Lịch sử thao tác</h3>
               {leaveData.events?.length ? <ol className="space-y-3">{leaveData.events.map((event) => <li key={event.id} className="border-l-2 border-border pl-3"><p className="text-sm font-medium">{LEAVE_ACTION_LABEL[event.action] ?? event.action}</p><p className="mt-0.5 text-xs text-ink-muted">{event.actor?.fullName ?? "Hệ thống"} · {new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(event.createdAt))}</p>{event.comment ? <p className="mt-1 text-sm text-ink-muted">{event.comment}</p> : null}</li>)}</ol> : <p className="text-sm text-ink-muted">Chưa có thao tác.</p>}
@@ -556,6 +751,40 @@ export function ApprovalRequestDialog({
           </div>
         ) : null}
       </DialogContent>
+      <Dialog open={confirmDeleteAttendanceOpen} onOpenChange={setConfirmDeleteAttendanceOpen}>
+        <DialogContent className="max-w-md p-6">
+          <DialogTitle>Xóa phiếu xin duyệt?</DialogTitle>
+          <DialogDescription>
+            Phiếu sẽ bị xóa. Lịch sử thao tác vẫn được giữ lại.
+          </DialogDescription>
+          <div className="mt-6 flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={deleteAttendance.isPending}
+              onClick={() => setConfirmDeleteAttendanceOpen(false)}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              disabled={deleteAttendance.isPending}
+              onClick={() => {
+                if (!attendance) return;
+                deleteAttendance.mutate(attendance.id, {
+                  onSuccess: () => {
+                    setConfirmDeleteAttendanceOpen(false);
+                    onOpenChange(false);
+                  },
+                });
+              }}
+            >
+              {deleteAttendance.isPending ? "Đang xóa…" : "Xóa phiếu"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog open={attendanceDetailOpen} onOpenChange={setAttendanceDetailOpen}>
         <DialogContent className="max-h-[85dvh] max-w-3xl overflow-y-auto p-6">
           <DialogTitle>Chi tiết chấm công</DialogTitle>

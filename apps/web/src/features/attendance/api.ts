@@ -57,8 +57,8 @@ export interface AttendanceRecord {
   manualScheduleTimes?: {
     startTime: string;
     endTime: string;
-    secondStartTime: string;
-    secondEndTime: string;
+    secondStartTime?: string;
+    secondEndTime?: string;
   } | null;
   workScheduleName?: string | null;
   workScheduleTimes?: string[];
@@ -342,9 +342,11 @@ export interface ApprovalRequestPayload {
   accuracyMeters?: number;
   photo?: string;
   evidencePhotos?: string[];
+  removeEvidencePhotoIndexes?: number[];
   targetEmployeeId?: string;
   branchLocationId?: string;
   workScheduleId?: string;
+  workScheduleBranchIds?: string[];
   appliesTo?: "CHECK_IN" | "CHECK_OUT";
   proposedCheckIn?: string;
   proposedCheckOut?: string;
@@ -536,8 +538,8 @@ export function useUpdateAttendanceAdjustment() {
       manualScheduleTimes?: {
         startTime: string;
         endTime: string;
-        secondStartTime: string;
-        secondEndTime: string;
+        secondStartTime?: string;
+        secondEndTime?: string;
       };
       latePenalty?: number;
       latePenaltyWaived?: boolean;
