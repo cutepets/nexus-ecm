@@ -363,10 +363,11 @@ export class TimesheetsService {
       const effectiveStart = Math.max(checkInMinute, startMinute);
       const effectiveEnd = Math.min(checkOutMinute, endMinute);
       workedMinutes += Math.max(0, effectiveEnd - effectiveStart);
-      overtimeMinutes += Math.max(
-        0,
-        checkOutMinute - Math.max(checkInMinute, endMinute),
-      );
+      if (index === segments.length - 1)
+        overtimeMinutes += Math.max(
+          0,
+          checkOutMinute - Math.max(checkInMinute, endMinute),
+        );
       earlyLeaveMinutes += Math.max(
         0,
         endMinute - checkOutMinute,
