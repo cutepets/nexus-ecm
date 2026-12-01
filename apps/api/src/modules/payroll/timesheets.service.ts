@@ -180,8 +180,8 @@ export class TimesheetsService {
               name: "Thủ công",
               startTime: manualSchedule.startTime,
               endTime: manualSchedule.endTime,
-              secondStartTime: manualSchedule.secondStartTime,
-              secondEndTime: manualSchedule.secondEndTime,
+              secondStartTime: manualSchedule.secondStartTime ?? null,
+              secondEndTime: manualSchedule.secondEndTime ?? null,
             }
           : schedule;
         if (!resolvedSchedule) continue;
