@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { loadModels } from './loadModels';
+import { disposeModels, loadModels } from './loadModels';
 
 interface UseFaceCameraResult {
   videoRef: React.RefObject<HTMLVideoElement>;
@@ -177,6 +177,13 @@ export function useFaceCamera({
   }, [attempt, facingMode, enabled]);
 
   useEffect(() => {
+    if (!enabled) return;
+    return () => {
+      void disposeModels();
+    };
+  }, [enabled]);
+
+  useEffect(() => {
     if (!enabled || !modelPolicyReady) {
       setRecognitionReady(false);
       setRecognitionError(null);
@@ -235,6 +242,8 @@ export function useFaceCamera({
     } finally {
       streamRef.current = null;
       setCameraReady(false);
+      setRecognitionReady(false);
+      void disposeModels();
     }
   }, []);
 

@@ -63,6 +63,8 @@ export default function KalenderPage() {
   const [selectedDays, setSelectedDays] = useState<string[]>([]);
   const [copySource, setCopySource] = useState<string>();
   const [employeeFilterId, setEmployeeFilterId] = useState("");
+  const [employeeSearch, setEmployeeSearch] = useState("");
+  const [employeePickerOpen, setEmployeePickerOpen] = useState(false);
   const [mobileSelectedDate, setMobileSelectedDate] = useState(() => {
     const now = new Date();
     return dateKey(now.getFullYear(), now.getMonth(), now.getDate());
@@ -91,7 +93,12 @@ export default function KalenderPage() {
     (roster?.entries ?? []).forEach((entry) => options.set(entry.employee.id, entry.employee.fullName));
     return [...options].map(([id, fullName]) => ({ id, fullName })).sort((a, b) => a.fullName.localeCompare(b.fullName, "vi"));
   }, [roster?.entries]);
+  const searchedCoworkerOptions = useMemo(() => {
+    const query = employeeSearch.trim().toLocaleLowerCase("vi");
+    return query ? coworkerOptions.filter((employee) => employee.fullName.toLocaleLowerCase("vi").includes(query)) : coworkerOptions;
+  }, [coworkerOptions, employeeSearch]);
   const filteredEmployee = coworkerOptions.find((employee) => employee.id === employeeFilterId);
+  const employeePickerValue = employeePickerOpen ? employeeSearch : employeeSearch || filteredEmployee?.fullName || "";
   const byDate = useMemo(() => {
     const map = new Map<string, RosterEntry[]>();
     entries.forEach((entry) => { const key = entry.workDate.slice(0, 10); map.set(key, [...(map.get(key) ?? []), entry]); });
@@ -232,7 +239,31 @@ export default function KalenderPage() {
             </Select>
             <div className="hidden min-w-0 flex-1 flex-wrap gap-2 sm:flex">{visibleBranches.map((branch) => <button key={branch.id} type="button" onClick={() => setBranchId(branch.id)} className={`rounded-lg px-3 py-2 text-sm ${activeBranch === branch.id ? "bg-ink text-white" : "bg-canvas text-ink-muted"}`}>{branch.name}</button>)}</div>
           </> : <span className="py-2 text-sm text-ink-muted">Chưa có dữ liệu lịch cho tháng này.</span>}
-          <label className="w-full shrink-0 sm:w-72"><span className="sr-only">Lọc nhân viên cùng cửa hàng</span><Select className="h-11" aria-label="Lọc nhân viên cùng cửa hàng" value={employeeFilterId} onChange={(event) => setEmployeeFilterId(event.target.value)}><option value="">Tất cả nhân viên cùng cửa hàng</option>{coworkerOptions.map((employee) => <option key={employee.id} value={employee.id}>{employee.fullName}</option>)}</Select></label>
+          <div className="relative w-full shrink-0 sm:w-80" onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setEmployeePickerOpen(false);
+          }}>
+            <label className="block"><span className="sr-only">Tìm và lọc nhân viên cùng cửa hàng</span><input
+              className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm outline-none placeholder:text-ink-subtle focus-visible:ring-2 focus-visible:ring-accent-purple/30"
+              role="combobox"
+              aria-label="Tìm và lọc nhân viên cùng cửa hàng"
+              aria-expanded={employeePickerOpen}
+              aria-autocomplete="list"
+              autoComplete="off"
+              placeholder="Tất cả nhân viên cùng cửa hàng"
+              value={employeePickerValue}
+              onFocus={() => setEmployeePickerOpen(true)}
+              onChange={(event) => {
+                setEmployeeSearch(event.target.value);
+                setEmployeeFilterId("");
+                setEmployeePickerOpen(true);
+              }}
+            /></label>
+            {employeePickerOpen && <div role="listbox" className="absolute z-50 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-card-hover">
+              <button type="button" role="option" aria-selected={!employeeFilterId} className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-canvas" onClick={() => { setEmployeeFilterId(""); setEmployeeSearch(""); setEmployeePickerOpen(false); }}>Tất cả nhân viên cùng cửa hàng</button>
+              {searchedCoworkerOptions.map((employee) => <button key={employee.id} type="button" role="option" aria-selected={employeeFilterId === employee.id} className={`block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-canvas ${employeeFilterId === employee.id ? "bg-canvas font-medium" : ""}`} onClick={() => { setEmployeeFilterId(employee.id); setEmployeeSearch(""); setEmployeePickerOpen(false); }}>{employee.fullName}</button>)}
+              {!searchedCoworkerOptions.length && <p className="px-3 py-2 text-sm text-ink-muted">Không tìm thấy nhân viên.</p>}
+            </div>}
+          </div>
         </div>
         <div className="grid grid-cols-7 gap-0.5 text-center text-[11px] font-medium text-ink-subtle sm:gap-1 sm:text-xs">{["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((day) => <div key={day} className="py-1">{day}</div>)}</div>
         {canManage && (selectingDays || copySource) && <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-canvas p-3 text-sm"><span className="mr-auto">{copySource ? `Ngày nguồn: ${copySource} · Chọn ngày đích (${selectedDays.length})` : `Đã chọn ${selectedDays.length} ngày`}</span>{copySource ? <><Button size="sm" disabled={!selectedDays.length || copyDay.isPending} onClick={applyCopy}>Sao chép</Button><Button size="sm" variant="secondary" onClick={clearDaySelection}>Hủy</Button></> : <><Button size="sm" variant="secondary" onClick={selectAllDays}>Chọn Tất cả</Button>{selectedDays.length === 1 && <Button size="sm" variant="secondary" onClick={startCopy}>Sao chép</Button>}{selectedDays.length > 0 && <Button size="sm" variant="secondary" disabled={bulkDelete.isPending} onClick={deleteSelectedShifts}>Xóa</Button>}<Button size="sm" variant="secondary" onClick={clearDaySelection}>Bỏ chọn</Button></>}</div>}

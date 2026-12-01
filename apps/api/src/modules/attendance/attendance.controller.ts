@@ -61,6 +61,15 @@ export class AttendanceController {
     return { ...dto, employeeId: user.employeeId };
   }
 
+  private async assertAttendanceUpdateScope(attendanceId: string, user: RequestUser) {
+    const scope = permissionScope(user, "attendance:update");
+    if (scope === "ALL") return;
+    if (scope !== "BRANCH") throw new ForbiddenException("Không có quyền sửa bản ghi chấm công");
+    const from = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+    const to = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0);
+    await this.attendance.assertAttendanceInBranches(attendanceId, branchIdsForPeriod(user, from, to));
+  }
+
   @Post("check-in")
   @RequirePermissions("attendance:create")
   @ApiOperation({
@@ -105,6 +114,13 @@ export class AttendanceController {
   })
   manualWorkSchedules() {
     return this.schedules.list();
+  }
+
+  @Get("request-branches")
+  @RequirePermissions("attendance:create")
+  @ApiOperation({ summary: "List active branches available for attendance requests" })
+  requestBranches() {
+    return this.attendance.listRequestBranches();
   }
 
   @Get("roster")
@@ -191,8 +207,9 @@ export class AttendanceController {
   @Get("pending-approvals")
   @RequirePermissions("attendance:review")
   @ApiOperation({ summary: "List attendance requests awaiting review" })
-  pendingApprovals() {
-    return this.attendance.pendingApprovals();
+  pendingApprovals(@CurrentUser() user: RequestUser) {
+    const scope = permissionScope(user, "attendance:review");
+    return this.attendance.pendingApprovals(scope === "BRANCH" ? branchIdsForPeriod(user, new Date(new Date().getFullYear(), new Date().getMonth(), 1), new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0)) : undefined);
   }
 
   @Get(":id/approval-history")
@@ -212,7 +229,9 @@ export class AttendanceController {
     @Body() dto: ReviewAttendanceDto,
     @CurrentUser() user: RequestUser,
   ) {
-    return this.attendance.reviewApproval(id, dto, { actorId: user.id });
+    const scope = permissionScope(user, "attendance:review");
+    const branchIds = scope === "BRANCH" ? branchIdsForPeriod(user, new Date(new Date().getFullYear(), new Date().getMonth(), 1), new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0)) : undefined;
+    return this.attendance.reviewApproval(id, dto, { actorId: user.id }, branchIds);
   }
 
   @Delete(":id/approval-request")
@@ -232,12 +251,13 @@ export class AttendanceController {
   @Put(":attendanceId/sessions/:sessionId")
   @RequirePermissions("attendance:update")
   @ApiOperation({ summary: "Admin updates a recorded attendance session" })
-  updateSession(
+  async updateSession(
     @Param("attendanceId") attendanceId: string,
     @Param("sessionId") sessionId: string,
     @Body() dto: UpdateAttendanceSessionDto,
     @CurrentUser() user: RequestUser,
   ) {
+    await this.assertAttendanceUpdateScope(attendanceId, user);
     return this.attendance.updateSession(attendanceId, sessionId, dto, {
       actorId: user.id,
     });
@@ -246,11 +266,12 @@ export class AttendanceController {
   @Post(":attendanceId/sessions")
   @RequirePermissions("attendance:update")
   @ApiOperation({ summary: "Manager adds the second attendance session" })
-  createSession(
+  async createSession(
     @Param("attendanceId") attendanceId: string,
     @Body() dto: CreateAttendanceSessionDto,
     @CurrentUser() user: RequestUser,
   ) {
+    await this.assertAttendanceUpdateScope(attendanceId, user);
     return this.attendance.createSession(attendanceId, dto, {
       actorId: user.id,
     });
@@ -262,22 +283,24 @@ export class AttendanceController {
     summary:
       "Manager updates the schedule or financial override of one attendance record",
   })
-  updateAdjustment(
+  async updateAdjustment(
     @Param("id") id: string,
     @Body() dto: UpdateAttendanceAdjustmentDto,
     @CurrentUser() user: RequestUser,
   ) {
+    await this.assertAttendanceUpdateScope(id, user);
     return this.attendance.updateAdjustment(id, dto, { actorId: user.id });
   }
 
   @Delete(":attendanceId/sessions/:sessionId")
   @RequirePermissions("attendance:update")
   @ApiOperation({ summary: "Admin removes a recorded attendance session" })
-  removeSession(
+  async removeSession(
     @Param("attendanceId") attendanceId: string,
     @Param("sessionId") sessionId: string,
     @CurrentUser() user: RequestUser,
   ) {
+    await this.assertAttendanceUpdateScope(attendanceId, user);
     return this.attendance.removeSession(attendanceId, sessionId, {
       actorId: user.id,
     });
@@ -304,8 +327,10 @@ export class AttendanceController {
 
   @Get("correction-requests/pending")
   @RequirePermissions("attendance:review")
-  pendingCorrectionRequests() {
-    return this.attendance.pendingCorrectionRequests();
+  pendingCorrectionRequests(@CurrentUser() user: RequestUser) {
+    const scope = permissionScope(user, "attendance:review");
+    const branchIds = scope === "BRANCH" ? branchIdsForPeriod(user, new Date(new Date().getFullYear(), new Date().getMonth(), 1), new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0)) : undefined;
+    return this.attendance.pendingCorrectionRequests(branchIds);
   }
 
   @Put("correction-requests/:id")
@@ -331,9 +356,11 @@ export class AttendanceController {
     @Body() dto: ReviewAttendanceCorrectionDto,
     @CurrentUser() user: RequestUser,
   ) {
+    const scope = permissionScope(user, "attendance:review");
+    const branchIds = scope === "BRANCH" ? branchIdsForPeriod(user, new Date(new Date().getFullYear(), new Date().getMonth(), 1), new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0)) : undefined;
     return this.attendance.reviewCorrectionRequest(id, dto, {
       actorId: user.id,
-    });
+    }, branchIds);
   }
 
   @Get(":id/correction-requests")
@@ -372,8 +399,10 @@ export class AttendanceController {
 
   @Get("overtime-requests/pending")
   @RequirePermissions("attendance:review")
-  pendingOvertimeRequests() {
-    return this.attendance.pendingOvertimeRequests();
+  pendingOvertimeRequests(@CurrentUser() user: RequestUser) {
+    const scope = permissionScope(user, "attendance:review");
+    const branchIds = scope === "BRANCH" ? branchIdsForPeriod(user, new Date(new Date().getFullYear(), new Date().getMonth(), 1), new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0)) : undefined;
+    return this.attendance.pendingOvertimeRequests(branchIds);
   }
 
   @Put("overtime-requests/:id/review")
@@ -383,7 +412,9 @@ export class AttendanceController {
     @Body() dto: ReviewAttendanceDto,
     @CurrentUser() user: RequestUser,
   ) {
-    return this.attendance.reviewOvertimeRequest(id, dto, { actorId: user.id });
+    const scope = permissionScope(user, "attendance:review");
+    const branchIds = scope === "BRANCH" ? branchIdsForPeriod(user, new Date(new Date().getFullYear(), new Date().getMonth(), 1), new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0)) : undefined;
+    return this.attendance.reviewOvertimeRequest(id, dto, { actorId: user.id }, branchIds);
   }
 
   @Get("me/summary")

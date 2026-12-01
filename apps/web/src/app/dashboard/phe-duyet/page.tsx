@@ -1,10 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import {
   CheckCircle2,
   ClipboardCheck,
   FilePenLine,
+  Plus,
   XCircle,
 } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
@@ -17,6 +20,7 @@ import {
 } from "@/features/attendance/api";
 import { useLeaveRequests, type LeaveRequest } from "@/features/leave/api";
 import { EmptyState } from "@/components/shared/empty-state";
+import { Button } from "@/components/ui/button";
 import {
   ApprovalRequestDialog,
   LeaveRequestDialog,
@@ -36,7 +40,6 @@ type ApprovalItem = {
     | "DELETED"
     | "NEEDS_MORE_INFO";
   createdAt: string;
-  href: string;
   request: ApprovalRequest;
 };
 
@@ -49,7 +52,6 @@ function legacyAttendanceItem(record: AttendanceRecord): ApprovalItem | null {
     subtitle: `${new Date(record.workDate).toLocaleDateString("vi-VN")} · ${record.approvalReasons?.join(", ") || record.exceptionType || "Sửa công"}`,
     status: record.approvalDisplayStatus ?? record.approvalStatus,
     createdAt: record.workDate,
-    href: `/dashboard/absensi?mode=history&attendanceId=${encodeURIComponent(record.id)}&review=1`,
     request: { kind: "ATTENDANCE", request: record },
   };
 }
@@ -88,7 +90,6 @@ function attendanceItem(record: AttendanceRecord): ApprovalItem | null {
     subtitle: `${new Date(record.workDate).toLocaleDateString("vi-VN")} · ${reasons || "Sửa công"}`,
     status: record.approvalDisplayStatus ?? record.approvalStatus,
     createdAt: record.workDate,
-    href: `/dashboard/absensi?mode=history&attendanceId=${encodeURIComponent(record.id)}&review=1`,
     request: { kind: "ATTENDANCE", request: record },
   };
 }
@@ -101,7 +102,6 @@ function leaveItem(request: LeaveRequest): ApprovalItem {
     subtitle: `${request.leaveType.name} · ${new Date(request.startDate).toLocaleDateString("vi-VN")} – ${new Date(request.endDate).toLocaleDateString("vi-VN")}`,
     status: request.status,
     createdAt: request.createdAt,
-    href: `/dashboard/cuti/${request.id}`,
     request: { kind: "LEAVE", request },
   };
 }
@@ -136,7 +136,7 @@ function ApprovalList({
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium">{item.employee}</span>
               <span className="rounded-full bg-canvas px-2 py-0.5 text-xs text-ink-muted">
-                {item.kind === "LEAVE" ? "Nghỉ phép" : "Sửa công"}
+                {item.kind === "LEAVE" ? "Nghỉ phép" : "Xin duyệt chấm công"}
               </span>
             </div>
             <p className="mt-1 truncate text-sm text-ink-muted">
@@ -152,9 +152,13 @@ function ApprovalList({
 
 export default function ApprovalCenterPage() {
   const [selected, setSelected] = useState<ApprovalItem | null>(null);
+  const searchParams = useSearchParams();
+  const requestedAttendanceId = searchParams.get("attendanceId");
+  const requestedLeaveId = searchParams.get("leaveId");
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const employeeId = useAuthStore((state) => state.user?.employeeId);
   const canApproveLeave = hasPermission("leave:approve");
+  const canCreateLeave = hasPermission("leave:create");
   const canReadLeave = hasPermission("leave:read");
   const canReadAttendance = hasPermission("attendance:read");
   const canReviewAttendance = hasPermission("attendance:review");
@@ -203,7 +207,17 @@ export default function ApprovalCenterPage() {
   const rejected = items.filter((item) => item.status === "REJECTED");
   const approved = items.filter((item) => item.status === "APPROVED");
 
-  if (!canReadLeave && !canReadAttendance)
+  useEffect(() => {
+    if (!requestedAttendanceId && !requestedLeaveId) return;
+    const matching = items.find((item) =>
+      requestedAttendanceId
+        ? item.request.kind === "ATTENDANCE" && item.request.request.id === requestedAttendanceId
+        : item.request.kind === "LEAVE" && item.request.request.id === requestedLeaveId,
+    );
+    if (matching) setSelected(matching);
+  }, [items, requestedAttendanceId, requestedLeaveId]);
+
+  if (!canReadLeave && !canReadAttendance && !canCreateLeave)
     return (
       <EmptyState
         icon={ClipboardCheck}
@@ -219,12 +233,8 @@ export default function ApprovalCenterPage() {
     <>
       <div className="space-y-6">
         <PageHeader
-          title="Phê duyệt"
-          description={
-            canApprove
-              ? "Theo dõi phiếu của bạn và xử lý các yêu cầu cần duyệt."
-              : "Theo dõi trạng thái các phiếu xin phép và yêu cầu chấm công của bạn."
-          }
+          title="Phiếu duyệt"
+          action={canCreateLeave ? <Button asChild><Link href="/dashboard/cuti/baru"><Plus /> Tạo phiếu</Link></Button> : undefined}
         />
         <Tabs defaultValue="pending">
           <TabsList className="flex max-w-full overflow-x-auto">

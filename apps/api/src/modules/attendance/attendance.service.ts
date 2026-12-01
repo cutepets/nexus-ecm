@@ -808,9 +808,12 @@ export class AttendanceService {
     };
   }
 
-  async pendingApprovals() {
+  async pendingApprovals(branchIds?: string[]) {
     const records = await this.prisma.attendance.findMany({
-      where: { approvalStatus: "PENDING" },
+      where: {
+        approvalStatus: "PENDING",
+        ...(branchIds ? { employee: this.branchEmployeeWhere(branchIds) } : {}),
+      },
       include: {
         employee: { select: { id: true, fullName: true, employeeNo: true } },
         sessions: {
@@ -883,10 +886,46 @@ export class AttendanceService {
     id: string,
     dto: ReviewAttendanceDto,
     ctx: AuditContext,
+    branchIds?: string[],
   ) {
     const before = await this.prisma.attendance.findUniqueOrThrow({
       where: { id },
     });
+    if (branchIds) await this.assertEmployeeInBranches(before.employeeId, branchIds);
+    if (dto.cancelApproval) {
+      if (before.approvalStatus !== "APPROVED")
+        throw new BadRequestException("Chỉ phiếu đã duyệt mới có thể hủy duyệt");
+      const approvalUpdate = (before.approvalUpdate ??
+        {}) as unknown as AttendanceApprovalUpdate;
+      const items = approvalUpdate.items?.map((item) => ({
+        ...item,
+        decision: "PENDING" as const,
+      }));
+      const pendingUpdate: AttendanceApprovalUpdate = {
+        ...approvalUpdate,
+        ...(items ? { items } : {}),
+      };
+      delete pendingUpdate.reviewState;
+      const record = await this.prisma.attendance.update({
+        where: { id },
+        data: {
+          approvalStatus: "PENDING",
+          approvalReviewedAt: null,
+          approvalReviewedById: null,
+          approvalReviewNote: dto.note ?? null,
+          approvalUpdate: pendingUpdate as Prisma.InputJsonValue,
+        },
+      });
+      await this.audit.record({
+        action: "UPDATE",
+        entity: "AttendanceApprovalRequest",
+        entityId: id,
+        before: { approvalStatus: before.approvalStatus },
+        after: { approvalStatus: "PENDING", action: "CANCEL_APPROVAL", note: dto.note },
+        ctx,
+      });
+      return this.withoutAuditPhotoKeys(record);
+    }
     if (before.approvalStatus !== "PENDING")
       throw new BadRequestException("Yêu cầu này đã được xử lý");
     const approvalUpdate = (before.approvalUpdate ??
@@ -1592,9 +1631,12 @@ export class AttendanceService {
     return request;
   }
 
-  async pendingCorrectionRequests() {
+  async pendingCorrectionRequests(branchIds?: string[]) {
     return this.prisma.attendanceCorrectionRequest.findMany({
-      where: { status: "PENDING" },
+      where: {
+        status: "PENDING",
+        ...(branchIds ? { employee: this.branchEmployeeWhere(branchIds) } : {}),
+      },
       include: {
         employee: { select: { id: true, employeeNo: true, fullName: true } },
       },
@@ -1607,12 +1649,14 @@ export class AttendanceService {
     id: string,
     dto: ReviewAttendanceCorrectionDto,
     ctx: AuditContext,
+    branchIds?: string[],
   ) {
     const request = await this.prisma.attendanceCorrectionRequest.findUnique({
       where: { id },
     });
     if (!request)
       throw new NotFoundException("Không tìm thấy yêu cầu bổ sung chấm công");
+    if (branchIds) await this.assertEmployeeInBranches(request.employeeId, branchIds);
     if (request.status !== "PENDING")
       throw new BadRequestException("Yêu cầu này đã được xử lý");
     await this.prisma.$transaction(async (tx) => {
@@ -1780,9 +1824,12 @@ export class AttendanceService {
     return request;
   }
 
-  async pendingOvertimeRequests() {
+  async pendingOvertimeRequests(branchIds?: string[]) {
     return this.prisma.attendanceOvertimeRequest.findMany({
-      where: { status: "PENDING" },
+      where: {
+        status: "PENDING",
+        ...(branchIds ? { employee: this.branchEmployeeWhere(branchIds) } : {}),
+      },
       include: {
         employee: { select: { id: true, employeeNo: true, fullName: true } },
         attendance: {
@@ -1798,11 +1845,13 @@ export class AttendanceService {
     id: string,
     dto: ReviewAttendanceDto,
     ctx: AuditContext,
+    branchIds?: string[],
   ) {
     const before = await this.prisma.attendanceOvertimeRequest.findUnique({
       where: { id },
     });
     if (!before) throw new NotFoundException("Không tìm thấy yêu cầu làm thêm");
+    if (branchIds) await this.assertEmployeeInBranches(before.employeeId, branchIds);
     if (before.status !== "PENDING")
       throw new BadRequestException("Yêu cầu này đã được xử lý");
     if (!dto.decision || dto.decision === "NEEDS_MORE_INFO")
@@ -1850,6 +1899,14 @@ export class AttendanceService {
     };
   }
 
+  async listRequestBranches() {
+    return this.prisma.branch.findMany({
+      where: { isActive: true },
+      select: { id: true, name: true },
+      orderBy: [{ displayOrder: "asc" }, { name: "asc" }],
+    });
+  }
+
   async issueLivenessChallenge(actorId: string) {
     const policy = await this.livenessPolicy();
     if (policy === "NONE")
@@ -1873,6 +1930,42 @@ export class AttendanceService {
       expiresAt,
       token: `${Buffer.from(payload).toString("base64url")}.${this.signLivenessPayload(payload)}`,
     };
+  }
+
+  private branchEmployeeWhere(branchIds: string[]): Prisma.EmployeeWhereInput {
+    if (!branchIds.length) return { id: "__no_assigned_branch__" };
+    const now = new Date();
+    return {
+      OR: [
+        { primaryBranchId: { in: branchIds } },
+        {
+          branchAssignments: {
+            some: {
+              branchId: { in: branchIds },
+              effectiveFrom: { lte: now },
+              OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
+            },
+          },
+        },
+      ],
+    };
+  }
+
+  private async assertEmployeeInBranches(employeeId: string, branchIds: string[]) {
+    const employee = await this.prisma.employee.findFirst({
+      where: { id: employeeId, deletedAt: null, ...this.branchEmployeeWhere(branchIds) },
+      select: { id: true },
+    });
+    if (!employee) throw new ForbiddenException("Không có quyền xử lý phiếu ngoài chi nhánh được phân quyền");
+  }
+
+  async assertAttendanceInBranches(attendanceId: string, branchIds: string[]) {
+    const attendance = await this.prisma.attendance.findUnique({
+      where: { id: attendanceId },
+      select: { employeeId: true },
+    });
+    if (!attendance) throw new NotFoundException("Không tìm thấy bản ghi chấm công");
+    await this.assertEmployeeInBranches(attendance.employeeId, branchIds);
   }
 
   async list(

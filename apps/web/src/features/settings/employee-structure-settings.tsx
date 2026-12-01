@@ -45,9 +45,9 @@ function DepartmentPanel() {
   const create = useCreateDepartment();
   const update = useUpdateDepartment();
   const remove = useDeleteDepartment();
-  const canCreate = useAuthStore((state) => state.hasPermission('employee:create'));
-  const canUpdate = useAuthStore((state) => state.hasPermission('employee:update'));
-  const canDelete = useAuthStore((state) => state.hasPermission('employee:delete'));
+  const canCreate = useAuthStore((state) => state.hasPermission('department:create'));
+  const canUpdate = useAuthStore((state) => state.hasPermission('department:update'));
+  const canDelete = useAuthStore((state) => state.hasPermission('department:delete'));
   const [editing, setEditing] = useState<Department | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [deleting, setDeleting] = useState<Department | null>(null);
@@ -86,9 +86,9 @@ function PositionPanel() {
   const create = useCreatePosition();
   const update = useUpdatePosition();
   const remove = useDeletePosition();
-  const canCreate = useAuthStore((state) => state.hasPermission('employee:create'));
-  const canUpdate = useAuthStore((state) => state.hasPermission('employee:update'));
-  const canDelete = useAuthStore((state) => state.hasPermission('employee:delete'));
+  const canCreate = useAuthStore((state) => state.hasPermission('position:create'));
+  const canUpdate = useAuthStore((state) => state.hasPermission('position:update'));
+  const canDelete = useAuthStore((state) => state.hasPermission('position:delete'));
   const [editing, setEditing] = useState<Position | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [deleting, setDeleting] = useState<Position | null>(null);

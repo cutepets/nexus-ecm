@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
-import { Fingerprint, Pencil, Trash2, X } from "lucide-react";
+import { Filter, Fingerprint, Pencil, Trash2, X } from "lucide-react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { DataTable } from "@/components/shared/data-table";
@@ -40,7 +40,6 @@ import {
   useAttendanceHistory,
   useAttendanceList,
   useAttendanceDetail,
-  useAttendanceApprovalHistory,
   useEligibleLocations,
   useManualAttendanceWorkSchedules,
   useMyAttendanceSummary,
@@ -340,7 +339,7 @@ const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
   {
     id: "session1",
     header: "Ca 1",
-    size: 180,
+    size: 140,
     cell: ({ row }) => {
       const session = row.original.sessions?.find(
         (item) => item.sequence === 1,
@@ -793,37 +792,6 @@ function ConfirmDeleteDialog({
   );
 }
 
-function ApprovalRequestHistory({ attendanceId }: { attendanceId: string }) {
-  const { data: history } = useAttendanceApprovalHistory(attendanceId);
-  if (!history?.length) return null;
-  const label = (action: string) =>
-    ({
-      CREATE: "Gửi phiếu",
-      UPDATE: "Cập nhật / yêu cầu bổ sung",
-      APPROVE: "Duyệt",
-      REJECT: "Từ chối",
-      DELETE: "Xóa phiếu",
-    })[action] ?? action;
-  return (
-    <section className="border-t border-border pt-4">
-      <h3 className="font-bold text-ink">Lịch sử xin duyệt</h3>
-      <ol className="mt-2 space-y-2 border-l border-border pl-3 text-sm text-ink-muted">
-        {history.map((entry) => (
-          <li key={entry.id}>
-            <span className="font-semibold text-ink">
-              {label(entry.action)}
-            </span>
-            {entry.actor?.fullName
-              ? ` · ${entry.actor.fullName}`
-              : " · Hệ thống"}
-            <span> · {dateTimeOf(entry.createdAt)}</span>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
 function AttendanceDayDialog({
   record: incomingRecord,
   onOpenChange,
@@ -1069,7 +1037,34 @@ function AttendanceDayDialog({
                       ? "Chỉnh sửa bản ghi chấm công"
                       : "Chi tiết bản ghi chấm công"}
                   </h3>
-                  {!editingRecord && (
+                  {editingRecord ? (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={cancelEdit}
+                      >
+                        Hủy
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={
+                          updateAdjustment.isPending ||
+                          updateSession.isPending ||
+                          createSession.isPending ||
+                          (scheduleId === "MANUAL" &&
+                            Object.values(manualScheduleTimes).some(
+                              (value) => !value,
+                            ))
+                        }
+                        onClick={saveRecord}
+                      >
+                        Lưu
+                      </Button>
+                    </div>
+                  ) : (
                     <Button
                       type="button"
                       size="sm"
@@ -1092,7 +1087,7 @@ function AttendanceDayDialog({
                     <div className="grid gap-4 sm:grid-cols-4">
                       <div className="text-sm font-medium">
                         <span className="block">Ca làm</span>
-                        <div className="mt-1 rounded-lg border border-border bg-canvas/50 px-3 py-2 text-ink-muted">
+                        <div className="mt-1 flex h-12 items-center rounded-xl border border-border bg-canvas/50 px-3 text-base text-ink-muted">
                           {record.manualWorkScheduleName ??
                             record.workScheduleName ??
                             "Chưa có ca"}
@@ -1100,13 +1095,13 @@ function AttendanceDayDialog({
                       </div>
                       <div className="text-sm font-medium">
                         <span className="block">Đi muộn</span>
-                        <div className="mt-1 rounded-lg border border-border bg-canvas/50 px-3 py-2 text-ink-muted">
+                        <div className="mt-1 flex h-12 items-center rounded-xl border border-border bg-canvas/50 px-3 text-base text-ink-muted">
                           {record.lateMinutes ?? 0} phút
                         </div>
                       </div>
                       <div className="text-sm font-medium">
                         <span className="block">Phạt (đ)</span>
-                        <div className="mt-1 rounded-lg border border-border bg-canvas/50 px-3 py-2 text-right text-ink-muted">
+                        <div className="mt-1 flex h-12 items-center justify-end rounded-xl border border-border bg-canvas/50 px-3 text-base text-ink-muted">
                           {record.latePenalty == null
                             ? "0đ"
                             : formatMoney(record.latePenalty)}
@@ -1114,7 +1109,7 @@ function AttendanceDayDialog({
                       </div>
                       <div className="text-sm font-medium">
                         <span className="block">Thưởng (đ)</span>
-                        <div className="mt-1 rounded-lg border border-border bg-canvas/50 px-3 py-2 text-right text-ink-muted">
+                        <div className="mt-1 flex h-12 items-center justify-end rounded-xl border border-border bg-canvas/50 px-3 text-base text-ink-muted">
                           {record.manualReward == null
                             ? "0đ"
                             : formatMoney(record.manualReward)}
@@ -1125,19 +1120,19 @@ function AttendanceDayDialog({
                       {record.sessions?.map((session) => (
                         <div
                           key={session.id}
-                          className="rounded-xl border border-border p-5"
+                          className="rounded-xl border border-border p-4"
                         >
-                          <p className="text-2xl font-semibold">Ca {session.sequence}</p>
-                          <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                            <div className="text-base text-ink-muted">
+                          <p className="text-lg font-semibold">Ca {session.sequence}</p>
+                          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                            <div className="text-sm text-ink-muted">
                               <span className="block">Giờ vào</span>
-                              <div className="mt-2 flex h-16 items-center rounded-xl border border-border bg-canvas/50 px-5 text-xl text-ink">
+                              <div className="mt-1 flex h-12 items-center rounded-xl border border-border bg-canvas/50 px-3 text-base text-ink">
                                 {timeInputOf(session.checkInAt) || "--:--:--"}
                               </div>
                             </div>
-                            <div className="text-base text-ink-muted">
+                            <div className="text-sm text-ink-muted">
                               <span className="block">Giờ ra</span>
-                              <div className="mt-2 flex h-16 items-center rounded-xl border border-border bg-canvas/50 px-5 text-xl text-ink">
+                              <div className="mt-1 flex h-12 items-center rounded-xl border border-border bg-canvas/50 px-3 text-base text-ink">
                                 {timeInputOf(session.checkOutAt) || "--:--:--"}
                               </div>
                             </div>
@@ -1149,10 +1144,10 @@ function AttendanceDayDialog({
                 ) : (
                   <div className="mt-4 space-y-4">
                     <div className="grid gap-4 sm:grid-cols-4">
-                      <label className="text-lg font-medium">
+                      <label className="text-sm font-medium">
                         Ca làm
                         <Select
-                          className="mt-2 h-16 rounded-xl px-5 text-xl"
+                          className="mt-1 h-12 rounded-xl px-3 text-base"
                           value={scheduleId}
                           onChange={(event) =>
                             setScheduleId(event.target.value)
@@ -1173,25 +1168,25 @@ function AttendanceDayDialog({
                           ))}
                         </Select>
                       </label>
-                      <div className="text-lg font-medium">
+                      <div className="text-sm font-medium">
                         <span className="block">Đi muộn</span>
-                        <div className="mt-2 flex h-16 items-center rounded-xl border border-border bg-canvas/50 px-5 text-xl text-ink-muted">
+                        <div className="mt-1 flex h-12 items-center rounded-xl border border-border bg-canvas/50 px-3 text-base text-ink-muted">
                           {record.lateMinutes ?? 0} phút
                         </div>
                       </div>
-                      <label className="text-lg font-medium">
+                      <label className="text-sm font-medium">
                         Phạt (đ)
                         <MoneyInput
-                          className="mt-2 h-16 rounded-xl px-5 text-xl text-right"
+                          className="mt-1 h-12 rounded-xl px-3 text-base text-right"
                           placeholder={formatMoney(record.latePenalty)}
                           value={latePenalty}
                           onValueChange={setLatePenalty}
                         />
                       </label>
-                      <label className="text-lg font-medium">
+                      <label className="text-sm font-medium">
                         Thưởng (đ)
                         <MoneyInput
-                          className="mt-2 h-16 rounded-xl px-5 text-xl text-right"
+                          className="mt-1 h-12 rounded-xl px-3 text-base text-right"
                           placeholder={formatMoney(record.manualReward)}
                           value={reward}
                           onValueChange={setReward}
@@ -1242,18 +1237,18 @@ function AttendanceDayDialog({
                       {record.sessions?.map((session) => (
                         <div
                           key={session.id}
-                          className="rounded-xl border border-border p-5"
+                          className="rounded-xl border border-border p-4"
                         >
                           <div>
-                            <p className="text-2xl font-semibold">
+                            <p className="text-lg font-semibold">
                               Ca {session.sequence}
                             </p>
                           </div>
-                          <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                          <label className="block text-base text-ink-muted">
+                          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                          <label className="block text-sm text-ink-muted">
                             Giờ vào
                             <Input
-                              className="mt-2 h-16 rounded-xl px-5 text-xl text-ink"
+                              className="mt-1 h-12 rounded-xl px-3 text-base text-ink"
                               type="text"
                               inputMode="numeric"
                               placeholder="--:--:--"
@@ -1272,10 +1267,10 @@ function AttendanceDayDialog({
                               }
                             />
                           </label>
-                          <label className="block text-base text-ink-muted">
+                          <label className="block text-sm text-ink-muted">
                             Giờ ra
                             <Input
-                              className="mt-2 h-16 rounded-xl px-5 text-xl text-ink"
+                              className="mt-1 h-12 rounded-xl px-3 text-base text-ink"
                               type="text"
                               inputMode="numeric"
                               placeholder="--:--:--"
@@ -1366,30 +1361,6 @@ function AttendanceDayDialog({
                         </div>
                       </div>
                     ) : null}
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={cancelEdit}
-                      >
-                        Hủy
-                      </Button>
-                      <Button
-                        type="button"
-                        disabled={
-                          updateAdjustment.isPending ||
-                          updateSession.isPending ||
-                          createSession.isPending ||
-                          (scheduleId === "MANUAL" &&
-                            Object.values(manualScheduleTimes).some(
-                              (value) => !value,
-                            ))
-                        }
-                        onClick={saveRecord}
-                      >
-                        Lưu
-                      </Button>
-                    </div>
                   </div>
                 )}
               </section>
@@ -1397,9 +1368,6 @@ function AttendanceDayDialog({
                 record={record}
                 onDetails={() => setApprovalDetailOpen(true)}
               />
-              {record.approvalRequestNote || record.approvalItems?.length ? (
-                <ApprovalRequestHistory attendanceId={record.id} />
-              ) : null}
             </div>
           </DialogContent>
         </Dialog>
@@ -1523,7 +1491,7 @@ function AttendanceDayDialog({
                   <div className="grid gap-4 sm:grid-cols-4">
                     <div className="text-sm font-medium">
                       <span className="block">Ca làm</span>
-                      <div className="mt-1 rounded-lg border border-border bg-canvas/50 px-3 py-2 text-ink-muted">
+                      <div className="mt-1 flex h-12 items-center rounded-xl border border-border bg-canvas/50 px-3 text-base text-ink-muted">
                         {record.manualWorkScheduleName ??
                           record.workScheduleName ??
                           "Chưa có ca"}
@@ -1531,13 +1499,13 @@ function AttendanceDayDialog({
                     </div>
                     <div className="text-sm font-medium">
                       <span className="block">Đi muộn</span>
-                      <div className="mt-1 rounded-lg border border-border bg-canvas/50 px-3 py-2 text-ink-muted">
+                        <div className="mt-1 flex h-12 items-center rounded-xl border border-border bg-canvas/50 px-3 text-base text-ink-muted">
                         {record.lateMinutes ?? 0} phút
                       </div>
                     </div>
                     <div className="text-sm font-medium">
                       <span className="block">Phạt (đ)</span>
-                      <div className="mt-1 rounded-lg border border-border bg-canvas/50 px-3 py-2 text-right text-ink-muted">
+                        <div className="mt-1 flex h-12 items-center justify-end rounded-xl border border-border bg-canvas/50 px-3 text-base text-ink-muted">
                         {record.latePenalty == null
                           ? "0đ"
                           : formatMoney(record.latePenalty)}
@@ -1545,7 +1513,7 @@ function AttendanceDayDialog({
                     </div>
                     <div className="text-sm font-medium">
                       <span className="block">Thưởng (đ)</span>
-                      <div className="mt-1 rounded-lg border border-border bg-canvas/50 px-3 py-2 text-right text-ink-muted">
+                        <div className="mt-1 flex h-12 items-center justify-end rounded-xl border border-border bg-canvas/50 px-3 text-base text-ink-muted">
                         {record.manualReward == null
                           ? "0đ"
                           : formatMoney(record.manualReward)}
@@ -1556,19 +1524,19 @@ function AttendanceDayDialog({
                     {record.sessions?.map((session) => (
                       <div
                         key={session.id}
-                        className="rounded-xl border border-border p-5"
+                        className="rounded-xl border border-border p-4"
                       >
-                        <p className="text-2xl font-semibold">Ca {session.sequence}</p>
-                        <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                          <div className="text-base text-ink-muted">
+                        <p className="text-lg font-semibold">Ca {session.sequence}</p>
+                        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                          <div className="text-sm text-ink-muted">
                             <span className="block">Giờ vào</span>
-                            <div className="mt-2 flex h-16 items-center rounded-xl border border-border bg-canvas/50 px-5 text-xl text-ink">
+                            <div className="mt-1 flex h-12 items-center rounded-xl border border-border bg-canvas/50 px-3 text-base text-ink">
                               {timeInputOf(session.checkInAt) || "--:--:--"}
                             </div>
                           </div>
-                          <div className="text-base text-ink-muted">
+                          <div className="text-sm text-ink-muted">
                             <span className="block">Giờ ra</span>
-                            <div className="mt-2 flex h-16 items-center rounded-xl border border-border bg-canvas/50 px-5 text-xl text-ink">
+                            <div className="mt-1 flex h-12 items-center rounded-xl border border-border bg-canvas/50 px-3 text-base text-ink">
                               {timeInputOf(session.checkOutAt) || "--:--:--"}
                             </div>
                           </div>
@@ -1597,10 +1565,10 @@ function AttendanceDayDialog({
                   {editingRecord ? (
                     <div className="mt-4 space-y-4">
                       <div className="grid gap-4 sm:grid-cols-4">
-                        <label className="text-lg font-medium">
+                        <label className="text-sm font-medium">
                           Ca làm
                           <Select
-                            className="mt-2 h-16 rounded-xl px-5 text-xl"
+                            className="mt-1 h-12 rounded-xl px-3 text-base"
                             value={scheduleId}
                             onChange={(event) =>
                               setScheduleId(event.target.value)
@@ -1620,25 +1588,25 @@ function AttendanceDayDialog({
                             ))}
                           </Select>
                         </label>
-                        <div className="text-lg font-medium">
+                        <div className="text-sm font-medium">
                           <span className="block">Đi muộn</span>
-                          <div className="mt-2 flex h-16 items-center rounded-xl border border-border bg-canvas/50 px-5 text-xl text-ink-muted">
+                          <div className="mt-1 flex h-12 items-center rounded-xl border border-border bg-canvas/50 px-3 text-base text-ink-muted">
                             {record.lateMinutes ?? 0} phút
                           </div>
                         </div>
-                        <label className="text-lg font-medium">
+                        <label className="text-sm font-medium">
                           Phạt (đ)
                           <MoneyInput
-                            className="mt-2 h-16 rounded-xl px-5 text-xl text-right"
+                            className="mt-1 h-12 rounded-xl px-3 text-base text-right"
                             placeholder={formatMoney(record.latePenalty)}
                             value={latePenalty}
                             onValueChange={setLatePenalty}
                           />
                         </label>
-                        <label className="text-lg font-medium">
+                        <label className="text-sm font-medium">
                           Thưởng (đ)
                           <MoneyInput
-                            className="mt-2 h-16 rounded-xl px-5 text-xl text-right"
+                            className="mt-1 h-12 rounded-xl px-3 text-base text-right"
                             placeholder={formatMoney(record.manualReward)}
                             value={reward}
                             onValueChange={setReward}
@@ -1649,7 +1617,7 @@ function AttendanceDayDialog({
                         {record.sessions?.map((session) => (
                           <div
                             key={session.id}
-                            className="rounded-xl border border-border p-5"
+                            className="rounded-xl border border-border p-4"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <p className="font-semibold">
@@ -1681,11 +1649,11 @@ function AttendanceDayDialog({
                                 <Trash2 />
                               </Button>
                             </div>
-                            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                            <label className="block text-base text-ink-muted">
+                            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                            <label className="block text-sm text-ink-muted">
                               Giờ vào
                               <Input
-                                className="mt-2 h-16 rounded-xl px-5 text-xl text-ink"
+                                className="mt-1 h-12 rounded-xl px-3 text-base text-ink"
                                 type="text"
                                 inputMode="numeric"
                                 placeholder="--:--:--"
@@ -1701,10 +1669,10 @@ function AttendanceDayDialog({
                                 }
                               />
                             </label>
-                            <label className="block text-base text-ink-muted">
+                            <label className="block text-sm text-ink-muted">
                               Giờ ra
                               <Input
-                                className="mt-2 h-16 rounded-xl px-5 text-xl text-ink"
+                                className="mt-1 h-12 rounded-xl px-3 text-base text-ink"
                                 type="text"
                                 inputMode="numeric"
                                 placeholder="--:--:--"
@@ -1753,9 +1721,6 @@ function AttendanceDayDialog({
                   onDetails={() => setApprovalDetailOpen(true)}
                 />
               )}
-              {record.approvalRequestNote || record.approvalItems?.length ? (
-                <ApprovalRequestHistory attendanceId={record.id} />
-              ) : null}
             </div>
           ) : null}
         </DialogContent>
@@ -1829,12 +1794,12 @@ function AttendanceApprovalSummary({
     <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-sm">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h3 className="font-bold text-amber-950">??n xin duy?t</h3>
+          <h3 className="font-bold text-amber-950">Đơn xin duyệt</h3>
           <p className="mt-1 text-amber-950">
-            Lo?i xin duy?t:{" "}
+            Loại xin duyệt:{" "}
             {approvalReasonLabel[item?.type ?? "OTHER"] ??
               item?.type ??
-              "C?p nh?t ch?m c?ng"}
+              "Cập nhật chấm công"}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -1851,7 +1816,7 @@ function AttendanceApprovalSummary({
             variant="secondary"
             onClick={onDetails}
           >
-            Chi ti?t
+            Chi tiết
           </Button>
         </div>
       </div>
@@ -2231,8 +2196,8 @@ function CompanyView() {
   const canReviewAttendance = useAuthStore((state) =>
     state.hasPermission("attendance:review"),
   );
-  const canManageAttendance = useAuthStore((state) =>
-    state.hasPermission("attendance:update"),
+  const canManageAttendance = useAuthStore(
+    (state) => state.user?.isSuperAdmin === true,
   );
   const { data: requestedRecord } = useAttendanceDetail(requestedAttendanceId);
   const [filters, setFilters] = useState({
@@ -2246,6 +2211,7 @@ function CompanyView() {
     Boolean(filters.from || filters.to || filters.status);
   const [employeeSearch, setEmployeeSearch] = useState("");
   const [employeeFilterOpen, setEmployeeFilterOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const query = useMemo(
     () => ({
       ...(filters.employeeIds.length
@@ -2294,7 +2260,8 @@ function CompanyView() {
           tableId="attendance-records"
           fillAvailableHeight
           toolbarContent={
-            <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end">
+            <>
+            <div className="hidden w-full min-w-0 grid-cols-1 gap-3 lg:flex lg:flex-wrap lg:items-end">
               <div className="relative min-w-0 space-y-1 lg:min-w-56 lg:flex-1">
                 <label htmlFor="attendance-employee-filter" className="sr-only">
                   Nhân viên
@@ -2443,6 +2410,42 @@ function CompanyView() {
                 </Button>
               )}
             </div>
+            <div className="relative ml-auto lg:hidden">
+              <Button type="button" variant="secondary" className="min-h-11 bg-card" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)}>
+                <Filter className="size-4" /> Lọc
+              </Button>
+              {filtersOpen && <div className="absolute right-0 top-full z-50 mt-2 grid w-[min(22rem,calc(100vw-2rem))] grid-cols-1 gap-3 rounded-2xl border border-border bg-card p-3 shadow-xl">
+                <div className="relative space-y-1">
+                  <label htmlFor="attendance-employee-filter-mobile" className="sr-only">Nhân viên</label>
+                  <Input
+                    id="attendance-employee-filter-mobile"
+                    aria-label="Nhân viên"
+                    role="combobox"
+                    aria-expanded={employeeFilterOpen}
+                    autoComplete="off"
+                    value={employeeFilterOpen ? employeeSearch : filters.employeeIds.length ? `${filters.employeeIds.length} lựa chọn` : "0 lựa chọn"}
+                    placeholder="0 lựa chọn"
+                    onFocus={() => { setEmployeeSearch(""); setEmployeeFilterOpen(true); }}
+                    onChange={(event) => { setEmployeeSearch(event.target.value); setEmployeeFilterOpen(true); }}
+                    onKeyDown={(event) => { if (event.key === "Escape") setEmployeeFilterOpen(false); }}
+                  />
+                  {employeeFilterOpen && <div role="listbox" aria-multiselectable="true" className="absolute left-0 right-0 top-full z-[60] mt-1 max-h-64 overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-lg">
+                    <button type="button" role="option" aria-selected={filters.employeeIds.length === 0} className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-canvas" onClick={() => { setFilters({ ...filters, employeeIds: [] }); setEmployeeSearch(""); setEmployeeFilterOpen(false); }}>Bỏ chọn tất cả</button>
+                    {matchingEmployees?.map((employee) => <button key={employee.id} type="button" role="option" aria-selected={filters.employeeIds.includes(employee.id)} className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-canvas" onClick={() => { setFilters({ ...filters, employeeIds: filters.employeeIds.includes(employee.id) ? filters.employeeIds.filter((id) => id !== employee.id) : [...filters.employeeIds, employee.id] }); setEmployeeSearch(""); }}><span className="mr-2 inline-flex size-4 items-center justify-center rounded border border-border text-xs">{filters.employeeIds.includes(employee.id) ? "✓" : ""}</span>{employee.fullName} · {employee.employeeNo}</button>)}
+                    {matchingEmployees?.length === 0 && <p className="px-3 py-2 text-sm text-ink-muted">Không tìm thấy nhân viên</p>}
+                  </div>}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <Input type="date" aria-label="Từ ngày" value={filters.from} onChange={(event) => setFilters({ ...filters, from: event.target.value })} />
+                  <Input type="date" aria-label="Đến ngày" value={filters.to} onChange={(event) => setFilters({ ...filters, to: event.target.value })} />
+                </div>
+                <Select aria-label="Trạng thái" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })}>
+                  <option value="">Tất cả trạng thái</option><option value="PRESENT">Có mặt</option><option value="LATE">Đi muộn</option><option value="NOT_ARRIVED">Chưa đến</option><option value="ABSENT">Vắng mặt</option><option value="LEAVE">Nghỉ phép</option><option value="PERMIT">Nghỉ có phép</option>
+                </Select>
+                {hasActiveFilters && <Button type="button" variant="secondary" className="justify-self-start" onClick={() => { setFilters({ employeeIds: [], from: "", to: "", status: "" }); setEmployeeSearch(""); setEmployeeFilterOpen(false); }}>Bỏ bộ lọc</Button>}
+              </div>}
+            </div>
+            </>
           }
           columns={COMPANY_HISTORY_COLUMNS}
           data={list ?? []}
@@ -2520,9 +2523,10 @@ function PersonalView() {
     [],
   );
   const [punchOpen, setPunchOpen] = useState(false);
+  const [faceEnrollPromptOpen, setFaceEnrollPromptOpen] = useState(false);
   const [faceEnrollOpen, setFaceEnrollOpen] = useState(false);
   useEffect(() => {
-    if (me?.enrolled === false) setFaceEnrollOpen(true);
+    if (me?.enrolled === false) setFaceEnrollPromptOpen(true);
   }, [me?.enrolled]);
   const todayKey = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Ho_Chi_Minh",
@@ -2574,35 +2578,54 @@ function PersonalView() {
       <PunchCameraDialog open={punchOpen} onOpenChange={setPunchOpen} />
 
       {me && !me.enrolled && (
-        <div className="rounded-card border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-          Khuôn mặt của bạn chưa được đăng ký. Hãy hoàn tất đăng ký để sử dụng
-          chấm công.
+        <div className="flex flex-col gap-3 rounded-card border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+          <span>Khuôn mặt chưa được đăng ký. Bạn có muốn đăng ký để chấm công bằng khuôn mặt không?</span>
+          <Button className="w-full shrink-0 sm:w-auto" onClick={() => setFaceEnrollOpen(true)}>
+            <Fingerprint /> Đăng ký khuôn mặt
+          </Button>
         </div>
       )}
       {employeeId && (
         <Dialog
-          open={faceEnrollOpen && !me?.enrolled}
-          onOpenChange={setFaceEnrollOpen}
+          open={faceEnrollPromptOpen && !me?.enrolled}
+          onOpenChange={setFaceEnrollPromptOpen}
         >
-          <DialogContent className="top-1/2 max-h-[92dvh] -translate-y-1/2 overflow-y-auto p-4 sm:p-6">
-            <DialogTitle>Đăng ký khuôn mặt chấm công</DialogTitle>
-            <DialogDescription className="mb-4">
-              Chỉ cần đăng ký một lần. Muốn cập nhật, hãy liên hệ quản lý để xóa
-              mẫu hiện tại trước.
+          <DialogContent className="max-w-md p-6 sm:p-7">
+            <DialogTitle>Đăng ký khuôn mặt chấm công?</DialogTitle>
+            <DialogDescription className="mt-2">
+              Bạn chỉ cần đăng ký một lần để chấm công bằng khuôn mặt. Camera chỉ mở sau khi bạn chọn đăng ký.
             </DialogDescription>
-            <EnrollScanner
-              employeeId={employeeId}
-              onComplete={() => setFaceEnrollOpen(false)}
-            />
-            <div className="mt-3 flex justify-end">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setFaceEnrollOpen(false)}
-              >
+            <div className="mt-5 flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setFaceEnrollPromptOpen(false)}>
                 Để sau
               </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  setFaceEnrollPromptOpen(false);
+                  setFaceEnrollOpen(true);
+                }}
+              >
+                <Fingerprint /> Đăng ký ngay
+              </Button>
             </div>
+          </DialogContent>
+        </Dialog>
+      )}
+      {employeeId && (
+        <Dialog
+          open={faceEnrollOpen && !me?.enrolled}
+          onOpenChange={(open) => setFaceEnrollOpen(open)}
+        >
+          <DialogContent className="left-0 top-0 h-[100dvh] max-h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 md:left-1/2 md:top-1/2 md:h-[min(88dvh,48rem)] md:max-h-[88dvh] md:w-[min(92vw,60rem)] md:max-w-[60rem] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl md:border">
+            <DialogTitle className="sr-only">Đăng ký khuôn mặt chấm công</DialogTitle>
+            {faceEnrollOpen && employeeId ? (
+              <EnrollScanner
+                employeeId={employeeId}
+                onComplete={() => setFaceEnrollOpen(false)}
+                onExit={() => setFaceEnrollOpen(false)}
+              />
+            ) : null}
           </DialogContent>
         </Dialog>
       )}

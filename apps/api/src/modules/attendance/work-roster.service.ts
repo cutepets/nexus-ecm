@@ -31,7 +31,7 @@ export class WorkRosterService {
       where: {
         effectiveFrom: { lte: monthEnd },
         OR: [{ effectiveTo: null }, { effectiveTo: { gte: monthStart } }],
-        employee: { deletedAt: null, workStatus: { notIn: ['INACTIVE', 'ABANDONED'] }, joinDate: { lte: monthEnd }, OR: [{ exitDate: null }, { exitDate: { gte: monthStart } }] },
+        employee: { deletedAt: null, workStatus: { not: 'ABANDONED' }, joinDate: { lte: monthEnd }, OR: [{ exitDate: null }, { exitDate: { gte: monthStart } }] },
       },
       include: {
         workSchedule: true,
@@ -39,6 +39,7 @@ export class WorkRosterService {
           select: {
             id: true,
             primaryBranchId: true,
+            exitDate: true,
             branchAssignments: { where: { effectiveFrom: { lte: monthEnd }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: monthStart } }] }, select: { branchId: true } },
           },
         },
@@ -55,6 +56,7 @@ export class WorkRosterService {
       if (!branchIds.length) continue;
       for (let date = new Date(monthStart); date <= monthEnd; date.setUTCDate(date.getUTCDate() + 1)) {
         if (date < today) continue;
+        if (assignment.employee.exitDate && date >= assignment.employee.exitDate) continue;
         if (date < assignment.effectiveFrom || (assignment.effectiveTo && date > assignment.effectiveTo)) continue;
         if (assignment.weekdays.length && !assignment.weekdays.includes(date.getUTCDay())) continue;
         const key = `${assignment.employeeId}:${this.dateKey(date)}`;

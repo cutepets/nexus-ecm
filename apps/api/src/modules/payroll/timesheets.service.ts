@@ -46,6 +46,21 @@ export class TimesheetsService {
     return period;
   }
 
+  async remove(id: string, ctx: AuditContext) {
+    const period = await this.getPeriod(id);
+    if (period.status !== "DRAFT")
+      throw new BadRequestException("Chỉ có thể xóa kỳ bảng công ở trạng thái nháp");
+    await this.prisma.timesheetPeriod.delete({ where: { id } });
+    await this.audit.record({
+      action: "DELETE",
+      entity: "TimesheetPeriod",
+      entityId: id,
+      before: period,
+      ctx,
+    });
+    return { success: true };
+  }
+
   async entries(id: string, employeeId?: string) {
     await this.getPeriod(id);
     return this.prisma.timesheetEntry.findMany({

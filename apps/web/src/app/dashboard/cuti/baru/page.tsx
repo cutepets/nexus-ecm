@@ -61,13 +61,13 @@ export default function NewLeavePage() {
         reason: String(fd.get('reason')),
         documentUrl: docKey ?? undefined,
       },
-      { onSuccess: (r) => router.push(`/dashboard/cuti/${r.id}`) },
+      { onSuccess: () => router.push('/dashboard/phe-duyet') },
     );
   };
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Tạo đơn nghỉ phép" description="Điền thông tin đơn nghỉ phép hoặc nghỉ có lý do" />
+      <PageHeader title="Tạo phiếu duyệt" />
       <form onSubmit={onSubmit} className="mx-auto max-w-2xl space-y-6">
         <div className="rounded-card border border-border bg-card p-6 shadow-card">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

@@ -16,7 +16,7 @@ export interface ActivityItem {
   actor?: { id: string; fullName: string } | null;
 }
 export interface SearchHit { type: string; id: string; title: string; subtitle?: string; href: string }
-export interface Notification { id: string; type: string; title: string; body?: string | null; isRead: boolean; createdAt: string }
+export interface Notification { id: string; type: string; title: string; body?: string | null; data?: Record<string, unknown> | null; isRead: boolean; createdAt: string }
 export interface AuditLog {
   id: string; action: string; entity: string; entityId?: string | null; createdAt: string;
   actor?: { id: string; fullName: string; email: string } | null;
@@ -40,7 +40,7 @@ export function useNotifications(enabled = true) {
     queryFn: async () => (await api.get<Notification[]>('/notifications')).data,
     enabled,
     refetchInterval: 60_000,
-    refetchIntervalInBackground: false,
+    refetchIntervalInBackground: true,
   });
 }
 export function useUnreadCount(enabled = true) {
@@ -57,6 +57,17 @@ export function useMarkAllRead() {
   return useMutation({
     mutationFn: async () => (await api.post('/notifications/read-all')).data,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications'] }),
+  });
+}
+
+export function useMarkNotificationRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => (await api.post(`/notifications/${id}/read`)).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      qc.invalidateQueries({ queryKey: ['notifications', 'unread'] });
+    },
   });
 }
 

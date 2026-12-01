@@ -19,8 +19,8 @@ type BlockedIp = {
 
 export function SecurityAccessSettings() {
   const hasPermission = useAuthStore((state) => state.hasPermission);
-  const canReadSettings = hasPermission("settings:read");
-  const canUpdateSettings = hasPermission("settings:update");
+  const canReadSettings = hasPermission("security:read");
+  const canUpdateSettings = hasPermission("security:update");
   const queryClient = useQueryClient();
   const [duration, setDuration] = useState(60);
   const [newIp, setNewIp] = useState("");

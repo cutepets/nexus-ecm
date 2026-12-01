@@ -19,21 +19,21 @@ export class DepartmentsController {
   }
 
   @Post()
-  @RequirePermissions('employee:create')
+  @RequirePermissions('department:create')
   @ApiOperation({ summary: 'Create a department' })
   create(@Body() dto: CreateDepartmentDto, @CurrentUser() user: RequestUser) {
     return this.departments.create(dto, { actorId: user.id });
   }
 
   @Put(':id')
-  @RequirePermissions('employee:update')
+  @RequirePermissions('department:update')
   @ApiOperation({ summary: 'Update a department' })
   update(@Param('id') id: string, @Body() dto: UpdateDepartmentDto, @CurrentUser() user: RequestUser) {
     return this.departments.update(id, dto, { actorId: user.id });
   }
 
   @Delete(':id')
-  @RequirePermissions('employee:delete')
+  @RequirePermissions('department:delete')
   @ApiOperation({ summary: 'Delete an empty department' })
   remove(@Param('id') id: string, @CurrentUser() user: RequestUser) {
     return this.departments.remove(id, { actorId: user.id });

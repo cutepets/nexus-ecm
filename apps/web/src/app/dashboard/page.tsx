@@ -106,7 +106,11 @@ function CompanyDashboard() {
                           ? 'Có mặt'
                           : attendance.status === 'LATE'
                             ? 'Đi muộn'
-                            : attendance.status;
+                            : attendance.status === 'ABSENT'
+                              ? 'Vắng mặt'
+                              : attendance.status === 'LEAVE'
+                                ? 'Nghỉ phép'
+                              : attendance.status;
                       const statusTone = !attendance
                         ? 'neutral'
                         : attendance.status === 'PRESENT'
@@ -127,10 +131,10 @@ function CompanyDashboard() {
                           <div className="flex min-w-20 flex-col items-end gap-1">
                             <Badge tone={statusTone}>{statusLabel}</Badge>
                             <p className="text-right text-xs tabular-nums text-ink-muted">
-                              In {attendance?.checkInAt ? new Date(attendance.checkInAt).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }) : ''}
+                              Vào {attendance?.checkInAt ? new Date(attendance.checkInAt).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }) : ''}
                             </p>
                             <p className="text-right text-xs tabular-nums text-ink-muted">
-                              Out {attendance?.checkOutAt ? new Date(attendance.checkOutAt).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }) : ''}
+                              Ra {attendance?.checkOutAt ? new Date(attendance.checkOutAt).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }) : ''}
                             </p>
                           </div>
                         </div>

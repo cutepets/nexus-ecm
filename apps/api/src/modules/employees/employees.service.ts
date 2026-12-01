@@ -10,7 +10,6 @@ import { CreateJobHistoryDto, CreateSalaryHistoryDto } from './dto/history.dto';
 import { CreateDocumentDto, PresignCreateEmployeeUploadDto, PresignUploadDto } from './dto/document.dto';
 import { CreateEmployeeAssetDto } from './dto/asset.dto';
 import { normalizeVietnamesePhone } from '../../common/utils/login-identifier';
-import { workDateInTimeZone } from '../../common/utils/company-time';
 import { RoleAssignmentService } from '../rbac/role-assignment.service';
 
 const LIST_SELECT = {
@@ -783,9 +782,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     if (before.workStatus === 'INACTIVE') throw new BadRequestException('Nhân viên đã thôi việc');
 
     const terminationDate = this.dateOnly(new Date(dto.terminationDate));
-    const today = workDateInTimeZone(new Date(), 'Asia/Ho_Chi_Minh');
-    const inactiveFrom = terminationDate < today ? terminationDate : today;
-    const lastActiveDate = new Date(inactiveFrom);
+    const lastActiveDate = new Date(terminationDate);
     lastActiveDate.setUTCDate(lastActiveDate.getUTCDate() - 1);
     await this.prisma.$transaction(async (tx) => {
       await tx.employee.update({
@@ -823,21 +820,21 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       }
       await tx.employeeBranchAssignment.updateMany({
         where: { employeeId: id, OR: [{ effectiveTo: null }, { effectiveTo: { gt: terminationDate } }] },
-        data: { effectiveTo: terminationDate },
+        data: { effectiveTo: lastActiveDate },
       });
       await tx.employeeWorkScheduleAssignment.deleteMany({
-        where: { employeeId: id, effectiveFrom: { gte: inactiveFrom } },
+        where: { employeeId: id, effectiveFrom: { gte: terminationDate } },
       });
       await tx.employeeWorkScheduleAssignment.updateMany({
         where: {
           employeeId: id,
-          effectiveFrom: { lt: inactiveFrom },
-          OR: [{ effectiveTo: null }, { effectiveTo: { gte: inactiveFrom } }],
+          effectiveFrom: { lt: terminationDate },
+          OR: [{ effectiveTo: null }, { effectiveTo: { gte: terminationDate } }],
         },
         data: { effectiveTo: lastActiveDate },
       });
-      await tx.employeeDailySchedule.deleteMany({ where: { employeeId: id, workDate: { gte: inactiveFrom } } });
-      await tx.employeeScheduleOverride.deleteMany({ where: { employeeId: id, workDate: { gte: inactiveFrom } } });
+      await tx.employeeDailySchedule.deleteMany({ where: { employeeId: id, workDate: { gte: terminationDate } } });
+      await tx.employeeScheduleOverride.deleteMany({ where: { employeeId: id, workDate: { gte: terminationDate } } });
       if (before.userId) {
         await this.ensureNotLastActiveSuperAdmin(tx, before.userId);
         await tx.user.update({ where: { id: before.userId }, data: { isActive: false } });
@@ -973,6 +970,17 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     }
     await this.audit.record({ action: 'UPDATE', entity: 'EmployeeAsset', entityId: row.id, before: existing, after: row, ctx });
     return { ...row, imageUrl: row.imageUrl ? (/^https?:\/\//i.test(row.imageUrl) ? row.imageUrl : await this.storage.presignedDownload(row.imageUrl)) : null };
+  }
+
+  async removeAsset(employeeId: string, assetId: string, ctx: AuditContext) {
+    const existing = await this.prisma.employeeAsset.findFirst({ where: { id: assetId, employeeId } });
+    if (!existing) throw new NotFoundException('Không tìm thấy tài sản đã cấp.');
+    if (existing.imageUrl && !/^https?:\/\//i.test(existing.imageUrl)) {
+      await this.storage.remove(existing.imageUrl);
+    }
+    await this.prisma.employeeAsset.delete({ where: { id: assetId } });
+    await this.audit.record({ action: 'DELETE', entity: 'EmployeeAsset', entityId: assetId, before: existing, ctx });
+    return { success: true };
   }
 
   // ---- Documents (presigned upload flow) ----

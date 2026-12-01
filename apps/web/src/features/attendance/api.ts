@@ -82,6 +82,11 @@ export interface AttendanceRecord {
   employee: { id: string; fullName: string; employeeNo: string };
 }
 
+export interface AttendanceBranchOption {
+  id: string;
+  name: string;
+}
+
 export interface OvertimeEligibility {
   canRequest: boolean;
   eligibleMinutes: number;
@@ -186,6 +191,15 @@ export function useAttendanceList(date?: string, enabled = true) {
       });
       return data;
     },
+    enabled,
+  });
+}
+
+export function useAttendanceBranchOptions(enabled = true) {
+  return useQuery({
+    queryKey: ["attendance", "request-branch-options"],
+    queryFn: async () =>
+      (await api.get<AttendanceBranchOption[]>("/attendance/request-branches")).data,
     enabled,
   });
 }
@@ -422,6 +436,7 @@ export function useReviewAttendanceApproval() {
     mutationFn: async ({
       id,
       decision,
+      cancelApproval,
       note,
       proposedCheckIn,
       proposedCheckOut,
@@ -436,6 +451,7 @@ export function useReviewAttendanceApproval() {
     }: {
       id: string;
       decision?: "APPROVED" | "REJECTED" | "NEEDS_MORE_INFO";
+      cancelApproval?: boolean;
       note?: string;
       proposedCheckIn?: string;
       proposedCheckOut?: string;
@@ -451,6 +467,7 @@ export function useReviewAttendanceApproval() {
       (
         await api.put<AttendanceRecord>(`/attendance/${id}/review`, {
           decision,
+          cancelApproval,
           note,
           proposedCheckIn,
           proposedCheckOut,
@@ -469,6 +486,8 @@ export function useReviewAttendanceApproval() {
       toast.success(
         variables.decision === "APPROVED"
           ? "Đã duyệt chấm công"
+          : variables.cancelApproval
+            ? "Đã hủy duyệt chấm công"
           : variables.decision === "NEEDS_MORE_INFO"
             ? "Đã yêu cầu nhân viên bổ sung"
             : "Đã từ chối yêu cầu",

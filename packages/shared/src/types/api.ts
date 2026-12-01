@@ -36,6 +36,7 @@ export interface AuthUser {
   roles: string[];
   permissions: string[];
   permissionScopes?: Record<string, 'ALL' | 'BRANCH' | 'SELF'>;
+  isSuperAdmin?: boolean;
   /** Linked Employee id, when this user is also an employee (self-service). */
   employeeId?: string | null;
   mustChangePassword?: boolean;

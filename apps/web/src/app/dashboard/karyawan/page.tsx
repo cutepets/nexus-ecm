@@ -4,10 +4,9 @@ import { useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Check, ChevronDown, Plus, ScanFace, Search } from 'lucide-react';
+import { Check, ChevronDown, Filter, Plus, ScanFace, Search } from 'lucide-react';
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
 import type { ColumnDef } from '@tanstack/react-table';
-import { PageHeader } from '@/components/shared/page-header';
 import { DataTable } from '@/components/shared/data-table';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
@@ -71,7 +70,7 @@ function daysUntilExit(exitDate?: string | null) {
   const todayText = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
   const today = toCalendarDate(todayText);
   const end = toCalendarDate(exitDate);
-  if (!today || !end || end.getTime() < today.getTime()) return null;
+  if (!today || !end || end.getTime() <= today.getTime()) return null;
   return Math.floor((end.getTime() - today.getTime()) / 86_400_000);
 }
 
@@ -133,12 +132,13 @@ export default function KaryawanPage() {
   const statusFilter = workStatuses.filter((status) => status !== 'UPCOMING_EXIT').join(',') || undefined;
   const [branchId, setBranchId] = useState('');
   const [search, setSearch] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [faceEmployee, setFaceEmployee] = useState<EmployeeListItem | null>(null);
   const [faceDeleteEmployee, setFaceDeleteEmployee] = useState<EmployeeListItem | null>(null);
   const purgeFace = usePurgeFace();
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const canCreate = hasPermission('employee:create');
-  const canUpdate = hasPermission('employee:update');
+  const canUpdate = hasPermission('employee:manage:update');
   const canEnrollFace = hasPermission('attendance:face:enroll');
   const canReadPayroll = hasPermission('payroll:read');
 
@@ -203,7 +203,7 @@ export default function KaryawanPage() {
         header: 'Trạng thái',
         cell: ({ row }) => {
           const upcoming = daysUntilExit(row.original.exitDate) !== null;
-          return <StatusBadge status={upcoming ? 'UPCOMING_EXIT' : row.original.workStatus} label={upcoming ? 'Sắp nghỉ' : row.original.workStatus === 'INACTIVE' ? 'Thôi việc' : undefined} />;
+          return <StatusBadge status={upcoming ? 'UPCOMING_EXIT' : row.original.workStatus} label={upcoming ? 'Sắp nghỉ' : row.original.workStatus === 'INACTIVE' ? 'Đã nghỉ' : undefined} />;
         },
       },
       {
@@ -355,18 +355,76 @@ export default function KaryawanPage() {
     [canEnrollFace, canReadPayroll, purgeFace],
   );
 
+  const renderFilterControls = () => <>
+    <Select
+      value={departmentId}
+      onChange={(event) => setDepartmentId(event.target.value)}
+      className="w-full sm:w-auto"
+    >
+      <option value="">Tất cả phòng ban</option>
+      {departments?.map((department) => (
+        <option key={department.id} value={department.id}>
+          {department.name}
+        </option>
+      ))}
+    </Select>
+    <DropdownMenuPrimitive.Root>
+      <DropdownMenuPrimitive.Trigger asChild>
+        <Button type="button" variant="secondary" className="h-9 w-full min-w-48 justify-between gap-3 px-3 font-normal sm:w-auto">
+          <span>{workStatuses.length ? `${workStatuses.length} được chọn` : 'Tất cả trạng thái'}</span>
+          <ChevronDown className="size-4 opacity-70" />
+        </Button>
+      </DropdownMenuPrimitive.Trigger>
+      <DropdownMenuPrimitive.Portal>
+        <DropdownMenuPrimitive.Content align="start" sideOffset={6} className="z-[60] min-w-56 rounded-xl border border-border bg-card p-1.5 shadow-card-hover">
+          {WORK_STATUS_FILTERS.map(({ value, label }) => (
+            <DropdownMenuPrimitive.CheckboxItem
+              key={value}
+              checked={workStatuses.includes(value)}
+              onCheckedChange={(checked) => setWorkStatuses((current) =>
+                checked === true
+                  ? current.includes(value) ? current : [...current, value]
+                  : current.filter((status) => status !== value),
+              )}
+              onSelect={(event) => event.preventDefault()}
+              className="relative flex cursor-pointer select-none items-center gap-2 rounded-lg py-2 pl-8 pr-2.5 text-sm text-ink outline-none focus:bg-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50"
+            >
+              <DropdownMenuPrimitive.ItemIndicator className="absolute left-2 inline-flex items-center justify-center">
+                <Check className="size-4" />
+              </DropdownMenuPrimitive.ItemIndicator>
+              {label}
+            </DropdownMenuPrimitive.CheckboxItem>
+          ))}
+          {workStatuses.length > 0 && <>
+            <DropdownMenuPrimitive.Separator className="my-1 h-px bg-border" />
+            <DropdownMenuPrimitive.Item
+              onSelect={() => setWorkStatuses([])}
+              className="flex cursor-pointer select-none items-center rounded-lg px-2.5 py-2 text-sm text-ink-muted outline-none focus:bg-canvas focus:text-ink"
+            >
+              Xóa lựa chọn
+            </DropdownMenuPrimitive.Item>
+          </>}
+        </DropdownMenuPrimitive.Content>
+      </DropdownMenuPrimitive.Portal>
+    </DropdownMenuPrimitive.Root>
+    <Select value={branchId} onChange={(event) => setBranchId(event.target.value)} className="w-full sm:w-auto">
+      <option value="">Tất cả chi nhánh</option>
+      {branches?.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+    </Select>
+  </>;
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-6">
-      <PageHeader
-        title="Nhân viên"
-        description={`${isError ? 0 : data?.total ?? 0} nhân viên đã đăng ký`}
-        action={
-          <div className="flex flex-wrap items-center gap-2">
-            <EmployeeExcelActions canImport={hasPermission('employee:create') || canUpdate} />
-            {canCreate && <Button asChild><Link href="/dashboard/karyawan/baru"><Plus />Thêm</Link></Button>}
-          </div>
-        }
-      />
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight text-ink">Nhân viên</h1>
+          <p className="mt-1 text-sm text-ink-muted">{isError ? 0 : data?.total ?? 0} Nhân viên</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <EmployeeExcelActions canImport={hasPermission('employee:create') || canUpdate} compactOnMobile />
+          {canCreate && <Button className="shrink-0" asChild><Link href="/dashboard/karyawan/baru" aria-label="Thêm nhân viên"><Plus /><span className="hidden sm:inline">Thêm</span></Link></Button>}
+        </div>
+      </div>
 
       {isError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">Không thể tải danh sách nhân viên. Kiểm tra kết nối dữ liệu rồi thử tải lại.</div>}
 
@@ -380,65 +438,17 @@ export default function KaryawanPage() {
         searchable={false}
         toolbarContent={(
           <>
-            <div className="relative min-w-[260px] flex-1 sm:max-w-md">
+            <div className="relative min-w-0 flex-1 sm:min-w-[260px] sm:max-w-md">
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
               <Input value={search} onChange={(event) => setSearch(event.target.value)} className="pl-9" placeholder="Tìm theo tên, mã nhân viên hoặc email..." aria-label="Tìm nhân viên" />
             </div>
-            <Select
-              value={departmentId}
-              onChange={(event) => setDepartmentId(event.target.value)}
-              className="w-auto"
-            >
-              <option value="">Tất cả phòng ban</option>
-              {departments?.map((department) => (
-                <option key={department.id} value={department.id}>
-                  {department.name}
-                </option>
-              ))}
-            </Select>
-            <DropdownMenuPrimitive.Root>
-              <DropdownMenuPrimitive.Trigger asChild>
-                <Button type="button" variant="secondary" className="h-9 w-auto min-w-48 justify-between gap-3 px-3 font-normal">
-                  <span>{workStatuses.length ? `${workStatuses.length} được chọn` : 'Tất cả trạng thái'}</span>
-                  <ChevronDown className="size-4 opacity-70" />
-                </Button>
-              </DropdownMenuPrimitive.Trigger>
-              <DropdownMenuPrimitive.Portal>
-                <DropdownMenuPrimitive.Content align="start" sideOffset={6} className="z-50 min-w-56 rounded-xl border border-border bg-card p-1.5 shadow-card-hover">
-                  {WORK_STATUS_FILTERS.map(({ value, label }) => (
-                    <DropdownMenuPrimitive.CheckboxItem
-                      key={value}
-                      checked={workStatuses.includes(value)}
-                      onCheckedChange={(checked) => setWorkStatuses((current) =>
-                        checked === true
-                          ? current.includes(value) ? current : [...current, value]
-                          : current.filter((status) => status !== value),
-                      )}
-                      onSelect={(event) => event.preventDefault()}
-                      className="relative flex cursor-pointer select-none items-center gap-2 rounded-lg py-2 pl-8 pr-2.5 text-sm text-ink outline-none focus:bg-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50"
-                    >
-                      <DropdownMenuPrimitive.ItemIndicator className="absolute left-2 inline-flex items-center justify-center">
-                        <Check className="size-4" />
-                      </DropdownMenuPrimitive.ItemIndicator>
-                      {label}
-                    </DropdownMenuPrimitive.CheckboxItem>
-                  ))}
-                  {workStatuses.length > 0 && <>
-                    <DropdownMenuPrimitive.Separator className="my-1 h-px bg-border" />
-                    <DropdownMenuPrimitive.Item
-                      onSelect={() => setWorkStatuses([])}
-                      className="flex cursor-pointer select-none items-center rounded-lg px-2.5 py-2 text-sm text-ink-muted outline-none focus:bg-canvas focus:text-ink"
-                    >
-                      Xóa lựa chọn
-                    </DropdownMenuPrimitive.Item>
-                  </>}
-                </DropdownMenuPrimitive.Content>
-              </DropdownMenuPrimitive.Portal>
-            </DropdownMenuPrimitive.Root>
-            <Select value={branchId} onChange={(event) => setBranchId(event.target.value)} className="w-auto">
-              <option value="">Tất cả chi nhánh</option>
-              {branches?.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-            </Select>
+            <div className="hidden items-center gap-3 sm:flex">{renderFilterControls()}</div>
+            <div className="relative shrink-0 sm:hidden">
+              <Button type="button" variant="secondary" className="min-h-11 bg-card sm:min-h-9" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)}>
+                <Filter className="size-4" /> Lọc
+              </Button>
+              {filtersOpen && <div className="absolute right-0 top-full z-50 mt-2 flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-3 rounded-2xl border border-border bg-card p-3 shadow-xl">{renderFilterControls()}</div>}
+            </div>
           </>
         )}
         emptyTitle={isError ? 'Không tải được dữ liệu' : 'Chưa có nhân viên'}
@@ -446,10 +456,9 @@ export default function KaryawanPage() {
         onRowClick={(row) => router.push(`/dashboard/karyawan/${row.id}`)}
       />
       <Dialog open={!!faceEmployee} onOpenChange={(open) => { if (!open) setFaceEmployee(null); }}>
-        <DialogContent className="max-w-xl">
-          <DialogTitle>Lấy dữ liệu khuôn mặt</DialogTitle>
-          <DialogDescription>{faceEmployee ? `Nhân viên: ${faceEmployee.fullName} (${faceEmployee.employeeNo})` : ''}</DialogDescription>
-          {faceEmployee && <EnrollScanner key={faceEmployee.id} employeeId={faceEmployee.id} onComplete={() => setFaceEmployee(null)} />}
+        <DialogContent className="left-0 top-0 h-[100dvh] max-h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 md:left-1/2 md:top-1/2 md:h-[min(88dvh,48rem)] md:max-h-[88dvh] md:w-[min(92vw,60rem)] md:max-w-[60rem] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl md:border">
+          <DialogTitle className="sr-only">Lấy dữ liệu khuôn mặt</DialogTitle>
+          {faceEmployee && <EnrollScanner key={faceEmployee.id} employeeId={faceEmployee.id} onExit={() => setFaceEmployee(null)} onComplete={() => setFaceEmployee(null)} />}
         </DialogContent>
       </Dialog>
 

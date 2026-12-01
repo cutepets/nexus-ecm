@@ -13,7 +13,7 @@ export default function EditEmployeePage() {
   const router = useRouter();
   const { data, isLoading, isError, refetch } = useEmployee(id);
   const update = useUpdateEmployee(id);
-  const canUpdate = useAuthStore((state) => state.hasPermission('employee:update'));
+  const canUpdate = useAuthStore((state) => state.hasPermission('employee:manage:update'));
 
   return (
     <div className="space-y-6">

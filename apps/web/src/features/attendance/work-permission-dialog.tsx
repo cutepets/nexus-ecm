@@ -11,9 +11,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useCreateLeave, useLeaveTypes } from "@/features/leave/api";
-import { useBranches } from "@/features/settings/api";
 import {
   useAttendanceList,
+  useAttendanceBranchOptions,
   useCreateAttendanceApprovalRequest,
   useManualAttendanceWorkSchedules,
 } from "@/features/attendance/api";
@@ -111,7 +111,7 @@ export function WorkPermissionDialog({
     (item) => item.employee.id === employeeId,
   );
   const schedules = useManualAttendanceWorkSchedules(open);
-  const branches = useBranches(open);
+  const branches = useAttendanceBranchOptions(open);
   const leaveTypes = useLeaveTypes();
   const createApproval = useCreateAttendanceApprovalRequest();
   const createLeave = useCreateLeave();
@@ -394,7 +394,7 @@ export function WorkPermissionDialog({
               </label>
               {Array.from({ length: segmentCount }, (_, index) => (
                 <label className="block text-sm" key={index}>
-                  Chi nhánh khung {index + 1}
+                  Chi nhánh
                   <Select
                     className="mt-1"
                     value={branchIds[index] ?? ""}
@@ -406,11 +406,7 @@ export function WorkPermissionDialog({
                       )
                     }
                   >
-                    {(
-                      branches.data ??
-                      entry?.segments.map((segment) => segment.branch) ??
-                      []
-                    ).map((branch) => (
+                    {(branches.data ?? []).map((branch) => (
                       <option key={branch.id} value={branch.id}>
                         {branch.name}
                       </option>

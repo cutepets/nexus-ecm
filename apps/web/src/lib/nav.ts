@@ -19,7 +19,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: 'Tổng quan', href: '/dashboard', icon: LayoutDashboard, separatorBefore: true },
   { label: 'Xếp ca', href: '/dashboard/kalender', icon: CalendarDays, permission: 'attendance:read', separatorBefore: true },
   { label: 'Lịch sử', href: '/dashboard/absensi/lich-su', icon: History, permission: 'attendance:update' },
-  { label: 'Phê duyệt', href: '/dashboard/phe-duyet', icon: ClipboardCheck, permissionGroups: [['leave:approve'], ['leave:read'], ['attendance:read']] },
+  { label: 'Phiếu duyệt', href: '/dashboard/phe-duyet', icon: ClipboardCheck, permissionGroups: [['leave:approve'], ['leave:read'], ['attendance:read'], ['leave:create'], ['attendance:create']] },
   { label: 'Nhân viên', href: '/dashboard/karyawan', icon: Users, permission: 'employee:read', separatorBefore: true },
   { label: 'Ứng viên', href: '/dashboard/ung-vien', icon: UserRoundPlus, permission: 'candidate:read' },
   { label: 'Dự án', href: '/dashboard/proyek', icon: FolderKanban, permission: 'project:read', separatorBefore: true },
@@ -38,7 +38,7 @@ export function findNavItemForPath(pathname: string) {
   const routeAccessItems: NavItem[] = [
     {
       label: 'Cài đặt', href: '/dashboard/pengaturan', icon: CalendarDays,
-      anyPermissions: ['settings:read', 'audit:read', 'branch:read', 'attendance-policy:read', 'payroll:read', 'integration:read', 'rbac:read'],
+      anyPermissions: ['company:read', 'storage:read', 'security:read', 'settings:read', 'audit:read', 'branch:read', 'attendance-policy:read', 'payroll:read', 'integration:read', 'rbac:read'],
     },
     { label: 'Phân quyền', href: '/dashboard/phan-quyen', icon: CalendarDays, permission: 'rbac:read' },
   ];

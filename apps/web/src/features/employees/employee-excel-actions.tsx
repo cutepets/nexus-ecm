@@ -15,7 +15,7 @@ type ExcelPreview = {
   rows?: { row: number; employeeNo: string; fullName: string; action: 'create' | 'update' }[];
 };
 
-export function EmployeeExcelActions({ canImport }: { canImport: boolean }) {
+export function EmployeeExcelActions({ canImport, compactOnMobile = false }: { canImport: boolean; compactOnMobile?: boolean }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
   const [preview, setPreview] = useState<ExcelPreview>();
@@ -92,7 +92,7 @@ export function EmployeeExcelActions({ canImport }: { canImport: boolean }) {
   return <>
     <div>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild><Button type="button" variant="secondary" disabled={busy}><FileSpreadsheet />Nhập/Xuất<ChevronDown className="ml-1 size-4" /></Button></DropdownMenuTrigger>
+        <DropdownMenuTrigger asChild><Button type="button" variant="secondary" disabled={busy} className={compactOnMobile ? 'size-11 px-0 sm:h-9 sm:w-auto sm:px-4' : ''} aria-label={compactOnMobile ? 'Nhập hoặc xuất Excel' : undefined}><FileSpreadsheet /><span className={compactOnMobile ? 'hidden sm:inline' : ''}>Nhập/Xuất</span><ChevronDown className={`ml-1 size-4 ${compactOnMobile ? 'hidden sm:inline' : ''}`} /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => void downloadTemplate()}><FileSpreadsheet />Tải mẫu Excel</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void download('/employees/excel/export', 'nhan-vien.xlsx')}><Download />Xuất Excel</DropdownMenuItem>

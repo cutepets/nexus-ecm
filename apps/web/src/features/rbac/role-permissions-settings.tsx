@@ -31,13 +31,6 @@ import {
 import { useAuthStore } from "@/stores/auth-store";
 import { RoleAssignmentRulesSettings, type RoleAssignmentConditions } from "./role-assignment-rules-settings";
 
-const crudRows = (prefix: string, subject: string, compact = false) => [
-  { label: compact ? "Tạo" : `Tạo ${subject}`, matches: (key: string) => key === `${prefix}:create` },
-  { label: compact ? "Xem" : `Xem ${subject}`, matches: (key: string) => key === `${prefix}:read` },
-  { label: compact ? "Cập nhật" : `Cập nhật ${subject}`, matches: (key: string) => key === `${prefix}:update` },
-  { label: compact ? "Xóa" : `Xóa ${subject}`, matches: (key: string) => key === `${prefix}:delete` },
-];
-
 type PermissionRowDefinition = { label: string; matches: (key: string) => boolean };
 type PermissionGroupDefinition = { label: string; rows: PermissionRowDefinition[] };
 type PermissionSectionDefinition = { label: string; description: string; groups: PermissionGroupDefinition[] };
@@ -48,73 +41,52 @@ const permissionSections: PermissionSectionDefinition[] = [
     description: "Nhân sự, vận hành, phê duyệt, báo cáo và cấu hình hệ thống.",
     groups: [
       { label: "Chấm công & duyệt", rows: [
-        { label: "Cập nhật bản ghi", matches: (key) => key === "attendance:update" },
-        { label: "Xóa bản ghi", matches: (key) => key === "attendance:delete" },
-        { label: "Duyệt chấm công", matches: (key) => key === "attendance:review" },
-        { label: "Duyệt điều chỉnh chấm công", matches: (key) => key === "attendance:correction:approve" },
+        { label: "Cập nhật bản ghi chấm công", matches: (key) => key === "attendance:update" },
+        { label: "Xóa phiếu xin duyệt chấm công", matches: (key) => key === "attendance:delete" },
+        { label: "Duyệt phiếu duyệt (chấm công và nghỉ phép)", matches: (key) => ["attendance:review", "leave:approve"].includes(key) },
         { label: "Đăng ký khuôn mặt nhân viên", matches: (key) => key === "attendance:face:enroll" },
       ] },
-      { label: "Lịch & ca làm", rows: crudRows("attendance-policy", "lịch làm việc", true) },
+      { label: "Ca làm & lịch làm", rows: [
+        { label: "Tạo", matches: (key) => key === "attendance-policy:create" },
+        { label: "Sửa", matches: (key) => key === "attendance-policy:update" },
+        { label: "Xóa", matches: (key) => key === "attendance-policy:delete" },
+      ] },
       { label: "Nhân sự & tuyển dụng", rows: [
         { label: "Tạo hồ sơ nhân viên", matches: (key) => key === "employee:create" },
+        { label: "Sửa hồ sơ nhân viên", matches: (key) => key === "employee:manage:update" },
         { label: "Xóa hồ sơ nhân viên", matches: (key) => key === "employee:delete" },
-        ...crudRows("candidate", "ứng viên", true),
-      ] },
-      { label: "Đơn điều chỉnh chấm công", rows: crudRows("attendance-correction", "yêu cầu điều chỉnh", true) },
-      { label: "Phê duyệt", rows: [
-        { label: "Phê duyệt đơn nghỉ phép", matches: (key) => key === "leave:approve" },
+        { label: "Cập nhật quá trình nhân viên", matches: (key) => key === "employee-history:update" },
+        { label: "Thêm, sửa tài liệu và tài sản", matches: (key) => key === "employee-assets:update" },
+        { label: "Xóa tài liệu và tài sản", matches: (key) => key === "employee-assets:delete" },
       ] },
       { label: "Bảng công & lương", rows: [
-        { label: "Cập nhật bảng công và lương", matches: (key) => key === "payroll:update" },
+        { label: "Tạo bảng công", matches: (key) => key === "timesheet:create" },
+        { label: "Sửa bảng công", matches: (key) => key === "timesheet:update" },
+        { label: "Xóa bảng công", matches: (key) => key === "timesheet:delete" },
       ] },
-      { label: "Thông báo nội bộ", rows: [
-        { label: "Tạo thông báo nội bộ", matches: (key) => key === "announcement:create" },
+      { label: "Tổ chức", rows: [
+        ...["branch", "department", "position"].flatMap((entity) => [
+          { label: `${entity === "branch" ? "Chi nhánh" : entity === "department" ? "Phòng ban" : "Chức vụ"} · Tạo`, matches: (key: string) => key === `${entity}:create` },
+          { label: `${entity === "branch" ? "Chi nhánh" : entity === "department" ? "Phòng ban" : "Chức vụ"} · Sửa`, matches: (key: string) => key === `${entity}:update` },
+          { label: `${entity === "branch" ? "Chi nhánh" : entity === "department" ? "Phòng ban" : "Chức vụ"} · Xóa`, matches: (key: string) => key === `${entity}:delete` },
+        ]),
+      ] },
+      { label: "Cài đặt", rows: [
+        { label: "Sửa thông tin công ty", matches: (key) => key === "company:update" },
+        { label: "Cấu hình bảng công & lương", matches: (key) => key === "payroll:update" },
+        { label: "Chấm công và ca làm", matches: (key) => key === "attendance-policy:update" },
+        { label: "Lưu trữ", matches: (key) => key === "storage:update" },
+        { label: "Xóa dữ liệu lưu trữ", matches: (key) => key === "archive:update" },
+        { label: "Bảo mật", matches: (key) => key === "security:update" },
+        { label: "Tích hợp & KPI", matches: (key) => key === "integration:update" },
+        { label: "Vai trò và quyền", matches: (key) => ["rbac:create", "rbac:update", "rbac:delete"].includes(key) },
       ] },
       { label: "Báo cáo & nhật ký", rows: [
         { label: "Xem nhật ký hoạt động", matches: (key) => key === "audit:read" },
         { label: "Xuất báo cáo", matches: (key) => key === "report:export" },
       ] },
-      { label: "Cài đặt chung", rows: [
-        { label: "Xem cài đặt công ty và bảo mật", matches: (key) => key === "settings:read" },
-        { label: "Cập nhật cài đặt công ty và bảo mật", matches: (key) => key === "settings:update" },
-      ] },
-      { label: "Chi nhánh", rows: crudRows("branch", "chi nhánh", true) },
-      { label: "Tích hợp", rows: crudRows("integration", "tích hợp", true) },
-      { label: "Vai trò & quyền", rows: crudRows("rbac", "vai trò và quyền", true) },
-      { label: "Tài khoản", rows: [
-        { label: "Xem tài khoản", matches: (key) => key === "user:read" },
-        { label: "Cập nhật tài khoản", matches: (key) => key === "user:update" },
-        { label: "Xóa tài khoản", matches: (key) => key === "user:delete" },
-        { label: "Đặt lại mật khẩu nhân viên", matches: (key) => key === "user:reset-password" },
-        { label: "Quản lý vai trò tài khoản", matches: (key) => key === "user:manage-roles" },
-      ] },
-    ],
-  },
-  {
-    label: "Quyền nhân viên",
-    description: "Các quyền tự phục vụ và cộng tác. Có thể cấp nhóm quyền này cho vai trò quản lý nếu phù hợp; phạm vi từng quyền giới hạn dữ liệu được truy cập.",
-    groups: [
-      { label: "Chấm công cá nhân", rows: [
-        { label: "Chấm công", matches: (key) => key === "attendance:create" },
-        { label: "Xem chấm công", matches: (key) => key === "attendance:read" },
-      ] },
-      { label: "Xin phép", rows: [
-        { label: "Tạo đơn nghỉ phép", matches: (key) => key === "leave:create" },
-        { label: "Xem đơn nghỉ phép", matches: (key) => key === "leave:read" },
-      ] },
-      { label: "Hồ sơ & trang cá nhân", rows: [
-        { label: "Xem hồ sơ nhân viên", matches: (key) => key === "employee:read" },
-        { label: "Cập nhật hồ sơ nhân viên", matches: (key) => key === "employee:update" },
-        { label: "Xem trang tổng quan", matches: (key) => key === "dashboard:read" },
-        { label: "Xem bảng công và lương", matches: (key) => key === "payroll:read" },
-        { label: "Xem thông báo cá nhân", matches: (key) => key === "notification:read" },
-      ] },
-      { label: "Dự án", rows: crudRows("project", "dự án", true) },
-      { label: "Công việc", rows: crudRows("task", "công việc", true) },
-      { label: "Tài liệu", rows: crudRows("document", "tài liệu", true) },
-      { label: "Trò chuyện", rows: [
-        { label: "Tạo cuộc trò chuyện", matches: (key) => key === "chat:create" },
-        { label: "Xem cuộc trò chuyện", matches: (key) => key === "chat:read" },
+      { label: "Thông báo", rows: [
+        { label: "Tạo thông báo", matches: (key) => key === "announcement:create" },
       ] },
     ],
   },
@@ -137,6 +109,9 @@ function optionsForPermission(key: string) {
     key.startsWith("attendance-correction:") ||
     ["audit:", "report:", "rbac:", "user:", "settings:", "branch:", "integration:"].some((prefix) => key.startsWith(prefix))
   ) return allOrNone;
+  if (["branch:read", "company:read", "storage:read", "security:read", "timesheet:read"].includes(key)) {
+    return allOrNone;
+  }
   if (key.startsWith("notification:") || key.startsWith("chat:")) {
     // Chat endpoints are authenticated and conversations remain participant-only;
     // ALL grants use of chat while the service still limits each user's data.
@@ -145,15 +120,23 @@ function optionsForPermission(key: string) {
   if (key === "leave:approve") {
     return scopeOptions.filter((option) => option.value !== "SELF");
   }
+  if (key === "attendance:review") {
+    return scopeOptions.filter((option) => option.value === "ALL" || option.value === "BRANCH" || option.value === "NONE");
+  }
+  if (key === "attendance:update") {
+    return scopeOptions.filter((option) => option.value === "ALL" || option.value === "BRANCH" || option.value === "NONE");
+  }
   if (key === "employee:create") {
     return scopeOptions.filter((option) => option.value !== "SELF");
   }
   if (key === "employee:update") {
     return scopeOptions;
   }
-  if (key === "payroll:update") {
+  if (["attendance-policy:create", "attendance-policy:update", "attendance-policy:delete", "attendance:delete"].includes(key)) return allOrNone;
+  if (key === "employee:manage:update") {
     return scopeOptions.filter((option) => option.value === "ALL" || option.value === "BRANCH" || option.value === "NONE");
   }
+  if (key === "payroll:update") return allOrNone;
   if (["employee:read", "payroll:read", "attendance:read", "leave:read", "project:read", "task:read", "document:read"].includes(key)) {
     return scopeOptions;
   }
@@ -197,7 +180,7 @@ export function RolePermissionsSettings() {
   useEffect(
     () => {
       const scopes = Object.fromEntries(
-        selected?.permissions.map(({ permission, scope }) => [permission.key, supportedScope(permission.key, scope)]) ?? [],
+        selected?.permissions.map(({ permission, scope }) => [permission.key, scope]) ?? [],
       );
       setSelectedScopes(scopes);
       setSavedScopes(scopes);
@@ -227,65 +210,6 @@ export function RolePermissionsSettings() {
           })).filter((group) => group.rows.length),
         }))
         .filter((section) => section.groups.length);
-      const mappedKeys = new Set(sections.flatMap((section) => section.groups.flatMap((group) => group.rows.flatMap((row) => row.keys))));
-      const moduleLabels: Record<string, string> = {
-        audit: "Nhật ký hoạt động",
-        dashboard: "Tổng quan",
-        chat: "Trò chuyện",
-        leave: "Nghỉ phép",
-        notification: "Thông báo",
-        payroll: "Bảng công & lương",
-        branch: "Chi nhánh",
-        integration: "Tích hợp",
-        rbac: "Vai trò & quyền",
-        user: "Tài khoản",
-        settings: "Cài đặt",
-        report: "Báo cáo",
-      };
-      const actionLabels: Record<string, string> = {
-        create: "Tạo",
-        read: "Xem",
-        update: "Cập nhật",
-        delete: "Xóa",
-        approve: "Phê duyệt",
-        export: "Xuất",
-        "reset-password": "Đặt lại mật khẩu",
-        "manage-roles": "Quản lý vai trò",
-      };
-      const moduleSubjects: Record<string, string> = {
-        audit: "nhật ký hoạt động",
-        dashboard: "trang tổng quan",
-        chat: "cuộc trò chuyện",
-        leave: "đơn nghỉ phép",
-        notification: "thông báo",
-        payroll: "bảng lương",
-        branch: "chi nhánh",
-        integration: "tích hợp",
-        rbac: "vai trò và quyền",
-        user: "tài khoản",
-        settings: "cấu hình",
-        report: "báo cáo",
-      };
-      const unmappedByModule = new Map<string, { label: string; keys: string[] }[]>();
-      (permissions ?? []).filter(({ key }) => !mappedKeys.has(key)).forEach(({ key, module }) => {
-        const action = key.slice(module.length + 1);
-        const actionLabel = actionLabels[action] ?? action.split(":").map((part) => actionLabels[part] ?? part).join(" ");
-        const subject = moduleSubjects[module] ?? module.replace(/[-_]/g, " ");
-        const label = `${actionLabel} ${subject}`;
-        const rows = unmappedByModule.get(module) ?? [];
-        rows.push({ label, keys: [key] });
-        unmappedByModule.set(module, rows);
-      });
-      const unclassifiedGroups = [...unmappedByModule].map(([module, rows]) => ({
-        label: moduleLabels[module] ?? "Chức năng hệ thống",
-        rows,
-      }));
-      if (unclassifiedGroups.length) {
-        sections.find((section) => section.label === "Quyền quản lý")?.groups.push({
-          label: "Chưa phân loại",
-          rows: unclassifiedGroups.flatMap((group) => group.rows),
-        });
-      }
       return sections;
     },
     [permissions],
@@ -335,7 +259,9 @@ export function RolePermissionsSettings() {
     }
   };
   const canEditSelectedPermissions = isAdmin;
+  const managedPermissionKeys = new Set(grouped.flatMap((section) => section.groups.flatMap((group) => group.rows.flatMap((row) => row.keys))));
   const hasPermissionChanges = (permissions ?? []).some(({ key }) =>
+    managedPermissionKeys.has(key) &&
     supportedScope(key, selectedScopes[key]) !== supportedScope(key, savedScopes[key]),
   );
   return (
@@ -429,7 +355,9 @@ export function RolePermissionsSettings() {
                             {group.rows.map(({ label, keys }) => {
                               const scopes = [...new Set(keys.map((key) => supportedScope(key, selectedScopes[key])))];
                               const scope = scopes.length === 1 ? scopes[0] : "MIXED";
-                              const options = optionsForPermission(keys[0]);
+                              const options = optionsForPermission(keys[0]).filter((option) =>
+                                keys.every((key) => optionsForPermission(key).some((available) => available.value === option.value)),
+                              );
                               return (
                                 <div key={label} className="grid grid-cols-[minmax(0,1fr)_9rem] items-center gap-3 py-3">
                                   <div className="min-w-0">
@@ -475,7 +403,12 @@ export function RolePermissionsSettings() {
                       disabled={savePermissions.isPending || !hasPermissionChanges}
                       onClick={() => {
                         const nextScopes = Object.fromEntries(
-                          (permissions ?? []).map(({ key }) => [key, supportedScope(key, selectedScopes[key])]),
+                          (permissions ?? []).map(({ key }) => [
+                            key,
+                            managedPermissionKeys.has(key)
+                              ? supportedScope(key, selectedScopes[key])
+                              : savedScopes[key] ?? "NONE",
+                          ]),
                         );
                         savePermissions.mutate(
                           {

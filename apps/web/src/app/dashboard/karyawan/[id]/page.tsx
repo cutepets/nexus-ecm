@@ -80,7 +80,7 @@ export default function EmployeeDetailPage() {
   const canPermanentlyDelete = (user?.roles.includes('admin') || user?.roles.includes('ADMIN')) && hasPermission('employee:delete');
   const { data: eligibility } = useDeletionEligibility(id, canPermanentlyDelete);
   const del = useDeleteEmployee();
-  const canUpdate = hasPermission('employee:update');
+  const canUpdate = hasPermission('employee:manage:update');
   const canResetPassword = hasPermission('user:reset-password');
   const canManageFace = user?.roles.some((role) => ['admin', 'ADMIN'].includes(role))
     || hasPermission('attendance:face:enroll');

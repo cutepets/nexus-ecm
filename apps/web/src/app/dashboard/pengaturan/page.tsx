@@ -72,7 +72,8 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
 export default function PengaturanPage() {
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const isAdmin = useAuthStore((state) => state.user?.roles.some((role) => role.toLowerCase() === "admin") ?? false);
-  const canReadCompany = hasPermission("settings:read");
+  const canReadCompany = hasPermission("company:read");
+  const canUpdateCompany = hasPermission("company:update");
   const canReadAudit = hasPermission("audit:read");
   const [activeSection, setActiveSection] = useState<SettingsSection>("company");
   const [entity, setEntity] = useState("");
@@ -104,10 +105,10 @@ export default function PengaturanPage() {
     { id: "attendance" as const, label: "Chấm công & ca làm", icon: ClipboardCheck, enabled: hasPermission("attendance-policy:read") },
     { id: "payroll" as const, label: "Bảng công & lương", icon: CalendarClock, enabled: hasPermission("payroll:read") },
     { id: "integration" as const, label: "Tích hợp & KPI", icon: Plug, enabled: hasPermission("integration:read") },
-    { id: "storage" as const, label: "Lưu trữ", icon: HardDrive, enabled: canReadCompany },
+    { id: "storage" as const, label: "Lưu trữ", icon: HardDrive, enabled: hasPermission("storage:read") },
     { id: "notifications" as const, label: "Thông báo", icon: BellRing, enabled: true },
     { id: "roles" as const, label: "Vai trò & quyền", icon: ShieldCheck, enabled: hasPermission("rbac:read") },
-    { id: "security" as const, label: "Bảo mật IP", icon: ShieldCheck, enabled: hasPermission("settings:read") },
+    { id: "security" as const, label: "Bảo mật IP", icon: ShieldCheck, enabled: hasPermission("security:read") },
     { id: "history" as const, label: "Lịch sử thao tác", icon: History, enabled: canReadAudit },
   ].filter((section) => section.enabled);
 
@@ -411,7 +412,7 @@ export default function PengaturanPage() {
             type="submit"
             className="w-full sm:w-auto"
             disabled={
-              isLoadingCompany || updateCompany.isPending || !!companyError
+              !canUpdateCompany || isLoadingCompany || updateCompany.isPending || !!companyError
             }
           >
             <Save /> {updateCompany.isPending ? "Đang lưu…" : "Lưu"}
@@ -445,7 +446,7 @@ export default function PengaturanPage() {
       )}
 
       {activeSection === "storage" && (
-        <StorageSettings canUpdate={hasPermission("settings:update")} isAdmin={isAdmin} />
+        <StorageSettings canUpdate={hasPermission("storage:update")} isAdmin={isAdmin} />
       )}
 
       {activeSection === "notifications" && <NotificationSoundSettings />}

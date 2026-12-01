@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { Bell, LogOut, Search, Settings, Store, User } from 'lucide-react';
+import { Bell, CalendarDays, CheckCircle2, Clock3, FileText, LogOut, Search, Settings, Store, User, Users } from 'lucide-react';
 import Image from 'next/image';
 import { toast } from 'sonner';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { useNotifications, useUnreadCount, useMarkAllRead } from '@/features/dashboard/api';
+import { useNotifications, useUnreadCount, useMarkAllRead, useMarkNotificationRead, type Notification } from '@/features/dashboard/api';
 import { formatDate } from '@/lib/utils';
 import {
   DropdownMenu,
@@ -50,6 +50,24 @@ const SEARCH_TYPE_LABEL: Record<string, string> = {
   document: 'Tài liệu',
 };
 
+function notificationVisual(type: string) {
+  if (type.includes('ATTENDANCE')) return { icon: Clock3, tone: 'bg-sky-100 text-sky-700' };
+  if (type.includes('LEAVE')) return { icon: CalendarDays, tone: 'bg-rose-100 text-rose-700' };
+  if (type.includes('EMPLOYEE') || type.includes('CANDIDATE')) return { icon: Users, tone: 'bg-violet-100 text-violet-700' };
+  if (type.includes('APPROV')) return { icon: CheckCircle2, tone: 'bg-emerald-100 text-emerald-700' };
+  return { icon: FileText, tone: 'bg-amber-100 text-amber-700' };
+}
+
+function notificationHref(notification: Notification) {
+  if (notification.type === 'ATTENDANCE_APPROVAL_SUBMITTED' && typeof notification.data?.attendanceId === 'string') {
+    return `/dashboard/phe-duyet?attendanceId=${encodeURIComponent(notification.data.attendanceId)}`;
+  }
+  if (notification.type.startsWith('LEAVE_') && typeof notification.data?.requestId === 'string') {
+    return `/dashboard/phe-duyet?leaveId=${encodeURIComponent(notification.data.requestId)}`;
+  }
+  return null;
+}
+
 export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
@@ -68,14 +86,16 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
   const searchInput = useRef<HTMLInputElement>(null);
   const searchContainer = useRef<HTMLDivElement>(null);
-  const { data: notifications } = useNotifications(canReadNotifications && notificationsOpen);
+  const { data: notifications } = useNotifications(canReadNotifications);
   const { data: unread } = useUnreadCount(canReadNotifications);
   const markAll = useMarkAllRead();
+  const markOne = useMarkNotificationRead();
   const soundEnabled = useNotificationPreferences((state) => state.soundEnabled);
   const notificationVolume = useNotificationPreferences((state) => state.volume);
   const notificationTone = useNotificationPreferences((state) => state.tone);
   const customSoundDataUrl = useNotificationPreferences((state) => state.customSoundDataUrl);
-  const previousUnreadCount = useRef<number | null>(null);
+  const previousNotificationIds = useRef<Set<string>>(new Set());
+  const initializedNotifications = useRef(false);
   const audioContext = useRef<AudioContext | null>(null);
   const [browserPermission, setBrowserPermission] = useState<NotificationPermission | 'unsupported'>('unsupported');
 
@@ -94,25 +114,48 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   }, []);
 
   useEffect(() => {
-    if (unread === undefined) return;
-    const previousCount = previousUnreadCount.current;
-    previousUnreadCount.current = unread.count;
-    if (previousCount === null || unread.count <= previousCount) return;
+    if (!notifications) return;
+    const previous = previousNotificationIds.current;
+    const newlyAdded = notifications.filter((notification) => !previous.has(notification.id));
+    previousNotificationIds.current = new Set(notifications.map((notification) => notification.id));
+    if (!initializedNotifications.current) {
+      initializedNotifications.current = true;
+      return;
+    }
+    if (newlyAdded.length === 0) return;
 
-    const addedCount = unread.count - previousCount;
-    toast(`${addedCount} thông báo mới`, { description: 'Mở chuông để xem nội dung.' });
+    for (const notification of newlyAdded.slice(0, 5)) {
+      const { icon: Icon, tone } = notificationVisual(notification.type);
+      const href = notificationHref(notification);
+      toast.custom((toastId) => (
+        <div className="flex w-[min(28rem,calc(100vw-2rem))] items-start gap-4 rounded-2xl border border-border bg-card p-5 text-ink shadow-xl">
+          <span className={`flex size-12 shrink-0 items-center justify-center rounded-2xl ${tone}`}><Icon className="size-6" /></span>
+          <button type="button" className="min-w-0 flex-1 text-left" onClick={() => { if (href) { markOne.mutate(notification.id); toast.dismiss(toastId); router.push(href); } }}>
+            <span className="block text-base font-semibold leading-snug">{notification.title}</span>
+            {notification.body ? <span className="mt-1.5 block text-sm leading-relaxed text-ink-muted">{notification.body}</span> : null}
+            {href ? <span className="mt-2 block text-sm font-medium text-purple-700">Mở phiếu duyệt</span> : null}
+          </button>
+          <button type="button" aria-label="Đóng thông báo" className="rounded-md px-1 text-lg leading-none text-ink-subtle hover:text-ink" onClick={() => toast.dismiss(toastId)}>×</button>
+        </div>
+      ), { duration: 9000 });
+    }
     if (soundEnabled) {
       if (notificationTone === 'CUSTOM') playNotificationAudio(customSoundDataUrl, notificationVolume);
       else playNotificationTone(audioContext.current, notificationTone, notificationVolume);
     }
     if (document.hidden && 'Notification' in window && window.Notification.permission === 'granted') {
-      const browserNotification = new window.Notification('Bạn có thông báo mới', {
-        body: `${addedCount} thông báo chưa đọc.`,
-        tag: 'nexus-unread-notifications',
+      const notification = newlyAdded[0];
+      const browserNotification = new window.Notification(notification.title, {
+        body: notification.body ?? '',
+        tag: notification.id,
       });
-      browserNotification.onclick = () => window.focus();
+      browserNotification.onclick = () => {
+        window.focus();
+        const href = notificationHref(notification);
+        if (href) router.push(href);
+      };
     }
-  }, [customSoundDataUrl, notificationTone, notificationVolume, soundEnabled, unread]);
+  }, [customSoundDataUrl, markOne, notificationTone, notificationVolume, notifications, router, soundEnabled]);
 
   useEffect(() => {
     const auth = useAuthStore.getState();
@@ -255,7 +298,7 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
               )}
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-80">
+          <DropdownMenuContent align="end" className="w-[min(24rem,calc(100vw-1rem))]">
             <div className="flex items-center justify-between px-2.5 py-1.5">
               <span className="text-xs font-medium text-ink-subtle">Thông báo</span>
               {(unread?.count ?? 0) > 0 && (
@@ -276,11 +319,20 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
             <div className="max-h-80 overflow-y-auto">
               {notifications?.length ? (
                 notifications.slice(0, 12).map((n) => (
-                  <div key={n.id} className={`px-2.5 py-2 ${n.isRead ? '' : 'bg-canvas/60'}`}>
-                    <div className="text-sm font-medium">{n.title}</div>
-                    {n.body && <div className="text-xs text-ink-muted">{n.body}</div>}
-                    <div className="mt-0.5 text-[10px] text-ink-subtle">{formatDate(n.createdAt)}</div>
-                  </div>
+                  (() => {
+                    const { icon: Icon, tone } = notificationVisual(n.type);
+                    const href = notificationHref(n);
+                    const content = <><span className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl ${tone}`}><Icon className="size-5" /></span><span className="min-w-0 flex-1"><span className="block text-sm font-semibold leading-snug">{n.title}</span>{n.body && <span className="mt-1 block whitespace-normal text-sm leading-relaxed text-ink-muted">{n.body}</span>}<span className="mt-1 block text-xs text-ink-subtle">{formatDate(n.createdAt)}{href ? ' · Mở phiếu duyệt' : ''}</span></span></>;
+                    return href ? (
+                      <DropdownMenuItem key={n.id} className={`flex items-start gap-3 px-3 py-3 ${n.isRead ? '' : 'bg-canvas/60'}`} onSelect={() => { markOne.mutate(n.id); router.push(href); }}>
+                        {content}
+                      </DropdownMenuItem>
+                    ) : (
+                      <div key={n.id} className={`flex items-start gap-3 px-3 py-3 ${n.isRead ? '' : 'bg-canvas/60'}`}>
+                        {content}
+                      </div>
+                    );
+                  })()
                 ))
               ) : (
                 <div className="px-2.5 py-6 text-center text-sm text-ink-subtle">Không có thông báo</div>

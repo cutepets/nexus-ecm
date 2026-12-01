@@ -13,26 +13,26 @@ export class SecurityController {
   constructor(private readonly security: IpSecurityService) {}
 
   @Get('ip-blocks')
-  @RequirePermissions('settings:read')
+  @RequirePermissions('security:read')
   @ApiOperation({ summary: 'List currently blocked IP addresses' })
   listBlockedIps() {
     return this.security.listBlockedIps();
   }
 
   @Get('ip-settings')
-  @RequirePermissions('settings:read')
+  @RequirePermissions('security:read')
   getIpSettings() {
     return this.security.getSettings();
   }
 
   @Put('ip-settings')
-  @RequirePermissions('settings:update')
+  @RequirePermissions('security:update')
   updateIpSettings(@Body() dto: UpdateIpSecuritySettingsDto, @CurrentUser('id') actorId: string) {
     return this.security.updateSettings(dto.autoUnblockMinutes, actorId);
   }
 
   @Put('ip-blocks/:ipAddress')
-  @RequirePermissions('settings:update')
+  @RequirePermissions('security:update')
   setIpBlock(
     @Param('ipAddress') ipAddress: string,
     @Body() dto: SetIpBlockDto,
@@ -43,7 +43,7 @@ export class SecurityController {
   }
 
   @Delete('ip-blocks/:ipAddress')
-  @RequirePermissions('settings:update')
+  @RequirePermissions('security:update')
   unblockIp(
     @Param('ipAddress') ipAddress: string,
     @CurrentUser('id') actorId: string,

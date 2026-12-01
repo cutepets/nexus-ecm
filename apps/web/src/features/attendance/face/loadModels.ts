@@ -11,6 +11,25 @@ let expressionModelPromise: Promise<void> | null = null;
 let baseModelsLoaded = false;
 let expressionModelLoaded = false;
 
+/** Release face-api model weights when no scanner is using them. */
+export async function disposeModels(): Promise<void> {
+  const faceapi = await faceapiPromise?.catch(() => null);
+  if (!faceapi) return;
+  await Promise.allSettled([baseModelsPromise, expressionModelPromise].filter(Boolean));
+  for (const net of [
+    faceapi.nets.tinyFaceDetector,
+    faceapi.nets.faceLandmark68Net,
+    faceapi.nets.faceRecognitionNet,
+    faceapi.nets.faceExpressionNet,
+  ]) {
+    if (net.isLoaded) net.dispose(false);
+  }
+  baseModelsLoaded = false;
+  expressionModelLoaded = false;
+  baseModelsPromise = null;
+  expressionModelPromise = null;
+}
+
 /** Lazily import face-api only in the browser (it touches WebGL/DOM globals). */
 export async function getFaceApi(): Promise<typeof FaceApi> {
   if (!faceapiPromise) {

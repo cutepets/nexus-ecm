@@ -237,6 +237,10 @@ export class ReviewAttendanceDto {
   decision?: "APPROVED" | "REJECTED" | "NEEDS_MORE_INFO";
 
   @IsOptional()
+  @IsBoolean()
+  cancelApproval?: boolean;
+
+  @IsOptional()
   @IsDateString()
   proposedCheckIn?: string;
 

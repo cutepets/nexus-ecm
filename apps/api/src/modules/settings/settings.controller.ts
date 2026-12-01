@@ -39,7 +39,7 @@ export class SettingsController {
   constructor(private readonly settings: SettingsService) {}
 
   @Get("company")
-  @RequirePermissions("settings:read")
+  @RequirePermissions("company:read")
   @ApiOperation({ summary: "Read company-wide settings" })
   getCompany() {
     return this.settings.getCompany();
@@ -55,7 +55,7 @@ export class SettingsController {
   }
 
   @Put("company")
-  @RequirePermissions("settings:update")
+  @RequirePermissions("company:update")
   @ApiOperation({ summary: "Update company-wide settings" })
   updateCompany(
     @Body() dto: UpdateCompanySettingDto,
@@ -65,14 +65,14 @@ export class SettingsController {
   }
 
   @Get("storage")
-  @RequirePermissions("settings:read")
+  @RequirePermissions("storage:read")
   @ApiOperation({ summary: "Read storage provider and Google Drive connection state" })
   getStorageSettings() {
     return this.settings.getStorageSettings();
   }
 
   @Put("storage/google-drive/oauth")
-  @RequirePermissions("settings:update")
+  @RequirePermissions("storage:update")
   @ApiOperation({ summary: "Save Google OAuth settings for a personal Google account" })
   updateGoogleDriveOAuthSettings(
     @Body() dto: { clientId: string; clientSecret?: string; folderId: string },
@@ -82,7 +82,7 @@ export class SettingsController {
   }
 
   @Post("storage/google-drive/oauth/start")
-  @RequirePermissions("settings:update")
+  @RequirePermissions("storage:update")
   @ApiOperation({ summary: "Start Google Drive OAuth authorization" })
   startGoogleDriveOAuth() {
     return this.settings.startGoogleDriveOAuth();
@@ -112,21 +112,21 @@ export class SettingsController {
   }
 
   @Post("storage/google-drive/test")
-  @RequirePermissions("settings:update")
+  @RequirePermissions("storage:update")
   @ApiOperation({ summary: "Test Google Drive folder read and write access" })
   testGoogleDriveConnection(@CurrentUser() user: RequestUser) {
     return this.settings.testGoogleDriveConnection({ actorId: user.id });
   }
 
   @Put("storage/provider")
-  @RequirePermissions("settings:update")
+  @RequirePermissions("storage:update")
   @ApiOperation({ summary: "Select MinIO or Google Drive as active storage" })
   selectStorageProvider(@Body() dto: { provider: string }, @CurrentUser() user: RequestUser) {
     return this.settings.selectStorageProvider(dto.provider, { actorId: user.id });
   }
 
   @Post("storage/migrate")
-  @RequirePermissions("settings:update")
+  @RequirePermissions("storage:update")
   @ApiOperation({ summary: "Move stored photos or documents from MinIO to Google Drive" })
   migrateStorage(
     @Body() dto: { category: "photos" | "documents" },
@@ -136,14 +136,14 @@ export class SettingsController {
   }
 
   @Post("storage/orphans/cleanup")
-  @RequirePermissions("settings:update")
+  @RequirePermissions("storage:update")
   @ApiOperation({ summary: "Queue deletion of unreferenced managed storage objects" })
   cleanupOrphanStorage(@Body() dto: CleanupOrphanStorageDto, @CurrentUser() user: RequestUser) {
     return this.settings.cleanupOrphanStorage(dto.currentPassword, { actorId: user.id, actorRoles: user.roles });
   }
 
   @Post("maintenance/bulk-delete")
-  @RequirePermissions("settings:update")
+  @RequirePermissions("archive:update")
   @ApiOperation({ summary: "Delete attendance history, schedules, or related files in a date range" })
   bulkDeleteOperationalData(@Body() dto: BulkDeleteOperationalDataDto, @CurrentUser() user: RequestUser) {
     return this.settings.bulkDeleteOperationalData(dto, { actorId: user.id, actorRoles: user.roles });
@@ -209,13 +209,13 @@ export class SettingsController {
   }
 
   @Get("employment-types")
-  @RequirePermissions("settings:read")
+  @RequirePermissions("company:read")
   getEmploymentTypes() {
     return this.settings.getEmploymentTypes();
   }
 
   @Put("employment-types")
-  @RequirePermissions("settings:update")
+  @RequirePermissions("company:update")
   updateEmploymentTypes(
     @Body() dto: UpdateEmploymentTypesDto,
     @CurrentUser() user: RequestUser,

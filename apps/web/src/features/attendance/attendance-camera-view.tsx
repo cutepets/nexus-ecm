@@ -62,31 +62,6 @@ export function AttendanceCameraView({
             muted
             playsInline
           />
-          <div className="pointer-events-none absolute left-1/2 top-1/2 h-[68%] w-[80%] -translate-x-1/2 -translate-y-1/2 md:h-[76%] md:w-[54%]">
-            <svg
-              aria-hidden="true"
-              className="h-full w-full"
-              viewBox="0 0 100 115"
-              preserveAspectRatio="xMidYMid meet"
-              fill="none"
-            >
-              <g
-                stroke="white"
-                strokeOpacity=".72"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path
-                  strokeWidth=".65"
-                  d="M50 7C34 7 23 21 23 40c0 18 12 33 27 33s27-15 27-33C77 21 66 7 50 7Z"
-                />
-                <path
-                  strokeWidth=".65"
-                  d="M44 68c0 5-2 9-7 11-14 2-24 9-28 23M56 68c0 5 2 9 7 11 14 2 24 9 28 23"
-                />
-              </g>
-            </svg>
-          </div>
           <Button
             type="button"
             variant="secondary"

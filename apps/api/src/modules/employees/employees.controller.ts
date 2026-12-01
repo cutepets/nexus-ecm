@@ -163,10 +163,10 @@ export class EmployeesController {
   }
 
   @Put(':id')
-  @RequirePermissions('employee:update')
+  @RequirePermissions('employee:manage:update')
   @ApiOperation({ summary: 'Update an employee' })
   async update(@Param('id') id: string, @Body() dto: UpdateEmployeeDto, @CurrentUser() user: RequestUser) {
-    const scope = permissionScope(user, 'employee:update');
+    const scope = permissionScope(user, 'employee:manage:update');
     if (scope === 'SELF' && id !== user.employeeId) throw new ForbiddenException('Chỉ được cập nhật hồ sơ của chính mình');
     if (scope === 'SELF' && (dto.primaryBranchId !== undefined || dto.branchIds !== undefined)) throw new ForbiddenException('Không thể thay đổi chi nhánh trong phạm vi cá nhân');
     if (scope === 'BRANCH') {
@@ -209,29 +209,44 @@ export class EmployeesController {
   }
 
   @Post(':id/terminate')
-  @RequirePermissions('employee:update')
+  @RequirePermissions('employee:manage:update')
   @ApiOperation({ summary: 'Terminate an employee while retaining all history' })
   terminate(
     @Param('id') id: string,
     @Body() dto: TerminateEmployeeDto,
     @CurrentUser() user: RequestUser,
   ) {
+    if (permissionScope(user, 'employee:manage:update') === 'BRANCH') {
+      const { from, to } = this.currentMonth();
+      return this.employees.getById(id, false, {
+        scope: 'BRANCH', employeeId: user.employeeId,
+        branchIds: branchIdsForPeriod(user, from, to), from, to,
+      }).then(() => this.employees.terminate(id, dto, { actorId: user.id }));
+    }
     return this.employees.terminate(id, dto, { actorId: user.id });
   }
 
   @Post(':id/restore')
-  @RequirePermissions('employee:update')
+  @RequirePermissions('employee:manage:update')
   @ApiOperation({ summary: 'Restore a soft-deleted employee' })
-  restore(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+  async restore(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    if (permissionScope(user, 'employee:manage:update') === 'BRANCH') {
+      const { from, to } = this.currentMonth();
+      await this.employees.getById(id, false, {
+        scope: 'BRANCH', employeeId: user.employeeId,
+        branchIds: branchIdsForPeriod(user, from, to), from, to,
+      });
+    }
     return this.employees.restore(id, { actorId: user.id });
   }
 
   // ---- Job & salary history ----
 
   @Post(':id/job-history')
-  @RequirePermissions('employee:update')
+  @RequirePermissions('employee-history:update')
   @ApiOperation({ summary: 'Add a job-history entry' })
-  addJobHistory(@Param('id') id: string, @Body() dto: CreateJobHistoryDto, @CurrentUser() user: RequestUser) {
+  async addJobHistory(@Param('id') id: string, @Body() dto: CreateJobHistoryDto, @CurrentUser() user: RequestUser) {
+    await this.assertBranchPermissionTarget(id, user, 'employee-history:update');
     return this.employees.addJobHistory(id, dto, { actorId: user.id });
   }
 
@@ -251,46 +266,75 @@ export class EmployeesController {
   }
 
   @Post(':id/assets')
-  @RequirePermissions('employee:update')
-  createAsset(@Param('id') id: string, @Body() dto: CreateEmployeeAssetDto, @CurrentUser() user: RequestUser) {
+  @RequirePermissions('employee-assets:update')
+  async createAsset(@Param('id') id: string, @Body() dto: CreateEmployeeAssetDto, @CurrentUser() user: RequestUser) {
+    await this.assertBranchPermissionTarget(id, user, 'employee-assets:update');
     return this.employees.createAsset(id, dto, { actorId: user.id });
   }
 
   @Put(':id/assets/:assetId')
-  @RequirePermissions('employee:update')
-  updateAsset(@Param('id') id: string, @Param('assetId') assetId: string, @Body() dto: CreateEmployeeAssetDto, @CurrentUser() user: RequestUser) {
+  @RequirePermissions('employee-assets:update')
+  async updateAsset(@Param('id') id: string, @Param('assetId') assetId: string, @Body() dto: CreateEmployeeAssetDto, @CurrentUser() user: RequestUser) {
+    await this.assertBranchPermissionTarget(id, user, 'employee-assets:update');
     return this.employees.updateAsset(id, assetId, dto, { actorId: user.id });
   }
 
+  @Delete(':id/assets/:assetId')
+  @RequirePermissions('employee-assets:delete')
+  async removeAsset(@Param('id') id: string, @Param('assetId') assetId: string, @CurrentUser() user: RequestUser) {
+    await this.assertBranchPermissionTarget(id, user, 'employee-assets:delete');
+    return this.employees.removeAsset(id, assetId, { actorId: user.id });
+  }
+
   @Post(':id/assets/:assetId/return')
-  @RequirePermissions('employee:update')
-  returnAsset(@Param('id') id: string, @Param('assetId') assetId: string, @CurrentUser() user: RequestUser) {
+  @RequirePermissions('employee-assets:update')
+  async returnAsset(@Param('id') id: string, @Param('assetId') assetId: string, @CurrentUser() user: RequestUser) {
+    await this.assertBranchPermissionTarget(id, user, 'employee-assets:update');
     return this.employees.returnAsset(id, assetId, { actorId: user.id });
   }
 
   @Post(':id/uploads')
-  @RequirePermissions('employee:update')
+  @RequirePermissions('employee-assets:update')
   @ApiOperation({ summary: 'Get a presigned URL to upload a photo/document' })
-  presign(@Param('id') id: string, @Body() dto: PresignUploadDto) {
+  async presign(@Param('id') id: string, @Body() dto: PresignUploadDto, @CurrentUser() user: RequestUser) {
+    await this.assertBranchPermissionTarget(id, user, 'employee-assets:update');
     return this.employees.presignUpload(id, dto);
   }
 
   @Post(':id/documents')
-  @RequirePermissions('employee:update')
+  @RequirePermissions('employee-assets:update')
   @ApiOperation({ summary: 'Confirm an uploaded document' })
-  addDocument(@Param('id') id: string, @Body() dto: CreateDocumentDto, @CurrentUser() user: RequestUser) {
+  async addDocument(@Param('id') id: string, @Body() dto: CreateDocumentDto, @CurrentUser() user: RequestUser) {
+    await this.assertBranchPermissionTarget(id, user, 'employee-assets:update');
     return this.employees.addDocument(id, dto, { actorId: user.id });
   }
 
   @Delete(':id/documents/:docId')
-  @RequirePermissions('employee:update')
+  @RequirePermissions('employee-assets:delete')
   @ApiOperation({ summary: 'Delete an employee document' })
-  removeDocument(
+  async removeDocument(
     @Param('id') id: string,
     @Param('docId') docId: string,
     @CurrentUser() user: RequestUser,
   ) {
+    await this.assertBranchPermissionTarget(id, user, 'employee-assets:delete');
     return this.employees.removeDocument(id, docId, { actorId: user.id });
+  }
+
+  private async assertBranchPermissionTarget(
+    employeeId: string,
+    user: RequestUser,
+    permission: 'employee-history:update' | 'employee-assets:update' | 'employee-assets:delete',
+  ) {
+    if (permissionScope(user, permission) !== 'BRANCH') return;
+    const { from, to } = this.currentMonth();
+    await this.employees.getById(employeeId, false, {
+      scope: 'BRANCH',
+      employeeId: user.employeeId,
+      branchIds: branchIdsForPeriod(user, from, to),
+      from,
+      to,
+    });
   }
 
   private currentMonth() {

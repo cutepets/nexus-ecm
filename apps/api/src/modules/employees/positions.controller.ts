@@ -20,21 +20,21 @@ export class PositionsController {
   }
 
   @Post()
-  @RequirePermissions('employee:create')
+  @RequirePermissions('position:create')
   @ApiOperation({ summary: 'Create a position' })
   create(@Body() dto: CreatePositionDto, @CurrentUser() user: RequestUser) {
     return this.positions.create(dto, { actorId: user.id });
   }
 
   @Put(':id')
-  @RequirePermissions('employee:update')
+  @RequirePermissions('position:update')
   @ApiOperation({ summary: 'Update a position' })
   update(@Param('id') id: string, @Body() dto: UpdatePositionDto, @CurrentUser() user: RequestUser) {
     return this.positions.update(id, dto, { actorId: user.id });
   }
 
   @Delete(':id')
-  @RequirePermissions('employee:delete')
+  @RequirePermissions('position:delete')
   @ApiOperation({ summary: 'Delete an empty position' })
   remove(@Param('id') id: string, @CurrentUser() user: RequestUser) {
     return this.positions.remove(id, { actorId: user.id });
