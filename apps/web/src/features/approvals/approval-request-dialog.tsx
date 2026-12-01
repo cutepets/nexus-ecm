@@ -189,6 +189,7 @@ export function ApprovalRequestDialog({
   const [checkIn2, setCheckIn2] = useState("");
   const [checkOut2, setCheckOut2] = useState("");
   const [overtimeMinutes, setOvertimeMinutes] = useState("");
+  const [overtimeApprovedMinutes, setOvertimeApprovedMinutes] = useState("");
   const [workScheduleId, setWorkScheduleId] = useState("");
   const [workScheduleBranchIds, setWorkScheduleBranchIds] = useState<string[]>([]);
   const [branchLocationId, setBranchLocationId] = useState("");
@@ -252,6 +253,9 @@ export function ApprovalRequestDialog({
     setCheckIn2(requestedTime(item?.proposedCheckIn2));
     setCheckOut2(requestedTime(item?.proposedCheckOut2));
     setOvertimeMinutes(item?.overtimeMinutes ? String(item.overtimeMinutes) : "");
+    setOvertimeApprovedMinutes(
+      String(item?.overtimeApprovedMinutes ?? item?.overtimeMinutes ?? ""),
+    );
     setWorkScheduleId(item?.workScheduleId ?? "");
     setWorkScheduleBranchIds(item?.workScheduleBranchIds ?? []);
     setBranchLocationId(item?.branchLocationId ?? "");
@@ -339,7 +343,7 @@ export function ApprovalRequestDialog({
           ? { targetEmployeeId: firstItem.targetEmployeeId }
           : {}),
         ...(decision === "APPROVED" && firstItem?.type === "OVERTIME"
-          ? { overtimeMinutes: firstItem.overtimeMinutes }
+          ? { overtimeApprovedMinutes: Number(overtimeApprovedMinutes) }
           : {}),
       },
       { onSuccess: () => onOpenChange(false) },
@@ -567,6 +571,25 @@ export function ApprovalRequestDialog({
               ) : null}
               {canProcessAttendance ? (
                 <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+                  {firstItem?.type === "OVERTIME" && status !== "APPROVED" ? (
+                    <label className="mb-3 block text-sm font-medium text-amber-950">
+                      Số phút làm thêm được duyệt
+                      <Input
+                        className="mt-1 bg-white"
+                        type="number"
+                        min="0"
+                        max="1440"
+                        step="1"
+                        value={overtimeApprovedMinutes}
+                        onChange={(event) =>
+                          setOvertimeApprovedMinutes(event.target.value)
+                        }
+                      />
+                      <span className="mt-1 block text-xs font-normal text-ink-muted">
+                        Nhân viên xin {firstItem.overtimeMinutes ?? 0} phút. Có thể điều chỉnh số phút được ghi nhận vào bảng công.
+                      </span>
+                    </label>
+                  ) : null}
                   <label className="block text-sm font-medium text-amber-950">
                     {status === "APPROVED" ? "Ghi chú hủy duyệt (không bắt buộc)" : "Ghi chú hoặc nội dung cần nhân viên bổ sung"}
                     <textarea
@@ -584,7 +607,18 @@ export function ApprovalRequestDialog({
                     ) : <>
                       <Button type="button" variant="danger" disabled={reviewRequest.isPending} onClick={() => decide("REJECTED")}>Từ chối</Button>
                       <Button type="button" variant="secondary" disabled={reviewRequest.isPending || !reviewNote.trim()} onClick={() => decide("NEEDS_MORE_INFO")}>Cần bổ sung</Button>
-                      <Button type="button" disabled={reviewRequest.isPending} onClick={() => decide("APPROVED")}>Duyệt</Button>
+                      <Button
+                        type="button"
+                        disabled={
+                          reviewRequest.isPending ||
+                          (firstItem?.type === "OVERTIME" &&
+                            (overtimeApprovedMinutes === "" ||
+                              !Number.isInteger(Number(overtimeApprovedMinutes)) ||
+                              Number(overtimeApprovedMinutes) < 0 ||
+                              Number(overtimeApprovedMinutes) > 1440))
+                        }
+                        onClick={() => decide("APPROVED")}
+                      >Duyệt</Button>
                     </>}
                   </div>
                 </section>

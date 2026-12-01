@@ -121,7 +121,9 @@ export class CreateAttendanceApprovalRequestDto {
     | "OVERTIME";
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
+  @Min(1)
+  @Max(1440)
   overtimeMinutes?: number;
 
   @IsString()
@@ -284,8 +286,10 @@ export class ReviewAttendanceDto {
   targetEmployeeId?: string;
 
   @IsOptional()
-  @IsNumber()
-  overtimeMinutes?: number;
+  @IsInt()
+  @Min(0)
+  @Max(1440)
+  overtimeApprovedMinutes?: number;
 
   @IsOptional()
   @IsNumber()
@@ -407,16 +411,6 @@ export class ReviewAttendanceCorrectionDto {
   @IsString()
   @MaxLength(1000)
   note?: string;
-}
-
-export class CreateOvertimeRequestDto {
-  @IsString()
-  attendanceId!: string;
-
-  @IsString()
-  @MinLength(5)
-  @MaxLength(1000)
-  reason!: string;
 }
 
 export class AttendanceQueryDto {

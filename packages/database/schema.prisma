@@ -514,7 +514,6 @@ model Employee {
   dailySchedules               EmployeeDailySchedule[]
   timesheetEntries             TimesheetEntry[]
   attendanceCorrectionRequests AttendanceCorrectionRequest[]
-  overtimeRequests             AttendanceOvertimeRequest[]
 
   @@index([departmentId])
   @@index([primaryBranchId])
@@ -728,7 +727,6 @@ model Attendance {
   createdAt                 DateTime                    @default(now())
   employee                  Employee                    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   sessions                  AttendanceSession[]
-  overtimeRequests          AttendanceOvertimeRequest[]
   checkInLocation           BranchLocation?             @relation("CheckInLocation", fields: [checkInLocationId], references: [id], onDelete: SetNull)
   checkOutLocation          BranchLocation?             @relation("CheckOutLocation", fields: [checkOutLocationId], references: [id], onDelete: SetNull)
 
@@ -947,32 +945,6 @@ model AttendanceCorrectionHistory {
 
   @@index([requestId, createdAt])
   @@map("attendance_correction_history")
-}
-
-enum AttendanceOvertimeStatus {
-  PENDING
-  APPROVED
-  REJECTED
-}
-
-model AttendanceOvertimeRequest {
-  id               String                   @id @default(cuid())
-  attendanceId     String
-  employeeId       String
-  requestedMinutes Int
-  reason           String
-  status           AttendanceOvertimeStatus @default(PENDING)
-  reviewedById     String?
-  reviewedAt       DateTime?
-  reviewNote       String?
-  createdAt        DateTime                 @default(now())
-
-  attendance Attendance @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
-  employee   Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-
-  @@unique([attendanceId])
-  @@index([employeeId, status])
-  @@map("attendance_overtime_requests")
 }
 
 enum TimesheetPeriodStatus {

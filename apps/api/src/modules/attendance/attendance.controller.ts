@@ -18,7 +18,6 @@ import {
   CreateAttendanceApprovalRequestDto,
   CreateManualAttendanceRequestDto,
   CreateAttendanceCorrectionDto,
-  CreateOvertimeRequestDto,
   ReviewAttendanceDto,
   ReviewAttendanceCorrectionDto,
   UpdateAttendanceCorrectionDto,
@@ -377,44 +376,6 @@ export class AttendanceController {
       scope,
       user.roles.includes("admin"),
     );
-  }
-
-  @Post("overtime-requests")
-  @RequirePermissions("attendance:create")
-  @ApiOperation({
-    summary: "Request overtime after checkout exceeds the configured trigger",
-  })
-  createOvertimeRequest(
-    @Body() dto: CreateOvertimeRequestDto,
-    @CurrentUser() user: RequestUser,
-  ) {
-    if (!user.employeeId)
-      throw new ForbiddenException(
-        "Tài khoản chưa được liên kết với hồ sơ nhân viên",
-      );
-    return this.attendance.createOvertimeRequest(user.employeeId, dto, {
-      actorId: user.id,
-    });
-  }
-
-  @Get("overtime-requests/pending")
-  @RequirePermissions("attendance:review")
-  pendingOvertimeRequests(@CurrentUser() user: RequestUser) {
-    const scope = permissionScope(user, "attendance:review");
-    const branchIds = scope === "BRANCH" ? branchIdsForPeriod(user, new Date(new Date().getFullYear(), new Date().getMonth(), 1), new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0)) : undefined;
-    return this.attendance.pendingOvertimeRequests(branchIds);
-  }
-
-  @Put("overtime-requests/:id/review")
-  @RequirePermissions("attendance:review")
-  reviewOvertimeRequest(
-    @Param("id") id: string,
-    @Body() dto: ReviewAttendanceDto,
-    @CurrentUser() user: RequestUser,
-  ) {
-    const scope = permissionScope(user, "attendance:review");
-    const branchIds = scope === "BRANCH" ? branchIdsForPeriod(user, new Date(new Date().getFullYear(), new Date().getMonth(), 1), new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0)) : undefined;
-    return this.attendance.reviewOvertimeRequest(id, dto, { actorId: user.id }, branchIds);
   }
 
   @Get("me/summary")

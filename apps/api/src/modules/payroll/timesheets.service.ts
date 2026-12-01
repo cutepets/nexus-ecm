@@ -90,9 +90,6 @@ export class TimesheetsService {
             select: { checkInAt: true, checkOutAt: true },
             orderBy: { sequence: "asc" },
           },
-          overtimeRequests: {
-            select: { status: true, requestedMinutes: true },
-          },
         },
       }),
       this.prisma.companySetting.findUniqueOrThrow({
@@ -306,7 +303,6 @@ export class TimesheetsService {
           id: string;
           approvalUpdate?: Prisma.JsonValue | null;
           sessions: { checkInAt: Date; checkOutAt: Date | null }[];
-          overtimeRequests: { status: string; requestedMinutes: number }[];
         }
       | undefined,
     config: {
@@ -327,10 +323,29 @@ export class TimesheetsService {
         ? [{ start: schedule.secondStartTime, end: schedule.secondEndTime }]
         : []),
     ];
-    const overtimeApproved = Boolean(
-      attendance?.overtimeRequests.some((request) => request.status === "APPROVED"),
-    );
+    const approvalUpdate = attendance?.approvalUpdate as
+      | {
+          items?: Array<{
+            type?: string;
+            decision?: string;
+            overtimeMinutes?: number;
+            overtimeApprovedMinutes?: number;
+            missingPunchPenalty?: number;
+          }>;
+        }
+      | null
+      | undefined;
+    const overtimeApprovedMinutes =
+      approvalUpdate?.items?.reduce(
+        (total, item) =>
+          item.type === "OVERTIME" && item.decision === "APPROVED"
+            ? total +
+              (item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 0)
+            : total,
+        0,
+      ) ?? 0;
     let workedMinutes = 0;
+    let overtimeMinutes = 0;
     let lateMinutes = 0;
     let earlyLeaveMinutes = 0;
     for (const [index, segment] of segments.entries()) {
@@ -346,39 +361,38 @@ export class TimesheetsService {
       if (!session.checkOutAt) continue;
       const checkOutMinute = minutesInTimeZone(session.checkOutAt, config.timezone);
       const effectiveStart = Math.max(checkInMinute, startMinute);
-      const effectiveEnd = overtimeApproved
-        ? checkOutMinute
-        : Math.min(checkOutMinute, endMinute);
+      const effectiveEnd = Math.min(checkOutMinute, endMinute);
       workedMinutes += Math.max(0, effectiveEnd - effectiveStart);
+      if (index === segments.length - 1)
+        overtimeMinutes += Math.max(
+          0,
+          checkOutMinute - Math.max(checkInMinute, endMinute),
+        );
       earlyLeaveMinutes += Math.max(
         0,
         endMinute - checkOutMinute,
       );
     }
-    const roundedWorkMinutes = workedMinutes;
+    const regularWorkedMinutes = workedMinutes;
     const missingPunch = Boolean(
       attendance && attendance.sessions.some((session) => !session.checkOutAt),
     );
-    const approvalUpdate = attendance?.approvalUpdate as
-      | { items?: Array<{ type?: string; decision?: string; missingPunchPenalty?: number }> }
-      | null
-      | undefined;
     const approvedMissedPunch = approvalUpdate?.items?.find(
       (item) => item.type === "MISSED_PUNCH" && item.decision === "APPROVED",
     );
-    const overtimeMinutes = Math.max(0, workedMinutes - scheduledMinutes);
-    const overtimeApprovedMinutes =
-      attendance?.overtimeRequests
-        .filter((request) => request.status === "APPROVED")
-        .reduce((sum, request) => sum + request.requestedMinutes, 0) ?? 0;
+    workedMinutes += overtimeApprovedMinutes;
+    const roundedWorkMinutes = workedMinutes;
+    const overtimeWorkUnits = scheduledMinutes
+      ? new Prisma.Decimal(overtimeApprovedMinutes).div(scheduledMinutes)
+      : new Prisma.Decimal(0);
     const workUnits =
       config.workUnitMode === "HOURLY"
         ? new Prisma.Decimal(roundedWorkMinutes).div(60)
         : new Prisma.Decimal(
             scheduledMinutes
-              ? Math.min(1, roundedWorkMinutes / scheduledMinutes)
+              ? Math.min(1, regularWorkedMinutes / scheduledMinutes)
               : 0,
-          );
+          ).plus(overtimeWorkUnits);
     return {
       scheduledMinutes,
       workedMinutes,

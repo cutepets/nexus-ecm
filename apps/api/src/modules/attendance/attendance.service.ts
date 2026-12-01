@@ -20,7 +20,6 @@ import {
   CreateAttendanceApprovalRequestDto,
   CreateAttendanceCorrectionDto,
   CreateManualAttendanceRequestDto,
-  CreateOvertimeRequestDto,
   ReviewAttendanceCorrectionDto,
   ReviewAttendanceDto,
   UpdateAttendanceCorrectionDto,
@@ -59,6 +58,7 @@ type AttendanceApprovalUpdate = {
     branchLocationId?: string;
     targetEmployeeId?: string;
     overtimeMinutes?: number;
+    overtimeApprovedMinutes?: number;
     missingPunchPenalty?: number;
   }>;
   targetEmployeeId?: string;
@@ -398,15 +398,23 @@ export class AttendanceService {
       throw new BadRequestException("Chưa đủ điều kiện tạo yêu cầu chấm ra");
 
     const exceptionType = dto.exceptionType;
-    if (exceptionType === "OVERTIME" && !existing?.checkOutAt)
-      throw new BadRequestException(
-        "Chỉ có thể xin làm thêm sau khi đã chấm ra",
+    if (exceptionType === "OVERTIME") {
+      if (!existing?.checkOutAt)
+        throw new BadRequestException(
+          "Chỉ có thể xin làm thêm sau khi đã chấm ra",
+        );
+      if (!dto.overtimeMinutes || dto.overtimeMinutes < 1 || dto.overtimeMinutes > 1440)
+        throw new BadRequestException("Số phút xin làm thêm phải từ 1 đến 1440");
+      const eligible = await this.overtimeEligibility(
+        employee.id,
+        workDate,
+        existing.checkOutAt,
       );
-    if (
-      exceptionType === "OVERTIME" &&
-      (!dto.overtimeMinutes || dto.overtimeMinutes < 1)
-    )
-      throw new BadRequestException("Hãy nhập số phút xin làm thêm");
+      if (!eligible.canRequest || dto.overtimeMinutes > eligible.eligibleMinutes)
+        throw new BadRequestException(
+          "Số phút xin làm thêm vượt quá thời gian thực tế sau ca",
+        );
+    }
     if (exceptionType === "FACE_UNRECOGNIZED") {
       if (!dto.targetEmployeeId)
         throw new BadRequestException(
@@ -835,7 +843,6 @@ export class AttendanceService {
           },
           orderBy: { sequence: "asc" },
         },
-        overtimeRequests: { select: { status: true } },
       },
       orderBy: { createdAt: "asc" },
       take: 200,
@@ -946,6 +953,24 @@ export class AttendanceService {
         type,
         decision: "PENDING" as const,
       }));
+    const overtimeItem = priorItems.find((item) => item.type === "OVERTIME");
+    if (
+      dto.decision === "APPROVED" &&
+      overtimeItem &&
+      dto.overtimeApprovedMinutes === undefined &&
+      dto.overtimeMinutes === undefined
+    )
+      throw new BadRequestException("Hãy nhập số phút làm thêm được duyệt");
+    const approvedOvertimeMinutes =
+      dto.overtimeApprovedMinutes ?? dto.overtimeMinutes;
+    if (
+      overtimeItem &&
+      approvedOvertimeMinutes !== undefined &&
+      (!Number.isInteger(approvedOvertimeMinutes) ||
+        approvedOvertimeMinutes < 0 ||
+        approvedOvertimeMinutes > 1440)
+    )
+      throw new BadRequestException("Số phút làm thêm được duyệt không hợp lệ");
     const items = priorItems.map((item) => {
       if (!dto.decision) return item;
       const changes =
@@ -980,8 +1005,8 @@ export class AttendanceService {
               ? { branchLocationId: dto.branchLocationId }
               : item.type === "FACE_UNRECOGNIZED" && dto.targetEmployeeId
                 ? { targetEmployeeId: dto.targetEmployeeId }
-                : item.type === "OVERTIME" && dto.overtimeMinutes !== undefined
-                  ? { overtimeMinutes: dto.overtimeMinutes }
+                : item.type === "OVERTIME" && approvedOvertimeMinutes !== undefined
+                  ? { overtimeApprovedMinutes: approvedOvertimeMinutes }
                   : {};
       return {
         ...item,
@@ -1788,107 +1813,6 @@ export class AttendanceService {
     );
   }
 
-  async createOvertimeRequest(
-    employeeId: string,
-    dto: CreateOvertimeRequestDto,
-    ctx: AuditContext,
-  ) {
-    const attendance = await this.prisma.attendance.findFirst({
-      where: { id: dto.attendanceId, employeeId },
-      include: { overtimeRequests: true },
-    });
-    if (!attendance?.checkOutAt)
-      throw new BadRequestException(
-        "Chỉ có thể xin làm thêm sau khi đã chấm ra",
-      );
-    if (attendance.overtimeRequests.length)
-      throw new BadRequestException(
-        "Đã có yêu cầu làm thêm cho lượt chấm công này",
-      );
-    const eligible = await this.overtimeEligibility(
-      employeeId,
-      attendance.workDate,
-      attendance.checkOutAt,
-    );
-    if (!eligible.canRequest)
-      throw new BadRequestException(
-        "Chỉ được xin làm thêm khi chấm ra vượt ca làm theo cấu hình",
-      );
-    const request = await this.prisma.attendanceOvertimeRequest.create({
-      data: {
-        attendanceId: attendance.id,
-        employeeId,
-        requestedMinutes: eligible.eligibleMinutes,
-        reason: dto.reason,
-      },
-    });
-    await this.audit.record({
-      action: "CREATE",
-      entity: "AttendanceOvertimeRequest",
-      entityId: request.id,
-      after: {
-        attendanceId: attendance.id,
-        requestedMinutes: request.requestedMinutes,
-      },
-      ctx,
-    });
-    return request;
-  }
-
-  async pendingOvertimeRequests(branchIds?: string[]) {
-    return this.prisma.attendanceOvertimeRequest.findMany({
-      where: {
-        status: "PENDING",
-        ...(branchIds ? { employee: this.branchEmployeeWhere(branchIds) } : {}),
-      },
-      include: {
-        employee: { select: { id: true, employeeNo: true, fullName: true } },
-        attendance: {
-          select: { workDate: true, checkInAt: true, checkOutAt: true },
-        },
-      },
-      orderBy: { createdAt: "asc" },
-      take: 200,
-    });
-  }
-
-  async reviewOvertimeRequest(
-    id: string,
-    dto: ReviewAttendanceDto,
-    ctx: AuditContext,
-    branchIds?: string[],
-  ) {
-    const before = await this.prisma.attendanceOvertimeRequest.findUnique({
-      where: { id },
-    });
-    if (!before) throw new NotFoundException("Không tìm thấy yêu cầu làm thêm");
-    if (branchIds) await this.assertEmployeeInBranches(before.employeeId, branchIds);
-    if (before.status !== "PENDING")
-      throw new BadRequestException("Yêu cầu này đã được xử lý");
-    if (!dto.decision || dto.decision === "NEEDS_MORE_INFO")
-      throw new BadRequestException(
-        "Yêu cầu làm thêm chỉ có thể duyệt hoặc từ chối",
-      );
-    const request = await this.prisma.attendanceOvertimeRequest.update({
-      where: { id },
-      data: {
-        status: dto.decision,
-        reviewedAt: new Date(),
-        reviewedById: ctx.actorId,
-        reviewNote: dto.note ?? null,
-      },
-    });
-    await this.audit.record({
-      action: dto.decision === "APPROVED" ? "APPROVE" : "REJECT",
-      entity: "AttendanceOvertimeRequest",
-      entityId: id,
-      before: { status: before.status },
-      after: { status: dto.decision, note: dto.note },
-      ctx,
-    });
-    return request;
-  }
-
   async checkPolicy() {
     const [setting] = await this.prisma.$queryRaw<
       Array<{
@@ -2059,7 +1983,6 @@ export class AttendanceService {
           },
           orderBy: { sequence: "asc" },
         },
-        overtimeRequests: { select: { status: true } },
       },
       orderBy: [{ workDate: "desc" }, { checkInAt: "desc" }],
       take: 200,
@@ -2188,13 +2111,15 @@ export class AttendanceService {
           (item) => item.type === "MISSED_PUNCH",
         );
         const correction = correctionByAttendance.get(record.id);
-        const overtimeApproved =
-          record.overtimeRequests.some(
-            (request) => request.status === "APPROVED",
-          ) ||
-          approvalUpdate.items?.some(
-            (item) => item.type === "OVERTIME" && item.decision === "APPROVED",
-          );
+        const overtimeApprovedMinutes =
+          approvalUpdate.items?.reduce(
+            (total, item) =>
+              item.type === "OVERTIME" && item.decision === "APPROVED"
+                ? total +
+                  (item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 0)
+                : total,
+            0,
+          ) ?? 0;
         const lateArrivalApproved =
           record.latePenaltyWaived ||
           Boolean(
@@ -2220,10 +2145,10 @@ export class AttendanceService {
           const checkOut = minutesInTimeZone(session.checkOutAt, timezone);
           totalMinutes += Math.max(
             0,
-            (overtimeApproved ? checkOut : Math.min(checkOut, end)) -
-              Math.max(checkIn, start),
+            Math.min(checkOut, end) - Math.max(checkIn, start),
           );
         }
+        totalMinutes += overtimeApprovedMinutes;
         const attendanceBranchName = record.sessions
           .map(
             (session) =>
@@ -2941,33 +2866,17 @@ export class AttendanceService {
     workDate: Date,
     checkOutAt: Date,
   ) {
-    const [assignment, setting, timezone] = await Promise.all([
-      this.prisma.employeeWorkScheduleAssignment.findFirst({
-        where: {
-          employeeId,
-          effectiveFrom: { lte: workDate },
-          AND: [
-            { OR: [{ effectiveTo: null }, { effectiveTo: { gte: workDate } }] },
-            {
-              OR: [
-                { weekdays: { isEmpty: true } },
-                { weekdays: { has: workDate.getUTCDay() } },
-              ],
-            },
-          ],
-        },
-        include: { workSchedule: true },
-        orderBy: [{ priority: "desc" }, { createdAt: "desc" }],
-      }),
+    const [resolved, setting, timezone] = await Promise.all([
+      this.scheduleResolver.resolve(employeeId, workDate),
       this.prisma.companySetting.findUnique({
         where: { id: "default" },
         select: { overtimeTriggerMinutes: true },
       }),
       this.companyTimezone(),
     ]);
-    if (!assignment) return { canRequest: false, eligibleMinutes: 0 };
+    if (!resolved) return { canRequest: false, eligibleMinutes: 0 };
     const endTime =
-      assignment.workSchedule.secondEndTime ?? assignment.workSchedule.endTime;
+      resolved.workSchedule.secondEndTime ?? resolved.workSchedule.endTime;
     const [hours, minutes] = endTime.split(":").map(Number);
     const excess = Math.max(
       0,

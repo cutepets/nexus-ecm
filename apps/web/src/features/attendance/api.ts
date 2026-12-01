@@ -48,6 +48,7 @@ export interface AttendanceRecord {
     branchLocationId?: string;
     targetEmployeeId?: string;
     overtimeMinutes?: number;
+    overtimeApprovedMinutes?: number;
     missingPunchPenalty?: number;
   }>;
   approvalRequestNote?: string | null;
@@ -448,7 +449,7 @@ export function useReviewAttendanceApproval() {
       workScheduleBranchIds,
       branchLocationId,
       targetEmployeeId,
-      overtimeMinutes,
+      overtimeApprovedMinutes,
       missingPunchPenalty,
     }: {
       id: string;
@@ -463,7 +464,7 @@ export function useReviewAttendanceApproval() {
       workScheduleBranchIds?: string[];
       branchLocationId?: string;
       targetEmployeeId?: string;
-      overtimeMinutes?: number;
+      overtimeApprovedMinutes?: number;
       missingPunchPenalty?: number;
     }) =>
       (
@@ -479,7 +480,7 @@ export function useReviewAttendanceApproval() {
           workScheduleBranchIds,
           branchLocationId,
           targetEmployeeId,
-          overtimeMinutes,
+          overtimeApprovedMinutes,
           missingPunchPenalty,
         })
       ).data,
@@ -737,19 +738,6 @@ export function useCheck(kind: "check-in" | "check-out") {
       );
     },
     onError: (e) => toast.error(errMsg(e, "Xác minh không thành công")),
-  });
-}
-
-export function useCreateOvertimeRequest() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: { attendanceId: string; reason: string }) =>
-      (await api.post("/attendance/overtime-requests", payload)).data,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["attendance"] });
-      toast.success("Đã gửi yêu cầu làm thêm, chờ quản lý duyệt");
-    },
-    onError: (e) => toast.error(errMsg(e, "Không thể gửi yêu cầu làm thêm")),
   });
 }
 

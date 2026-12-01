@@ -853,12 +853,19 @@ function AttendanceDayDialog({
     setScheduleId("");
     setLatePenaltyWaived(incomingRecord?.latePenaltyWaived ?? false);
     setManualScheduleTimes(
-      incomingRecord?.manualScheduleTimes ?? {
+      incomingRecord?.manualScheduleTimes
+        ? {
+            startTime: incomingRecord.manualScheduleTimes.startTime,
+            endTime: incomingRecord.manualScheduleTimes.endTime,
+            secondStartTime: incomingRecord.manualScheduleTimes.secondStartTime ?? "",
+            secondEndTime: incomingRecord.manualScheduleTimes.secondEndTime ?? "",
+          }
+        : {
         startTime: "",
         endTime: "",
         secondStartTime: "",
         secondEndTime: "",
-      },
+          },
     );
   }, [incomingRecord]);
   const cancelEdit = () => {
@@ -1890,6 +1897,7 @@ function ApprovalItemsReviewer({
     workScheduleId?: string;
     branchLocationId?: string;
     targetEmployeeId?: string;
+    overtimeApprovedMinutes?: number;
   };
   const [item, setItem] = useState<ReviewItem>(
     () =>
@@ -1952,7 +1960,10 @@ function ApprovalItemsReviewer({
         ? { targetEmployeeId: item.targetEmployeeId }
         : {}),
       ...(item.type === "OVERTIME"
-        ? { overtimeMinutes: item.overtimeMinutes }
+        ? {
+            overtimeApprovedMinutes:
+              item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 0,
+          }
         : {}),
     });
   };
@@ -2147,16 +2158,19 @@ function ApprovalItemsReviewer({
               ) : null}
               {item.type === "OVERTIME" ? (
                 <label className="block text-sm font-medium">
-                  Phút làm thêm
+                  Phút làm thêm được duyệt (nhân viên xin {item.overtimeMinutes ?? 0})
                   <Input
                     className="mt-1"
                     type="number"
-                    min="1"
+                    min="0"
                     max="1440"
-                    value={item.overtimeMinutes ?? ""}
+                    step="1"
+                    value={
+                      item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? ""
+                    }
                     onChange={(event) =>
                       updateItem({
-                        overtimeMinutes:
+                        overtimeApprovedMinutes:
                           Number(event.target.value) || undefined,
                       })
                     }
