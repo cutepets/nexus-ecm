@@ -91,7 +91,9 @@ function attendanceItemDetail(
 
 const HISTORY_LABEL: Record<string, string> = {
   CREATE: "Gửi phiếu",
-  UPDATE: "Cập nhật / hủy duyệt / yêu cầu bổ sung",
+  UPDATE: "Cập nhật phiếu",
+  CANCEL_APPROVAL: "Hủy duyệt",
+  NEEDS_MORE_INFO: "Yêu cầu bổ sung",
   APPROVE: "Duyệt",
   REJECT: "Từ chối",
   DELETE: "Xóa phiếu",
@@ -179,8 +181,8 @@ export function ApprovalRequestDialog({
   );
   const canDeleteAttendance = Boolean(
     attendance &&
-      isAdmin &&
-      ["PENDING", "NEEDS_MORE_INFO"].includes(status ?? ""),
+    isAdmin &&
+    ["PENDING", "NEEDS_MORE_INFO"].includes(status ?? ""),
   );
   const [editing, setEditing] = useState(false);
   const [confirmDeleteAttendanceOpen, setConfirmDeleteAttendanceOpen] = useState(false);
@@ -347,10 +349,10 @@ export function ApprovalRequestDialog({
           : {}),
         ...(decision === "APPROVED" && firstItem?.type === "OVERTIME"
           ? {
-              overtimeApprovedMinutes: Number(
-                overtimeApprovedMinutes || firstItem.overtimeMinutes || 0,
-              ),
-            }
+            overtimeApprovedMinutes: Number(
+              overtimeApprovedMinutes || firstItem.overtimeMinutes || 0,
+            ),
+          }
           : {}),
       },
       { onSuccess: () => onOpenChange(false) },
@@ -411,6 +413,29 @@ export function ApprovalRequestDialog({
                   <p className="text-sm font-medium">Nội dung</p>
                   <p className="mt-1 whitespace-pre-wrap text-sm text-ink-muted">{attendance.approvalRequestNote || "—"}</p>
                 </div>
+                {!editing && (attendanceDetail?.approvalEvidencePhotos?.length ?? 0) > 0 ? (
+                  <div>
+                    <p className="text-sm font-medium">Ảnh minh chứng</p>
+                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {attendanceDetail?.approvalEvidencePhotos?.map((photo, index) => (
+                        <a
+                          key={`${photo.slice(-16)}-${index}`}
+                          href={photo}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block overflow-hidden rounded-lg border border-border"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={photo}
+                            alt={`Ảnh minh chứng ${index + 1}`}
+                            className="aspect-square w-full object-cover"
+                          />
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </section>
               <div className="space-y-2">
                 {(attendance.approvalItems ?? []).map((item, index) => (
@@ -561,7 +586,7 @@ export function ApprovalRequestDialog({
                           variant="secondary"
                           onClick={() => setEditing(false)}
                         >
-
+                          Hủy
                         </Button>
                         <Button
                           type="button"
@@ -570,7 +595,7 @@ export function ApprovalRequestDialog({
                           }
                           onClick={saveEdit}
                         >
-                          Lưu thay đổi
+                          Lưu
                         </Button>
                       </div>
                     </div>
@@ -638,7 +663,7 @@ export function ApprovalRequestDialog({
                 <ol className="space-y-3">
                   {historyQuery.data.map((entry) => (
                     <li key={entry.id} className="border-l-2 border-border pl-3">
-                      <p className="text-sm font-medium">{HISTORY_LABEL[entry.action] ?? entry.action}</p>
+                      <p className="text-sm font-medium">{HISTORY_LABEL[entry.detailAction ?? entry.action] ?? entry.detailAction ?? entry.action}</p>
                       <p className="mt-0.5 text-xs text-ink-muted">{entry.actor?.fullName ?? "Hệ thống"} · {new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(entry.createdAt))}</p>
                     </li>
                   ))}
@@ -717,7 +742,7 @@ export function ApprovalRequestDialog({
                             )
                           }
                         >
-                          Lưu thay đổi
+                          Lưu
                         </Button>
                       </>
                     ) : (

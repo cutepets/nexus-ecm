@@ -157,6 +157,7 @@ export interface AttendanceDetail extends AttendanceRecord {
 export interface AttendanceApprovalHistoryEntry {
   id: string;
   action: "CREATE" | "UPDATE" | "APPROVE" | "REJECT" | "DELETE" | "EXPORT";
+  detailAction?: string;
   createdAt: string;
   actor?: { fullName: string; email: string } | null;
 }

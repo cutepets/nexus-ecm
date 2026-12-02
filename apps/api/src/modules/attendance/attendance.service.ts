@@ -659,7 +659,11 @@ export class AttendanceService {
       action: existing?.approvalStatus === "PENDING" ? "UPDATE" : "CREATE",
       entity: "AttendanceApprovalRequest",
       entityId: record.id,
-      after: { action: dto.action, exceptionType },
+      after: {
+        action: dto.action,
+        operation: existing?.approvalStatus === "PENDING" ? "UPDATE" : "CREATE",
+        exceptionType,
+      },
       ctx,
     });
     await this.notifications.notifyPermission(
@@ -1000,7 +1004,12 @@ export class AttendanceService {
         entity: "AttendanceApprovalRequest",
         entityId: id,
         before: { approvalStatus: before.approvalStatus },
-        after: { approvalStatus: "PENDING", action: "CANCEL_APPROVAL", note: dto.note },
+        after: {
+          approvalStatus: "PENDING",
+          action: "CANCEL_APPROVAL",
+          operation: "CANCEL_APPROVAL",
+          note: dto.note,
+        },
         ctx,
       });
       return this.withoutAuditPhotoKeys(record);
@@ -1308,7 +1317,18 @@ export class AttendanceService {
       entity: "AttendanceApprovalRequest",
       entityId: id,
       before: { approvalStatus: before.approvalStatus },
-      after: { approvalStatus: overallDecision, items, note: dto.note },
+      after: {
+        approvalStatus: overallDecision,
+        action: dto.decision,
+        operation:
+          dto.decision === "APPROVED"
+            ? "APPROVE"
+            : dto.decision === "REJECTED"
+              ? "REJECT"
+              : "NEEDS_MORE_INFO",
+        items,
+        note: dto.note,
+      },
       ctx,
     });
     return this.withoutAuditPhotoKeys(record);
@@ -1420,11 +1440,43 @@ export class AttendanceService {
       select: {
         id: true,
         action: true,
+        after: true,
         createdAt: true,
         actor: { select: { fullName: true, email: true } },
       },
       orderBy: { createdAt: "asc" },
-    });
+    }).then((entries) =>
+      entries.map((entry) => {
+        const after =
+          entry.after && typeof entry.after === "object" && !Array.isArray(entry.after)
+            ? (entry.after as Record<string, unknown>)
+            : {};
+        const operation =
+          typeof after.operation === "string" ? after.operation : undefined;
+        const status =
+          typeof after.approvalStatus === "string" ? after.approvalStatus : undefined;
+        const detailAction =
+          operation ??
+          (entry.action === "CREATE"
+            ? "CREATE"
+            : entry.action === "APPROVE"
+              ? "APPROVE"
+              : entry.action === "REJECT"
+                ? "REJECT"
+                : entry.action === "DELETE"
+                  ? "DELETE"
+                  : after.action === "CANCEL_APPROVAL"
+                    ? "CANCEL_APPROVAL"
+                    : status === "NEEDS_MORE_INFO"
+                      ? "NEEDS_MORE_INFO"
+                      : status === "APPROVED"
+                        ? "APPROVE"
+                        : status === "REJECTED"
+                          ? "REJECT"
+                          : "UPDATE");
+        return { ...entry, detailAction };
+      }),
+    );
   }
 
   async updateSession(
