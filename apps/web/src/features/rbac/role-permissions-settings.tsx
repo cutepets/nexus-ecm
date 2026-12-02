@@ -41,7 +41,7 @@ const permissionSections: PermissionSectionDefinition[] = [
     description: "Nhân sự, vận hành, phê duyệt, báo cáo và cấu hình hệ thống.",
     groups: [
       { label: "Chấm công & duyệt", rows: [
-        { label: "Cập nhật bản ghi chấm công", matches: (key) => key === "attendance:update" },
+        { label: "Sửa bản ghi và ca làm trong chấm công", matches: (key) => key === "attendance:update" },
         { label: "Xóa phiếu xin duyệt chấm công", matches: (key) => key === "attendance:delete" },
         { label: "Duyệt phiếu duyệt (chấm công và nghỉ phép)", matches: (key) => ["attendance:review", "leave:approve"].includes(key) },
         { label: "Đăng ký khuôn mặt nhân viên", matches: (key) => key === "attendance:face:enroll" },

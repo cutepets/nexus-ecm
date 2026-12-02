@@ -61,12 +61,12 @@ SET
   "approvalUpdate" = jsonb_set(migrated.approval_update, '{items}', migrated.all_items, true),
   "approvalStatus" = CASE
     WHEN EXISTS (
-      SELECT 1 FROM jsonb_array_elements(migrated.all_items) item
-      WHERE item ->> 'decision' = 'PENDING'
+        SELECT 1 FROM jsonb_array_elements(migrated.all_items) AS pending_item(item)
+        WHERE pending_item.item ->> 'decision' = 'PENDING'
     ) THEN 'PENDING'::"AttendanceApprovalStatus"
     WHEN EXISTS (
-      SELECT 1 FROM jsonb_array_elements(migrated.all_items) item
-      WHERE item ->> 'decision' = 'APPROVED'
+      SELECT 1 FROM jsonb_array_elements(migrated.all_items) AS approved_item(item)
+      WHERE approved_item.item ->> 'decision' = 'APPROVED'
     ) THEN 'APPROVED'::"AttendanceApprovalStatus"
     ELSE 'REJECTED'::"AttendanceApprovalStatus"
   END,

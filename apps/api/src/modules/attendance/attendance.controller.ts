@@ -406,6 +406,30 @@ export class AttendanceController {
     return this.attendance.eligibleLocations(employeeId);
   }
 
+  @Get("employees/:employeeId/manual-locations")
+  @RequirePermissions("attendance:create")
+  @ApiOperation({ summary: "Active attendance locations for a self-service manual request" })
+  manualAttendanceLocations(
+    @Param("employeeId") employeeId: string,
+    @CurrentUser() user: RequestUser,
+  ) {
+    if (!isPrivileged(user, "attendance:update") && user.employeeId !== employeeId)
+      throw new ForbiddenException("Không được xem điểm chấm công của nhân viên khác");
+    return this.attendance.eligibleLocations(employeeId);
+  }
+
+  @Get("employees/:employeeId/manual-suggestions")
+  @RequirePermissions("attendance:create")
+  @ApiOperation({ summary: "Suggested roster shift and branch for manual attendance" })
+  manualAttendanceSuggestions(
+    @Param("employeeId") employeeId: string,
+    @CurrentUser() user: RequestUser,
+  ) {
+    if (!isPrivileged(user, "attendance:update") && user.employeeId !== employeeId)
+      throw new ForbiddenException("Không được xem lịch chấm công của nhân viên khác");
+    return this.attendance.manualAttendanceSuggestions(employeeId);
+  }
+
   @Get()
   @RequirePermissions("attendance:read")
   @ApiOperation({

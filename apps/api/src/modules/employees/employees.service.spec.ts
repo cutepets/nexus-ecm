@@ -3,7 +3,7 @@ import { PrismaService } from '../../core/prisma/prisma.service';
 
 const historyDelegates = [
   'attendance', 'leaveRequest', 'jobHistory', 'salaryHistory', 'employeeDocument',
-  'faceProfile', 'attendanceCorrectionRequest', 'attendanceOvertimeRequest',
+  'faceProfile', 'attendanceCorrectionRequest',
   'timesheetEntry', 'integrationKpiEvent', 'projectMember', 'taskAssignee',
   'taskComment', 'leaveApproval', 'auditLog',
 ] as const;

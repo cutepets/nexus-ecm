@@ -205,6 +205,7 @@ export interface BranchLocation {
 export type CreateBranchLocation = Omit<BranchLocation, "id" | "branchId">;
 export interface AttendancePolicy {
   requireGps: boolean;
+  attendanceMovementSensitivity: number;
   livenessMode: CompanySetting["livenessMode"];
   faceDuplicateThreshold: number;
   faceRecognitionEnabled: boolean;

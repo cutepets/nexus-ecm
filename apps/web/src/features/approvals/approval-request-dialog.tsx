@@ -38,6 +38,9 @@ export type ApprovalRequest =
 const ATTENDANCE_REASON: Record<string, string> = {
   WRONG_SCHEDULE: "Đổi / bổ sung ca",
   GPS_UNAVAILABLE: "Lỗi GPS",
+  GPS_PERMISSION_DENIED: "Chưa cấp quyền GPS",
+  OUTSIDE_GEOFENCE: "Ngoài điểm chấm công",
+  CAMERA_PERMISSION_DENIED: "Không cấp quyền camera",
   FACE_UNRECOGNIZED: "Lỗi nhận diện",
   MISSED_PUNCH: "Quên chấm công",
   LATE_ARRIVAL: "Xin đi muộn",
@@ -234,7 +237,7 @@ export function ApprovalRequestDialog({
     remainingEvidenceCount > 5 ||
     (requestType === "MISSED_PUNCH" && !checkIn && !checkOut && !checkIn2 && !checkOut2) ||
     (requestType === "WRONG_SCHEDULE" && (!workScheduleId || workScheduleBranchIds.length !== scheduleSegmentCount || workScheduleBranchIds.some((id) => !id))) ||
-    (requestType === "GPS_UNAVAILABLE" && !branchLocationId) ||
+    (["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(requestType) && !branchLocationId) ||
     (requestType === "FACE_UNRECOGNIZED" && !targetEmployeeId) ||
     (requestType === "OVERTIME" && (Number(overtimeMinutes) < 1 || Number(overtimeMinutes) > 1440));
   useEffect(() => {
@@ -286,7 +289,7 @@ export function ApprovalRequestDialog({
     const type = requestType as ApprovalRequestPayload["exceptionType"];
     if (type === "MISSED_PUNCH" && !checkIn && !checkOut && !checkIn2 && !checkOut2) return;
     if (type === "WRONG_SCHEDULE" && (!workScheduleId || workScheduleBranchIds.some((id) => !id))) return;
-    if (type === "GPS_UNAVAILABLE" && !branchLocationId) return;
+    if (["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(type) && !branchLocationId) return;
     if (type === "FACE_UNRECOGNIZED" && !targetEmployeeId) return;
     if (type === "OVERTIME" && Number(overtimeMinutes) < 1) return;
     const workDate = attendance.workDate.slice(0, 10);
@@ -305,7 +308,7 @@ export function ApprovalRequestDialog({
         overtimeMinutes: type === "OVERTIME" ? Number(overtimeMinutes) : undefined,
         workScheduleId: type === "WRONG_SCHEDULE" ? workScheduleId : undefined,
         workScheduleBranchIds: type === "WRONG_SCHEDULE" ? workScheduleBranchIds : undefined,
-        branchLocationId: type === "GPS_UNAVAILABLE" ? branchLocationId : undefined,
+        branchLocationId: ["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(type) ? branchLocationId : undefined,
         targetEmployeeId: type === "FACE_UNRECOGNIZED" ? targetEmployeeId : undefined,
         evidencePhotos: evidencePhotos.length ? evidencePhotos : undefined,
         removeEvidencePhotoIndexes: removedEvidencePhotoIndexes.length ? removedEvidencePhotoIndexes : undefined,
@@ -336,8 +339,8 @@ export function ApprovalRequestDialog({
             workScheduleBranchIds: firstItem.workScheduleBranchIds,
           }
           : {}),
-        ...(decision === "APPROVED" && firstItem?.type === "GPS_UNAVAILABLE"
-          ? { branchLocationId: firstItem.branchLocationId }
+        ...(decision === "APPROVED" && ["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(firstItem?.type ?? "")
+          ? { branchLocationId: firstItem?.branchLocationId }
           : {}),
         ...(decision === "APPROVED" && firstItem?.type === "FACE_UNRECOGNIZED"
           ? { targetEmployeeId: firstItem.targetEmployeeId }
@@ -449,12 +452,13 @@ export function ApprovalRequestDialog({
                         >
                           <option value="MISSED_PUNCH">Quên chấm công</option>
                           <option value="WRONG_SCHEDULE">Đổi / bổ sung ca</option>
-                          <option value="GPS_UNAVAILABLE">Lỗi GPS</option>
+                          <option value="GPS_PERMISSION_DENIED">Chưa cấp quyền GPS</option>
+                          <option value="CAMERA_PERMISSION_DENIED">Không cấp quyền camera</option>
+                          <option value="GPS_UNAVAILABLE">Không lấy được vị trí</option>
                           <option value="OUTSIDE_GEOFENCE">Ngoài vùng chấm công</option>
                           <option value="FACE_UNRECOGNIZED">Lỗi nhận diện</option>
                           <option value="LATE_ARRIVAL">Xin đi muộn</option>
                           <option value="OVERTIME">Làm thêm giờ</option>
-                          <option value="OTHER">Lý do khác</option>
                         </Select>
                       </label>
                       {requestType === "MISSED_PUNCH" || requestType === "LATE_ARRIVAL" ? (
@@ -495,12 +499,12 @@ export function ApprovalRequestDialog({
                           ))}
                         </div>
                       ) : null}
-                      {requestType === "GPS_UNAVAILABLE" ? (
+                      {["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(requestType) ? (
                         <label className="block text-sm">
-                          Chi nhánh / điểm chấm công
+                          Chi nhánh
                           <Select className="mt-1" value={branchLocationId} onChange={(event) => setBranchLocationId(event.target.value)}>
                             <option value="">Chọn địa điểm</option>
-                            {(locations ?? []).map((location) => <option key={location.id} value={location.id}>{location.branchName} · {location.name}</option>)}
+                            {(locations ?? []).map((location) => <option key={location.id} value={location.id}>{location.branchName}</option>)}
                           </Select>
                         </label>
                       ) : null}

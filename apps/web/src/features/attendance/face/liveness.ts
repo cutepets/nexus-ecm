@@ -5,6 +5,34 @@ import type { FaceDetection } from "./detectFace";
 export type LivenessChallenge = "turnLeft" | "turnRight" | "smile" | "nod";
 export type LivenessStage = "baseline" | "challenge" | "passed";
 
+/** Tracks a continuous stillness window using real elapsed time, not frame count. */
+export class FaceStabilityTracker {
+  private reference: FaceMetrics | null = null;
+  private stableSince: number | null = null;
+
+  constructor(private readonly sensitivity = 2) {}
+
+  update(detection: FaceDetection, now: number): number {
+    const current = metricsOf(detection);
+    if (!this.reference || !isStableMetrics(current, this.reference, this.toleranceMultiplier())) {
+      this.reference = current;
+      this.stableSince = now;
+      return 0;
+    }
+    this.stableSince ??= now;
+    return now - this.stableSince;
+  }
+
+  reset() {
+    this.reference = null;
+    this.stableSince = null;
+  }
+
+  private toleranceMultiplier() {
+    return [1.8, 1.4, 1, 0.75, 0.55][Math.max(1, Math.min(5, this.sensitivity)) - 1];
+  }
+}
+
 export const CHALLENGE_LABEL: Record<LivenessChallenge, string> = {
   turnLeft: "Quay đầu sang bên trái và giữ tư thế một chút",
   turnRight: "Quay đầu sang bên phải và giữ tư thế một chút",
@@ -57,6 +85,19 @@ function metricsOf(detection: FaceDetection): FaceMetrics {
     boxWidth: box.width,
     boxHeight: box.height,
   };
+}
+
+function isStableMetrics(current: FaceMetrics, reference: FaceMetrics, tolerance: number) {
+  return (
+    Math.abs(current.eyeRatio - reference.eyeRatio) <= 0.08 * tolerance &&
+    Math.abs(current.noseOffset - reference.noseOffset) <= 0.08 * tolerance &&
+    Math.abs(current.verticalNoseOffset - reference.verticalNoseOffset) <= 0.08 * tolerance &&
+    Math.abs(current.happiness - reference.happiness) <= 0.15 * tolerance &&
+    Math.abs(current.centerX - reference.centerX) <= reference.boxWidth * 0.1 * tolerance &&
+    Math.abs(current.centerY - reference.centerY) <= reference.boxHeight * 0.1 * tolerance &&
+    Math.abs(current.boxWidth - reference.boxWidth) <= reference.boxWidth * 0.1 * tolerance &&
+    Math.abs(current.boxHeight - reference.boxHeight) <= reference.boxHeight * 0.1 * tolerance
+  );
 }
 
 /** Requires a stable, neutral portrait before a live gesture can pass. */

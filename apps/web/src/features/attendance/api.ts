@@ -29,6 +29,8 @@ export interface AttendanceRecord {
     | "WRONG_SCHEDULE"
     | "FACE_UNRECOGNIZED"
     | "GPS_UNAVAILABLE"
+    | "GPS_PERMISSION_DENIED"
+    | "CAMERA_PERMISSION_DENIED"
     | "MISSED_PUNCH"
     | "LATE_ARRIVAL"
     | "OTHER"
@@ -77,6 +79,11 @@ export interface AttendanceRecord {
     checkInAt: string;
     checkOutAt?: string | null;
     checkOutUpdateCount: number;
+    checkInLocationId?: string | null;
+    checkOutLocationId?: string | null;
+    checkInLocation?: string | null;
+    checkOutLocation?: string | null;
+    attendanceBranchName?: string | null;
     checkInPhoto?: string | null;
     checkOutPhoto?: string | null;
   }[];
@@ -205,6 +212,26 @@ export function useAttendanceBranchOptions(enabled = true) {
   });
 }
 
+export function useManualAttendanceLocations(employeeId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["attendance", "manual-request-locations", employeeId],
+    queryFn: async () =>
+      (await api.get<EligibleLocation[]>(`/attendance/employees/${employeeId}/manual-locations`)).data,
+    enabled: enabled && Boolean(employeeId),
+  });
+}
+
+export function useManualAttendanceSuggestions(employeeId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["attendance", "manual-request-suggestions", employeeId],
+    queryFn: async () =>
+      (await api.get<{ workDate: string; workScheduleId: string | null; branchLocationId: string | null }>(
+        `/attendance/employees/${employeeId}/manual-suggestions`,
+      )).data,
+    enabled: enabled && Boolean(employeeId),
+  });
+}
+
 export interface AttendanceHistoryFilters {
   employeeId?: string;
   branchId?: string;
@@ -301,6 +328,7 @@ export function useEligibleLocations(employeeId: string) {
 
 export interface AttendanceCheckPolicy {
   requireGps: boolean;
+  attendanceMovementSensitivity: number;
   livenessMode: "NONE" | "TURN_HEAD" | "SMILE" | "NOD" | "RANDOM";
   faceRecognitionEnabled: boolean;
   attendancePhotoEnhancementEnabled: boolean;
@@ -362,6 +390,8 @@ export interface ManualAttendancePayload {
   employeeId: string;
   action: "CHECK_IN" | "CHECK_OUT";
   workScheduleId: string;
+  branchLocationId?: string;
+  exceptionType: "GPS_UNAVAILABLE" | "GPS_PERMISSION_DENIED" | "OUTSIDE_GEOFENCE" | "CAMERA_PERMISSION_DENIED" | "FACE_UNRECOGNIZED";
   reason: string;
   photo: string;
   lat?: number;
@@ -517,11 +547,11 @@ export function useDeleteAttendanceApprovalRequest() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) =>
-      (await api.delete<AttendanceRecord>(`/attendance/${id}/approval-request`))
+      (await api.delete<AttendanceRecord | { success: true; removedAttendance: true }>(`/attendance/${id}/approval-request`))
         .data,
-    onSuccess: () => {
+    onSuccess: (result) => {
       qc.invalidateQueries({ queryKey: ["attendance"] });
-      toast.success("Đã xóa phiếu xin duyệt");
+      toast.success("removedAttendance" in result ? "Đã xóa bản ghi chấm công thủ công" : "Đã xóa phiếu xin duyệt");
     },
     onError: (e) => toast.error(errMsg(e, "Không thể xóa phiếu xin duyệt")),
   });
@@ -562,6 +592,8 @@ export interface UpdateAttendanceSessionPayload {
   sessionId: string;
   checkInAt?: string;
   checkOutAt?: string;
+  checkInLocationId?: string | null;
+  checkOutLocationId?: string | null;
 }
 
 type AttendanceSession = NonNullable<AttendanceRecord["sessions"]>[number];

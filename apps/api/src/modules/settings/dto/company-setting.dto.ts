@@ -129,6 +129,12 @@ export class UpdateCompanySettingDto {
 
 export class UpdateAttendancePolicyDto {
   @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  attendanceMovementSensitivity?: number;
+
+  @IsOptional()
   @IsIn(["NONE", "TURN_HEAD", "SMILE", "NOD", "RANDOM"])
   livenessMode?: "NONE" | "TURN_HEAD" | "SMILE" | "NOD" | "RANDOM";
 

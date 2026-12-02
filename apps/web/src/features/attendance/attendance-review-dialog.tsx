@@ -30,7 +30,6 @@ const REVIEW_REASON_OPTIONS: Array<{
   { value: "FACE_UNRECOGNIZED", label: "Lỗi nhận diện khuôn mặt" },
   { value: "MISSED_PUNCH", label: "Quên chấm công" },
   { value: "LATE_ARRIVAL", label: "Xin đi muộn (miễn phạt)" },
-  { value: "OTHER", label: "Lý do khác" },
 ];
 
 interface AttendanceReviewDialogProps {
@@ -232,10 +231,10 @@ export function AttendanceReviewDialog({
           ) : null}
           {reviewReason === "GPS_UNAVAILABLE" ? (
             <div>
-              <Label>Chi nhánh / điểm chấm công</Label>
+              <Label>Chi nhánh</Label>
               <Select value={reviewBranchLocationId} onChange={(event) => setReviewBranchLocationId(event.target.value)}>
                 <option value="">Chọn điểm chấm công</option>
-                {eligibleLocations?.map((location) => <option key={location.id} value={location.id}>{location.branchName} · {location.name}</option>)}
+                {eligibleLocations?.map((location) => <option key={location.id} value={location.id}>{location.branchName}</option>)}
               </Select>
             </div>
           ) : null}

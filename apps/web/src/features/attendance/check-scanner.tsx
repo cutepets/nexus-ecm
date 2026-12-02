@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useAuthStore } from "@/stores/auth-store";
 import dynamic from "next/dynamic";
 import { CheckCircle2, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useFaceCamera } from "./face/useFaceCamera";
-import { captureAttendancePhoto } from "./attendance-photo";
+import { captureAttendancePhoto, createCameraUnavailableAttendancePhoto } from "./attendance-photo";
 import {
   findPreferredAttendanceLocation,
   getAttendanceLocation,
@@ -19,6 +20,7 @@ import { detectSingleFace, descriptorToArray } from "./face/detectFace";
 import { checkQuality } from "./face/quality";
 import {
   CHALLENGE_LABEL,
+  FaceStabilityTracker,
   LivenessTracker,
   type LivenessChallenge,
 } from "./face/liveness";
@@ -62,11 +64,13 @@ export function CheckScanner({
     data: {
       photo?: string;
       coords: { lat: number; lng: number; accuracyMeters: number } | null;
+      exceptionType: "GPS_UNAVAILABLE" | "GPS_PERMISSION_DENIED" | "OUTSIDE_GEOFENCE" | "CAMERA_PERMISSION_DENIED" | "FACE_UNRECOGNIZED";
     },
   ) => void;
   onExit: () => void;
 }) {
   const router = useRouter();
+  const currentUser = useAuthStore((state) => state.user);
   const check = useCheck(kind);
   const { data: policy } = useAttendanceCheckPolicy();
   const livenessChallengeRequest = useAttendanceLivenessChallenge();
@@ -76,6 +80,7 @@ export function CheckScanner({
   const [phase, setPhase] = useState<Phase>("init");
   const [hint, setHint] = useState("Đang khởi động camera…");
   const [challenge, setChallenge] = useState<LivenessChallenge | null>(null);
+  const [countdown, setCountdown] = useState<number | null>(null);
   const [coords, setCoords] = useState<{
     lat: number;
     lng: number;
@@ -91,6 +96,9 @@ export function CheckScanner({
     : null;
   const [locationError, setLocationError] = useState("");
   const [locationLoading, setLocationLoading] = useState(false);
+  const [locationRetries, setLocationRetries] = useState(0);
+  const [cameraPermissionRetries, setCameraPermissionRetries] = useState(0);
+  const [gpsExceptionType, setGpsExceptionType] = useState<"GPS_UNAVAILABLE" | "GPS_PERMISSION_DENIED" | "OUTSIDE_GEOFENCE">("GPS_UNAVAILABLE");
   const {
     videoRef,
     cameraReady,
@@ -100,6 +108,7 @@ export function CheckScanner({
     facingMode,
     switchCamera,
     retry,
+    requestPermission: requestCameraPermission,
     stopCamera,
   } = useFaceCamera({
     enabled: Boolean(coords),
@@ -136,8 +145,39 @@ export function CheckScanner({
   const lastPhotoRef = useRef<string | undefined>();
   const attendancePhotoRef = useRef<string | undefined>();
   const livenessTokenRef = useRef<string | undefined>();
+  const stabilityTrackerRef = useRef<FaceStabilityTracker | null>(null);
 
   const autoLocationRequestedForRef = useRef<string>();
+  const cameraPermissionRetriesRef = useRef(0);
+  const stopLoop = useCallback(() => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+  }, []);
+
+  const retryCameraPermission = useCallback(async () => {
+    const granted = await requestCameraPermission();
+    if (granted) {
+      cameraPermissionRetriesRef.current = 0;
+      setCameraPermissionRetries(0);
+      return;
+    }
+    const attempts = cameraPermissionRetriesRef.current + 1;
+    cameraPermissionRetriesRef.current = attempts;
+    setCameraPermissionRetries(attempts);
+    if (attempts >= 3) stopCamera();
+  }, [requestCameraPermission, stopCamera]);
+
+  const openManualCameraPunch = useCallback(() => {
+    const photo = createCameraUnavailableAttendancePhoto({
+      employeeName: currentUser?.fullName ?? "Nhân viên",
+      branchName: matchedLocation?.branchName ?? nearestLocation?.location.branchName ?? "Chưa định vị",
+      kind,
+      capturedAt: new Date(),
+    });
+    stopLoop();
+    stopCamera();
+    onManualRequired({ photo, coords, exceptionType: "CAMERA_PERMISSION_DENIED" });
+  }, [coords, currentUser?.fullName, kind, matchedLocation?.branchName, nearestLocation?.location.branchName, onManualRequired, stopCamera, stopLoop]);
 
   useEffect(() => {
     if (!initialLocation) return;
@@ -151,7 +191,8 @@ export function CheckScanner({
   }, [initialLocation]);
 
   const requestLocation = useCallback(
-    (forceFresh = true) => {
+    (forceFresh = true, isRetry = false) => {
+      if (isRetry) setLocationRetries((count) => count + 1);
       const cached = forceFresh ? null : readAttendanceLocation();
       if (
         cached &&
@@ -188,11 +229,14 @@ export function CheckScanner({
               ? ""
               : "Vị trí vẫn ngoài phạm vi các điểm chấm công. Hãy đến gần chi nhánh rồi định vị lại.",
           );
+          if (isNearBranch || !eligibleLocations?.length) setGpsExceptionType("GPS_UNAVAILABLE");
+          else setGpsExceptionType("OUTSIDE_GEOFENCE");
           setLocationLoading(false);
           setHint("Đang khởi động camera…");
         })
         .catch((error: unknown) => {
           const geolocationError = error as GeolocationPositionError;
+          setGpsExceptionType(geolocationError.code === geolocationError.PERMISSION_DENIED ? "GPS_PERMISSION_DENIED" : "GPS_UNAVAILABLE");
           setLocationError(
             geolocationError.code === geolocationError.PERMISSION_DENIED
               ? "Quyền Vị trí đang bị từ chối. Hãy bật quyền Vị trí cho trình duyệt rồi thử lại."
@@ -214,11 +258,10 @@ export function CheckScanner({
     requestLocation(false);
   }, [eligibleLocationsLoading, requestLocation, selectedEmployeeId]);
 
-  const stopLoop = useCallback(() => {
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    rafRef.current = null;
-  }, []);
-  const registerAutomaticFailure = useCallback((message: string) => {
+  const registerAutomaticFailure = useCallback((
+    message: string,
+    exceptionType: "GPS_UNAVAILABLE" | "GPS_PERMISSION_DENIED" | "OUTSIDE_GEOFENCE" | "FACE_UNRECOGNIZED" = "FACE_UNRECOGNIZED",
+  ) => {
     const nextAttempt = failedAttemptsRef.current + 1;
     failedAttemptsRef.current = nextAttempt;
     setPhase("error");
@@ -231,7 +274,11 @@ export function CheckScanner({
         capturePhoto() ??
         undefined;
       stopCamera();
-      onManualRequired({ photo: evidencePhoto, coords });
+      onManualRequired({
+        photo: evidencePhoto,
+        coords,
+        exceptionType,
+      });
     }
   }, [capturePhoto, coords, onManualRequired, stopCamera, stopLoop]);
 
@@ -302,8 +349,10 @@ export function CheckScanner({
                 }
               ).response?.data?.message ?? "",
             );
+            const gpsFailure = /gps|định vị|vị trí|phạm vi|điểm chấm/i.test(message);
             registerAutomaticFailure(
-              message || "Không thể xác minh chấm công tự động.",
+              message || "Không nhận diện được khuôn mặt. Hãy gửi yêu cầu chấm công thủ công.",
+              gpsFailure ? gpsExceptionType : "FACE_UNRECOGNIZED",
             );
           },
         },
@@ -318,6 +367,7 @@ export function CheckScanner({
       kind,
       onPunchCompleted,
       policy,
+      gpsExceptionType,
       registerAutomaticFailure,
       stopLoop,
     ],
@@ -362,8 +412,8 @@ export function CheckScanner({
       trackerRef.current = activeChallenge
         ? new LivenessTracker(activeChallenge)
         : null;
-      let portraitCaptured = false;
-      setPhase(activeChallenge ? "liveness" : "submitting");
+      stabilityTrackerRef.current = new FaceStabilityTracker(policy.attendanceMovementSensitivity);
+      setPhase("liveness");
       setHint(
         !policy.faceRecognitionEnabled
           ? "Đang chụp ảnh để quản lý kiểm tra thủ công…"
@@ -372,16 +422,79 @@ export function CheckScanner({
             : "Đang tìm khuôn mặt…",
       );
       if (!policy.faceRecognitionEnabled) {
-        const photo = capturePhoto();
-        if (!photo) {
-          setPhase("error");
-          setHint("Chưa thể chụp ảnh. Hãy kiểm tra quyền camera rồi thử lại.");
+        setHint("Giữ yên 3 giây để chụp ảnh chấm công thủ công.");
+      }
+      const captureAndSubmit = async (
+        activeChallenge: LivenessChallenge | null,
+        manualMode = false,
+        capturedDetection: Awaited<ReturnType<typeof detectSingleFace>> = null,
+      ) => {
+        const video = videoRef.current;
+        if (!video || !video.videoWidth) return;
+        const frozen = document.createElement("canvas");
+        frozen.width = video.videoWidth;
+        frozen.height = video.videoHeight;
+        const context = frozen.getContext("2d");
+        if (!context) return;
+        context.drawImage(video, 0, 0);
+        setCountdown(null);
+        setPhase("submitting");
+        setHint("Đang xử lý ảnh chấm công…");
+        if (manualMode) {
+          attendancePhotoRef.current = captureAttendancePhoto(frozen, {
+            employeeName: currentUser?.fullName ?? "Nhân viên",
+            branchName: nearestLocation?.location.branchName ?? "Chi nhánh",
+            kind,
+            capturedAt: new Date(),
+          }) ?? frozen.toDataURL("image/jpeg", 0.92);
+          lastPhotoRef.current = attendancePhotoRef.current;
+          stopLoop();
+          stopCamera();
+          onManualRequired({
+            photo: attendancePhotoRef.current,
+            coords,
+            exceptionType: "FACE_UNRECOGNIZED",
+          });
           return;
         }
-        attendancePhotoRef.current = photo;
-        submit(null, null);
-        return;
-      }
+        const frozenDetection = capturedDetection ?? await detectSingleFace(frozen, {
+          includeExpressions: policy.livenessMode !== "NONE",
+        });
+        const frozenBox = frozenDetection?.detection.box;
+        const frozenFrameIsSafe = Boolean(
+          frozenDetection &&
+          frozenBox &&
+          frozenBox.x >= frozen.width * 0.05 &&
+          frozenBox.y >= frozen.height * 0.04 &&
+          frozenBox.x + frozenBox.width <= frozen.width * 0.95 &&
+          frozenBox.y + frozenBox.height <= frozen.height * 0.78 &&
+          Math.abs(frozenBox.x + frozenBox.width / 2 - frozen.width / 2) <=
+            frozen.width * 0.22 &&
+          Math.abs(frozenBox.y + frozenBox.height / 2 - frozen.height * 0.38) <=
+            frozen.height * 0.23,
+        );
+        if (
+          !frozenDetection ||
+          !checkQuality(frozenDetection).ok ||
+          !frozenFrameIsSafe
+        ) {
+          setPhase("liveness");
+          stabilityTrackerRef.current?.reset();
+          setCountdown(3);
+          setHint("Giữ trọn khuôn mặt trong khung phía trên nhãn; chụp lại sau 3 giây.");
+          rafRef.current = requestAnimationFrame(tick);
+          return;
+        }
+        attendancePhotoRef.current = captureAttendancePhoto(frozen, {
+          employeeName: currentUser?.fullName ?? "Nhân viên",
+          branchName: nearestLocation?.location.branchName ?? "Chi nhánh",
+          kind,
+          capturedAt: new Date(),
+        }) ?? frozen.toDataURL("image/jpeg", 0.92);
+        lastPhotoRef.current = attendancePhotoRef.current;
+        stopLoop();
+        submit(frozenDetection, activeChallenge);
+      };
       const tick = async () => {
         const video = videoRef.current;
         if (!video || video.readyState < 2) {
@@ -401,6 +514,8 @@ export function CheckScanner({
           includeExpressions: policy.livenessMode !== "NONE",
         });
         if (!detection) {
+          stabilityTrackerRef.current?.reset();
+          setCountdown(null);
           if (Date.now() - startedAtRef.current > 20_000) {
             lastPhotoRef.current = capturePhoto() ?? undefined;
             registerAutomaticFailure("Không nhận diện được khuôn mặt.");
@@ -411,38 +526,78 @@ export function CheckScanner({
           rafRef.current = requestAnimationFrame(tick);
           return;
         }
+        if (!policy.faceRecognitionEnabled) {
+          const stableMs = stabilityTrackerRef.current?.update(detection, performance.now()) ?? 0;
+          const seconds = Math.max(0, Math.ceil((3000 - stableMs) / 1000));
+          setCountdown(seconds);
+          setHint(seconds > 0 ? `Giữ yên ${seconds} giây để chụp ảnh. Nếu rung, thời gian sẽ đếm lại.` : "Đang xử lý ảnh chấm công thủ công…");
+          if (stableMs >= 3000) await captureAndSubmit(null, true, detection);
+          else rafRef.current = requestAnimationFrame(tick);
+          return;
+        }
         const quality = checkQuality(detection);
         if (!quality.ok) {
+          stabilityTrackerRef.current?.reset();
+          setCountdown(null);
           setHint(quality.reason ?? "Điều chỉnh vị trí khuôn mặt");
           rafRef.current = requestAnimationFrame(tick);
           return;
         }
-        if (activeChallenge && !portraitCaptured) {
-          const frame = videoRef.current;
-          const box = detection.detection.box;
+        const frame = videoRef.current;
+        const box = detection.detection.box;
+        const insideSafeFrame = Boolean(
+          frame?.videoWidth &&
+          frame.videoHeight &&
+          box.x >= frame.videoWidth * 0.05 &&
+          box.y >= frame.videoHeight * 0.04 &&
+          box.x + box.width <= frame.videoWidth * 0.95 &&
+          box.y + box.height <= frame.videoHeight * 0.78 &&
+          Math.abs(box.x + box.width / 2 - frame.videoWidth / 2) <=
+            frame.videoWidth * 0.22 &&
+          Math.abs(box.y + box.height / 2 - frame.videoHeight * 0.38) <=
+            frame.videoHeight * 0.23,
+        );
+        if (!insideSafeFrame) {
+          trackerRef.current = activeChallenge
+            ? new LivenessTracker(activeChallenge)
+            : null;
+          stabilityTrackerRef.current?.reset();
+          setCountdown(null);
+          setHint("Đưa trọn khuôn mặt vào giữa khung, phía trên nhãn bên dưới");
+          rafRef.current = requestAnimationFrame(tick);
+          return;
+        }
+        if (activeChallenge) {
           const centered = Boolean(
             frame?.videoWidth &&
-            frame.videoHeight &&
-            Math.abs(box.x + box.width / 2 - frame.videoWidth / 2) <=
-              frame.videoWidth * 0.18 &&
-            Math.abs(box.y + box.height / 2 - frame.videoHeight / 2) <=
-              frame.videoHeight * 0.18,
+              frame.videoHeight &&
+              Math.abs(box.x + box.width / 2 - frame.videoWidth / 2) <=
+                frame.videoWidth * 0.18 &&
+              Math.abs(box.y + box.height / 2 - frame.videoHeight * 0.38) <=
+                frame.videoHeight * 0.23,
           );
           if (!centered) {
             trackerRef.current = new LivenessTracker(activeChallenge);
-            setHint(
-              "Giữ điện thoại thẳng và đặt khuôn mặt chính giữa khung chân dung",
-            );
+            stabilityTrackerRef.current?.reset();
+            setCountdown(null);
+            setHint("Đưa khuôn mặt vào giữa khung, phía trên nhãn bên dưới");
             rafRef.current = requestAnimationFrame(tick);
             return;
           }
         }
         if (!activeChallenge) {
-          submit(detection, null);
+          const stableMs = stabilityTrackerRef.current?.update(detection, performance.now()) ?? 0;
+          const seconds = Math.max(0, Math.ceil((3000 - stableMs) / 1000));
+          setCountdown(seconds);
+          setHint(seconds > 0 ? `Giữ yên ${seconds} giây để chụp ảnh. Nếu rung, thời gian sẽ đếm lại.` : "Đang xử lý ảnh chấm công…");
+          if (stableMs >= 3000) await captureAndSubmit(null, false, detection);
+          else rafRef.current = requestAnimationFrame(tick);
           return;
         }
         const stage = trackerRef.current?.update(detection) ?? "baseline";
         if (stage === "baseline") {
+          stabilityTrackerRef.current?.reset();
+          setCountdown(null);
           setHint(
             "Giữ mặt thẳng, mở mắt, nhìn vào camera và giữ yên để chụp chân dung…",
           );
@@ -450,31 +605,28 @@ export function CheckScanner({
           return;
         }
         if (stage === "challenge") {
-          if (!portraitCaptured) {
-            const portrait = capturePhoto();
-            if (!portrait) {
-              trackerRef.current = new LivenessTracker(activeChallenge);
-              setHint(
-                "Chưa chụp được ảnh. Hãy giữ yên và căn giữa khuôn mặt rồi thử lại…",
-              );
-              rafRef.current = requestAnimationFrame(tick);
-              return;
-            }
-            attendancePhotoRef.current = portrait;
-            portraitCaptured = true;
-          }
+          stabilityTrackerRef.current?.reset();
+          setCountdown(null);
           setChallenge(activeChallenge);
           setHint(CHALLENGE_LABEL[activeChallenge]);
           rafRef.current = requestAnimationFrame(tick);
           return;
         }
-        submit(detection, activeChallenge);
+        const stableMs = stabilityTrackerRef.current?.update(detection, performance.now()) ?? 0;
+        const seconds = Math.max(0, Math.ceil((3000 - stableMs) / 1000));
+        setCountdown(seconds);
+        setHint(seconds > 0 ? "Giữ yên " + seconds + " giây để chụp ảnh. Nếu rung, thời gian sẽ đếm lại." : "Đang xử lý ảnh chấm công…");
+        if (stableMs >= 3000) await captureAndSubmit(activeChallenge, false, detection);
+        else rafRef.current = requestAnimationFrame(tick);
       };
       rafRef.current = requestAnimationFrame(tick);
     };
     void start();
   }, [
     capturePhoto,
+    currentUser?.fullName,
+    nearestLocation?.location.branchName,
+    kind,
     coords,
     livenessChallengeRequest,
     registerAutomaticFailure,
@@ -496,6 +648,7 @@ export function CheckScanner({
     stopCamera();
   }, [phase, stopCamera, stopLoop]);
   const tryAgain = () => {
+    if (locationError) requestLocation(true, true);
     stopLoop();
     startedRef.current = false;
     setPhase("init");
@@ -665,6 +818,10 @@ export function CheckScanner({
       kind={kind}
       phase={phase}
       challenge={challenge}
+      countdown={countdown}
+      cameraPermissionDenied={Boolean(cameraError?.toLowerCase().includes("quyền camera") || cameraError?.toLowerCase().includes("quyền truy cập camera"))}
+      cameraPermissionRetries={cameraPermissionRetries}
+      manualCameraAvailable={cameraPermissionRetries >= 3}
       hasLocation={Boolean(coords)}
       locationLoading={locationLoading}
       locationError={locationError}
@@ -676,7 +833,14 @@ export function CheckScanner({
       outsideRange={Boolean(nearestLocation && !matchedLocation)}
       onExit={exitScanner}
       onRetry={tryAgain}
-      onRetryLocation={() => requestLocation()}
+      manualGpsAvailable={locationRetries >= 3}
+      onRequestCameraPermission={() => void retryCameraPermission()}
+      onManualCameraRequired={openManualCameraPunch}
+      onManualGpsRequired={() => {
+        stopLoop();
+        stopCamera();
+        onManualRequired({ coords, exceptionType: gpsExceptionType });
+      }}
       onSwitchCamera={changeCamera}
       onDone={() => router.push("/dashboard/absensi")}
     />

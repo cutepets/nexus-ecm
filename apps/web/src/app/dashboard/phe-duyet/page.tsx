@@ -59,6 +59,9 @@ function legacyAttendanceItem(record: AttendanceRecord): ApprovalItem | null {
 const attendanceReasonLabel: Record<string, string> = {
   WRONG_SCHEDULE: "Đổi/Bổ xung ca",
   GPS_UNAVAILABLE: "Lỗi GPS hoặc vị trí",
+  GPS_PERMISSION_DENIED: "Chưa cấp quyền GPS",
+  OUTSIDE_GEOFENCE: "Ngoài điểm chấm công",
+  CAMERA_PERMISSION_DENIED: "Không cấp quyền camera",
   FACE_UNRECOGNIZED: "Lỗi nhận diện khuôn mặt",
   MISSED_PUNCH: "Quên chấm công",
   LATE_ARRIVAL: "Xin đi muộn (miễn phạt)",

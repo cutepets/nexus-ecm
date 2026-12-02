@@ -109,6 +109,7 @@ function PolicyPanel() {
     livenessMode: "RANDOM",
     faceDuplicateThreshold: 0.43,
     faceRecognitionEnabled: true,
+    attendanceMovementSensitivity: 2,
     attendancePhotoEnhancementEnabled: false,
     auditRetentionDays: 90,
     rosterAutoGenerateEnabled: true,
@@ -126,6 +127,7 @@ function PolicyPanel() {
           livenessMode: form.livenessMode,
           faceDuplicateThreshold: form.faceDuplicateThreshold,
           faceRecognitionEnabled: form.faceRecognitionEnabled,
+          attendanceMovementSensitivity: form.attendanceMovementSensitivity,
           attendancePhotoEnhancementEnabled: form.attendancePhotoEnhancementEnabled,
           auditRetentionDays: form.auditRetentionDays,
           rosterAutoGenerateEnabled: form.rosterAutoGenerateEnabled,
@@ -152,6 +154,21 @@ function PolicyPanel() {
           <option value="NOD">Gật đầu</option>
           <option value="SMILE">Mỉm cười</option>
         </Select>
+      </label>
+      <label className="space-y-1.5">
+        <span className="text-sm font-medium text-ink">Độ nhạy rung tay khi chấm công</span>
+        <Select
+          value={String(form.attendanceMovementSensitivity)}
+          disabled={!canUpdate}
+          onChange={(e) => setForm({ ...form, attendanceMovementSensitivity: Number(e.target.value) })}
+        >
+          <option value="1">1 · Ít nhạy (cho phép rung nhẹ)</option>
+          <option value="2">2 · Hơi ít nhạy</option>
+          <option value="3">3 · Trung bình</option>
+          <option value="4">4 · Nhạy</option>
+          <option value="5">5 · Rất nhạy</option>
+        </Select>
+        <span className="block text-xs text-ink-muted">Mức thấp giúp bộ đếm ít đặt lại khi tay rung nhẹ. Có thể cần giữ mặt ổn định hơn nếu chọn mức cao.</span>
       </label>
       <label className="space-y-1.5">
         <span className="text-sm font-medium text-ink">Sinh lịch tháng kế tiếp</span>

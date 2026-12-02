@@ -429,6 +429,7 @@ export class SettingsService {
       livenessMode: string;
       faceDuplicateThreshold: number;
       faceRecognitionEnabled: boolean;
+      attendanceMovementSensitivity: number;
       attendancePhotoEnhancementEnabled: boolean;
       auditRetentionDays: number;
       rosterAutoGenerateEnabled: boolean;
@@ -438,6 +439,7 @@ export class SettingsService {
       "livenessMode"::text AS "livenessMode",
       "faceDuplicateThreshold",
       "faceRecognitionEnabled",
+      "attendanceMovementSensitivity",
       "attendancePhotoEnhancementEnabled",
       "auditRetentionDays",
       "rosterAutoGenerateEnabled",
@@ -452,12 +454,17 @@ export class SettingsService {
     ctx: AuditContext,
   ) {
     const before = await this.getAttendancePolicy();
-    const { attendancePhotoEnhancementEnabled, ...policyDto } = dto;
+    const { attendancePhotoEnhancementEnabled, attendanceMovementSensitivity, ...policyDto } = dto;
     const updated = await this.prisma.$transaction(async (tx) => {
       const record = await tx.companySetting.update({
         where: { id: "default" },
         data: { ...policyDto, requireGps: true },
       });
+      if (attendanceMovementSensitivity !== undefined) {
+        await tx.$executeRaw`UPDATE "company_settings"
+          SET "attendanceMovementSensitivity" = ${attendanceMovementSensitivity}
+          WHERE id = 'default'`;
+      }
       if (attendancePhotoEnhancementEnabled !== undefined) {
         await tx.$executeRaw`UPDATE "company_settings"
           SET "attendancePhotoEnhancementEnabled" = ${attendancePhotoEnhancementEnabled}
@@ -467,6 +474,8 @@ export class SettingsService {
     });
     const after = {
       ...this.attendancePolicySnapshot(updated),
+      attendanceMovementSensitivity:
+        attendanceMovementSensitivity ?? before.attendanceMovementSensitivity,
       attendancePhotoEnhancementEnabled:
         attendancePhotoEnhancementEnabled ?? before.attendancePhotoEnhancementEnabled,
     };
@@ -779,6 +788,7 @@ export class SettingsService {
     livenessMode: string;
     faceDuplicateThreshold: number;
     faceRecognitionEnabled: boolean;
+    attendanceMovementSensitivity?: number;
     auditRetentionDays: number;
     trustedWebOrigins: string[];
   }) {
@@ -792,6 +802,7 @@ export class SettingsService {
       livenessMode: setting.livenessMode,
       faceDuplicateThreshold: setting.faceDuplicateThreshold,
       faceRecognitionEnabled: setting.faceRecognitionEnabled,
+      attendanceMovementSensitivity: setting.attendanceMovementSensitivity ?? 2,
       auditRetentionDays: setting.auditRetentionDays,
       trustedWebOrigins: setting.trustedWebOrigins,
     };
@@ -802,6 +813,7 @@ export class SettingsService {
     livenessMode: string;
     faceDuplicateThreshold: number;
     faceRecognitionEnabled: boolean;
+    attendanceMovementSensitivity?: number;
     auditRetentionDays: number;
     rosterAutoGenerateEnabled: boolean;
     rosterGenerationDay: number;
@@ -811,6 +823,7 @@ export class SettingsService {
       livenessMode: setting.livenessMode,
       faceDuplicateThreshold: setting.faceDuplicateThreshold,
       faceRecognitionEnabled: setting.faceRecognitionEnabled,
+      attendanceMovementSensitivity: setting.attendanceMovementSensitivity ?? 2,
       auditRetentionDays: setting.auditRetentionDays,
       rosterAutoGenerateEnabled: setting.rosterAutoGenerateEnabled,
       rosterGenerationDay: setting.rosterGenerationDay,

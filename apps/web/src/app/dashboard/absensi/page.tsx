@@ -162,9 +162,25 @@ function timeInputOf(value?: string | null) {
     : "";
 }
 
+function isValidTimeInput(value: string) {
+  const match = /^(\d{2}):(\d{2}):(\d{2})$/.exec(value);
+  if (!match) return false;
+  const [, hour, minute, second] = match.map(Number);
+  return hour <= 23 && minute <= 59 && second <= 59;
+}
+
+function formatTimeInput(value: string) {
+  const digits = value.replace(/\D/g, "").slice(0, 6);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}:${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}:${digits.slice(2, 4)}:${digits.slice(4)}`;
+}
+
 function attendanceDateTimeToIso(workDate: string, time: string) {
+  if (/^\d{2}:\d{2}$/.test(time)) time = `${time}:00`;
+  if (!isValidTimeInput(time)) throw new RangeError("Giờ phải đúng định dạng HH:mm:ss");
   const [year, month, day] = workDate.slice(0, 10).split("-").map(Number);
-  const [hour, minute, second = 0] = time.split(":").map(Number);
+  const [hour, minute, second] = time.split(":").map(Number);
   const desiredUtc = Date.UTC(year, month - 1, day, hour, minute, second);
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Ho_Chi_Minh",
@@ -630,6 +646,7 @@ function PunchCameraDialog({
   const [manualSession, setManualSession] = useState<{
     photo?: string;
     coords: { lat: number; lng: number; accuracyMeters: number } | null;
+    exceptionType: "GPS_UNAVAILABLE" | "GPS_PERMISSION_DENIED" | "OUTSIDE_GEOFENCE" | "CAMERA_PERMISSION_DENIED" | "FACE_UNRECOGNIZED";
   } | null>(null);
 
   useEffect(() => {
@@ -711,6 +728,7 @@ function PunchCameraDialog({
           kind={kind}
           initialPhoto={manualSession?.photo}
           coords={manualSession?.coords ?? null}
+          exceptionType={manualSession?.exceptionType ?? "FACE_UNRECOGNIZED"}
           onOpenChange={(nextOpen) => {
             if (!nextOpen) closePunch();
           }}
@@ -822,6 +840,7 @@ function AttendanceDayDialog({
   const { data: schedules } = useManualAttendanceWorkSchedules(
     manageMode || canManageAttendance,
   );
+  const { data: eligibleLocations } = useEligibleLocations(record?.employee.id ?? "");
   const [editingRecord, setEditingRecord] = useState(false);
   const [scheduleId, setScheduleId] = useState("");
   const [manualScheduleTimes, setManualScheduleTimes] = useState({
@@ -834,7 +853,12 @@ function AttendanceDayDialog({
   const [reward, setReward] = useState("");
   const [latePenaltyWaived, setLatePenaltyWaived] = useState(false);
   const [sessionEdits, setSessionEdits] = useState<
-    Record<string, { checkInAt?: string; checkOutAt?: string }>
+    Record<string, {
+      checkInAt?: string;
+      checkOutAt?: string;
+      checkInLocationId?: string;
+      checkOutLocationId?: string;
+    }>
   >({});
   const [newSession, setNewSession] = useState<{
     checkInAt: string;
@@ -901,7 +925,12 @@ function AttendanceDayDialog({
       scheduleId ||
       latePenalty ||
       reward ||
-      latePenaltyWaived !== (record.latePenaltyWaived ?? false)
+      latePenaltyWaived !== (record.latePenaltyWaived ?? false) ||
+      Object.values(sessionEdits).some(
+        (edit) =>
+          edit.checkInLocationId !== undefined ||
+          edit.checkOutLocationId !== undefined,
+      )
     )
       updateAdjustment.mutate(
         {
@@ -965,6 +994,12 @@ function AttendanceDayDialog({
                 ),
               }
             : {}),
+          ...(edit.checkInLocationId !== undefined
+            ? { checkInLocationId: edit.checkInLocationId || null }
+            : {}),
+          ...(edit.checkOutLocationId !== undefined
+            ? { checkOutLocationId: edit.checkOutLocationId || null }
+            : {}),
         },
         {
           onSuccess: (updated) =>
@@ -974,7 +1009,18 @@ function AttendanceDayDialog({
                     ...current,
                     sessions: current.sessions?.map((session) =>
                       session.id === sessionId
-                        ? { ...session, ...updated }
+                        ? {
+                            ...session,
+                            ...updated,
+                            checkInLocation:
+                              eligibleLocations?.find((location) => location.id === updated.checkInLocationId)?.branchName ?? null,
+                            checkOutLocation:
+                              eligibleLocations?.find((location) => location.id === updated.checkOutLocationId)?.branchName ?? null,
+                            attendanceBranchName: [...new Set([
+                              eligibleLocations?.find((location) => location.id === updated.checkInLocationId)?.branchName,
+                              eligibleLocations?.find((location) => location.id === updated.checkOutLocationId)?.branchName,
+                            ].filter((name): name is string => Boolean(name)))].join(", ") || null,
+                          }
                         : session,
                     ),
                   }
@@ -1049,12 +1095,6 @@ function AttendanceDayDialog({
                     {duration(record.totalMinutes)}
                   </dd>
                 </div>
-                <div>
-                  <dt className="font-bold text-ink-muted">Chi nhánh</dt>
-                  <dd className="mt-1 font-medium">
-                    {record.attendanceBranchName ?? ""}
-                  </dd>
-                </div>
               </dl>
               <section className="rounded-xl border border-border bg-canvas/40 p-4">
                 <div className="flex items-center justify-between gap-3">
@@ -1080,6 +1120,11 @@ function AttendanceDayDialog({
                           updateAdjustment.isPending ||
                           updateSession.isPending ||
                           createSession.isPending ||
+                          Object.values(sessionEdits).some((edit) =>
+                            [edit.checkInAt, edit.checkOutAt].some(
+                              (time) => time !== undefined && !isValidTimeInput(time),
+                            ),
+                          ) ||
                           (scheduleId === "MANUAL" &&
                             (!manualScheduleTimes.startTime ||
                               !manualScheduleTimes.endTime ||
@@ -1156,7 +1201,9 @@ function AttendanceDayDialog({
                           key={session.id}
                           className="rounded-xl border border-border p-4"
                         >
-                          <p className="text-lg font-semibold">Ca {session.sequence}</p>
+                          <p className="text-lg font-semibold">
+                            Ca {session.sequence}{session.attendanceBranchName ? ` · ${session.attendanceBranchName}` : " · Chưa định vị"}
+                          </p>
                           <div className="mt-4 grid gap-3 sm:grid-cols-2">
                             <div className="text-sm text-ink-muted">
                               <span className="block">Giờ vào</span>
@@ -1274,9 +1321,25 @@ function AttendanceDayDialog({
                           className="rounded-xl border border-border p-4"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <p className="text-lg font-semibold">
-                              Ca {session.sequence}
-                            </p>
+                            <div className="flex min-w-0 flex-1 items-center gap-3">
+                              <p className="shrink-0 text-lg font-semibold">Ca {session.sequence}</p>
+                              <Select
+                                aria-label={`Chi nhánh ca ${session.sequence}`}
+                                className="h-10 min-w-0 flex-1 rounded-xl px-3 text-base text-ink"
+                                value={sessionEdits[session.id]?.checkInLocationId ?? session.checkInLocationId ?? session.checkOutLocationId ?? ""}
+                                onChange={(event) => setSessionEdits((current) => ({
+                                  ...current,
+                                  [session.id]: {
+                                    ...current[session.id],
+                                    checkInLocationId: event.target.value,
+                                    checkOutLocationId: event.target.value,
+                                  },
+                                }))}
+                              >
+                                <option value="">Chưa định vị</option>
+                                {eligibleLocations?.map((location) => <option key={location.id} value={location.id}>{location.branchName}</option>)}
+                              </Select>
+                            </div>
                             <Button
                               type="button"
                               size="icon"
@@ -1302,6 +1365,9 @@ function AttendanceDayDialog({
                               className="mt-1 h-12 rounded-xl px-3 text-base text-ink"
                               type="text"
                               inputMode="numeric"
+                              maxLength={8}
+                              autoComplete="off"
+                              aria-label={`Giờ vào ca ${session.sequence} (HH:mm:ss)`}
                               placeholder="--:--:--"
                               value={
                                 sessionEdits[session.id]?.checkInAt ??
@@ -1312,7 +1378,7 @@ function AttendanceDayDialog({
                                   ...current,
                                   [session.id]: {
                                     ...current[session.id],
-                                    checkInAt: event.target.value,
+                                    checkInAt: formatTimeInput(event.target.value),
                                   },
                                 }))
                               }
@@ -1324,6 +1390,9 @@ function AttendanceDayDialog({
                               className="mt-1 h-12 rounded-xl px-3 text-base text-ink"
                               type="text"
                               inputMode="numeric"
+                              maxLength={8}
+                              autoComplete="off"
+                              aria-label={`Giờ ra ca ${session.sequence} (HH:mm:ss)`}
                               placeholder="--:--:--"
                               value={
                                 sessionEdits[session.id]?.checkOutAt ??
@@ -1334,7 +1403,7 @@ function AttendanceDayDialog({
                                   ...current,
                                   [session.id]: {
                                     ...current[session.id],
-                                    checkOutAt: event.target.value,
+                                    checkOutAt: formatTimeInput(event.target.value),
                                   },
                                 }))
                               }
@@ -1508,12 +1577,6 @@ function AttendanceDayDialog({
                     {duration(record.totalMinutes)}
                   </dd>
                 </div>
-                <div>
-                  <dt className="font-bold text-ink-muted">Chi nhánh</dt>
-                  <dd className="mt-1 font-medium">
-                    {record.attendanceBranchName ?? ""}
-                  </dd>
-                </div>
               </dl>
               <section className="rounded-xl border border-border bg-canvas/40 p-4">
                 <div className="flex items-center justify-between gap-3">
@@ -1584,7 +1647,9 @@ function AttendanceDayDialog({
                         key={session.id}
                         className="rounded-xl border border-border p-4"
                       >
-                        <p className="text-lg font-semibold">Ca {session.sequence}</p>
+                            <p className="text-lg font-semibold">
+                              Ca {session.sequence} · {eligibleLocations?.find((location) => location.id === (sessionEdits[session.id]?.checkInLocationId ?? session.checkInLocationId ?? session.checkOutLocationId))?.branchName ?? "Chưa định vị"}
+                            </p>
                         <div className="mt-4 grid gap-3 sm:grid-cols-2">
                           <div className="text-sm text-ink-muted">
                             <span className="block">Giờ vào</span>
@@ -1714,6 +1779,9 @@ function AttendanceDayDialog({
                                 className="mt-1 h-12 rounded-xl px-3 text-base text-ink"
                                 type="text"
                                 inputMode="numeric"
+                                maxLength={8}
+                                autoComplete="off"
+                                aria-label={`Giờ vào ca ${session.sequence} (HH:mm:ss)`}
                                 placeholder="--:--:--"
                                 defaultValue={timeInputOf(session.checkInAt)}
                                 onChange={(event) =>
@@ -1721,7 +1789,7 @@ function AttendanceDayDialog({
                                     ...current,
                                     [session.id]: {
                                       ...current[session.id],
-                                      checkInAt: event.target.value,
+                                      checkInAt: formatTimeInput(event.target.value),
                                     },
                                   }))
                                 }
@@ -1733,6 +1801,9 @@ function AttendanceDayDialog({
                                 className="mt-1 h-12 rounded-xl px-3 text-base text-ink"
                                 type="text"
                                 inputMode="numeric"
+                                maxLength={8}
+                                autoComplete="off"
+                                aria-label={`Giờ ra ca ${session.sequence} (HH:mm:ss)`}
                                 placeholder="--:--:--"
                                 defaultValue={timeInputOf(session.checkOutAt)}
                                 onChange={(event) =>
@@ -1740,7 +1811,7 @@ function AttendanceDayDialog({
                                     ...current,
                                     [session.id]: {
                                       ...current[session.id],
-                                      checkOutAt: event.target.value,
+                                      checkOutAt: formatTimeInput(event.target.value),
                                     },
                                   }))
                                 }
@@ -1811,6 +1882,9 @@ export default function AbsensiPage() {
 const approvalReasonLabel: Record<string, string> = {
   WRONG_SCHEDULE: "Đổi/Bổ xung ca",
   GPS_UNAVAILABLE: "Lỗi GPS",
+  GPS_PERMISSION_DENIED: "Chưa cấp quyền GPS",
+  OUTSIDE_GEOFENCE: "Ngoài điểm chấm công",
+  CAMERA_PERMISSION_DENIED: "Không cấp quyền camera",
   FACE_UNRECOGNIZED: "Lỗi nhận diện",
   MISSED_PUNCH: "Quên chấm công",
   LATE_ARRIVAL: "Xin đi muộn",
@@ -1833,7 +1907,7 @@ function approvalItemDetail(
       : "Xin miễn phạt đi muộn";
   if (item.type === "OVERTIME")
     return `Xin ${item.overtimeMinutes ?? 0} phút${item.decision === "APPROVED" ? ` · Duyệt ${item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 0} phút` : ""}`;
-  if (item.type === "GPS_UNAVAILABLE") return "Cập nhật lại điểm chấm đã chọn";
+  if (["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(item.type)) return "Cập nhật lại điểm chấm đã chọn";
   if (item.type === "FACE_UNRECOGNIZED")
     return "Gắn lại lượt chấm cho tài khoản đã chọn";
   return null;
@@ -1891,10 +1965,11 @@ function ApprovalItemsReviewer({
 }) {
   const review = useReviewAttendanceApproval();
   const deleteApproval = useDeleteAttendanceApprovalRequest();
-  const isAdmin = useAuthStore(
-    (state) =>
-      state.user?.roles.some((role) => role === "admin" || role === "ADMIN") ??
-      false,
+  const canDeleteApproval = useAuthStore(
+    (state) => state.hasPermission("attendance:delete"),
+  );
+  const canUpdateAttendance = useAuthStore(
+    (state) => state.hasPermission("attendance:update"),
   );
   const [reviewNote, setReviewNote] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -1967,7 +2042,7 @@ function ApprovalItemsReviewer({
             workScheduleBranchIds: item.workScheduleBranchIds,
           }
         : {}),
-      ...(item.type === "GPS_UNAVAILABLE"
+      ...(["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(item.type)
         ? { branchLocationId: item.branchLocationId }
         : {}),
       ...(item.type === "FACE_UNRECOGNIZED"
@@ -1991,7 +2066,7 @@ function ApprovalItemsReviewer({
             {record.approvalRequestNote || ""}
           </p>
         </div>
-        {isAdmin ? (
+        {canDeleteApproval || (canUpdateAttendance && record.manualWorkScheduleName) ? (
           <Button
             type="button"
             size="sm"
@@ -2136,7 +2211,7 @@ function ApprovalItemsReviewer({
                   ))}
                 </Select>
               ) : null}
-              {item.type === "GPS_UNAVAILABLE" ? (
+              {["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(item.type) ? (
                 <Select
                   value={item.branchLocationId ?? ""}
                   onChange={(event) =>
@@ -2148,7 +2223,7 @@ function ApprovalItemsReviewer({
                   <option value="">Giữ điểm nhân viên đã chọn</option>
                   {locations?.map((location) => (
                     <option key={location.id} value={location.id}>
-                      {location.branchName} · {location.name}
+                      {location.branchName}
                     </option>
                   ))}
                 </Select>
@@ -2244,8 +2319,10 @@ function ApprovalItemsReviewer({
       </div>
       <ConfirmDeleteDialog
         open={deleteOpen}
-        title="Xóa phiếu xin duyệt"
-        description="Xóa phiếu xin duyệt này? Lịch sử chấm công được giữ nguyên."
+        title={record.manualWorkScheduleName ? "Xóa chấm công thủ công" : "Xóa phiếu xin duyệt"}
+        description={record.manualWorkScheduleName
+          ? "Xóa bản ghi chấm công thủ công đang chờ duyệt này?"
+          : "Xóa phiếu xin duyệt này? Lịch sử chấm công được giữ nguyên."}
         pending={deleteApproval.isPending}
         onOpenChange={setDeleteOpen}
         onConfirm={() =>
@@ -2271,7 +2348,7 @@ function CompanyView() {
     state.hasPermission("attendance:review"),
   );
   const canManageAttendance = useAuthStore(
-    (state) => state.user?.isSuperAdmin === true,
+    (state) => state.hasPermission("attendance:update"),
   );
   const { data: requestedRecord } = useAttendanceDetail(requestedAttendanceId);
   const [filters, setFilters] = useState({
@@ -2286,6 +2363,17 @@ function CompanyView() {
   const [employeeSearch, setEmployeeSearch] = useState("");
   const [employeeFilterOpen, setEmployeeFilterOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  useEffect(() => {
+    if (!employeeFilterOpen) return;
+    const onOutsidePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest("[data-employee-filter-container]")) return;
+      setEmployeeFilterOpen(false);
+      setEmployeeSearch("");
+    };
+    document.addEventListener("pointerdown", onOutsidePointerDown);
+    return () => document.removeEventListener("pointerdown", onOutsidePointerDown);
+  }, [employeeFilterOpen]);
   const query = useMemo(
     () => ({
       ...(filters.employeeIds.length
@@ -2336,7 +2424,7 @@ function CompanyView() {
           toolbarContent={
             <>
             <div className="hidden w-full min-w-0 grid-cols-1 gap-3 lg:flex lg:flex-wrap lg:items-end">
-              <div className="relative min-w-0 space-y-1 lg:min-w-56 lg:flex-1">
+              <div data-employee-filter-container className="relative min-w-0 space-y-1 lg:min-w-56 lg:flex-1">
                 <label htmlFor="attendance-employee-filter" className="sr-only">
                   Nhân viên
                 </label>
@@ -2489,7 +2577,7 @@ function CompanyView() {
                 <Filter className="size-4" /> Lọc
               </Button>
               {filtersOpen && <div className="absolute right-0 top-full z-50 mt-2 grid w-[min(22rem,calc(100vw-2rem))] grid-cols-1 gap-3 rounded-2xl border border-border bg-card p-3 shadow-xl">
-                <div className="relative space-y-1">
+                <div data-employee-filter-container className="relative space-y-1">
                   <label htmlFor="attendance-employee-filter-mobile" className="sr-only">Nhân viên</label>
                   <Input
                     id="attendance-employee-filter-mobile"
@@ -2598,11 +2686,7 @@ function PersonalView() {
     [],
   );
   const [punchOpen, setPunchOpen] = useState(false);
-  const [faceEnrollPromptOpen, setFaceEnrollPromptOpen] = useState(false);
   const [faceEnrollOpen, setFaceEnrollOpen] = useState(false);
-  useEffect(() => {
-    if (me?.enrolled === false) setFaceEnrollPromptOpen(true);
-  }, [me?.enrolled]);
   const todayKey = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Ho_Chi_Minh",
   }).format(new Date());
@@ -2659,33 +2743,6 @@ function PersonalView() {
             <Fingerprint /> Đăng ký khuôn mặt
           </Button>
         </div>
-      )}
-      {employeeId && (
-        <Dialog
-          open={faceEnrollPromptOpen && !me?.enrolled}
-          onOpenChange={setFaceEnrollPromptOpen}
-        >
-          <DialogContent className="max-w-md p-6 sm:p-7">
-            <DialogTitle>Đăng ký khuôn mặt chấm công?</DialogTitle>
-            <DialogDescription className="mt-2">
-              Bạn chỉ cần đăng ký một lần để chấm công bằng khuôn mặt. Camera chỉ mở sau khi bạn chọn đăng ký.
-            </DialogDescription>
-            <div className="mt-5 flex justify-end gap-2">
-              <Button type="button" variant="secondary" onClick={() => setFaceEnrollPromptOpen(false)}>
-                Để sau
-              </Button>
-              <Button
-                type="button"
-                onClick={() => {
-                  setFaceEnrollPromptOpen(false);
-                  setFaceEnrollOpen(true);
-                }}
-              >
-                <Fingerprint /> Đăng ký ngay
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
       )}
       {employeeId && (
         <Dialog

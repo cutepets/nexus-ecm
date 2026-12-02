@@ -17,15 +17,22 @@ interface AttendanceCameraViewProps {
   hasLocation: boolean;
   locationLoading: boolean;
   locationError: string;
+  manualGpsAvailable: boolean;
   hasCameraError: boolean;
   statusMessage: string;
+  countdown: number | null;
+  cameraPermissionDenied: boolean;
+  cameraPermissionRetries: number;
+  manualCameraAvailable: boolean;
   accuracyMeters?: number;
   branchName?: string;
   locationName?: string;
   outsideRange: boolean;
   onExit: () => void;
   onRetry: () => void;
-  onRetryLocation: () => void;
+  onRequestCameraPermission: () => void;
+  onManualCameraRequired: () => void;
+  onManualGpsRequired: () => void;
   onSwitchCamera: () => void;
   onDone: () => void;
 }
@@ -38,15 +45,22 @@ export function AttendanceCameraView({
   hasLocation,
   locationLoading,
   locationError,
+  manualGpsAvailable,
   hasCameraError,
   statusMessage,
+  countdown,
+  cameraPermissionDenied,
+  cameraPermissionRetries,
+  manualCameraAvailable,
   accuracyMeters,
   branchName,
   locationName,
   outsideRange,
   onExit,
   onRetry,
-  onRetryLocation,
+  onRequestCameraPermission,
+  onManualCameraRequired,
+  onManualGpsRequired,
   onSwitchCamera,
   onDone,
 }: AttendanceCameraViewProps) {
@@ -106,16 +120,13 @@ export function AttendanceCameraView({
         </div>
         <div className="max-w-[70%] text-right">
           <Badge tone={isCheckIn ? "mint" : "purple"}>
-            {isCheckIn ? "CHẤM VÀO" : "CHẤM RA"}
+            {isCheckIn ? "Checkin" : "Checkout"}
           </Badge>
           <p className="mt-1 truncate text-sm font-medium">
             {branchName ?? "Đang xác định chi nhánh"}
           </p>
-          {hasLocation && locationName ? (
-            <p className="truncate text-xs text-white/75">
-              {locationName}
-              {outsideRange ? " · Ngoài phạm vi" : ""}
-            </p>
+          {hasLocation && outsideRange ? (
+            <p className="truncate text-xs text-white/75">Ngoài phạm vi</p>
           ) : null}
         </div>
       </div>
@@ -129,6 +140,11 @@ export function AttendanceCameraView({
             {statusMessage}
           </p>
         </div>
+        {countdown !== null && phase === "liveness" ? (
+          <div className="mx-auto flex size-16 items-center justify-center rounded-full border-2 border-white/80 bg-black/45 text-3xl font-bold tabular-nums" aria-live="polite">
+            {countdown}
+          </div>
+        ) : null}
         {accuracyMeters != null ? (
           <p className="text-xs text-white/70">
             GPS sai số khoảng ±{Math.round(accuracyMeters)} m
@@ -137,13 +153,21 @@ export function AttendanceCameraView({
 
         <div className="flex justify-center gap-3">
           {!locationLoading && locationError ? (
-            <Button
-              onClick={onRetryLocation}
-              disabled={locationLoading}
-              variant="secondary"
-            >
-              <RefreshCw /> Quét lại vị trí
-            </Button>
+            <>
+              {manualGpsAvailable ? <Button onClick={onManualGpsRequired} variant="secondary">
+                Chấm thủ công
+              </Button> : null}
+            </>
+          ) : null}
+          {cameraPermissionDenied ? (
+            <>
+              {cameraPermissionRetries < 3 ? <Button onClick={onRequestCameraPermission} variant="secondary">
+                <RefreshCw /> Cấp quyền camera {cameraPermissionRetries > 0 ? `(${cameraPermissionRetries}/3)` : ""}
+              </Button> : null}
+              {manualCameraAvailable ? <Button onClick={onManualCameraRequired} variant="secondary">
+                Chấm thủ công · Không cấp quyền camera
+              </Button> : null}
+            </>
           ) : null}
           {phase === "error" || hasCameraError || locationError ? (
             <>

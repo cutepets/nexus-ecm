@@ -106,6 +106,8 @@ export class CreateAttendanceApprovalRequestDto {
     "WRONG_SCHEDULE",
     "FACE_UNRECOGNIZED",
     "GPS_UNAVAILABLE",
+    "GPS_PERMISSION_DENIED",
+    "CAMERA_PERMISSION_DENIED",
     "MISSED_PUNCH",
     "LATE_ARRIVAL",
     "OTHER",
@@ -116,6 +118,8 @@ export class CreateAttendanceApprovalRequestDto {
     | "WRONG_SCHEDULE"
     | "FACE_UNRECOGNIZED"
     | "GPS_UNAVAILABLE"
+    | "GPS_PERMISSION_DENIED"
+    | "CAMERA_PERMISSION_DENIED"
     | "MISSED_PUNCH"
     | "LATE_ARRIVAL"
     | "OTHER"
@@ -217,6 +221,14 @@ export class CreateManualAttendanceRequestDto {
   @IsString()
   workScheduleId!: string;
 
+  @IsOptional()
+  @IsString()
+  branchLocationId?: string;
+
+  @IsOptional()
+  @IsIn(["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE", "CAMERA_PERMISSION_DENIED", "FACE_UNRECOGNIZED"])
+  exceptionType?: "GPS_UNAVAILABLE" | "GPS_PERMISSION_DENIED" | "OUTSIDE_GEOFENCE" | "CAMERA_PERMISSION_DENIED" | "FACE_UNRECOGNIZED";
+
   @IsString()
   @MinLength(5)
   @MaxLength(1000)
@@ -310,6 +322,14 @@ export class UpdateAttendanceSessionDto {
   @IsOptional()
   @IsDateString()
   checkOutAt?: string;
+
+  @IsOptional()
+  @IsString()
+  checkInLocationId?: string;
+
+  @IsOptional()
+  @IsString()
+  checkOutLocationId?: string;
 }
 
 export class CreateAttendanceSessionDto {

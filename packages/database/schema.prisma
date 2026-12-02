@@ -278,6 +278,7 @@ model CompanySetting {
   faceMatchThreshold              Float            @default(0.55)
   faceDuplicateThreshold          Float            @default(0.43)
   faceRecognitionEnabled          Boolean          @default(true)
+  attendanceMovementSensitivity   Int              @default(2)
   attendancePhotoEnhancementEnabled Boolean        @default(false)
   auditRetentionDays              Int              @default(90)
   rosterAutoGenerateEnabled       Boolean          @default(true)
@@ -683,6 +684,8 @@ enum AttendanceExceptionType {
   WRONG_SCHEDULE
   FACE_UNRECOGNIZED
   GPS_UNAVAILABLE
+  GPS_PERMISSION_DENIED
+  CAMERA_PERMISSION_DENIED
   MISSED_PUNCH
   LATE_ARRIVAL
   OTHER

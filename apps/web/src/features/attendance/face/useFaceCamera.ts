@@ -13,6 +13,7 @@ interface UseFaceCameraResult {
   facingMode: 'user' | 'environment';
   switchCamera: () => void;
   retry: () => void;
+  requestPermission: () => Promise<boolean>;
   stopCamera: () => void;
 }
 
@@ -123,6 +124,7 @@ export function useFaceCamera({
   const [recognitionError, setRecognitionError] = useState<string | null>(null);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [attempt, setAttempt] = useState(0);
+  const permissionRequestRef = useRef<Promise<boolean> | null>(null);
 
   useEffect(() => {
     if (!enabled) {
@@ -247,6 +249,26 @@ export function useFaceCamera({
     }
   }, []);
 
+  const requestPermission = useCallback(async (): Promise<boolean> => {
+    if (permissionRequestRef.current) return permissionRequestRef.current;
+    const request = (async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        stopStream(stream);
+        setCameraError(null);
+        setAttempt((value) => value + 1);
+        return true;
+      } catch (caught) {
+        setCameraError(cameraErrorMessage(caught));
+        return false;
+      } finally {
+        permissionRequestRef.current = null;
+      }
+    })();
+    permissionRequestRef.current = request;
+    return request;
+  }, []);
+
   return {
     videoRef,
     cameraReady,
@@ -257,6 +279,7 @@ export function useFaceCamera({
     facingMode,
     switchCamera: () => setFacingMode((value) => value === 'user' ? 'environment' : 'user'),
     retry: () => setAttempt((value) => value + 1),
+    requestPermission,
     stopCamera,
   };
 }
