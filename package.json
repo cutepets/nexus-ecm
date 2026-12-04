@@ -18,7 +18,8 @@
     "db:seed": "pnpm --filter @nexus/database seed",
     "db:studio": "pnpm --filter @nexus/database studio",
     "docker:up": "docker compose -f docker/docker-compose.yml up -d",
-    "docker:down": "docker compose -f docker/docker-compose.yml down"
+    "docker:down": "docker compose -f docker/docker-compose.yml down",
+    "admin:unblock-ip": "pnpm --dir apps/api run admin:unblock-ip --"
   },
   "devDependencies": {
     "turbo": "^2.1.3",
