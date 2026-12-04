@@ -39,7 +39,9 @@ describe('ScheduleResolverService', () => {
     const { service, prisma } = createService({
       employeeDailySchedule: {
         findUnique: jest.fn().mockResolvedValue({
+          scheduleName: workSchedule.name,
           workSchedule,
+          segments: [{ startTime: workSchedule.startTime, endTime: workSchedule.endTime }],
           rosterMonth: { status: 'PUBLISHED' },
         }),
       },
