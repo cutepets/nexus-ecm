@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,6 +16,7 @@ import {
   useAttendanceList,
   useAttendanceBranchOptions,
   useCreateAttendanceApprovalRequest,
+  useCreateAttendanceCorrection,
   useManualAttendanceWorkSchedules,
 } from "@/features/attendance/api";
 import type { RosterEntry } from "@/features/attendance/work-roster-api";
@@ -59,16 +61,25 @@ function dateRange(from: string, to: string, maxDays: number) {
   return dates;
 }
 
-async function compressEvidencePhoto(file: File) {
-  const image = await createImageBitmap(file);
-  const scale = Math.min(1, 1280 / Math.max(image.width, image.height));
+async function compressEvidencePhoto(file: File): Promise<string> {
+  const source = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Không thể đọc ảnh"));
+    reader.onload = () => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error("Ảnh không hợp lệ"));
+      image.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+  const scale = Math.min(1, 1280 / Math.max(source.width, source.height));
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(image.width * scale));
-  canvas.height = Math.max(1, Math.round(image.height * scale));
+  canvas.width = Math.max(1, Math.round(source.width * scale));
+  canvas.height = Math.max(1, Math.round(source.height * scale));
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Không thể xử lý ảnh");
-  context.drawImage(image, 0, 0, canvas.width, canvas.height);
-  image.close();
+  context.drawImage(source, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL("image/jpeg", 0.72);
 }
 
@@ -114,7 +125,9 @@ export function WorkPermissionDialog({
   const branches = useAttendanceBranchOptions(open);
   const leaveTypes = useLeaveTypes();
   const createApproval = useCreateAttendanceApprovalRequest();
+  const createCorrection = useCreateAttendanceCorrection();
   const createLeave = useCreateLeave();
+  const submittingRef = useRef(false);
   const selectedSchedule = schedules.data?.find(
     (item) => item.id === workScheduleId,
   );
@@ -131,7 +144,11 @@ export function WorkPermissionDialog({
   const noteValid = note.trim().length >= 5;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      submittingRef.current = false;
+      return;
+    }
+    submittingRef.current = false;
     setKind(
       isHistorical
         ? "MISSED_PUNCH"
@@ -188,12 +205,20 @@ export function WorkPermissionDialog({
       const photos = await Promise.all(selected.map(compressEvidencePhoto));
       setEvidencePhotos((current) => [...current, ...photos].slice(0, 5));
     } catch {
-      window.alert("Không thể đọc ảnh chứng minh. Anh thử chọn lại ảnh nhé.");
+      toast.error("Không thể đọc ảnh chứng minh.");
     }
   };
 
+  const pending =
+    createApproval.isPending ||
+    createCorrection.isPending ||
+    createLeave.isPending;
+
   const submit = async () => {
-    if (!noteValid || !dates.length) return;
+    if (submittingRef.current || pending || !noteValid || !dates.length) return;
+    if (kind === "OVERTIME" && (!record?.checkOutAt || Number(overtimeMinutes) < 1))
+      return;
+    submittingRef.current = true;
     try {
       if (kind === "LEAVE") {
         await createLeave.mutateAsync({
@@ -203,8 +228,16 @@ export function WorkPermissionDialog({
           reason: note.trim(),
           evidencePhotos,
         });
+      } else if (kind === "MISSED_PUNCH") {
+        await createCorrection.mutateAsync({
+          workDate,
+          proposedCheckIn: isoTime(workDate, checkIn),
+          proposedCheckOut: isoTime(workDate, checkOut),
+          reason: note.trim(),
+          ...(evidencePhotos[0] ? { evidencePhoto: evidencePhotos[0] } : {}),
+        });
       } else if (kind === "OVERTIME") {
-        if (!record?.checkOutAt || Number(overtimeMinutes) < 1) return;
+        if (!record?.checkOutAt) return;
         await createApproval.mutateAsync({
           employeeId,
           attendanceId: record.id,
@@ -229,12 +262,6 @@ export function WorkPermissionDialog({
               exceptionType: kind,
               note: note.trim(),
               evidencePhotos,
-              ...(kind === "MISSED_PUNCH"
-                ? {
-                    proposedCheckIn: isoTime(workDate, checkIn),
-                    proposedCheckOut: isoTime(workDate, checkOut),
-                  }
-                : {}),
               ...(kind === "LATE_ARRIVAL"
                 ? { proposedCheckIn: isoTime(date, lateArrivalTime) }
                 : {}),
@@ -247,11 +274,11 @@ export function WorkPermissionDialog({
       }
       onOpenChange(false);
     } catch {
+      submittingRef.current = false;
       // Mutation hooks show the server's validation message and keep the form open.
     }
   };
 
-  const pending = createApproval.isPending || createLeave.isPending;
   const invalid =
     pending ||
     !noteValid ||
@@ -286,7 +313,7 @@ export function WorkPermissionDialog({
                   {canRequestAttendance ? (
                     <>
                       <option value="MISSED_PUNCH">Báo quên chấm</option>
-                      <option value="WRONG_SCHEDULE">Đổi/Bổ xung ca</option>
+                      <option value="WRONG_SCHEDULE">Đổi/Bổ sung ca</option>
                       {canRequestLateArrival ? (
                         <option value="LATE_ARRIVAL">Xin đi muộn</option>
                       ) : null}
@@ -301,7 +328,7 @@ export function WorkPermissionDialog({
                   ) : null}
                   {canRequestAttendance ? (
                     <>
-                      <option value="WRONG_SCHEDULE">Đổi/Bổ xung ca</option>
+                      <option value="WRONG_SCHEDULE">Đổi/Bổ sung ca</option>
                       <option value="LATE_ARRIVAL">Xin đi muộn</option>
                     </>
                   ) : null}
@@ -333,12 +360,6 @@ export function WorkPermissionDialog({
                 />
               </label>
             </div>
-          ) : null}
-          {isRangeKind ? (
-            <p className="text-xs text-ink-muted">
-              Xin đi muộn tối đa 10 ngày mỗi lần; xin nghỉ tối đa 31 ngày mỗi
-              lần.
-            </p>
           ) : null}
 
           {kind === "MISSED_PUNCH" ? (

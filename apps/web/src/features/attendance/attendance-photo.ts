@@ -1,3 +1,5 @@
+import { formatVnShortDate, formatVnTime } from "@/lib/vn-time";
+
 const PHOTO_MAX_WIDTH = 1280;
 const JPEG_QUALITY = 0.92;
 
@@ -81,10 +83,10 @@ function drawAttendanceStamp(canvas: HTMLCanvasElement, stamp: AttendancePhotoSt
   const lineHeight = Math.round(25 * scale);
   const fontSize = Math.round(18 * scale);
   const date = stamp.capturedAt;
-  const shortDate = `${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}/${String(date.getFullYear()).slice(-2)}`;
+  const shortDate = formatVnShortDate(date);
   const lines = [
     `${stamp.employeeName} - ${stamp.branchName}`,
-    `${stamp.kind === "check-in" ? "Checkin" : "Checkout"}: ${date.toLocaleTimeString("vi-VN", { hour12: false })} ${shortDate}`,
+    `${stamp.kind === "check-in" ? "Checkin" : "Checkout"}: ${formatVnTime(date)} ${shortDate}`,
   ];
   const panelHeight = padding * 2 + lineHeight * lines.length;
   const top = canvas.height - panelHeight;

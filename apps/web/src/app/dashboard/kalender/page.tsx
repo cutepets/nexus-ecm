@@ -14,6 +14,7 @@ import { useEmployees } from "@/features/employees/api";
 import { useBranches, useWorkSchedules } from "@/features/settings/api";
 import { useApplyWorkScheduleRange, useBulkDeleteWorkRoster, useCopyWorkRosterDay, useGenerateWorkRoster, useUpdateDailySchedule, useWorkRoster, type RosterEntry } from "@/features/attendance/work-roster-api";
 import { WorkPermissionDialog } from "@/features/attendance/work-permission-dialog";
+import { COMPANY_TIMEZONE, vnTodayIso } from "@/lib/vn-time";
 import { employeeDateMarker } from "@/features/employees/employee-date-marker";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -65,16 +66,12 @@ export default function KalenderPage() {
   const [employeeFilterId, setEmployeeFilterId] = useState("");
   const [employeeSearch, setEmployeeSearch] = useState("");
   const [employeePickerOpen, setEmployeePickerOpen] = useState(false);
-  const [mobileSelectedDate, setMobileSelectedDate] = useState(() => {
-    const now = new Date();
-    return dateKey(now.getFullYear(), now.getMonth(), now.getDate());
-  });
-  const today = new Date();
-  const todayKey = dateKey(today.getFullYear(), today.getMonth(), today.getDate());
+  const [mobileSelectedDate, setMobileSelectedDate] = useState(() => vnTodayIso());
+  const todayKey = vnTodayIso();
   const canRequestOnDate = (date: string) => date <= todayKey
     ? canRequestAttendance
     : canRequestAttendance || canRequestLeave;
-  const currentMonth = monthKey(today);
+  const currentMonth = todayKey.slice(0, 7);
   useEffect(() => {
     if (!mobileSelectedDate.startsWith(month)) setMobileSelectedDate(`${month}-01`);
   }, [mobileSelectedDate, month]);
@@ -308,7 +305,7 @@ export default function KalenderPage() {
           })}
         </div>        <section className="mt-4 space-y-2 border-t border-border pt-3 sm:hidden" aria-live="polite">
           <div className="flex items-center justify-between gap-2">
-            <h4 className="min-w-0 truncate text-sm font-semibold capitalize">{new Date(`${mobileSelectedDate}T12:00:00`).toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "long" })}</h4>
+            <h4 className="min-w-0 truncate text-sm font-semibold capitalize">{new Date(`${mobileSelectedDate}T12:00:00+07:00`).toLocaleDateString("vi-VN", { timeZone: COMPANY_TIMEZONE, weekday: "long", day: "numeric", month: "long" })}</h4>
             {employeeId && canRequestOnDate(mobileSelectedDate) ? <Button className="min-h-11 bg-purple-800 px-4 font-semibold text-white shadow-md hover:bg-purple-900 focus-visible:ring-2 focus-visible:ring-purple-500" onClick={() => openPermissionDialog(mobileEmployeeEntry, mobileSelectedDate)}><CalendarDays className="size-4" />Xin phép</Button> : null}
             {canManage && <div className="flex shrink-0 gap-2"><Button size="icon" variant="secondary" className="min-h-11 min-w-11" aria-label="Sao chép lịch ngày này" title="Sao chép lịch" disabled={!mobileSelectedEntries.length} onClick={() => setCopyingDate(mobileSelectedDate)}><Copy className="size-4" /></Button><Button size="icon" className="min-h-11 min-w-11" aria-label="Thêm ca ngày này" title="Thêm ca" onClick={() => setAddingShiftDate(mobileSelectedDate)}><Plus className="size-4" /></Button></div>}
           </div>
@@ -320,7 +317,6 @@ export default function KalenderPage() {
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
               <DialogTitle>Nhân viên ngày {selectedDate}</DialogTitle>
-              <DialogDescription>Danh sách ca tại cửa hàng đang chọn.</DialogDescription>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {selectedDate && employeeId && canRequestOnDate(selectedDate) ? <Button className="h-11 px-4 text-sm font-medium bg-purple-800 text-white shadow-md hover:bg-purple-900 focus-visible:ring-2 focus-visible:ring-purple-500" onClick={() => openPermissionDialog(selectedEmployeeEntry, selectedDate)}><CalendarDays className="size-4" />Xin phép</Button> : null}
@@ -379,8 +375,7 @@ function CreateRangeDialog({ schedules, branches, preferredBranchId, pending, on
   onSave: (payload: { employeeId: string; fromDate: string; toDate: string; workScheduleId: string; branchIds: string[] }) => void;
   onClose: () => void;
 }) {
-  const today = new Date();
-  const todayKey = dateKey(today.getFullYear(), today.getMonth(), today.getDate());
+  const todayKey = vnTodayIso();
   const [employeeId, setEmployeeId] = useState("");
   const [branchId, setBranchId] = useState(preferredBranchId ?? branches[0]?.id ?? "");
   const [scheduleId, setScheduleId] = useState(schedules[0]?.id ?? "");
@@ -398,10 +393,6 @@ function CreateRangeDialog({ schedules, branches, preferredBranchId, pending, on
   return (
     <DialogContent className="p-6">
       <DialogTitle>Tạo lịch làm việc</DialogTitle>
-      <DialogDescription>
-        Áp dụng cho từng ngày trong khoảng đã chọn, bao gồm cả ngày bắt đầu và kết thúc. Ca mới thay ca khác trong cùng ngày;
-        nếu đã đúng ca thì giữ nguyên.
-      </DialogDescription>
       <div className="mt-4 space-y-3">
         <label className="block text-sm">
           Nhân viên

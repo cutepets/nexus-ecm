@@ -13,7 +13,7 @@ type EnrollmentPhase = 'idle' | 'capturing' | 'done' | 'error';
 
 export function EnrollScanner({ employeeId, onComplete, onExit }: { employeeId: string; onComplete?: () => void; onExit?: () => void }) {
   const router = useRouter();
-  const { videoRef, ready, error, capturePhoto, switchCamera, retry, stopCamera } = useFaceCamera();
+  const { videoRef, ready, error, capturePhoto, facingMode, switchCamera, retry, stopCamera } = useFaceCamera();
   const enroll = useEnrollFace();
   const [phase, setPhase] = useState<EnrollmentPhase>('idle');
   const [count, setCount] = useState(0);
@@ -76,6 +76,7 @@ export function EnrollScanner({ employeeId, onComplete, onExit }: { employeeId: 
 
   return <FaceEnrollmentCameraView
     videoRef={videoRef}
+    facingMode={facingMode}
     phase={phase}
     count={count}
     targetFrames={TARGET_FRAMES}

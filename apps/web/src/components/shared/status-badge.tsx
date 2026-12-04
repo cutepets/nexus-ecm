@@ -38,6 +38,7 @@ const STATUS_TONE: Record<string, Tone> = {
   DONE: "mint",
   TODO: "neutral",
   REVIEW: "purple",
+  LOCKED: "mint",
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -71,6 +72,7 @@ const STATUS_LABEL: Record<string, string> = {
   COMPLETED: "Hoàn thành",
   TODO: "Cần thực hiện",
   REVIEW: "Chờ duyệt",
+  LOCKED: "Đã chốt",
   DONE: "Hoàn thành",
   LOW: "Thấp",
   MEDIUM: "Trung bình",

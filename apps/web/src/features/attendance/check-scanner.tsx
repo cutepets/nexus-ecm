@@ -34,6 +34,7 @@ import {
 } from "./api";
 import { api } from "@/lib/api-client";
 import { formatCurrency } from "@/lib/utils";
+import { formatVnDate, formatVnDateTime } from "@/lib/vn-time";
 import { AttendanceCameraView } from "./attendance-camera-view";
 
 type Phase = "init" | "liveness" | "submitting" | "done" | "error";
@@ -99,6 +100,7 @@ export function CheckScanner({
   const [locationRetries, setLocationRetries] = useState(0);
   const [cameraPermissionRetries, setCameraPermissionRetries] = useState(0);
   const [gpsExceptionType, setGpsExceptionType] = useState<"GPS_UNAVAILABLE" | "GPS_PERMISSION_DENIED" | "OUTSIDE_GEOFENCE">("GPS_UNAVAILABLE");
+  const gpsRequired = policy?.requireGps ?? true;
   const {
     videoRef,
     cameraReady,
@@ -111,7 +113,7 @@ export function CheckScanner({
     requestPermission: requestCameraPermission,
     stopCamera,
   } = useFaceCamera({
-    enabled: Boolean(coords),
+    enabled: Boolean(coords) || (Boolean(policy) && !gpsRequired),
     modelPolicyReady: Boolean(policy),
     faceRecognitionEnabled: policy?.faceRecognitionEnabled ?? true,
     livenessMode: policy?.livenessMode ?? "NONE",
@@ -139,6 +141,7 @@ export function CheckScanner({
   const trackerRef = useRef<LivenessTracker | null>(null);
   const rafRef = useRef<number | null>(null);
   const startedRef = useRef(false);
+  const submittingRef = useRef(false);
   const failedAttemptsRef = useRef(0);
   const startedAtRef = useRef(0);
   const lastDetectionAtRef = useRef(0);
@@ -287,7 +290,14 @@ export function CheckScanner({
       detection: Awaited<ReturnType<typeof detectSingleFace>>,
       activeChallenge: LivenessChallenge | null,
     ) => {
-      if (!policy || (!detection && policy.faceRecognitionEnabled)) return;
+      if (
+        !policy ||
+        (!detection && policy.faceRecognitionEnabled) ||
+        submittingRef.current ||
+        check.isPending
+      )
+        return;
+      submittingRef.current = true;
       stopLoop();
       setPhase("submitting");
       setHint(
@@ -333,7 +343,6 @@ export function CheckScanner({
             setCheckedRecord(record);
             setCompletedKind(kind);
             setPhase("done");
-            onPunchCompleted?.();
             setHint(
               policy.faceRecognitionEnabled
                 ? "Đã chấm công thành công"
@@ -342,6 +351,7 @@ export function CheckScanner({
             enrichAttendanceResult(record);
           },
           onError: (error) => {
+            submittingRef.current = false;
             const message = String(
               (
                 error as {
@@ -365,7 +375,6 @@ export function CheckScanner({
       coords,
       facingMode,
       kind,
-      onPunchCompleted,
       policy,
       gpsExceptionType,
       registerAutomaticFailure,
@@ -648,15 +657,17 @@ export function CheckScanner({
     stopCamera();
   }, [phase, stopCamera, stopLoop]);
   const tryAgain = () => {
-    if (locationError) requestLocation(true, true);
+    if (gpsRequired && locationError) requestLocation(true, true);
     stopLoop();
     startedRef.current = false;
+    submittingRef.current = false;
     setPhase("init");
     setHint("Đang khởi động lại camera…");
     retry();
   };
   const exitScanner = () => {
     stopLoop();
+    submittingRef.current = false;
     stopCamera();
     onExit();
   };
@@ -696,7 +707,8 @@ export function CheckScanner({
         ? null
         : formatCurrency(checkedRecord.latePenalty);
     return (
-      <section className="mx-auto max-w-md rounded-card border border-emerald-200 bg-emerald-50 p-6 text-center shadow-card">
+      <div className="flex h-full min-h-0 w-full items-center justify-center overflow-y-auto bg-canvas p-4 sm:p-6">
+      <section className="mx-auto w-full max-w-md rounded-card border border-emerald-200 bg-emerald-50 p-6 text-center shadow-card">
         <CheckCircle2 className="mx-auto size-16 text-emerald-600" />
         <h2 className="mt-3 text-xl font-semibold text-emerald-950">
           {isPendingApproval
@@ -714,7 +726,7 @@ export function CheckScanner({
           <div className="flex justify-between gap-4 px-4 py-3">
             <dt className="text-ink-muted">Ngày chấm</dt>
             <dd className="font-medium">
-              {new Date(checkedRecord.workDate).toLocaleDateString("vi-VN")}
+              {formatVnDate(checkedRecord.workDate)}
             </dd>
           </div>
           <div className="flex justify-between gap-4 px-4 py-3">
@@ -726,7 +738,7 @@ export function CheckScanner({
           <div className="flex justify-between gap-4 px-4 py-3">
             <dt className="text-ink-muted">Thời gian</dt>
             <dd className="font-medium">
-              {punchedAt ? new Date(punchedAt).toLocaleString("vi-VN") : ""}
+              {formatVnDateTime(punchedAt)}
             </dd>
           </div>
           <div className="flex justify-between gap-4 px-4 py-3">
@@ -760,26 +772,32 @@ export function CheckScanner({
             </div>
           )}
         </dl>
-        {reviewSubmitted ? (
-          <p className="mt-4 rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-900">
-            Đã gửi yêu cầu, đang chờ quản lý duyệt.
-          </p>
-        ) : !isPendingApproval ? (
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          {reviewSubmitted ? (
+            <p className="w-full rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-900">
+              Đã gửi yêu cầu, đang chờ quản lý duyệt.
+            </p>
+          ) : !isPendingApproval ? (
+            <Button
+              type="button"
+              variant="secondary"
+              className="min-h-11"
+              onClick={() => { setReviewRequested(true); setReviewOpen(true); }}
+            >
+              Xin duyệt / báo ngoại lệ
+            </Button>
+          ) : null}
           <Button
-            className="mt-4"
             type="button"
-            variant="secondary"
-            onClick={() => { setReviewRequested(true); setReviewOpen(true); }}
+            className="min-h-11"
+            onClick={() => {
+              if (onPunchCompleted) onPunchCompleted();
+              else router.push("/dashboard/absensi");
+            }}
           >
-            Xin duyệt / báo ngoại lệ
+            Hoàn tất
           </Button>
-        ) : null}
-        <Button
-          className="mt-3"
-          onClick={() => router.push("/dashboard/absensi")}
-        >
-          Hoàn tất
-        </Button>
+        </div>
 
         {reviewRequested ? (
           <AttendanceReviewDialog
@@ -794,14 +812,16 @@ export function CheckScanner({
           />
         ) : null}
       </section>
+      </div>
     );
   }
 
+  const effectiveLocationError = gpsRequired ? locationError : "";
   const statusMessage =
     cameraError ||
-    locationError ||
+    effectiveLocationError ||
     (phase === "init"
-      ? !coords
+      ? gpsRequired && !coords
         ? hint
         : !cameraReady
           ? "Đang mở camera…"
@@ -818,22 +838,25 @@ export function CheckScanner({
       kind={kind}
       phase={phase}
       challenge={challenge}
+      facingMode={facingMode}
+      gpsRequired={gpsRequired}
       countdown={countdown}
       cameraPermissionDenied={Boolean(cameraError?.toLowerCase().includes("quyền camera") || cameraError?.toLowerCase().includes("quyền truy cập camera"))}
       cameraPermissionRetries={cameraPermissionRetries}
       manualCameraAvailable={cameraPermissionRetries >= 3}
       hasLocation={Boolean(coords)}
-      locationLoading={locationLoading}
-      locationError={locationError}
+      locationLoading={gpsRequired && locationLoading}
+      locationError={effectiveLocationError}
+      locationRetries={locationRetries}
       hasCameraError={Boolean(cameraError)}
       statusMessage={statusMessage}
       accuracyMeters={coords?.accuracyMeters}
       branchName={nearestLocation?.location.branchName}
       locationName={nearestLocation?.location.name}
-      outsideRange={Boolean(nearestLocation && !matchedLocation)}
+      outsideRange={Boolean(gpsRequired && nearestLocation && !matchedLocation)}
       onExit={exitScanner}
       onRetry={tryAgain}
-      manualGpsAvailable={locationRetries >= 3}
+      manualGpsAvailable={gpsRequired && (locationRetries >= 3 || gpsExceptionType === "GPS_PERMISSION_DENIED")}
       onRequestCameraPermission={() => void retryCameraPermission()}
       onManualCameraRequired={openManualCameraPunch}
       onManualGpsRequired={() => {
@@ -842,7 +865,10 @@ export function CheckScanner({
         onManualRequired({ coords, exceptionType: gpsExceptionType });
       }}
       onSwitchCamera={changeCamera}
-      onDone={() => router.push("/dashboard/absensi")}
+      onDone={() => {
+        if (onPunchCompleted) onPunchCompleted();
+        else router.push("/dashboard/absensi");
+      }}
     />
   );
 }

@@ -14,9 +14,12 @@ interface AttendanceCameraViewProps {
   kind: "check-in" | "check-out";
   phase: Phase;
   challenge: LivenessChallenge | null;
+  facingMode: "user" | "environment";
+  gpsRequired: boolean;
   hasLocation: boolean;
   locationLoading: boolean;
   locationError: string;
+  locationRetries: number;
   manualGpsAvailable: boolean;
   hasCameraError: boolean;
   statusMessage: string;
@@ -42,9 +45,12 @@ export function AttendanceCameraView({
   kind,
   phase,
   challenge,
+  facingMode,
+  gpsRequired,
   hasLocation,
   locationLoading,
   locationError,
+  locationRetries,
   manualGpsAvailable,
   hasCameraError,
   statusMessage,
@@ -65,14 +71,16 @@ export function AttendanceCameraView({
   onDone,
 }: AttendanceCameraViewProps) {
   const isCheckIn = kind === "check-in";
+  const showCamera = hasLocation || !gpsRequired;
 
   return (
     <div className="relative h-full min-h-0 w-full overflow-hidden bg-ink text-white md:rounded-2xl">
-      {hasLocation ? (
+      {showCamera ? (
         <>
           <video
             ref={videoRef}
-            className="absolute inset-0 h-full w-full -scale-x-100 object-cover object-center"
+            className={`absolute inset-0 h-full w-full object-cover object-center ${facingMode === "user" ? "-scale-x-100" : ""}`}
+            autoPlay
             muted
             playsInline
           />
@@ -97,9 +105,6 @@ export function AttendanceCameraView({
               ? "Đang lấy vị trí GPS…"
               : "Chưa xác định được vị trí"}
           </p>
-          <p className="text-sm text-white/70">
-            Camera sẽ mở sau khi xác định được vị trí chấm công.
-          </p>
         </div>
       )}
 
@@ -123,7 +128,7 @@ export function AttendanceCameraView({
             {isCheckIn ? "Checkin" : "Checkout"}
           </Badge>
           <p className="mt-1 truncate text-sm font-medium">
-            {branchName ?? "Đang xác định chi nhánh"}
+            {branchName ?? (gpsRequired ? "Đang xác định chi nhánh" : "Không yêu cầu GPS")}
           </p>
           {hasLocation && outsideRange ? (
             <p className="truncate text-xs text-white/75">Ngoài phạm vi</p>
@@ -151,8 +156,8 @@ export function AttendanceCameraView({
           </p>
         ) : null}
 
-        <div className="flex justify-center gap-3">
-          {!locationLoading && locationError ? (
+        <div className="flex flex-wrap justify-center gap-3">
+          {gpsRequired && !locationLoading && locationError ? (
             <>
               {manualGpsAvailable ? <Button onClick={onManualGpsRequired} variant="secondary">
                 Chấm thủ công
@@ -169,10 +174,10 @@ export function AttendanceCameraView({
               </Button> : null}
             </>
           ) : null}
-          {phase === "error" || hasCameraError || locationError ? (
+          {phase === "error" || hasCameraError || (gpsRequired && locationError) ? (
             <>
               <Button onClick={onRetry} variant="secondary">
-                <RefreshCw /> Thử lại
+                <RefreshCw /> Thử lại{gpsRequired && locationError && locationRetries > 0 && locationRetries < 3 ? ` (${locationRetries}/3)` : ""}
               </Button>
               <Button onClick={onExit} variant="secondary">
                 Thoát
