@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export const Dialog = DialogPrimitive.Root;
@@ -40,6 +41,12 @@ export const DialogContent = React.forwardRef<
       {...props}
     >
       {children}
+      <DialogPrimitive.Close
+        aria-label="Đóng cửa sổ"
+        className="absolute right-2 top-2 z-10 inline-flex size-11 touch-manipulation items-center justify-center rounded-full bg-card text-ink-muted shadow-sm transition-colors hover:bg-canvas hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-purple focus-visible:ring-offset-2"
+      >
+        <X aria-hidden="true" className="size-5" />
+      </DialogPrimitive.Close>
     </DialogPrimitive.Content>
   </DialogPrimitive.Portal>
 ));

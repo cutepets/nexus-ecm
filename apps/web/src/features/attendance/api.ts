@@ -241,6 +241,11 @@ export interface AttendanceHistoryFilters {
   status?: string;
   approvalStatus?: "APPROVED" | "PENDING" | "REJECTED";
 }
+
+export async function downloadAttendanceExcel(filters: AttendanceHistoryFilters) {
+  return (await api.get<Blob>("/attendance/export", { params: filters, responseType: "blob" })).data;
+}
+
 export function useAttendanceHistory(
   filters: AttendanceHistoryFilters,
   enabled = true,
@@ -632,6 +637,8 @@ export function useCreateAttendanceSession() {
       attendanceId: string;
       checkInAt: string;
       checkOutAt?: string;
+      checkInLocationId?: string | null;
+      checkOutLocationId?: string | null;
     }) =>
       (
         await api.post<AttendanceSession>(

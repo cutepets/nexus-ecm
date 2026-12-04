@@ -6,6 +6,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { Prisma } from "@nexus/database";
+import ExcelJS from "exceljs";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { StorageService } from "../../core/storage/storage.service";
 import { AuditService, AuditContext } from "../../core/audit/audit.service";
@@ -1569,6 +1570,20 @@ export class AttendanceService {
     const checkOutAt = dto.checkOutAt ? new Date(dto.checkOutAt) : null;
     if (checkOutAt && checkOutAt < checkInAt)
       throw new BadRequestException("Giờ ra phải sau giờ vào");
+    const locationIds = [dto.checkInLocationId, dto.checkOutLocationId]
+      .filter((id): id is string => Boolean(id));
+    if (locationIds.length) {
+      const locations = await this.prisma.branchLocation.findMany({
+        where: {
+          id: { in: locationIds },
+          isActive: true,
+          branch: { isActive: true },
+        },
+        select: { id: true },
+      });
+      if (locations.length !== new Set(locationIds).size)
+        throw new BadRequestException("Chi nhánh hoặc điểm chấm công không hợp lệ");
+    }
     const session = await this.prisma.$transaction(async (tx) => {
       const created = await tx.attendanceSession.create({
         data: {
@@ -1576,6 +1591,8 @@ export class AttendanceService {
           sequence: attendance.sessions.length + 1,
           checkInAt,
           checkOutAt,
+          checkInLocationId: dto.checkInLocationId || null,
+          checkOutLocationId: dto.checkOutLocationId || null,
         },
       });
       await this.synchronizeAttendanceFromSessions(tx, attendanceId);
@@ -2103,14 +2120,17 @@ export class AttendanceService {
     includeAuditPhotos = false,
     branchIds?: string[],
     branchPeriod?: { from: Date; to: Date },
+    take: number | null = 200,
   ) {
     const where: Prisma.AttendanceWhereInput = {};
+    const queryEmployeeIds = query.employeeId?.split(",").filter(Boolean) ?? [];
     // Non-privileged users are locked to their own records.
     if (scopeEmployeeId) where.employeeId = scopeEmployeeId;
-    else if (query.employeeId) {
-      const employeeIds = query.employeeId.split(",").filter(Boolean);
+    else if (queryEmployeeIds.length) {
       where.employeeId =
-        employeeIds.length > 1 ? { in: employeeIds } : employeeIds[0];
+        queryEmployeeIds.length > 1
+          ? { in: queryEmployeeIds }
+          : queryEmployeeIds[0];
     }
     if (branchIds) {
       if (!branchIds.length) return [];
@@ -2179,7 +2199,7 @@ export class AttendanceService {
         },
       },
       orderBy: [{ workDate: "desc" }, { checkInAt: "desc" }],
-      take: 200,
+      ...(take === null ? {} : { take }),
     });
     const locationIds = records
       .flatMap((record) =>
@@ -2494,7 +2514,10 @@ export class AttendanceService {
           if (scopeEmployeeId === "__none__") continue;
           if (scopeEmployeeId && entry.employee.id !== scopeEmployeeId)
             continue;
-          if (query.employeeId && entry.employee.id !== query.employeeId)
+          if (
+            queryEmployeeIds.length &&
+            !queryEmployeeIds.includes(entry.employee.id)
+          )
             continue;
           if (recordedShifts.has(`${entry.employee.id}:${workDate}`)) continue;
           if (
@@ -2555,6 +2578,96 @@ export class AttendanceService {
         (a.checkInAt ? new Date(a.checkInAt).getTime() : 0)
       );
     });
+  }
+
+  async exportExcel(
+    query: AttendanceQueryDto,
+    scopeEmployeeId?: string | null,
+    branchIds?: string[],
+    branchPeriod?: { from: Date; to: Date },
+  ) {
+    const records = await this.list(query, scopeEmployeeId, false, branchIds, branchPeriod, null);
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("LichSuChamCong");
+    const columns = [
+      { header: "Ngày", key: "date", width: 14 },
+      { header: "Mã nhân viên", key: "employeeNo", width: 18 },
+      { header: "Nhân viên", key: "employee", width: 28 },
+      { header: "Chi nhánh", key: "branch", width: 24 },
+      { header: "Ca làm", key: "schedule", width: 24 },
+      { header: "In1", key: "in1", width: 14 },
+      { header: "Out1", key: "out1", width: 14 },
+      { header: "In2", key: "in2", width: 14 },
+      { header: "Out2", key: "out2", width: 14 },
+      { header: "Tổng giờ", key: "hours", width: 14 },
+      { header: "Đi muộn (phút)", key: "late", width: 18 },
+      { header: "Phạt (đ)", key: "penalty", width: 16 },
+      { header: "Thưởng (đ)", key: "reward", width: 16 },
+      { header: "Trạng thái", key: "status", width: 18 },
+      { header: "Phê duyệt", key: "approval", width: 18 },
+    ];
+    sheet.columns = columns;
+    sheet.addRows(
+      records.map((record) => {
+        const detail = "totalMinutes" in record ? record : undefined;
+        const date = isoDateInTimeZone(
+          new Date(record.workDate),
+          "Asia/Ho_Chi_Minh",
+        );
+        const formatTime = (value?: Date | string | null) =>
+          value
+            ? new Date(value).toLocaleTimeString("vi-VN", {
+                timeZone: "Asia/Ho_Chi_Minh",
+              })
+            : "";
+        const statusLabels: Record<string, string> = {
+          PRESENT: "Có mặt",
+          LATE: "Đi muộn",
+          NOT_ARRIVED: "Chưa đến",
+          ABSENT: "Vắng mặt",
+          LEAVE: "Nghỉ phép",
+          PERMIT: "Nghỉ có phép",
+        };
+        const approvalLabels: Record<string, string> = {
+          PENDING: "Chờ duyệt",
+          NEEDS_MORE_INFO: "Cần bổ sung",
+          APPROVED: "Đã duyệt",
+          REJECTED: "Từ chối",
+        };
+        return {
+          date: `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}`,
+          employeeNo: record.employee?.employeeNo ?? "",
+          employee: record.employee?.fullName ?? "",
+          branch: record.attendanceBranchName ?? "",
+          schedule: record.workScheduleName ?? "",
+          in1: formatTime(record.sessions?.[0]?.checkInAt),
+          out1: formatTime(record.sessions?.[0]?.checkOutAt),
+          in2: formatTime(record.sessions?.[1]?.checkInAt),
+          out2: formatTime(record.sessions?.[1]?.checkOutAt),
+          hours:
+            detail?.totalMinutes == null
+              ? ""
+              : Math.round((detail.totalMinutes / 60) * 10) / 10,
+          late: detail?.lateMinutes ?? "",
+          penalty:
+            (detail?.latePenalty ?? 0) +
+            (detail?.missingPunchPenalty ?? 0),
+          reward: detail?.manualReward ?? 0,
+          status: statusLabels[record.status] ?? record.status,
+          approval: (() => {
+            const approvalStatus =
+              detail?.approvalDisplayStatus ?? detail?.approvalStatus;
+            return approvalStatus
+              ? approvalLabels[approvalStatus] ?? approvalStatus
+              : "";
+          })(),
+        };
+      }),
+    );
+    sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+    sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF5422A5" } };
+    sheet.views = [{ state: "frozen", ySplit: 1 }];
+    return Buffer.from(await workbook.xlsx.writeBuffer());
   }
 
   /** Detailed attendance audit view. Photo URLs are short-lived and never expose object keys. */

@@ -38,6 +38,7 @@ import {
 } from "@/features/attendance/attendance-location";
 import {
   useAttendanceHistory,
+  type AttendanceHistoryFilters,
   useAttendanceList,
   useAttendanceDetail,
   useEligibleLocations,
@@ -51,6 +52,7 @@ import {
   useCreateAttendanceSession,
   type AttendanceRecord,
 } from "@/features/attendance/api";
+import { AttendanceExportDialog } from "@/features/attendance/attendance-export-dialog";
 
 const ScannerLoading = () => (
   <div
@@ -863,6 +865,8 @@ function AttendanceDayDialog({
   const [newSession, setNewSession] = useState<{
     checkInAt: string;
     checkOutAt: string;
+    checkInLocationId: string;
+    checkOutLocationId: string;
   } | null>(null);
   const [deleteSessionId, setDeleteSessionId] = useState<{
     id: string;
@@ -1045,6 +1049,12 @@ function AttendanceDayDialog({
                 ),
               }
             : {}),
+          ...(newSession.checkInLocationId
+            ? { checkInLocationId: newSession.checkInLocationId }
+            : {}),
+          ...(newSession.checkOutLocationId
+            ? { checkOutLocationId: newSession.checkOutLocationId }
+            : {}),
         },
         {
           onSuccess: (created) =>
@@ -1052,7 +1062,15 @@ function AttendanceDayDialog({
               current
                 ? {
                     ...current,
-                    sessions: [...(current.sessions ?? []), created],
+                    sessions: [...(current.sessions ?? []), {
+                      ...created,
+                      checkInLocation: eligibleLocations?.find((location) => location.id === created.checkInLocationId)?.branchName ?? null,
+                      checkOutLocation: eligibleLocations?.find((location) => location.id === created.checkOutLocationId)?.branchName ?? null,
+                      attendanceBranchName: [...new Set([
+                        eligibleLocations?.find((location) => location.id === created.checkInLocationId)?.branchName,
+                        eligibleLocations?.find((location) => location.id === created.checkOutLocationId)?.branchName,
+                      ].filter((name): name is string => Boolean(name)))].join(", ") || null,
+                    }],
                   }
                 : current,
             ),
@@ -1418,14 +1436,20 @@ function AttendanceDayDialog({
                         type="button"
                         variant="secondary"
                         onClick={() =>
-                          setNewSession({ checkInAt: "", checkOutAt: "" })
+                          setNewSession({
+                            checkInAt: "",
+                            checkOutAt: "",
+                            checkInLocationId: "",
+                            checkOutLocationId: "",
+                          })
                         }
                       >
                         Thêm ca
                       </Button>
                     ) : null}
                     {newSession ? (
-                      <div className="rounded-lg border border-dashed border-accent-purple p-3">
+                      <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="rounded-xl border border-dashed border-accent-purple p-4 sm:col-start-2">
                         <div className="flex items-center justify-between gap-2">
                           <p className="font-semibold">
                             Ca {(record.sessions?.length ?? 0) + 1}
@@ -1439,11 +1463,36 @@ function AttendanceDayDialog({
                             Hủy
                           </Button>
                         </div>
-                        <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                          <label className="text-xs text-ink-muted">
+                        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                          <label className="text-sm text-ink-muted sm:col-span-2">
+                            Chi nhánh
+                            <Select
+                              className="mt-1 h-10 rounded-xl px-3 text-base text-ink"
+                              value={newSession.checkInLocationId}
+                              onChange={(event) =>
+                                setNewSession((current) =>
+                                  current
+                                    ? {
+                                        ...current,
+                                        checkInLocationId: event.target.value,
+                                        checkOutLocationId: event.target.value,
+                                      }
+                                    : current,
+                                )
+                              }
+                            >
+                              <option value="">Chưa định vị</option>
+                              {eligibleLocations?.map((location) => (
+                                <option key={location.id} value={location.id}>
+                                  {location.branchName}
+                                </option>
+                              ))}
+                            </Select>
+                          </label>
+                          <label className="text-sm text-ink-muted">
                             Giờ vào
                             <Input
-                              className="mt-1"
+                              className="mt-1 h-12 rounded-xl px-3 text-base text-ink"
                               type="time"
                               step={1}
                               value={newSession.checkInAt}
@@ -1459,10 +1508,10 @@ function AttendanceDayDialog({
                               }
                             />
                           </label>
-                          <label className="text-xs text-ink-muted">
+                          <label className="text-sm text-ink-muted">
                             Giờ ra
                             <Input
-                              className="mt-1"
+                              className="mt-1 h-12 rounded-xl px-3 text-base text-ink"
                               type="time"
                               step={1}
                               value={newSession.checkOutAt}
@@ -1479,6 +1528,7 @@ function AttendanceDayDialog({
                             />
                           </label>
                         </div>
+                      </div>
                       </div>
                     ) : null}
                   </div>
@@ -2423,7 +2473,7 @@ function CompanyView() {
           fillAvailableHeight
           toolbarContent={
             <>
-            <div className="hidden w-full min-w-0 grid-cols-1 gap-3 lg:flex lg:flex-wrap lg:items-end">
+            <div className="hidden w-auto min-w-0 grid-cols-1 gap-3 lg:flex lg:flex-wrap lg:items-end">
               <div data-employee-filter-container className="relative min-w-0 space-y-1 lg:min-w-56 lg:flex-1">
                 <label htmlFor="attendance-employee-filter" className="sr-only">
                   Nhân viên
@@ -2571,6 +2621,9 @@ function CompanyView() {
                   <X />
                 </Button>
               )}
+              <div className="shrink-0">
+                <AttendanceExportDialog filters={query as AttendanceHistoryFilters} />
+              </div>
             </div>
             <div className="relative ml-auto lg:hidden">
               <Button type="button" variant="secondary" className="min-h-11 bg-card" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)}>
@@ -2606,6 +2659,9 @@ function CompanyView() {
                 </Select>
                 {hasActiveFilters && <Button type="button" variant="secondary" className="justify-self-start" onClick={() => { setFilters({ employeeIds: [], from: "", to: "", status: "" }); setEmployeeSearch(""); setEmployeeFilterOpen(false); }}>Bỏ bộ lọc</Button>}
               </div>}
+            </div>
+            <div className="lg:hidden">
+              <AttendanceExportDialog filters={query as AttendanceHistoryFilters} />
             </div>
             </>
           }
@@ -2973,6 +3029,7 @@ function PersonalView() {
                 </div>
               ) : null}
             </div>
+            <AttendanceExportDialog filters={historyQuery as AttendanceHistoryFilters} />
             </>
           }
         />

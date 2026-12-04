@@ -339,6 +339,14 @@ export class CreateAttendanceSessionDto {
   @IsOptional()
   @IsDateString()
   checkOutAt?: string;
+
+  @IsOptional()
+  @IsString()
+  checkInLocationId?: string;
+
+  @IsOptional()
+  @IsString()
+  checkOutLocationId?: string;
 }
 
 export class ManualScheduleTimesDto {

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -7,7 +8,9 @@ import {
   Put,
   Param,
   Query,
+  Res,
 } from "@nestjs/common";
+import type { Response } from "express";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { AttendanceService } from "./attendance.service";
 import { SchedulesService } from "./schedules.service";
@@ -445,6 +448,30 @@ export class AttendanceController {
     const scopeEmployeeId = readScope === "ALL" ? null : readScope === "SELF" ? (user.employeeId ?? "__none__") : undefined;
     const branchIds = readScope === "BRANCH" ? branchIdsForPeriod(user, from, to) : undefined;
     return this.attendance.list(query, scopeEmployeeId, canManage, branchIds, { from, to });
+  }
+
+  @Get("export")
+  @RequirePermissions("attendance:read")
+  @ApiOperation({ summary: "Export attendance history to Excel" })
+  async exportExcel(
+    @Query() query: AttendanceQueryDto,
+    @CurrentUser() user: RequestUser,
+    @Res() res: Response,
+  ) {
+    if (!query.from || !query.to)
+      throw new BadRequestException("Vui lòng chọn ngày bắt đầu và ngày kết thúc");
+    const from = new Date(query.from);
+    const to = new Date(query.to);
+    if (from > to)
+      throw new BadRequestException("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc");
+    const readScope = permissionScope(user, "attendance:read");
+    const scopeEmployeeId =
+      readScope === "ALL" ? null : readScope === "SELF" ? (user.employeeId ?? "__none__") : undefined;
+    const branchIds = readScope === "BRANCH" ? branchIdsForPeriod(user, from, to) : undefined;
+    const buffer = await this.attendance.exportExcel(query, scopeEmployeeId, branchIds, { from, to });
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="attendance-${query.from}-to-${query.to}.xlsx"`);
+    res.send(buffer);
   }
 
   @Get("summary")
