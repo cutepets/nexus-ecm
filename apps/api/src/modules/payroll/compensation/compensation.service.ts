@@ -1,0 +1,382 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '@nexus/database';
+import { AuditContext, AuditService } from '../../../core/audit/audit.service';
+import { PrismaService } from '../../../core/prisma/prisma.service';
+import { workDateInTimeZone } from '../../../common/utils/company-time';
+import { CreateCompensationDto, UpdateCompensationDto } from './dto/compensation.dto';
+
+const PAYROLL_TIMEZONE = 'Asia/Ho_Chi_Minh';
+const DEFAULT_HOURS_PER_WORK_UNIT = 5;
+
+type CompensationRecord = {
+  id: string;
+  employeeId: string;
+  effectiveFrom: Date;
+  hourlyRate: Prisma.Decimal | number | string;
+  hoursPerWorkUnit: Prisma.Decimal | number | string;
+  seniorityAllowance: Prisma.Decimal | number | string;
+  responsibilityAllowance: Prisma.Decimal | number | string;
+  salesBonusRate: Prisma.Decimal | number | string;
+  spaBonusRate: Prisma.Decimal | number | string;
+  socialInsuranceApplies: boolean;
+  note: string | null;
+  createdBy: string | null;
+  createdAt: Date;
+  employee?: {
+    id: string;
+    employeeNo: string;
+    fullName: string;
+  };
+};
+
+export interface SerializedCompensation {
+  id: string;
+  employeeId: string;
+  effectiveFrom: string;
+  hourlyRate: number;
+  hoursPerWorkUnit: number;
+  seniorityAllowance: number;
+  responsibilityAllowance: number;
+  salesBonusRate: number;
+  spaBonusRate: number;
+  socialInsuranceApplies: boolean;
+  note: string | null;
+  createdBy: string | null;
+  createdAt: Date;
+  employee?: {
+    id: string;
+    employeeNo: string;
+    fullName: string;
+  };
+}
+
+@Injectable()
+export class CompensationService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async list(employeeId?: string): Promise<SerializedCompensation[]> {
+    const records = await this.prisma.employeeCompensation.findMany({
+      where: employeeId ? { employeeId } : undefined,
+      include: {
+        employee: { select: { id: true, employeeNo: true, fullName: true } },
+      },
+      orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
+    });
+    return records.map((record) => this.serialize(record));
+  }
+
+  async create(dto: CreateCompensationDto, ctx: AuditContext): Promise<SerializedCompensation> {
+    if (!dto.employeeId?.trim()) {
+      throw new BadRequestException('employeeId là bắt buộc');
+    }
+    const effectiveFrom = this.parseIsoDate(dto.effectiveFrom, 'effectiveFrom');
+    this.validateNumericFields({
+      hourlyRate: dto.hourlyRate,
+      hoursPerWorkUnit: dto.hoursPerWorkUnit,
+      seniorityAllowance: dto.seniorityAllowance ?? 0,
+      responsibilityAllowance: dto.responsibilityAllowance ?? 0,
+      salesBonusRate: dto.salesBonusRate ?? 0,
+      spaBonusRate: dto.spaBonusRate ?? 0,
+    });
+
+    await this.assertEmployeeExists(dto.employeeId);
+
+    const existing = await this.prisma.employeeCompensation.findUnique({
+      where: {
+        employeeId_effectiveFrom: {
+          employeeId: dto.employeeId,
+          effectiveFrom,
+        },
+      },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new ConflictException('Nhân viên đã có hồ sơ lương có hiệu lực từ ngày này');
+    }
+
+    const hoursPerWorkUnit =
+      dto.hoursPerWorkUnit !== undefined
+        ? dto.hoursPerWorkUnit
+        : await this.resolveDefaultHoursPerWorkUnit();
+
+    let created: CompensationRecord;
+    try {
+      created = await this.prisma.employeeCompensation.create({
+        data: {
+          employeeId: dto.employeeId,
+          effectiveFrom,
+          hourlyRate: new Prisma.Decimal(dto.hourlyRate),
+          hoursPerWorkUnit: new Prisma.Decimal(hoursPerWorkUnit),
+          seniorityAllowance: new Prisma.Decimal(dto.seniorityAllowance ?? 0),
+          responsibilityAllowance: new Prisma.Decimal(dto.responsibilityAllowance ?? 0),
+          salesBonusRate: new Prisma.Decimal(dto.salesBonusRate ?? 0),
+          spaBonusRate: new Prisma.Decimal(dto.spaBonusRate ?? 0),
+          socialInsuranceApplies: dto.socialInsuranceApplies ?? false,
+          note: dto.note?.trim() || null,
+          createdBy: ctx.actorId ?? null,
+        },
+        include: {
+          employee: { select: { id: true, employeeNo: true, fullName: true } },
+        },
+      });
+    } catch (error) {
+      if (this.isUniqueConstraintError(error)) {
+        throw new ConflictException('Nhân viên đã có hồ sơ lương có hiệu lực từ ngày này');
+      }
+      throw error;
+    }
+
+    const serialized = this.serialize(created);
+    await this.audit.record({
+      action: 'CREATE',
+      entity: 'EmployeeCompensation',
+      entityId: created.id,
+      after: this.auditSnapshot(serialized),
+      ctx,
+    });
+    return serialized;
+  }
+
+  async update(
+    id: string,
+    dto: UpdateCompensationDto,
+    ctx: AuditContext,
+  ): Promise<SerializedCompensation> {
+    const existing = await this.prisma.employeeCompensation.findUnique({
+      where: { id },
+      include: {
+        employee: { select: { id: true, employeeNo: true, fullName: true } },
+      },
+    });
+    if (!existing) {
+      throw new NotFoundException('Không tìm thấy hồ sơ lương');
+    }
+
+    const nextEffectiveFrom =
+      dto.effectiveFrom !== undefined
+        ? this.parseIsoDate(dto.effectiveFrom, 'effectiveFrom')
+        : undefined;
+
+    this.validateNumericFields({
+      hourlyRate: dto.hourlyRate,
+      hoursPerWorkUnit: dto.hoursPerWorkUnit,
+      seniorityAllowance: dto.seniorityAllowance,
+      responsibilityAllowance: dto.responsibilityAllowance,
+      salesBonusRate: dto.salesBonusRate,
+      spaBonusRate: dto.spaBonusRate,
+    });
+
+    if (
+      nextEffectiveFrom &&
+      this.isoDay(nextEffectiveFrom) !== this.isoDay(existing.effectiveFrom)
+    ) {
+      const duplicate = await this.prisma.employeeCompensation.findUnique({
+        where: {
+          employeeId_effectiveFrom: {
+            employeeId: existing.employeeId,
+            effectiveFrom: nextEffectiveFrom,
+          },
+        },
+        select: { id: true },
+      });
+      if (duplicate && duplicate.id !== id) {
+        throw new ConflictException('Nhân viên đã có hồ sơ lương có hiệu lực từ ngày này');
+      }
+    }
+
+    let updated: CompensationRecord;
+    try {
+      updated = await this.prisma.employeeCompensation.update({
+        where: { id },
+        data: {
+          ...(nextEffectiveFrom !== undefined ? { effectiveFrom: nextEffectiveFrom } : {}),
+          ...(dto.hourlyRate !== undefined ? { hourlyRate: new Prisma.Decimal(dto.hourlyRate) } : {}),
+          ...(dto.hoursPerWorkUnit !== undefined
+            ? { hoursPerWorkUnit: new Prisma.Decimal(dto.hoursPerWorkUnit) }
+            : {}),
+          ...(dto.seniorityAllowance !== undefined
+            ? { seniorityAllowance: new Prisma.Decimal(dto.seniorityAllowance) }
+            : {}),
+          ...(dto.responsibilityAllowance !== undefined
+            ? { responsibilityAllowance: new Prisma.Decimal(dto.responsibilityAllowance) }
+            : {}),
+          ...(dto.salesBonusRate !== undefined
+            ? { salesBonusRate: new Prisma.Decimal(dto.salesBonusRate) }
+            : {}),
+          ...(dto.spaBonusRate !== undefined
+            ? { spaBonusRate: new Prisma.Decimal(dto.spaBonusRate) }
+            : {}),
+          ...(dto.socialInsuranceApplies !== undefined
+            ? { socialInsuranceApplies: dto.socialInsuranceApplies }
+            : {}),
+          ...(dto.note !== undefined ? { note: dto.note.trim() || null } : {}),
+        },
+        include: {
+          employee: { select: { id: true, employeeNo: true, fullName: true } },
+        },
+      });
+    } catch (error) {
+      if (this.isUniqueConstraintError(error)) {
+        throw new ConflictException('Nhân viên đã có hồ sơ lương có hiệu lực từ ngày này');
+      }
+      throw error;
+    }
+
+    const beforeSerialized = this.serialize(existing);
+    const afterSerialized = this.serialize(updated);
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'EmployeeCompensation',
+      entityId: updated.id,
+      before: this.auditSnapshot(beforeSerialized),
+      after: this.auditSnapshot(afterSerialized),
+      ctx,
+    });
+    return afterSerialized;
+  }
+
+  async getEffective(
+    employeeId: string,
+    date?: string,
+  ): Promise<{ employeeId: string; date: string; compensation: SerializedCompensation | null }> {
+    if (!employeeId?.trim()) {
+      throw new BadRequestException('employeeId là bắt buộc');
+    }
+    const targetDate = date
+      ? this.parseIsoDate(date, 'date')
+      : workDateInTimeZone(new Date(), PAYROLL_TIMEZONE);
+
+    await this.assertEmployeeExists(employeeId);
+
+    const record = await this.prisma.employeeCompensation.findFirst({
+      where: {
+        employeeId,
+        effectiveFrom: { lte: targetDate },
+      },
+      include: {
+        employee: { select: { id: true, employeeNo: true, fullName: true } },
+      },
+      orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
+    });
+
+    return {
+      employeeId,
+      date: this.isoDay(targetDate),
+      compensation: record ? this.serialize(record) : null,
+    };
+  }
+
+  private async assertEmployeeExists(employeeId: string) {
+    const employee = await this.prisma.employee.findFirst({
+      where: { id: employeeId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!employee) {
+      throw new NotFoundException('Không tìm thấy nhân viên');
+    }
+  }
+
+  private async resolveDefaultHoursPerWorkUnit(): Promise<number> {
+    const settings = await this.prisma.payrollSettings?.findUnique({
+      where: { id: 'default' },
+      select: { defaultHoursPerWorkUnit: true },
+    });
+    const configured = settings ? Number(settings.defaultHoursPerWorkUnit) : NaN;
+    return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_HOURS_PER_WORK_UNIT;
+  }
+
+  private validateNumericFields(values: {
+    hourlyRate?: number;
+    hoursPerWorkUnit?: number;
+    seniorityAllowance?: number;
+    responsibilityAllowance?: number;
+    salesBonusRate?: number;
+    spaBonusRate?: number;
+  }) {
+    const moneyFields: Array<[string, number | undefined]> = [
+      ['hourlyRate', values.hourlyRate],
+      ['seniorityAllowance', values.seniorityAllowance],
+      ['responsibilityAllowance', values.responsibilityAllowance],
+    ];
+    for (const [field, value] of moneyFields) {
+      if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
+        throw new BadRequestException(`${field} phải lớn hơn hoặc bằng 0`);
+      }
+    }
+
+    if (
+      values.hoursPerWorkUnit !== undefined &&
+      (!Number.isFinite(values.hoursPerWorkUnit) ||
+        values.hoursPerWorkUnit <= 0 ||
+        values.hoursPerWorkUnit > 24)
+    ) {
+      throw new BadRequestException('hoursPerWorkUnit phải lớn hơn 0 và không vượt quá 24');
+    }
+
+    const rateFields: Array<[string, number | undefined]> = [
+      ['salesBonusRate', values.salesBonusRate],
+      ['spaBonusRate', values.spaBonusRate],
+    ];
+    for (const [field, value] of rateFields) {
+      if (value !== undefined && (!Number.isFinite(value) || value < 0 || value > 100)) {
+        throw new BadRequestException(`${field} phải nằm trong khoảng từ 0 đến 100`);
+      }
+    }
+  }
+
+  private parseIsoDate(value: string, fieldName: string): Date {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      throw new BadRequestException(`${fieldName} phải có định dạng YYYY-MM-DD`);
+    }
+    const parsed = new Date(`${value}T00:00:00.000Z`);
+    if (Number.isNaN(parsed.getTime()) || this.isoDay(parsed) !== value) {
+      throw new BadRequestException(`${fieldName} không phải ngày hợp lệ`);
+    }
+    return parsed;
+  }
+
+  private isoDay(value: Date): string {
+    return value.toISOString().slice(0, 10);
+  }
+
+  private isUniqueConstraintError(error: unknown): boolean {
+    return (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error as { code?: unknown }).code === 'P2002'
+    );
+  }
+
+  private serialize(record: CompensationRecord): SerializedCompensation {
+    return {
+      id: record.id,
+      employeeId: record.employeeId,
+      effectiveFrom: this.isoDay(record.effectiveFrom),
+      hourlyRate: Number(record.hourlyRate),
+      hoursPerWorkUnit: Number(record.hoursPerWorkUnit),
+      seniorityAllowance: Number(record.seniorityAllowance),
+      responsibilityAllowance: Number(record.responsibilityAllowance),
+      salesBonusRate: Number(record.salesBonusRate),
+      spaBonusRate: Number(record.spaBonusRate),
+      socialInsuranceApplies: record.socialInsuranceApplies,
+      note: record.note,
+      createdBy: record.createdBy,
+      createdAt: record.createdAt,
+      ...(record.employee ? { employee: record.employee } : {}),
+    };
+  }
+
+  private auditSnapshot(record: SerializedCompensation) {
+    const { employee: _employee, ...snapshot } = record;
+    return snapshot;
+  }
+}

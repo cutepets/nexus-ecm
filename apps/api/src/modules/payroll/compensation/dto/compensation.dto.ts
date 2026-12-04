@@ -1,0 +1,162 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  IsBoolean,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+export class CompensationQueryDto {
+  @ApiPropertyOptional({ description: 'Filter compensation records by employee ID' })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  employeeId?: string;
+}
+
+export class EffectiveCompensationQueryDto {
+  @ApiProperty({ description: 'Employee ID' })
+  @IsString()
+  @IsNotEmpty()
+  employeeId!: string;
+
+  @ApiPropertyOptional({
+    example: '2026-12-01',
+    description: 'Effective lookup date (YYYY-MM-DD). Defaults to today in Asia/Ho_Chi_Minh.',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(ISO_DATE_PATTERN, { message: 'date phải có định dạng YYYY-MM-DD' })
+  date?: string;
+}
+
+export class CreateCompensationDto {
+  @ApiProperty({ description: 'Employee ID' })
+  @IsString()
+  @IsNotEmpty()
+  employeeId!: string;
+
+  @ApiProperty({ example: '2026-12-01', description: 'Effective start date (YYYY-MM-DD)' })
+  @IsString()
+  @Matches(ISO_DATE_PATTERN, { message: 'effectiveFrom phải có định dạng YYYY-MM-DD' })
+  effectiveFrom!: string;
+
+  @ApiProperty({ example: 45000, minimum: 0, description: 'Hourly rate in VND' })
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  hourlyRate!: number;
+
+  @ApiPropertyOptional({
+    example: 5,
+    minimum: 0.01,
+    maximum: 24,
+    description: 'Hours per work unit (defaults to PayrollSettings.defaultHoursPerWorkUnit / 5.0)',
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @Max(24)
+  hoursPerWorkUnit?: number;
+
+  @ApiPropertyOptional({ example: 500000, minimum: 0, default: 0 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  seniorityAllowance?: number;
+
+  @ApiPropertyOptional({ example: 1000000, minimum: 0, default: 0 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  responsibilityAllowance?: number;
+
+  @ApiPropertyOptional({ example: 2.5, minimum: 0, maximum: 100, default: 0 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(100)
+  salesBonusRate?: number;
+
+  @ApiPropertyOptional({ example: 5, minimum: 0, maximum: 100, default: 0 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(100)
+  spaBonusRate?: number;
+
+  @ApiPropertyOptional({ example: true, default: false })
+  @IsOptional()
+  @IsBoolean()
+  socialInsuranceApplies?: boolean;
+
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+export class UpdateCompensationDto {
+  @ApiPropertyOptional({ example: '2026-12-01', description: 'Effective start date (YYYY-MM-DD)' })
+  @IsOptional()
+  @IsString()
+  @Matches(ISO_DATE_PATTERN, { message: 'effectiveFrom phải có định dạng YYYY-MM-DD' })
+  effectiveFrom?: string;
+
+  @ApiPropertyOptional({ example: 45000, minimum: 0 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  hourlyRate?: number;
+
+  @ApiPropertyOptional({ example: 5, minimum: 0.01, maximum: 24 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @Max(24)
+  hoursPerWorkUnit?: number;
+
+  @ApiPropertyOptional({ example: 500000, minimum: 0 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  seniorityAllowance?: number;
+
+  @ApiPropertyOptional({ example: 1000000, minimum: 0 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  responsibilityAllowance?: number;
+
+  @ApiPropertyOptional({ example: 2.5, minimum: 0, maximum: 100 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(100)
+  salesBonusRate?: number;
+
+  @ApiPropertyOptional({ example: 5, minimum: 0, maximum: 100 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(100)
+  spaBonusRate?: number;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  socialInsuranceApplies?: boolean;
+
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}

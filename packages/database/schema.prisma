@@ -53,9 +53,11 @@ model User {
   announcements      Announcement[]
   docOwned           Document[]
   docVersions        DocumentVersion[]
-  candidatesCreated  Candidate[]
-  leaveRequestEvents LeaveRequestEvent[]
-  storageDeletionJobs StorageDeletionJob[]
+  candidatesCreated            Candidate[]
+  leaveRequestEvents           LeaveRequestEvent[]
+  storageDeletionJobs          StorageDeletionJob[]
+  employeeCompensationsCreated EmployeeCompensation[] @relation("EmployeeCompensationCreatedBy")
+  payrollSettingsUpdated       PayrollSettings[]      @relation("PayrollSettingsUpdatedBy")
 
   @@index([email])
   @@map("users")
@@ -515,6 +517,7 @@ model Employee {
   dailySchedules               EmployeeDailySchedule[]
   timesheetEntries             TimesheetEntry[]
   attendanceCorrectionRequests AttendanceCorrectionRequest[]
+  compensations                EmployeeCompensation[]
 
   @@index([departmentId])
   @@index([primaryBranchId])
@@ -1003,6 +1006,56 @@ model TimesheetEntry {
   @@unique([periodId, employeeId, workDate])
   @@index([employeeId, workDate])
   @@map("timesheet_entries")
+}
+
+enum PayrollRoundingMode {
+  NEAREST
+  UP
+  DOWN
+}
+
+/// Effective-dated employee compensation profile (Payroll Phase 1).
+/// Legacy Employee.basicSalary and Employee.spaBonusPercent remain untouched.
+model EmployeeCompensation {
+  id                      String   @id @default(cuid())
+  employeeId              String
+  effectiveFrom           DateTime @db.Date
+  hourlyRate              Decimal  @db.Decimal(18, 2)
+  hoursPerWorkUnit        Decimal  @default(5.00) @db.Decimal(5, 2)
+  seniorityAllowance      Decimal  @default(0) @db.Decimal(18, 2)
+  responsibilityAllowance Decimal  @default(0) @db.Decimal(18, 2)
+  salesBonusRate          Decimal  @default(0) @db.Decimal(5, 2)
+  spaBonusRate            Decimal  @default(0) @db.Decimal(5, 2)
+  socialInsuranceApplies  Boolean  @default(false)
+  note                    String?
+  createdBy               String?
+  createdAt               DateTime @default(now())
+
+  employee      Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  createdByUser User?    @relation("EmployeeCompensationCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+
+  @@unique([employeeId, effectiveFrom])
+  @@index([employeeId, effectiveFrom])
+  @@map("employee_compensations")
+}
+
+/// Singleton payroll calculation settings (Payroll Phase 1).
+model PayrollSettings {
+  id                      String              @id @default("default")
+  weekdayOtMultiplier     Decimal             @default(1.50) @db.Decimal(5, 2)
+  weekendOtMultiplier     Decimal             @default(2.00) @db.Decimal(5, 2)
+  holidayOtMultiplier     Decimal             @default(3.00) @db.Decimal(5, 2)
+  defaultHoursPerWorkUnit Decimal             @default(5.00) @db.Decimal(5, 2)
+  roundingUnit            Int                 @default(1000)
+  roundingMode            PayrollRoundingMode @default(NEAREST)
+  socialInsuranceRate     Decimal             @default(10.50) @db.Decimal(5, 2)
+  updatedBy               String?
+  createdAt               DateTime            @default(now())
+  updatedAt               DateTime            @updatedAt
+
+  updatedByUser User? @relation("PayrollSettingsUpdatedBy", fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  @@map("payroll_settings")
 }
 
 /// A scoped credential for a system-to-system integration. The plaintext key
