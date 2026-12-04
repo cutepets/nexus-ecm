@@ -2,7 +2,7 @@ import { EmployeesService } from './employees.service';
 import { PrismaService } from '../../core/prisma/prisma.service';
 
 const historyDelegates = [
-  'attendance', 'leaveRequest', 'jobHistory', 'salaryHistory', 'employeeDocument',
+  'attendance', 'leaveRequest', 'jobHistory', 'salaryHistory', 'employmentHistory', 'employeeDocument',
   'faceProfile', 'attendanceCorrectionRequest',
   'timesheetEntry', 'integrationKpiEvent', 'projectMember', 'taskAssignee',
   'taskComment', 'leaveApproval', 'auditLog',
