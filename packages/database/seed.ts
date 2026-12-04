@@ -44,8 +44,12 @@ function buildPermissionKeys(): { key: string; module: string }[] {
 // ---- Role → permission mapping ----
 const ROLE_PERMISSIONS: Record<string, (key: string) => boolean> = {
   ADMIN: () => true, // all permissions
-  // HR manages company-wide timesheets; destructive period deletion remains ADMIN-only.
-  HR: (key) => key.startsWith("timesheet:") && key !== "timesheet:delete",
+  // HR manages company-wide timesheets and payroll; destructive deletion remains ADMIN-only.
+  HR: (key) =>
+    (key.startsWith("timesheet:") && key !== "timesheet:delete") ||
+    key === "payroll:read" ||
+    key === "payroll:create" ||
+    key === "payroll:update",
 };
 
 async function main() {

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
@@ -77,7 +78,7 @@ export class TimesheetsService {
   async recalculate(id: string, ctx: AuditContext) {
     const period = await this.getPeriod(id);
     if (period.status === "LOCKED")
-      throw new BadRequestException(
+      throw new ConflictException(
         "Kỳ bảng công đã chốt; hãy mở lại trước khi tính lại",
       );
     const [employees, attendances, config] = await Promise.all([

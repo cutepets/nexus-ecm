@@ -3602,7 +3602,7 @@ describe("Attendance Pilot Acceptance (DEV-NEXT)", () => {
         `/api/v1/timesheets/${period.body.id}/recalculate`,
         { as: "manager" },
       );
-      expect(blockedRecalc.status).toBe(400);
+      expect(blockedRecalc.status).toBe(409);
 
       const reopened = await harness.request<{ status: string }>(
         "PUT",
@@ -4114,7 +4114,7 @@ describe("Attendance Pilot Acceptance (DEV-NEXT)", () => {
         `/api/v1/timesheets/${period.body.id}/recalculate`,
         { as: "manager" },
       );
-      expect(recalcLocked.status).toBe(400);
+      expect(recalcLocked.status).toBe(409);
 
       const deleteLocked = await harness.request(
         "DELETE",
