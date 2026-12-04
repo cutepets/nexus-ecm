@@ -132,6 +132,13 @@ Country at `geoip/GeoLite2-Country.mmdb`, then add the Nexus site block to the
 existing Caddy config. See [`DEPLOYMENT_SECURITY.md`](../DEPLOYMENT_SECURITY.md)
 for the verified VPS details and install procedure.
 
+## Admin CLI: unblock login IP
+
+- List blocked IPs: `pnpm admin:unblock-ip --list`
+- Unblock one IP: `pnpm admin:unblock-ip <ip>` (bulk unblock requires `pnpm admin:unblock-ip --all --yes`)
+- Use when an admin or legitimate IP is locked out of login and cannot access the web settings screen.
+- Run manually directly on the server/host with `DATABASE_URL` configured; every unblock writes a `cli:admin-unblock-ip` audit trail.
+
 ## Handoff
 
 - `docs/DEV-NEXT.md`: remaining pilot inputs, acceptance evidence, and operational cautions.
