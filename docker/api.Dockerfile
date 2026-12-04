@@ -28,6 +28,7 @@ COPY --from=builder /app/packages ./packages
 COPY --from=builder /app/packages/database/node_modules ./packages/database/node_modules
 COPY --from=builder /app/apps/api/dist ./apps/api/dist
 COPY --from=builder /app/apps/api/package.json ./apps/api/package.json
+COPY --from=builder /app/packages/database/migrations ./packages/database/migrations
 
 EXPOSE 4000
 CMD ["node", "apps/api/dist/main.js"]

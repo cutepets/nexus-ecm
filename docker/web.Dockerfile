@@ -26,4 +26,4 @@ COPY --from=builder /app/apps/web ./apps/web
 
 WORKDIR /app/apps/web
 EXPOSE 3000
-CMD ["pnpm", "start"]
+CMD ["./node_modules/.bin/next", "start", "-p", "3000"]

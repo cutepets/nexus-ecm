@@ -1,6 +1,6 @@
 # =========================================================================
-# Nexus ECM — Local development stack
-# Usage: docker compose -f docker/docker-compose.yml up -d
+# Nexus ECM — Local stack (infra + API + Web)
+# Usage: docker compose -f docker/docker-compose.yml up -d --build
 # =========================================================================
 name: nexus-ecm
 
@@ -28,7 +28,7 @@ services:
     container_name: nexus-redis
     restart: unless-stopped
     ports:
-      - "6381:6379"
+      - "${REDIS_PORT:-6381}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -49,6 +49,88 @@ services:
       - "9333:9333"   # Admin UI
     volumes:
       - minio_data:/data
+
+  migrate:
+    build:
+      context: ..
+      dockerfile: docker/api.Dockerfile
+    image: nexus-ecm-api:local
+    restart: "no"
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://${POSTGRES_USER:-nexus}:${POSTGRES_PASSWORD:-nexus_password}@postgres:5432/${POSTGRES_DB:-nexus_ecm}?schema=public
+    command:
+      - node
+      - packages/database/node_modules/prisma/build/index.js
+      - migrate
+      - deploy
+      - --schema=packages/database/schema.prisma
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: ..
+      dockerfile: docker/api.Dockerfile
+    image: nexus-ecm-api:local
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      NODE_ENV: development
+      API_PORT: 4000
+      API_URL: http://localhost:${API_PORT:-4100}
+      WEB_URL: http://localhost:${WEB_PORT:-3100}
+      CORS_ORIGIN: http://localhost:${WEB_PORT:-3100}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-nexus}:${POSTGRES_PASSWORD:-nexus_password}@postgres:5432/${POSTGRES_DB:-nexus_ecm}?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_URL: redis://redis:6379
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      SMTP_HOST: mailhog
+      SMTP_PORT: 1025
+    ports:
+      - "${API_PORT:-4100}:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:4000/api/v1/health/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  web:
+    build:
+      context: ..
+      dockerfile: docker/web.Dockerfile
+      args:
+        API_URL: http://api:4000
+        NEXT_PUBLIC_API_URL: http://localhost:${API_PORT:-4100}/api/v1
+    image: nexus-ecm-web:local
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      API_URL: http://api:4000
+      NEXT_PUBLIC_API_URL: http://localhost:${API_PORT:-4100}/api/v1
+    ports:
+      - "${WEB_PORT:-3100}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
 
   mailhog:
     image: mailhog/mailhog:latest
