@@ -145,3 +145,30 @@ export class CreateIntegrationWebhookDto {
   @IsString({ each: true })
   eventTypes?: string[];
 }
+
+export const WEBHOOK_DELIVERY_STATUSES = [
+  "PENDING",
+  "DELIVERED",
+  "DEAD_LETTER",
+] as const;
+export type WebhookDeliveryStatus = (typeof WEBHOOK_DELIVERY_STATUSES)[number];
+
+export class QueryWebhookDeliveriesDto {
+  @ApiProperty({ required: false, enum: WEBHOOK_DELIVERY_STATUSES })
+  @IsOptional()
+  @IsIn(WEBHOOK_DELIVERY_STATUSES)
+  status?: WebhookDeliveryStatus;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  subscriptionId?: string;
+
+  @ApiProperty({ required: false, default: 50 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+}

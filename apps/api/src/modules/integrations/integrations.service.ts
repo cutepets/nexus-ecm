@@ -13,6 +13,7 @@ import {
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
+import { isIP } from "node:net";
 import { Prisma } from "@nexus/database";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditContext, AuditService } from "../../core/audit/audit.service";
@@ -23,6 +24,7 @@ import {
   CreateKpiEventDto,
   INTEGRATION_SCOPES,
   IntegrationScope,
+  QueryWebhookDeliveriesDto,
 } from "./dto/integration.dto";
 
 const MAX_PAGE_SIZE = 100;
@@ -232,6 +234,113 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     return { success: true };
   }
 
+  async listWebhookDeliveries(query: QueryWebhookDeliveriesDto) {
+    const take = this.pageSize(query.limit);
+    return this.prisma.integrationWebhookDelivery.findMany({
+      where: {
+        ...(query.status ? { status: query.status } : {}),
+        ...(query.subscriptionId ? { subscriptionId: query.subscriptionId } : {}),
+      },
+      select: {
+        id: true,
+        subscriptionId: true,
+        eventType: true,
+        payload: true,
+        status: true,
+        attempts: true,
+        nextAttemptAt: true,
+        lastStatusCode: true,
+        lastError: true,
+        deliveredAt: true,
+        createdAt: true,
+        updatedAt: true,
+        subscription: {
+          select: {
+            id: true,
+            url: true,
+            isActive: true,
+          },
+        },
+      },
+      orderBy: { updatedAt: "desc" },
+      take,
+    });
+  }
+
+  async replayWebhookDelivery(id: string, ctx: AuditContext) {
+    const delivery = await this.prisma.integrationWebhookDelivery.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        subscriptionId: true,
+        eventType: true,
+        status: true,
+        attempts: true,
+        lastStatusCode: true,
+        lastError: true,
+        subscription: {
+          select: {
+            id: true,
+            url: true,
+            isActive: true,
+          },
+        },
+      },
+    });
+    if (!delivery)
+      throw new NotFoundException("Không tìm thấy lượt gửi webhook");
+    if (delivery.status !== "DEAD_LETTER")
+      throw new BadRequestException(
+        "Chỉ có thể gửi lại lượt webhook ở trạng thái DEAD_LETTER",
+      );
+    if (!delivery.subscription.isActive)
+      throw new BadRequestException("Webhook đích đã bị vô hiệu hóa");
+
+    const updated = await this.prisma.integrationWebhookDelivery.update({
+      where: { id },
+      data: {
+        status: "PENDING",
+        attempts: 0,
+        nextAttemptAt: new Date(),
+        lastStatusCode: null,
+        lastError: null,
+        deliveredAt: null,
+      },
+      select: {
+        id: true,
+        subscriptionId: true,
+        eventType: true,
+        payload: true,
+        status: true,
+        attempts: true,
+        nextAttemptAt: true,
+        lastStatusCode: true,
+        lastError: true,
+        deliveredAt: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+    await this.audit.record({
+      action: "UPDATE",
+      entity: "IntegrationWebhookDelivery",
+      entityId: id,
+      before: {
+        status: delivery.status,
+        attempts: delivery.attempts,
+        lastStatusCode: delivery.lastStatusCode,
+        lastError: delivery.lastError,
+      },
+      after: {
+        status: updated.status,
+        attempts: updated.attempts,
+        replayed: true,
+      },
+      ctx,
+    });
+    return updated;
+  }
+
   async authenticate(rawKey: string | undefined, scope: IntegrationScope) {
     if (!rawKey) throw new UnauthorizedException("Thiếu API key tích hợp");
     const [keyPrefix, secret] = rawKey.split(".", 2);
@@ -250,6 +359,15 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       throw new ForbiddenException("API key đã bị thu hồi hoặc hết hạn");
     if (!key.scopes.includes(scope))
       throw new ForbiddenException("API key không có scope cần thiết");
+    const setting = await this.prisma.companySetting.findUnique({
+      where: { id: "default" },
+      select: { integrationApiEnabled: true },
+    });
+    if (setting?.integrationApiEnabled === false)
+      throw new ForbiddenException({
+        code: "INTEGRATION_API_DISABLED",
+        message: "API tích hợp đang bị tắt trong cài đặt hệ thống",
+      });
     await this.prisma.integrationApiKey.update({
       where: { id: key.id },
       data: { lastUsedAt: new Date() },
@@ -362,7 +480,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
         "API key không có quyền ghi cho chi nhánh này",
       );
     await this.assertKpiPayload(dto.payload);
-    const requestHash = this.hash(JSON.stringify(dto));
+    const requestHash = this.hash(this.canonicalJson(dto));
     const previous = await this.prisma.integrationIdempotencyRecord.findUnique({
       where: {
         apiKeyId_endpoint_idempotencyKey: {
@@ -396,6 +514,16 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       throw new NotFoundException("Không tìm thấy chi nhánh đang hoạt động");
 
     const result = { accepted: true, externalId: dto.externalId };
+    const webhookPayload = {
+      externalId: dto.externalId,
+      employeeId: dto.employeeId,
+      branchId: dto.branchId,
+      occurredAt: dto.occurredAt,
+      salesAmount: dto.salesAmount ?? 0,
+      orderCount: dto.orderCount ?? 0,
+      currency: (dto.currency ?? "VND").toUpperCase(),
+      payload: dto.payload ?? {},
+    };
     try {
       await this.prisma.$transaction(async (tx) => {
         await tx.integrationKpiEvent.create({
@@ -420,6 +548,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
             response: result,
           },
         });
+        await this.queueWebhook("kpi.event.accepted", webhookPayload, tx);
       });
     } catch (error) {
       if (
@@ -456,25 +585,16 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       },
       ctx: { actorId: key.createdById ?? undefined },
     });
-    await this.queueWebhook("kpi.event.accepted", {
-      externalId: dto.externalId,
-      employeeId: dto.employeeId,
-      branchId: dto.branchId,
-      occurredAt: dto.occurredAt,
-      salesAmount: dto.salesAmount ?? 0,
-      orderCount: dto.orderCount ?? 0,
-      currency: (dto.currency ?? "VND").toUpperCase(),
-      payload: dto.payload ?? {},
-    });
     return result;
   }
 
   private async queueWebhook(
     eventType: string,
     payload: Record<string, unknown>,
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
   ) {
     const subscriptions =
-      await this.prisma.integrationWebhookSubscription.findMany({
+      await db.integrationWebhookSubscription.findMany({
         where: {
           isActive: true,
           OR: [
@@ -485,7 +605,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
         select: { id: true },
       });
     if (!subscriptions.length) return;
-    await this.prisma.integrationWebhookDelivery.createMany({
+    await db.integrationWebhookDelivery.createMany({
       data: subscriptions.map((subscription) => ({
         subscriptionId: subscription.id,
         eventType,
@@ -591,17 +711,127 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private assertWebhookUrl(rawUrl: string) {
-    const url = new URL(rawUrl);
-    const host = url.hostname.toLowerCase();
-    if (
+    let url: URL;
+    try {
+      url = new URL(rawUrl);
+    } catch {
+      throw new BadRequestException("URL webhook không hợp lệ");
+    }
+    const rawHost = url.hostname.toLowerCase();
+    const host =
+      rawHost.startsWith("[") && rawHost.endsWith("]")
+        ? rawHost.slice(1, -1)
+        : rawHost;
+    const ipVersion = isIP(host);
+    const blockedHost =
       url.protocol !== "https:" ||
+      !host ||
       host === "localhost" ||
+      host.endsWith(".localhost") ||
       host.endsWith(".local") ||
-      /^127\.|^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
-    )
+      host.endsWith(".internal") ||
+      (ipVersion === 4 && this.isPrivateOrReservedIpv4(host)) ||
+      (ipVersion === 6 && this.isPrivateOrReservedIpv6(host));
+    if (blockedHost)
       throw new BadRequestException(
         "Webhook phải dùng HTTPS công khai; không được trỏ vào mạng nội bộ",
       );
+  }
+
+  private isPrivateOrReservedIpv4(ip: string): boolean {
+    const parts = ip.split(".").map(Number);
+    if (
+      parts.length !== 4 ||
+      parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)
+    )
+      return true;
+    const [a, b] = parts;
+    return (
+      a === 0 || // 0.0.0.0/8 (unspecified / this network)
+      a === 10 || // 10.0.0.0/8 (RFC1918)
+      (a === 100 && b >= 64 && b <= 127) || // 100.64.0.0/10 (CGNAT)
+      a === 127 || // 127.0.0.0/8 (loopback)
+      (a === 169 && b === 254) || // 169.254.0.0/16 (link-local / cloud metadata)
+      (a === 172 && b >= 16 && b <= 31) || // 172.16.0.0/12 (RFC1918)
+      (a === 192 && b === 168) || // 192.168.0.0/16 (RFC1918)
+      a >= 224 // multicast & reserved
+    );
+  }
+
+  private isPrivateOrReservedIpv6(ip: string): boolean {
+    const normalized = ip.split("%")[0].toLowerCase();
+    const mappedDotted = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(normalized);
+    if (mappedDotted) return this.isPrivateOrReservedIpv4(mappedDotted[1]);
+    const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(
+      normalized,
+    );
+    if (mappedHex) {
+      const hi = parseInt(mappedHex[1], 16);
+      const lo = parseInt(mappedHex[2], 16);
+      const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+      return this.isPrivateOrReservedIpv4(ipv4);
+    }
+    const groups = this.expandIpv6Groups(normalized);
+    if (!groups) return true;
+    const isAllZero = groups.every((g) => g === 0);
+    const isLoopback =
+      groups.slice(0, 7).every((g) => g === 0) && groups[7] === 1;
+    const isMappedExpanded =
+      groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff;
+    if (isMappedExpanded) {
+      const hi = groups[6];
+      const lo = groups[7];
+      const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+      return this.isPrivateOrReservedIpv4(ipv4);
+    }
+    const first = groups[0];
+    return (
+      isAllZero || // ::
+      isLoopback || // ::1
+      (first & 0xfe00) === 0xfc00 || // fc00::/7 (ULA)
+      (first & 0xffc0) === 0xfe80 || // fe80::/10 (link-local)
+      (first & 0xff00) === 0xff00 // ff00::/8 (multicast)
+    );
+  }
+
+  private expandIpv6Groups(ip: string): number[] | null {
+    const halves = ip.split("::");
+    if (halves.length > 2) return null;
+    const parsePart = (part: string) =>
+      part ? part.split(":").map((hex) => parseInt(hex, 16)) : [];
+    const left = parsePart(halves[0]);
+    const right = halves.length === 2 ? parsePart(halves[1]) : [];
+    if (
+      left.some((n) => Number.isNaN(n) || n < 0 || n > 0xffff) ||
+      right.some((n) => Number.isNaN(n) || n < 0 || n > 0xffff)
+    )
+      return null;
+    if (halves.length === 1) return left.length === 8 ? left : null;
+    const missing = 8 - (left.length + right.length);
+    if (missing < 1) return null;
+    return [...left, ...new Array<number>(missing).fill(0), ...right];
+  }
+
+  private canonicalJson(value: unknown): string {
+    if (value === null || typeof value !== "object") {
+      return JSON.stringify(value);
+    }
+    if (value instanceof Date) {
+      return JSON.stringify(value.toISOString());
+    }
+    if (Array.isArray(value)) {
+      return `[${value
+        .map((item) =>
+          item === undefined ? "null" : this.canonicalJson(item),
+        )
+        .join(",")}]`;
+    }
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, val]) => val !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries
+      .map(([k, val]) => `${JSON.stringify(k)}:${this.canonicalJson(val)}`)
+      .join(",")}}`;
   }
 
   private hash(value: string) {

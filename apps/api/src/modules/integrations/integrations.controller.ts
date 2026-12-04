@@ -26,6 +26,7 @@ import {
   CreateIntegrationKpiFieldDto,
   CreateIntegrationWebhookDto,
   CreateKpiEventDto,
+  QueryWebhookDeliveriesDto,
 } from "./dto/integration.dto";
 import { IntegrationsService } from "./integrations.service";
 
@@ -105,6 +106,28 @@ export class IntegrationAdminController {
   @RequirePermissions("integration:update")
   deactivateWebhook(@Param("id") id: string, @CurrentUser() user: RequestUser) {
     return this.integrations.deactivateWebhook(id, { actorId: user.id });
+  }
+
+  @Get("webhooks/deliveries")
+  @RequirePermissions("integration:read")
+  @ApiOperation({
+    summary:
+      "List outbound webhook deliveries (filterable by status such as DEAD_LETTER)",
+  })
+  listWebhookDeliveries(@Query() query: QueryWebhookDeliveriesDto) {
+    return this.integrations.listWebhookDeliveries(query);
+  }
+
+  @Post("webhooks/deliveries/:id/replay")
+  @RequirePermissions("integration:update")
+  @ApiOperation({
+    summary: "Requeue a DEAD_LETTER webhook delivery back to PENDING",
+  })
+  replayWebhookDelivery(
+    @Param("id") id: string,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.integrations.replayWebhookDelivery(id, { actorId: user.id });
   }
 }
 
