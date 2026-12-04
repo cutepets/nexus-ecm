@@ -17,16 +17,18 @@ export const PERMISSION_MODULES = [
   'attendance-policy',
   'branch',
   'attendance-correction',
+  'timesheet',
   'payroll',
   'integration',
 ] as const;
 
 export type PermissionModule = (typeof PERMISSION_MODULES)[number];
 
-export const DEFAULT_ROLES = ['admin'] as const;
+export const DEFAULT_ROLES = ['admin', 'hr'] as const;
 export const ROLE_SUGGESTIONS = [
   { code: 'employee', name: 'Nhân viên' },
   { code: 'manager', name: 'Quản lý' },
+  { code: 'hr', name: 'Nhân sự' },
 ] as const;
 export type DefaultRole = (typeof DEFAULT_ROLES)[number];
 

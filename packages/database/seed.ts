@@ -31,6 +31,7 @@ const MODULE_PERMISSIONS: Record<string, string[]> = {
   branch: ["create", "read", "update", "delete"],
   payroll: ["read", "update"],
   integration: ["create", "read", "update", "delete"],
+  timesheet: ["create", "read", "update", "delete"],
 };
 
 function buildPermissionKeys(): { key: string; module: string }[] {
@@ -43,6 +44,8 @@ function buildPermissionKeys(): { key: string; module: string }[] {
 // ---- Role → permission mapping ----
 const ROLE_PERMISSIONS: Record<string, (key: string) => boolean> = {
   ADMIN: () => true, // all permissions
+  // HR manages company-wide timesheets; destructive period deletion remains ADMIN-only.
+  HR: (key) => key.startsWith("timesheet:") && key !== "timesheet:delete",
 };
 
 async function main() {
@@ -70,9 +73,9 @@ async function main() {
   console.log("  ✓ company settings");
 
   // 2. Roles + role-permission links
-  for (const roleName of ['ADMIN']) {
+  for (const roleName of ['ADMIN', 'HR']) {
     const code = roleName.toLowerCase();
-    const displayName = 'Quản trị viên';
+    const displayName = roleName === 'ADMIN' ? 'Quản trị viên' : 'Nhân sự';
     const role = await prisma.role.upsert({
       where: { code },
       update: { name: displayName, isSystem: true },
@@ -80,7 +83,7 @@ async function main() {
         code,
         name: displayName,
         isSystem: true,
-        description: 'Vai trò quản trị hệ thống',
+        description: roleName === 'ADMIN' ? 'Vai trò quản trị hệ thống' : 'Quản lý bảng công',
       },
     });
 
