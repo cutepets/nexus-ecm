@@ -49,7 +49,9 @@ export class TimesheetsService {
   async remove(id: string, ctx: AuditContext) {
     const period = await this.getPeriod(id);
     if (period.status !== "DRAFT")
-      throw new BadRequestException("Chỉ có thể xóa kỳ bảng công ở trạng thái nháp");
+      throw new BadRequestException(
+        "Chỉ có thể xóa kỳ bảng công ở trạng thái nháp",
+      );
     await this.prisma.timesheetPeriod.delete({ where: { id } });
     await this.audit.record({
       action: "DELETE",
@@ -80,7 +82,10 @@ export class TimesheetsService {
       );
     const [employees, attendances, config] = await Promise.all([
       this.prisma.employee.findMany({
-        where: { deletedAt: null, workStatus: { notIn: ["INACTIVE", "ABANDONED"] } },
+        where: {
+          deletedAt: null,
+          workStatus: { notIn: ["INACTIVE", "ABANDONED"] },
+        },
         select: { id: true },
       }),
       this.prisma.attendance.findMany({
@@ -109,6 +114,7 @@ export class TimesheetsService {
       ]),
     );
     let written = 0;
+    const retainedEntryIds: string[] = [];
     for (const employee of employees) {
       for (
         let date = new Date(period.startDate);
@@ -116,61 +122,88 @@ export class TimesheetsService {
         date.setUTCDate(date.getUTCDate() + 1)
       ) {
         const workDate = new Date(date);
-        const dailySchedule = await this.prisma.employeeDailySchedule.findUnique({
-          where: { employeeId_workDate: { employeeId: employee.id, workDate } },
-          include: {
-            workSchedule: true,
-            segments: { orderBy: { sequence: "asc" }, select: { startTime: true, endTime: true } },
-          },
-        });
+        const dailySchedule =
+          await this.prisma.employeeDailySchedule.findUnique({
+            where: {
+              employeeId_workDate: { employeeId: employee.id, workDate },
+            },
+            include: {
+              workSchedule: true,
+              segments: {
+                orderBy: { sequence: "asc" },
+                select: { startTime: true, endTime: true },
+              },
+            },
+          });
         const hasDailyRoster = Boolean(dailySchedule);
         const scheduleOverride = hasDailyRoster
           ? null
           : await this.prisma.employeeScheduleOverride.findUnique({
-            where: { employeeId_workDate: { employeeId: employee.id, workDate } },
-            include: { workSchedule: true },
-          });
-        const scheduleAssignment = hasDailyRoster || scheduleOverride
-          ? null
-          : await this.prisma.employeeWorkScheduleAssignment.findFirst({
-            where: {
-              employeeId: employee.id,
-              effectiveFrom: { lte: workDate },
-              AND: [
-                {
-                  OR: [
-                    { effectiveTo: null },
-                    { effectiveTo: { gte: workDate } },
+              where: {
+                employeeId_workDate: { employeeId: employee.id, workDate },
+              },
+              include: { workSchedule: true },
+            });
+        const scheduleAssignment =
+          hasDailyRoster || scheduleOverride
+            ? null
+            : await this.prisma.employeeWorkScheduleAssignment.findFirst({
+                where: {
+                  employeeId: employee.id,
+                  effectiveFrom: { lte: workDate },
+                  AND: [
+                    {
+                      OR: [
+                        { effectiveTo: null },
+                        { effectiveTo: { gte: workDate } },
+                      ],
+                    },
+                    {
+                      OR: [
+                        { weekdays: { isEmpty: true } },
+                        { weekdays: { has: workDate.getUTCDay() } },
+                      ],
+                    },
                   ],
                 },
-                {
-                  OR: [
-                    { weekdays: { isEmpty: true } },
-                    { weekdays: { has: workDate.getUTCDay() } },
-                  ],
-                },
-              ],
-            },
-            include: { workSchedule: true },
-            orderBy: [{ priority: "desc" }, { createdAt: "desc" }],
-          });
-        const schedule = hasDailyRoster && dailySchedule
-          ? {
-              ...dailySchedule.workSchedule,
-              name: dailySchedule.scheduleName,
-              startTime: dailySchedule.segments[0]?.startTime ?? dailySchedule.workSchedule.startTime,
-              endTime: dailySchedule.segments[0]?.endTime ?? dailySchedule.workSchedule.endTime,
-              secondStartTime: dailySchedule.segments[1]?.startTime ?? null,
-              secondEndTime: dailySchedule.segments[1]?.endTime ?? null,
-            }
-          : scheduleOverride?.workSchedule ?? scheduleAssignment?.workSchedule;
+                include: { workSchedule: true },
+                orderBy: [{ priority: "desc" }, { createdAt: "desc" }],
+              });
+        const schedule =
+          hasDailyRoster && dailySchedule
+            ? {
+                ...dailySchedule.workSchedule,
+                name: dailySchedule.scheduleName,
+                startTime:
+                  dailySchedule.segments[0]?.startTime ??
+                  dailySchedule.workSchedule.startTime,
+                endTime:
+                  dailySchedule.segments[0]?.endTime ??
+                  dailySchedule.workSchedule.endTime,
+                secondStartTime: dailySchedule.segments[1]?.startTime ?? null,
+                secondEndTime: dailySchedule.segments[1]?.endTime ?? null,
+              }
+            : (scheduleOverride?.workSchedule ??
+              scheduleAssignment?.workSchedule);
         const attendance = attendanceByEmployeeDay.get(
           `${employee.id}:${this.isoDay(workDate)}`,
         );
-        const approvalUpdate = attendance?.approvalUpdate as
-          | { manualScheduleTimes?: { startTime: string; endTime: string; secondStartTime?: string; secondEndTime?: string } }
-          | null;
+        const approvedAttendance =
+          attendance?.approvalStatus === "APPROVED" ? attendance : undefined;
+        const approvalUpdate = attendance?.approvalUpdate as {
+          manualScheduleTimes?: {
+            startTime: string;
+            endTime: string;
+            secondStartTime?: string;
+            secondEndTime?: string;
+          };
+        } | null;
         const manualSchedule = approvalUpdate?.manualScheduleTimes;
+        const manualWorkSchedule = attendance?.manualWorkScheduleId
+          ? await this.prisma.workSchedule.findUnique({
+              where: { id: attendance.manualWorkScheduleId },
+            })
+          : null;
         const resolvedSchedule = manualSchedule
           ? {
               id: "manual",
@@ -180,14 +213,14 @@ export class TimesheetsService {
               secondStartTime: manualSchedule.secondStartTime ?? null,
               secondEndTime: manualSchedule.secondEndTime ?? null,
             }
-          : schedule;
+          : (manualWorkSchedule ?? schedule);
         if (!resolvedSchedule) continue;
         const computed = this.computeEntry(
           resolvedSchedule,
-          attendance,
+          approvedAttendance,
           config,
         );
-        await this.prisma.timesheetEntry.upsert({
+        const entry = await this.prisma.timesheetEntry.upsert({
           where: {
             periodId_employeeId_workDate: {
               periodId: period.id,
@@ -199,14 +232,18 @@ export class TimesheetsService {
             periodId: period.id,
             employeeId: employee.id,
             workDate,
-            attendanceId: attendance?.id,
+            attendanceId: approvedAttendance?.id,
             ...computed,
           },
-          update: { attendanceId: attendance?.id ?? null, ...computed },
+          update: { attendanceId: approvedAttendance?.id ?? null, ...computed },
         });
+        retainedEntryIds.push(entry.id);
         written++;
       }
     }
+    await this.prisma.timesheetEntry.deleteMany({
+      where: { periodId: period.id, id: { notIn: retainedEntryIds } },
+    });
     await this.audit.record({
       action: "UPDATE",
       entity: "TimesheetPeriod",
@@ -301,7 +338,9 @@ export class TimesheetsService {
     attendance:
       | {
           id: string;
+          approvalStatus: string;
           approvalUpdate?: Prisma.JsonValue | null;
+          latePenaltyWaived?: boolean;
           sessions: { checkInAt: Date; checkOutAt: Date | null }[];
         }
       | undefined,
@@ -331,6 +370,7 @@ export class TimesheetsService {
             overtimeMinutes?: number;
             overtimeApprovedMinutes?: number;
             missingPunchPenalty?: number;
+            manualLatePenalty?: number;
           }>;
         }
       | null
@@ -353,13 +393,16 @@ export class TimesheetsService {
       if (!session) continue;
       const startMinute = this.timeMinutes(segment.start);
       const endMinute = this.timeMinutes(segment.end);
-      const checkInMinute = minutesInTimeZone(session.checkInAt, config.timezone);
-      lateMinutes += Math.max(
-        0,
-        checkInMinute - startMinute,
+      const checkInMinute = minutesInTimeZone(
+        session.checkInAt,
+        config.timezone,
       );
+      lateMinutes += Math.max(0, checkInMinute - startMinute);
       if (!session.checkOutAt) continue;
-      const checkOutMinute = minutesInTimeZone(session.checkOutAt, config.timezone);
+      const checkOutMinute = minutesInTimeZone(
+        session.checkOutAt,
+        config.timezone,
+      );
       const effectiveStart = Math.max(checkInMinute, startMinute);
       const effectiveEnd = Math.min(checkOutMinute, endMinute);
       workedMinutes += Math.max(0, effectiveEnd - effectiveStart);
@@ -368,10 +411,7 @@ export class TimesheetsService {
           0,
           checkOutMinute - Math.max(checkInMinute, endMinute),
         );
-      earlyLeaveMinutes += Math.max(
-        0,
-        endMinute - checkOutMinute,
-      );
+      earlyLeaveMinutes += Math.max(0, endMinute - checkOutMinute);
     }
     const regularWorkedMinutes = workedMinutes;
     const missingPunch = Boolean(
@@ -400,15 +440,18 @@ export class TimesheetsService {
       workUnits,
       lateMinutes,
       earlyLeaveMinutes,
-      latePenalty: new Prisma.Decimal(lateMinutes).mul(
-        config.latePenaltyPerMinute,
-      ),
+      latePenalty: attendance?.latePenaltyWaived
+        ? new Prisma.Decimal(0)
+        : approvedMissedPunch?.manualLatePenalty !== undefined
+          ? new Prisma.Decimal(approvedMissedPunch.manualLatePenalty)
+          : new Prisma.Decimal(lateMinutes).mul(config.latePenaltyPerMinute),
       missingPunch,
-      missingPunchPenalty: approvedMissedPunch?.missingPunchPenalty !== undefined
-        ? new Prisma.Decimal(approvedMissedPunch.missingPunchPenalty)
-        : missingPunch
-          ? config.missingPunchPenalty
-          : new Prisma.Decimal(0),
+      missingPunchPenalty:
+        approvedMissedPunch?.missingPunchPenalty !== undefined
+          ? new Prisma.Decimal(approvedMissedPunch.missingPunchPenalty)
+          : missingPunch
+            ? config.missingPunchPenalty
+            : new Prisma.Decimal(0),
       overtimeMinutes,
       overtimeApprovedMinutes,
       sourceSnapshot: {
