@@ -2,10 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
-import { Filter, Fingerprint, Pencil, Trash2, X } from "lucide-react";
+import { FilePenLine, Filter, Fingerprint, Pencil, Trash2, X } from "lucide-react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { DataTable } from "@/components/shared/data-table";
@@ -20,6 +19,12 @@ import {
 } from "@/components/ui/dialog";
 import { useAuthStore } from "@/stores/auth-store";
 import { formatCurrency } from "@/lib/utils";
+import {
+  formatVnDate,
+  formatVnDateTime,
+  formatVnTime,
+  vnTodayIso,
+} from "@/lib/vn-time";
 import { api } from "@/lib/api-client";
 import { Input } from "@/components/ui/input";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -28,6 +33,10 @@ import {
   ApprovalRequestDialog,
   type ApprovalRequest,
 } from "@/features/approvals/approval-request-dialog";
+import {
+  CorrectionRequestDialog,
+  CreateCorrectionDialog,
+} from "@/features/approvals/correction-request-dialog";
 import { useEmployees } from "@/features/employees/api";
 import { useBranches } from "@/features/settings/api";
 import {
@@ -37,7 +46,9 @@ import {
   type PreferredAttendanceLocation,
 } from "@/features/attendance/attendance-location";
 import {
+  useAttendanceCorrectionRequests,
   useAttendanceHistory,
+  type AttendanceCorrectionRequest,
   type AttendanceHistoryFilters,
   useAttendanceList,
   useAttendanceDetail,
@@ -101,17 +112,11 @@ const EnrollScanner = dynamic(
 );
 
 function timeOf(v?: string | null) {
-  return v
-    ? new Date(v).toLocaleTimeString("vi-VN", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      })
-    : "";
+  return formatVnTime(v);
 }
 
 function dateOf(v: string) {
-  return new Date(v).toLocaleDateString("vi-VN");
+  return formatVnDate(v);
 }
 
 function inputTimeOf(v?: string | null) {
@@ -217,12 +222,7 @@ function moneyValue(value: string) {
 }
 
 function dateTimeOf(value?: string | null) {
-  return value
-    ? new Date(value).toLocaleString("vi-VN", {
-        dateStyle: "short",
-        timeStyle: "short",
-      })
-    : "";
+  return formatVnDateTime(value);
 }
 
 function AuditThumbnail({
@@ -285,12 +285,12 @@ function AuditThumbnail({
         title="Bấm để mở ảnh"
         aria-label={`Mở ${alt}`}
       >
-        <Image
+        {/* eslint-disable-next-line @next/next/no-img-element -- signed audit URLs must bypass the Next optimizer. */}
+        <img
           src={src}
           alt={alt}
           width={44}
           height={44}
-          sizes="44px"
           className="size-11 rounded-lg border border-border object-cover"
         />
       </button>
@@ -637,7 +637,12 @@ function PunchCameraDialog({
   const { data: eligibleLocations } = useEligibleLocations(employeeId ?? "");
   const { data: summary } = useMyAttendanceSummary();
   const latest = summary?.today?.sessions.at(-1);
-  const kind = !latest || latest.checkOutAt ? "check-in" : "check-out";
+  const derivedKind: "check-in" | "check-out" =
+    !latest || latest.checkOutAt ? "check-in" : "check-out";
+  const [lockedKind, setLockedKind] = useState<"check-in" | "check-out" | null>(
+    null,
+  );
+  const kind = lockedKind ?? derivedKind;
   const [preflightCoords, setPreflightCoords] =
     useState<AttendanceLocationFix | null>(null);
   const locationRequestRef = useRef<{
@@ -681,10 +686,14 @@ function PunchCameraDialog({
   );
 
   useEffect(() => {
-    if (open) return;
+    if (open) {
+      setLockedKind((current) => current ?? derivedKind);
+      return;
+    }
+    setLockedKind(null);
     setMode("camera");
     setManualSession(null);
-  }, [open]);
+  }, [derivedKind, open]);
 
   const closePunch = () => {
     setMode("camera");
@@ -873,6 +882,11 @@ function AttendanceDayDialog({
     sequence: number;
   } | null>(null);
   const [approvalDetailOpen, setApprovalDetailOpen] = useState(false);
+  const [selectedCorrection, setSelectedCorrection] =
+    useState<AttendanceCorrectionRequest | null>(null);
+  const { data: dayCorrections } = useAttendanceCorrectionRequests(
+    record?.id ?? "",
+  );
   useEffect(() => {
     setRecord(incomingRecord);
     setEditingRecord(false);
@@ -1143,6 +1157,10 @@ function AttendanceDayDialog({
                               (time) => time !== undefined && !isValidTimeInput(time),
                             ),
                           ) ||
+                          (Boolean(newSession) &&
+                            (!isValidTimeInput(newSession?.checkInAt ?? "") ||
+                              (Boolean(newSession?.checkOutAt) &&
+                                !isValidTimeInput(newSession?.checkOutAt ?? "")))) ||
                           (scheduleId === "MANUAL" &&
                             (!manualScheduleTimes.startTime ||
                               !manualScheduleTimes.endTime ||
@@ -1493,15 +1511,19 @@ function AttendanceDayDialog({
                             Giờ vào
                             <Input
                               className="mt-1 h-12 rounded-xl px-3 text-base text-ink"
-                              type="time"
-                              step={1}
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={8}
+                              autoComplete="off"
+                              aria-label="Giờ vào ca mới (HH:mm:ss)"
+                              placeholder="--:--:--"
                               value={newSession.checkInAt}
                               onChange={(event) =>
                                 setNewSession((current) =>
                                   current
                                     ? {
                                         ...current,
-                                        checkInAt: event.target.value,
+                                        checkInAt: formatTimeInput(event.target.value),
                                       }
                                     : current,
                                 )
@@ -1512,15 +1534,19 @@ function AttendanceDayDialog({
                             Giờ ra
                             <Input
                               className="mt-1 h-12 rounded-xl px-3 text-base text-ink"
-                              type="time"
-                              step={1}
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={8}
+                              autoComplete="off"
+                              aria-label="Giờ ra ca mới (HH:mm:ss)"
+                              placeholder="--:--:--"
                               value={newSession.checkOutAt}
                               onChange={(event) =>
                                 setNewSession((current) =>
                                   current
                                     ? {
                                         ...current,
-                                        checkOutAt: event.target.value,
+                                        checkOutAt: formatTimeInput(event.target.value),
                                       }
                                     : current,
                                 )
@@ -1538,6 +1564,51 @@ function AttendanceDayDialog({
                 record={record}
                 onDetails={() => setApprovalDetailOpen(true)}
               />
+              {dayCorrections?.length ? (
+                <section className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-sm">
+                  <h3 className="font-bold text-amber-950">Đơn bù công</h3>
+                  {dayCorrections.map((correction) => (
+                    <div
+                      key={correction.id}
+                      className="flex items-center justify-between gap-3 rounded-lg bg-white/80 px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-ink">
+                          {correction.reason}
+                        </p>
+                        <p className="text-xs text-ink-muted">
+                          {[
+                            correction.proposedCheckIn
+                              ? `Vào ${formatVnTime(correction.proposedCheckIn, { seconds: false })}`
+                              : "",
+                            correction.proposedCheckOut
+                              ? `Ra ${formatVnTime(correction.proposedCheckOut, { seconds: false })}`
+                              : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <StatusBadge status={correction.status} />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() =>
+                            setSelectedCorrection({
+                              ...correction,
+                              employee: correction.employee ?? record.employee,
+                            })
+                          }
+                        >
+                          Chi tiết
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </section>
+              ) : null}
             </div>
           </DialogContent>
         </Dialog>
@@ -1588,6 +1659,13 @@ function AttendanceDayDialog({
                 } satisfies ApprovalRequest)
               : null
           }
+        />
+        <CorrectionRequestDialog
+          open={Boolean(selectedCorrection)}
+          onOpenChange={(open) => {
+            if (!open) setSelectedCorrection(null);
+          }}
+          request={selectedCorrection}
         />
       </>
     );
@@ -1900,6 +1978,39 @@ function AttendanceDayDialog({
                   onDetails={() => setApprovalDetailOpen(true)}
                 />
               )}
+              {dayCorrections?.length ? (
+                <section className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-sm">
+                  <h3 className="font-bold text-amber-950">Đơn bù công</h3>
+                  {dayCorrections.map((correction) => (
+                    <div
+                      key={correction.id}
+                      className="flex items-center justify-between gap-3 rounded-lg bg-white/80 px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-ink">
+                          {correction.reason}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <StatusBadge status={correction.status} />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() =>
+                            setSelectedCorrection({
+                              ...correction,
+                              employee: correction.employee ?? record.employee,
+                            })
+                          }
+                        >
+                          Chi tiết
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </section>
+              ) : null}
             </div>
           ) : null}
         </DialogContent>
@@ -1916,6 +2027,13 @@ function AttendanceDayDialog({
             : null
         }
       />
+      <CorrectionRequestDialog
+        open={Boolean(selectedCorrection)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedCorrection(null);
+        }}
+        request={selectedCorrection}
+      />
     </>
   );
 }
@@ -1930,7 +2048,7 @@ export default function AbsensiPage() {
 }
 
 const approvalReasonLabel: Record<string, string> = {
-  WRONG_SCHEDULE: "Đổi/Bổ xung ca",
+  WRONG_SCHEDULE: "Đổi/Bổ sung ca",
   GPS_UNAVAILABLE: "Lỗi GPS",
   GPS_PERMISSION_DENIED: "Chưa cấp quyền GPS",
   OUTSIDE_GEOFENCE: "Ngoài điểm chấm công",
@@ -2480,7 +2598,7 @@ function CompanyView() {
                 </label>
                 <Input
                   id="attendance-employee-filter"
-                  aria-label="Employee"
+                  aria-label="Nhân viên"
                   role="combobox"
                   aria-expanded={employeeFilterOpen}
                   aria-controls="attendance-employee-options"
@@ -2565,7 +2683,7 @@ function CompanyView() {
               <div className="space-y-1">
                 <Input
                   type="date"
-                  aria-label="Date"
+                  aria-label="Từ ngày"
                   value={filters.from}
                   onChange={(event) =>
                     setFilters({ ...filters, from: event.target.value })
@@ -2575,7 +2693,7 @@ function CompanyView() {
               <div className="space-y-1">
                 <Input
                   type="date"
-                  aria-label="Date"
+                  aria-label="Đến ngày"
                   value={filters.to}
                   onChange={(event) =>
                     setFilters({ ...filters, to: event.target.value })
@@ -2584,7 +2702,7 @@ function CompanyView() {
               </div>
               <div className="space-y-1">
                 <Select
-                  aria-label="Status"
+                  aria-label="Trạng thái"
                   value={filters.status}
                   onChange={(event) =>
                     setFilters({ ...filters, status: event.target.value })
@@ -2742,10 +2860,12 @@ function PersonalView() {
     [],
   );
   const [punchOpen, setPunchOpen] = useState(false);
+  const [correctionOpen, setCorrectionOpen] = useState(false);
   const [faceEnrollOpen, setFaceEnrollOpen] = useState(false);
-  const todayKey = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Ho_Chi_Minh",
-  }).format(new Date());
+  const canCreateAttendance = useAuthStore((state) =>
+    state.hasPermission("attendance:create"),
+  );
+  const todayKey = vnTodayIso();
   const { data: todayRecords } = useAttendanceList(
     todayKey,
     Boolean(employeeId),
@@ -2783,18 +2903,34 @@ function PersonalView() {
             </span>
           </div>
         </div>
-        <Button
-          className="min-h-11 w-full shrink-0 sm:w-auto"
-          onClick={() => setPunchOpen(true)}
-        >
-          <Fingerprint /> Chấm công
-        </Button>
+        <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row">
+          {canCreateAttendance && employeeId ? (
+            <Button
+              type="button"
+              variant="secondary"
+              className="min-h-11 w-full sm:w-auto"
+              onClick={() => setCorrectionOpen(true)}
+            >
+              <FilePenLine /> Bù công
+            </Button>
+          ) : null}
+          <Button
+            className="min-h-11 w-full sm:w-auto"
+            onClick={() => setPunchOpen(true)}
+          >
+            <Fingerprint /> Chấm công
+          </Button>
+        </div>
       </div>
       <PunchCameraDialog open={punchOpen} onOpenChange={setPunchOpen} />
+      <CreateCorrectionDialog
+        open={correctionOpen}
+        onOpenChange={setCorrectionOpen}
+      />
 
       {me && !me.enrolled && (
         <div className="flex flex-col gap-3 rounded-card border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
-          <span>Khuôn mặt chưa được đăng ký. Bạn có muốn đăng ký để chấm công bằng khuôn mặt không?</span>
+          <span className="font-medium">Chưa đăng ký khuôn mặt</span>
           <Button className="w-full shrink-0 sm:w-auto" onClick={() => setFaceEnrollOpen(true)}>
             <Fingerprint /> Đăng ký khuôn mặt
           </Button>

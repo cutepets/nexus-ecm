@@ -1,22 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Camera } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogClose,
   DialogContent,
-  DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { useEmployees } from "@/features/employees/api";
 import { useBranches } from "@/features/settings/api";
+import { vnIsoFromWorkDateAndTime } from "@/lib/vn-time";
 import {
   type AttendanceCheckResult,
   useCreateAttendanceApprovalRequest,
+  useCreateAttendanceCorrection,
   useEligibleLocations,
   useManualAttendanceWorkSchedules,
 } from "./api";
@@ -75,12 +76,15 @@ export function AttendanceReviewDialog({
     useState<string[]>([]);
   const [reviewCheckInTime, setReviewCheckInTime] = useState("");
   const [reviewCheckOutTime, setReviewCheckOutTime] = useState("");
-  const [reviewCheckIn2Time, setReviewCheckIn2Time] = useState("");
-  const [reviewCheckOut2Time, setReviewCheckOut2Time] = useState("");
   const [reviewEvidencePhotos, setReviewEvidencePhotos] = useState<string[]>(
     [],
   );
   const requestApproval = useCreateAttendanceApprovalRequest();
+  const createCorrection = useCreateAttendanceCorrection();
+  const submittingRef = useRef(false);
+  useEffect(() => {
+    if (!open) submittingRef.current = false;
+  }, [open]);
   const { data: employees } = useEmployees(
     { pageSize: 100, sortBy: "fullName", sortOrder: "asc" },
     reviewReason === "FACE_UNRECOGNIZED",
@@ -108,26 +112,43 @@ export function AttendanceReviewDialog({
       (current) =>
         current || inputTimeOf(record.checkOutAt) || assignedSchedule?.endTime || "",
     );
-    setReviewCheckIn2Time(
-      (current) =>
-        current ||
-        inputTimeOf(record.sessions?.find((session) => session.sequence === 2)?.checkInAt) ||
-        assignedSchedule?.secondStartTime ||
-        "",
-    );
-    setReviewCheckOut2Time(
-      (current) =>
-        current ||
-        inputTimeOf(record.sessions?.find((session) => session.sequence === 2)?.checkOutAt) ||
-        assignedSchedule?.secondEndTime ||
-        "",
-    );
   }, [record, reviewReason, workSchedules]);
 
   const submitReviewRequest = () => {
-    if (!reviewReason || reviewNote.trim().length < 5) return;
+    if (
+      submittingRef.current ||
+      requestApproval.isPending ||
+      createCorrection.isPending ||
+      !reviewReason ||
+      reviewNote.trim().length < 5
+    )
+      return;
     const workDate = record.workDate.slice(0, 10);
-    const toIso = (time: string) => new Date(`${workDate}T${time}`).toISOString();
+    const toIso = (time: string) => vnIsoFromWorkDateAndTime(workDate, time);
+    submittingRef.current = true;
+    if (reviewReason === "MISSED_PUNCH") {
+      createCorrection.mutate(
+        {
+          workDate,
+          proposedCheckIn: toIso(reviewCheckInTime),
+          proposedCheckOut: toIso(reviewCheckOutTime),
+          reason: reviewNote.trim(),
+          ...(reviewEvidencePhotos[0] || photo
+            ? { evidencePhoto: reviewEvidencePhotos[0] ?? photo }
+            : {}),
+        },
+        {
+          onSuccess: () => {
+            onOpenChange(false);
+            onSubmitted();
+          },
+          onError: () => {
+            submittingRef.current = false;
+          },
+        },
+      );
+      return;
+    }
     requestApproval.mutate(
       {
         employeeId: record.employee.id,
@@ -157,24 +178,15 @@ export function AttendanceReviewDialog({
               workScheduleBranchIds: reviewWorkScheduleBranchIds,
             }
           : {}),
-        ...(reviewReason === "MISSED_PUNCH" && reviewCheckInTime
-          ? { proposedCheckIn: toIso(reviewCheckInTime) }
-          : {}),
-        ...(reviewReason === "MISSED_PUNCH" && reviewCheckOutTime
-          ? { proposedCheckOut: toIso(reviewCheckOutTime) }
-          : {}),
-        ...(reviewReason === "MISSED_PUNCH" && reviewCheckIn2Time
-          ? { proposedCheckIn2: toIso(reviewCheckIn2Time) }
-          : {}),
-        ...(reviewReason === "MISSED_PUNCH" && reviewCheckOut2Time
-          ? { proposedCheckOut2: toIso(reviewCheckOut2Time) }
-          : {}),
         deviceInfo: { userAgent: navigator.userAgent, attendanceId: record.id },
       },
       {
         onSuccess: () => {
           onOpenChange(false);
           onSubmitted();
+        },
+        onError: () => {
+          submittingRef.current = false;
         },
       },
     );
@@ -205,9 +217,6 @@ export function AttendanceReviewDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="p-6 text-left">
         <DialogTitle>Xin duyệt chấm công</DialogTitle>
-        <DialogDescription className="mt-1 text-sm text-ink-muted">
-          Yêu cầu được gửi đến quản lý ở trạng thái chờ duyệt; thời gian vừa chấm không bị thay đổi.
-        </DialogDescription>
         <div className="mt-5 space-y-4">
           <fieldset>
             <legend className="text-sm font-medium">Lý do</legend>
@@ -245,7 +254,6 @@ export function AttendanceReviewDialog({
                 <option value="">Chọn ca cần đổi sang</option>
                 {workSchedules?.map((schedule) => <option key={schedule.id} value={schedule.id}>{schedule.name} · {schedule.startTime}–{schedule.endTime}</option>)}
               </Select>
-              <p className="mt-1 text-xs text-ink-muted">Khi quản lý duyệt, ca này sẽ được áp vào lượt chấm của ngày hiện tại.</p>
               {(workSchedules?.find((schedule) => schedule.id === reviewWorkScheduleId)?.secondStartTime ? [0, 1] : [0]).map((index) => (
                 <Select key={index} value={reviewWorkScheduleBranchIds[index] ?? branches?.[0]?.id ?? ""} onChange={(event) => setReviewWorkScheduleBranchIds((current) => { const next = [...current]; next[index] = event.target.value; return next; })}>
                   <option value="">Chọn cửa hàng khung {index + 1}</option>
@@ -255,11 +263,10 @@ export function AttendanceReviewDialog({
             </div>
           ) : null}
           {reviewReason === "MISSED_PUNCH" ? (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {([["In 1", reviewCheckInTime, setReviewCheckInTime], ["Out 1", reviewCheckOutTime, setReviewCheckOutTime], ["In 2", reviewCheckIn2Time, setReviewCheckIn2Time], ["Out 2", reviewCheckOut2Time, setReviewCheckOut2Time]] as const).map(([label, value, setValue]) => (
+            <div className="grid grid-cols-2 gap-3">
+              {([["Giờ vào", reviewCheckInTime, setReviewCheckInTime], ["Giờ ra", reviewCheckOutTime, setReviewCheckOutTime]] as const).map(([label, value, setValue]) => (
                 <label key={label}><Label>{label}</Label><input type="time" value={value} onChange={(event) => setValue(event.target.value)} className="mt-1 h-10 w-full rounded-xl border border-border bg-card px-3 text-sm" /></label>
               ))}
-              <p className="col-span-2 text-xs text-ink-muted sm:col-span-4">Ca thường dùng In 1/Out 1; ca gãy có thể bổ sung In 2/Out 2.</p>
             </div>
           ) : null}
           <div>
@@ -280,12 +287,12 @@ export function AttendanceReviewDialog({
                   <button type="button" className="absolute right-1 top-1 rounded bg-ink/75 px-1.5 py-0.5 text-xs text-white" onClick={() => setReviewEvidencePhotos((photos) => photos.filter((_, itemIndex) => itemIndex !== index))}>×</button>
                 </div>)}
               </div>
-            ) : <p className="text-xs text-ink-muted">Có thể bổ sung khi quản lý yêu cầu. Ảnh này tách riêng với ảnh camera khi chấm.</p>}
+            ) : null}
           </div>
           <div className="flex justify-end gap-2">
             <DialogClose asChild><Button type="button" variant="secondary">Hủy</Button></DialogClose>
-            <Button type="button" disabled={requestApproval.isPending || !reviewReason || reviewNote.trim().length < 5 || (reviewReason === "FACE_UNRECOGNIZED" && !reviewTargetEmployeeId) || (reviewReason === "GPS_UNAVAILABLE" && !reviewBranchLocationId) || (reviewReason === "WRONG_SCHEDULE" && !reviewWorkScheduleId) || (reviewReason === "MISSED_PUNCH" && !reviewCheckInTime && !reviewCheckOutTime && !reviewCheckIn2Time && !reviewCheckOut2Time)} onClick={submitReviewRequest}>
-              {requestApproval.isPending ? "Đang gửi…" : "Gửi xin duyệt"}
+            <Button type="button" disabled={requestApproval.isPending || createCorrection.isPending || !reviewReason || reviewNote.trim().length < 5 || (reviewReason === "FACE_UNRECOGNIZED" && !reviewTargetEmployeeId) || (reviewReason === "GPS_UNAVAILABLE" && !reviewBranchLocationId) || (reviewReason === "WRONG_SCHEDULE" && !reviewWorkScheduleId) || (reviewReason === "MISSED_PUNCH" && !reviewCheckInTime && !reviewCheckOutTime)} onClick={submitReviewRequest}>
+              {requestApproval.isPending || createCorrection.isPending ? "Đang gửi…" : "Gửi xin duyệt"}
             </Button>
           </div>
         </div>

@@ -16,9 +16,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuthStore } from "@/stores/auth-store";
 import {
   useAttendanceHistory,
+  usePendingAttendanceApprovals,
+  usePendingAttendanceCorrections,
+  type AttendanceCorrectionRequest,
   type AttendanceRecord,
 } from "@/features/attendance/api";
 import { useLeaveRequests, type LeaveRequest } from "@/features/leave/api";
+import { formatVnDate, formatVnTime, vnTodayIso } from "@/lib/vn-time";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,10 +30,18 @@ import {
   LeaveRequestDialog,
   type ApprovalRequest,
 } from "@/features/approvals/approval-request-dialog";
+import {
+  CorrectionRequestDialog,
+  CreateCorrectionDialog,
+} from "@/features/approvals/correction-request-dialog";
+
+type SelectedRequest =
+  | ApprovalRequest
+  | { kind: "CORRECTION"; request: AttendanceCorrectionRequest };
 
 type ApprovalItem = {
   id: string;
-  kind: "ATTENDANCE" | "LEAVE";
+  kind: "ATTENDANCE" | "LEAVE" | "CORRECTION";
   employee: string;
   subtitle: string;
   status:
@@ -40,24 +52,11 @@ type ApprovalItem = {
     | "DELETED"
     | "NEEDS_MORE_INFO";
   createdAt: string;
-  request: ApprovalRequest;
+  request: SelectedRequest;
 };
 
-function legacyAttendanceItem(record: AttendanceRecord): ApprovalItem | null {
-  if (!record.exceptionType && !record.approvalDisplayStatus) return null;
-  return {
-    id: `attendance-${record.id}`,
-    kind: "ATTENDANCE",
-    employee: record.employee.fullName,
-    subtitle: `${new Date(record.workDate).toLocaleDateString("vi-VN")} · ${record.approvalReasons?.join(", ") || record.exceptionType || "Sửa công"}`,
-    status: record.approvalDisplayStatus ?? record.approvalStatus,
-    createdAt: record.workDate,
-    request: { kind: "ATTENDANCE", request: record },
-  };
-}
-
 const attendanceReasonLabel: Record<string, string> = {
-  WRONG_SCHEDULE: "Đổi/Bổ xung ca",
+  WRONG_SCHEDULE: "Đổi/Bổ sung ca",
   GPS_UNAVAILABLE: "Lỗi GPS hoặc vị trí",
   GPS_PERMISSION_DENIED: "Chưa cấp quyền GPS",
   OUTSIDE_GEOFENCE: "Ngoài điểm chấm công",
@@ -90,7 +89,7 @@ function attendanceItem(record: AttendanceRecord): ApprovalItem | null {
     id: `attendance-${record.id}`,
     kind: "ATTENDANCE",
     employee: record.employee.fullName,
-    subtitle: `${new Date(record.workDate).toLocaleDateString("vi-VN")} · ${reasons || "Sửa công"}`,
+    subtitle: `${formatVnDate(record.workDate)} · ${reasons || "Sửa công"}`,
     status: record.approvalDisplayStatus ?? record.approvalStatus,
     createdAt: record.workDate,
     request: { kind: "ATTENDANCE", request: record },
@@ -102,10 +101,32 @@ function leaveItem(request: LeaveRequest): ApprovalItem {
     id: `leave-${request.id}`,
     kind: "LEAVE",
     employee: request.employee.fullName,
-    subtitle: `${request.leaveType.name} · ${new Date(request.startDate).toLocaleDateString("vi-VN")} – ${new Date(request.endDate).toLocaleDateString("vi-VN")}`,
+    subtitle: `${request.leaveType.name} · ${formatVnDate(request.startDate)} – ${formatVnDate(request.endDate)}`,
     status: request.status,
     createdAt: request.createdAt,
     request: { kind: "LEAVE", request },
+  };
+}
+
+function correctionItem(request: AttendanceCorrectionRequest): ApprovalItem {
+  const times = [
+    request.proposedCheckIn
+      ? `Vào ${formatVnTime(request.proposedCheckIn, { seconds: false })}`
+      : "",
+    request.proposedCheckOut
+      ? `Ra ${formatVnTime(request.proposedCheckOut, { seconds: false })}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return {
+    id: `correction-${request.id}`,
+    kind: "CORRECTION",
+    employee: request.employee?.fullName ?? "Nhân viên",
+    subtitle: `${formatVnDate(request.workDate)}${times ? ` · ${times}` : ""} · ${request.reason}`,
+    status: request.status,
+    createdAt: request.createdAt,
+    request: { kind: "CORRECTION", request },
   };
 }
 
@@ -139,7 +160,11 @@ function ApprovalList({
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium">{item.employee}</span>
               <span className="rounded-full bg-canvas px-2 py-0.5 text-xs text-ink-muted">
-                {item.kind === "LEAVE" ? "Nghỉ phép" : "Xin duyệt chấm công"}
+                {item.kind === "LEAVE"
+                  ? "Nghỉ phép"
+                  : item.kind === "CORRECTION"
+                    ? "Bù công"
+                    : "Xin duyệt chấm công"}
               </span>
             </div>
             <p className="mt-1 truncate text-sm text-ink-muted">
@@ -155,6 +180,7 @@ function ApprovalList({
 
 export default function ApprovalCenterPage() {
   const [selected, setSelected] = useState<ApprovalItem | null>(null);
+  const [createCorrectionOpen, setCreateCorrectionOpen] = useState(false);
   const searchParams = useSearchParams();
   const requestedAttendanceId = searchParams.get("attendanceId");
   const requestedLeaveId = searchParams.get("leaveId");
@@ -163,14 +189,34 @@ export default function ApprovalCenterPage() {
   const canApproveLeave = hasPermission("leave:approve");
   const canCreateLeave = hasPermission("leave:create");
   const canReadLeave = hasPermission("leave:read");
+  const canCreateAttendance = hasPermission("attendance:create");
   const canReadAttendance = hasPermission("attendance:read");
   const canReviewAttendance = hasPermission("attendance:review");
   const { data: leaves, isLoading: leavesLoading } = useLeaveRequests(
     {},
     canReadLeave,
   );
+  const historyRange = useMemo(() => {
+    const today = vnTodayIso();
+    const anchor = new Date(`${today}T12:00:00+07:00`);
+    const fromDate = new Date(anchor);
+    fromDate.setUTCDate(fromDate.getUTCDate() - 90);
+    const toDate = new Date(anchor);
+    toDate.setUTCDate(toDate.getUTCDate() + 31);
+    return { from: vnTodayIso(fromDate), to: vnTodayIso(toDate) };
+  }, []);
   const { data: attendance, isLoading: attendanceLoading } =
-    useAttendanceHistory({}, canReadAttendance);
+    useAttendanceHistory(historyRange, canReadAttendance);
+  const { data: pendingAttendance, isLoading: pendingLoading } =
+    usePendingAttendanceApprovals(canReviewAttendance);
+  const { data: pendingCorrections, isLoading: correctionsLoading } =
+    usePendingAttendanceCorrections(canReviewAttendance);
+  const mergedAttendance = useMemo(() => {
+    const byId = new Map<string, AttendanceRecord>();
+    for (const record of attendance ?? []) byId.set(record.id, record);
+    for (const record of pendingAttendance ?? []) byId.set(record.id, record);
+    return Array.from(byId.values());
+  }, [attendance, pendingAttendance]);
   const items = useMemo(
     () =>
       [
@@ -182,8 +228,8 @@ export default function ApprovalCenterPage() {
               )
               .map(leaveItem)
           : []),
-        ...(canReadAttendance
-          ? (attendance ?? [])
+        ...(canReadAttendance || canReviewAttendance
+          ? mergedAttendance
               .filter(
                 (record) =>
                   canReviewAttendance || record.employee.id === employeeId,
@@ -191,12 +237,16 @@ export default function ApprovalCenterPage() {
               .map(attendanceItem)
               .filter((item): item is ApprovalItem => Boolean(item))
           : []),
+        ...(canReviewAttendance
+          ? (pendingCorrections ?? []).map(correctionItem)
+          : []),
       ].sort(
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
       ),
     [
-      attendance,
+      mergedAttendance,
+      pendingCorrections,
       canApproveLeave,
       canReadAttendance,
       canReadLeave,
@@ -237,7 +287,29 @@ export default function ApprovalCenterPage() {
       <div className="space-y-6">
         <PageHeader
           title="Phiếu duyệt"
-          action={canCreateLeave ? <Button asChild><Link href="/dashboard/cuti/baru"><Plus /> Tạo phiếu</Link></Button> : undefined}
+          action={
+            canCreateAttendance || canCreateLeave ? (
+              <div className="flex flex-wrap gap-2">
+                {canCreateAttendance && employeeId ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-11"
+                    onClick={() => setCreateCorrectionOpen(true)}
+                  >
+                    <FilePenLine /> Bù công
+                  </Button>
+                ) : null}
+                {canCreateLeave ? (
+                  <Button asChild className="min-h-11">
+                    <Link href="/dashboard/cuti/baru">
+                      <Plus /> Tạo phiếu
+                    </Link>
+                  </Button>
+                ) : null}
+              </div>
+            ) : undefined
+          }
         />
         <Tabs defaultValue="pending">
           <TabsList className="flex max-w-full overflow-x-auto">
@@ -256,7 +328,7 @@ export default function ApprovalCenterPage() {
             </TabsTrigger>
           </TabsList>
           <p className="mt-3 text-sm text-ink-muted">
-            {leavesLoading || attendanceLoading
+            {leavesLoading || attendanceLoading || pendingLoading || correctionsLoading
               ? "Đang tải danh sách phê duyệt…"
               : ""}
           </p>
@@ -285,15 +357,31 @@ export default function ApprovalCenterPage() {
           }}
           request={selected.request.request}
         />
+      ) : selected?.request.kind === "CORRECTION" ? (
+        <CorrectionRequestDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setSelected(null);
+          }}
+          request={selected.request.request}
+        />
       ) : (
         <ApprovalRequestDialog
           open={Boolean(selected)}
           onOpenChange={(open) => {
             if (!open) setSelected(null);
           }}
-          value={selected?.request ?? null}
+          value={
+            selected?.request && selected.request.kind === "ATTENDANCE"
+              ? selected.request
+              : null
+          }
         />
       )}
+      <CreateCorrectionDialog
+        open={createCorrectionOpen}
+        onOpenChange={setCreateCorrectionOpen}
+      />
     </>
   );
 }

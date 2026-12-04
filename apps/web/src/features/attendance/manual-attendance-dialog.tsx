@@ -49,6 +49,7 @@ export function ManualAttendanceDialog({
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const submittingRef = useRef(false);
   const manualAttendance = useCreateManualAttendanceRequest();
   const { data: workSchedules } = useManualAttendanceWorkSchedules(
     open && Boolean(employeeId),
@@ -59,7 +60,11 @@ export function ManualAttendanceDialog({
   const currentUser = useAuthStore((state) => state.user);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      submittingRef.current = false;
+      return;
+    }
+    submittingRef.current = false;
     setPhoto(initialPhoto ?? "");
     setScheduleId("");
     setBranchLocationId("");
@@ -162,8 +167,9 @@ export function ManualAttendanceDialog({
   };
 
   const sendManualAttendance = () => {
+    if (submittingRef.current || manualAttendance.isPending) return;
     if (["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(exceptionType) && !branchLocationId) {
-      setError("Chá»n Ä‘iá»ƒm cháº¥m cÃ´ng Ä‘á»ƒ quáº£n lÃ½ Ä‘á»‘i chiáº¿u vá»‹ trÃ­.");
+      setError("Chọn điểm chấm công để quản lý đối chiếu vị trí.");
       return;
     }
     const evidencePhoto = exceptionType === "CAMERA_PERMISSION_DENIED"
@@ -180,6 +186,7 @@ export function ManualAttendanceDialog({
       );
       return;
     }
+    submittingRef.current = true;
     manualAttendance.mutate(
       {
         employeeId,
@@ -194,7 +201,12 @@ export function ManualAttendanceDialog({
         accuracyMeters: coords?.accuracyMeters,
         deviceInfo: { userAgent: navigator.userAgent, camera: "user" },
       },
-      { onSuccess: onCompleted },
+      {
+        onSuccess: onCompleted,
+        onError: () => {
+          submittingRef.current = false;
+        },
+      },
     );
   };
 
@@ -228,11 +240,12 @@ export function ManualAttendanceDialog({
           <div className="overflow-hidden rounded-xl border border-border bg-ink/5">
             {exceptionType === "CAMERA_PERMISSION_DENIED" ? (
               <div className="flex aspect-[4/3] items-center justify-center bg-black px-6 text-center text-sm font-medium text-white">
-                Không có quyền camera. Hệ thống sẽ đính kèm ảnh nền đen có tên nhân viên, chi nhánh và thời gian chấm công.
+                Không có quyền camera
               </div>
             ) : cameraActive ? (
               <video
                 ref={videoRef}
+                autoPlay
                 muted
                 playsInline
                 className="aspect-[4/3] w-full -scale-x-100 object-cover"
@@ -303,7 +316,7 @@ export function ManualAttendanceDialog({
           </label>
           {!locationsLoading && !eligibleLocations?.length ? (
             <p className="text-sm text-red-600" role="alert">
-              Chưa có điểm chấm công đang hoạt động. Hãy báo quản lý cấu hình điểm chấm trước khi gửi yêu cầu.
+              Chưa có điểm chấm công đang hoạt động.
             </p>
           ) : null}
 

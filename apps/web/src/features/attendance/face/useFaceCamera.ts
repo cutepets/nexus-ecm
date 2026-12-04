@@ -57,9 +57,12 @@ async function acquireStream(facingMode: 'user' | 'environment') {
   }
   let acquired: MediaStream | null = null;
   cameraOperation = cameraOperation.catch(() => undefined).then(async () => {
-    closeAppCameras();
-    // Mobile browsers often need a short release interval after stop().
-    await wait(250);
+    const hadActiveCamera = managedStreams.size > 0 || managedVideos.size > 0;
+    if (hadActiveCamera) {
+      closeAppCameras();
+      // Mobile browsers often need a short release interval after stop().
+      await wait(250);
+    }
     try {
       acquired = await navigator.mediaDevices.getUserMedia({
         video: {
@@ -152,6 +155,9 @@ export function useFaceCamera({
         streamRef.current = localStream;
         if (!video) throw new DOMException('Không tìm thấy khung camera', 'AbortError');
         managedVideos.add(video);
+        video.muted = true;
+        video.setAttribute('playsinline', 'true');
+        video.setAttribute('webkit-playsinline', 'true');
         video.srcObject = localStream;
         try {
           await video.play();

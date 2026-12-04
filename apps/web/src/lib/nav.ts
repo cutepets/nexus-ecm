@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, Users, Fingerprint, ClipboardCheck, CalendarDays, FolderKanban,
-  ListTodo, FileText, MessagesSquare, History, UserRoundPlus, type LucideIcon,
+  ListTodo, FileText, MessagesSquare, History, UserRoundPlus, Calculator, type LucideIcon,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -19,6 +19,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: 'Tổng quan', href: '/dashboard', icon: LayoutDashboard, separatorBefore: true },
   { label: 'Xếp ca', href: '/dashboard/kalender', icon: CalendarDays, permission: 'attendance:read', separatorBefore: true },
   { label: 'Lịch sử', href: '/dashboard/absensi/lich-su', icon: History, permission: 'attendance:update' },
+  { label: 'Bảng công', href: '/dashboard/bang-cong', icon: Calculator, permission: 'timesheet:read' },
   { label: 'Phiếu duyệt', href: '/dashboard/phe-duyet', icon: ClipboardCheck, permissionGroups: [['leave:approve'], ['leave:read'], ['attendance:read'], ['leave:create'], ['attendance:create']] },
   { label: 'Nhân viên', href: '/dashboard/karyawan', icon: Users, permission: 'employee:read', separatorBefore: true },
   { label: 'Ứng viên', href: '/dashboard/ung-vien', icon: UserRoundPlus, permission: 'candidate:read' },

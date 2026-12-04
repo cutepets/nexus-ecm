@@ -28,8 +28,7 @@ export default function EnrollPage() {
         <PageHeader title="Đăng ký khuôn mặt" />
         <EmptyState
           icon={ShieldAlert}
-          title="Bạn không có quyền thực hiện"
-          description="Chỉ quản trị viên hoặc bộ phận nhân sự được đăng ký khuôn mặt. Hãy liên hệ bộ phận nhân sự để được hỗ trợ."
+          title="Chưa có quyền đăng ký khuôn mặt"
         />
       </div>
     );
@@ -37,13 +36,13 @@ export default function EnrollPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Đăng ký khuôn mặt" description="Ghi nhận nhiều mẫu khuôn mặt để chấm công chính xác" />
+      <PageHeader title="Đăng ký khuôn mặt" />
       <EmployeeSelect value={employeeId} onChange={setEmployeeId} />
       {employeeId && (
         <>
           {status?.enrolled && (
             <p className="text-center text-sm text-ink-muted">
-              <Badge tone="mint">Đã đăng ký</Badge> {status.profiles} mẫu. Hãy xóa mẫu trong hồ sơ nhân viên trước khi đăng ký lại.
+              <Badge tone="mint">Đã đăng ký</Badge> {status.profiles} mẫu
             </p>
           )}
           {!status?.enrolled && <EnrollScanner employeeId={employeeId} />}

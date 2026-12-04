@@ -8,6 +8,7 @@ type Phase = 'idle' | 'capturing' | 'done' | 'error';
 
 interface FaceEnrollmentCameraViewProps {
   videoRef: RefObject<HTMLVideoElement>;
+  facingMode: 'user' | 'environment';
   phase: Phase;
   count: number;
   targetFrames: number;
@@ -23,6 +24,7 @@ interface FaceEnrollmentCameraViewProps {
 
 export function FaceEnrollmentCameraView({
   videoRef,
+  facingMode,
   phase,
   count,
   targetFrames,
@@ -41,7 +43,8 @@ export function FaceEnrollmentCameraView({
     <div className="relative h-full min-h-[min(88dvh,48rem)] w-full overflow-hidden bg-ink text-white md:rounded-2xl">
       <video
         ref={videoRef}
-        className="absolute inset-0 h-full w-full -scale-x-100 object-cover object-center"
+        className={`absolute inset-0 h-full w-full object-cover object-center ${facingMode === 'user' ? '-scale-x-100' : ''}`}
+        autoPlay
         muted
         playsInline
       />
@@ -50,7 +53,6 @@ export function FaceEnrollmentCameraView({
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-emerald-950/85 px-6 text-center">
           <CheckCircle2 className="size-16 text-emerald-300" />
           <p className="text-xl font-semibold">Đã đăng ký khuôn mặt</p>
-          <p className="max-w-md text-sm text-white/80">Bạn có thể dùng khuôn mặt này để chấm công.</p>
         </div>
       ) : null}
 

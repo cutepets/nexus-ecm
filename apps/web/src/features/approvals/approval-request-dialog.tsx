@@ -1,7 +1,7 @@
 "use client";
 
 import { Clock3, Pencil, Plus, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -30,6 +30,7 @@ import {
   useWithdrawLeave,
 } from "@/features/leave/api";
 import { useAuthStore } from "@/stores/auth-store";
+import { formatVnDate, formatVnDateTime, formatVnTime } from "@/lib/vn-time";
 
 export type ApprovalRequest =
   | { kind: "ATTENDANCE"; request: AttendanceRecord }
@@ -217,6 +218,7 @@ export function ApprovalRequestDialog({
   const deleteLeave = useDeleteLeaveAsManager();
   const deleteAttendance = useDeleteAttendanceApprovalRequest();
   const withdrawLeave = useWithdrawLeave();
+  const submittingRef = useRef(false);
   const firstItem = attendanceDetail?.approvalItems?.[0] ?? attendance?.approvalItems?.[0];
   const { data: schedules } = useManualAttendanceWorkSchedules(
     Boolean(open && editing && attendance),
@@ -274,7 +276,9 @@ export function ApprovalRequestDialog({
     setReviewNote("");
     setEditing(false);
     setAttendanceDetailOpen(false);
+    submittingRef.current = false;
   }, [
+    open,
     attendance?.id,
     attendance?.approvalRequestNote,
     attendance?.workDate,
@@ -287,6 +291,7 @@ export function ApprovalRequestDialog({
     leaveData?.endDate,
   ]);
   const saveEdit = () => {
+    if (submittingRef.current || updateRequest.isPending) return;
     if (!attendance || note.trim().length < 5) return;
     const type = requestType as ApprovalRequestPayload["exceptionType"];
     if (type === "MISSED_PUNCH" && !checkIn && !checkOut && !checkIn2 && !checkOut2) return;
@@ -295,6 +300,7 @@ export function ApprovalRequestDialog({
     if (type === "FACE_UNRECOGNIZED" && !targetEmployeeId) return;
     if (type === "OVERTIME" && Number(overtimeMinutes) < 1) return;
     const workDate = attendance.workDate.slice(0, 10);
+    submittingRef.current = true;
     updateRequest.mutate(
       {
         employeeId: attendance.employee.id,
@@ -315,11 +321,15 @@ export function ApprovalRequestDialog({
         evidencePhotos: evidencePhotos.length ? evidencePhotos : undefined,
         removeEvidencePhotoIndexes: removedEvidencePhotoIndexes.length ? removedEvidencePhotoIndexes : undefined,
       },
-      { onSuccess: () => { setEditing(false); setEvidencePhotos([]); setRemovedEvidencePhotoIndexes([]); } },
+      {
+        onSuccess: () => { setEditing(false); setEvidencePhotos([]); setRemovedEvidencePhotoIndexes([]); },
+        onSettled: () => { submittingRef.current = false; },
+      },
     );
   };
   const decide = (decision: "APPROVED" | "REJECTED" | "NEEDS_MORE_INFO" | "CANCEL_APPROVAL") => {
-    if (!attendance) return;
+    if (!attendance || submittingRef.current || reviewRequest.isPending) return;
+    submittingRef.current = true;
     reviewRequest.mutate(
       {
         id: attendance.id,
@@ -355,16 +365,23 @@ export function ApprovalRequestDialog({
           }
           : {}),
       },
-      { onSuccess: () => onOpenChange(false) },
+      {
+        onSuccess: () => onOpenChange(false),
+        onError: () => { submittingRef.current = false; },
+      },
     );
   };
   const decideLeaveRequest = (
-    decision: "APPROVED" | "REJECTED" | "NEEDS_MORE_INFO",
+    decision: "APPROVED" | "REJECTED" | "NEEDS_MORE_INFO" | "CANCEL_APPROVAL",
   ) => {
-    if (!leaveData) return;
+    if (!leaveData || submittingRef.current || decideLeave.isPending) return;
+    submittingRef.current = true;
     decideLeave.mutate(
       { decision, comment: reviewNote.trim() || undefined },
-      { onSuccess: () => onOpenChange(false) },
+      {
+        onSuccess: () => onOpenChange(false),
+        onError: () => { submittingRef.current = false; },
+      },
     );
   };
   return (
@@ -387,8 +404,7 @@ export function ApprovalRequestDialog({
                 <div>
                   <p className="font-semibold">{attendance.employee.fullName}</p>
                   <p className="text-sm text-ink-muted">
-                    Chấm công ngày{" "}
-                    {new Date(attendance.workDate).toLocaleDateString("vi-VN")}
+                    Chấm công ngày {formatVnDate(attendance.workDate)}
                   </p>
                 </div>
                 {status ? <StatusBadge status={status} /> : null}
@@ -404,7 +420,7 @@ export function ApprovalRequestDialog({
                 </h3>
                 <div className="text-sm">
                   <p className="text-xs text-ink-muted">Thời gian xin</p>
-                  <p>{new Date(attendance.workDate).toLocaleDateString("vi-VN")}</p>
+                  <p>{formatVnDate(attendance.workDate)}</p>
                   {attendance.approvalItems?.map((item, index) => attendanceItemDetail(item) ? (
                     <p key={`${item.type}-time-${index}`} className="mt-1 text-ink-muted">{attendanceItemDetail(item)}</p>
                   ) : null)}
@@ -579,7 +595,6 @@ export function ApprovalRequestDialog({
                           </div>
                         </div>
                       ) : null}
-                      <p className="text-xs text-ink-muted">Ngày xin gắn với ngày chấm công {new Date(attendance.workDate).toLocaleDateString("vi-VN")}.</p>
                       <div className="flex justify-end gap-2">
                         <Button
                           type="button"
@@ -618,9 +633,6 @@ export function ApprovalRequestDialog({
                           setOvertimeApprovedMinutes(event.target.value)
                         }
                       />
-                      <span className="mt-1 block text-xs font-normal text-ink-muted">
-                        Nhân viên xin {firstItem.overtimeMinutes ?? 0} phút. Có thể điều chỉnh số phút được ghi nhận vào bảng công.
-                      </span>
                     </label>
                   ) : null}
                   <label className="block text-sm font-medium text-amber-950">
@@ -664,7 +676,7 @@ export function ApprovalRequestDialog({
                   {historyQuery.data.map((entry) => (
                     <li key={entry.id} className="border-l-2 border-border pl-3">
                       <p className="text-sm font-medium">{HISTORY_LABEL[entry.detailAction ?? entry.action] ?? entry.detailAction ?? entry.action}</p>
-                      <p className="mt-0.5 text-xs text-ink-muted">{entry.actor?.fullName ?? "Hệ thống"} · {new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(entry.createdAt))}</p>
+                      <p className="mt-0.5 text-xs text-ink-muted">{entry.actor?.fullName ?? "Hệ thống"} · {formatVnDateTime(entry.createdAt, "medium")}</p>
                     </li>
                   ))}
                 </ol>
@@ -692,8 +704,8 @@ export function ApprovalRequestDialog({
                   </div>
                 ) : (
                   <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
-                    <div><p className="text-xs text-ink-muted">Thời gian xin · Bắt đầu</p><p>{new Date(leaveData.startDate).toLocaleDateString("vi-VN")}</p></div>
-                    <div><p className="text-xs text-ink-muted">Kết thúc</p><p>{new Date(leaveData.endDate).toLocaleDateString("vi-VN")}</p></div>
+                    <div><p className="text-xs text-ink-muted">Thời gian xin · Bắt đầu</p><p>{formatVnDate(leaveData.startDate)}</p></div>
+                    <div><p className="text-xs text-ink-muted">Kết thúc</p><p>{formatVnDate(leaveData.endDate)}</p></div>
                   </div>
                 )}
                 <label className="mt-3 block text-sm font-medium">Nội dung
@@ -735,12 +747,17 @@ export function ApprovalRequestDialog({
                           disabled={
                             updateLeave.isPending || leaveReason.trim().length < 3 || !leaveStartDate || !leaveEndDate
                           }
-                          onClick={() =>
+                          onClick={() => {
+                            if (submittingRef.current || updateLeave.isPending) return;
+                            submittingRef.current = true;
                             updateLeave.mutate(
                               { startDate: leaveStartDate, endDate: leaveEndDate, reason: leaveReason.trim(), ...(leavePhotos.length ? { evidencePhotos: [...(leaveData.evidencePhotos ?? []), ...leavePhotos] } : {}) },
-                              { onSuccess: () => { setEditing(false); setLeavePhotos([]); } },
-                            )
-                          }
+                              {
+                                onSuccess: () => { setEditing(false); setLeavePhotos([]); },
+                                onSettled: () => { submittingRef.current = false; },
+                              },
+                            );
+                          }}
                         >
                           Lưu
                         </Button>
@@ -766,7 +783,7 @@ export function ApprovalRequestDialog({
                 </section>
               ) : null}
               {employeeId === leaveData.employee.id && ["PENDING", "NEEDS_MORE_INFO"].includes(leaveData.status) ? (
-                <div className="flex justify-end"><Button type="button" variant="secondary" disabled={withdrawLeave.isPending} onClick={() => window.confirm("Bạn có muốn rút đơn này?") && withdrawLeave.mutate(leaveData.id, { onSuccess: () => onOpenChange(false) })}>Rút đơn</Button></div>
+                <div className="flex justify-end"><Button type="button" variant="secondary" disabled={withdrawLeave.isPending} onClick={() => { if (submittingRef.current || withdrawLeave.isPending) return; if (!window.confirm("Bạn có muốn rút đơn này?")) return; submittingRef.current = true; withdrawLeave.mutate(leaveData.id, { onSuccess: () => onOpenChange(false), onError: () => { submittingRef.current = false; } }); }}>Rút đơn</Button></div>
               ) : null}
               {canProcessLeave ? (
                 <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
@@ -781,7 +798,7 @@ export function ApprovalRequestDialog({
                   </label>
                   <div className="mt-3 flex justify-end gap-2">
                     {leaveData.status === "APPROVED" ? (
-                      <Button type="button" variant="secondary" disabled={decideLeave.isPending} onClick={() => decideLeave.mutate({ decision: "CANCEL_APPROVAL", comment: reviewNote.trim() || undefined }, { onSuccess: () => onOpenChange(false) })}><X /> Hủy duyệt</Button>
+                      <Button type="button" variant="secondary" disabled={decideLeave.isPending} onClick={() => decideLeaveRequest("CANCEL_APPROVAL")}><X /> Hủy duyệt</Button>
                     ) : <>
                       <Button
                         type="button"
@@ -813,7 +830,7 @@ export function ApprovalRequestDialog({
             </div>
             <section className="rounded-xl border border-border p-4">
               <h3 className="mb-3 font-medium">Lịch sử thao tác</h3>
-              {leaveData.events?.length ? <ol className="space-y-3">{leaveData.events.map((event) => <li key={event.id} className="border-l-2 border-border pl-3"><p className="text-sm font-medium">{LEAVE_ACTION_LABEL[event.action] ?? event.action}</p><p className="mt-0.5 text-xs text-ink-muted">{event.actor?.fullName ?? "Hệ thống"} · {new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(event.createdAt))}</p>{event.comment ? <p className="mt-1 text-sm text-ink-muted">{event.comment}</p> : null}</li>)}</ol> : <p className="text-sm text-ink-muted">Chưa có thao tác.</p>}
+              {leaveData.events?.length ? <ol className="space-y-3">{leaveData.events.map((event) => <li key={event.id} className="border-l-2 border-border pl-3"><p className="text-sm font-medium">{LEAVE_ACTION_LABEL[event.action] ?? event.action}</p><p className="mt-0.5 text-xs text-ink-muted">{event.actor?.fullName ?? "Hệ thống"} · {formatVnDateTime(event.createdAt, "medium")}</p>{event.comment ? <p className="mt-1 text-sm text-ink-muted">{event.comment}</p> : null}</li>)}</ol> : <p className="text-sm text-ink-muted">Chưa có thao tác.</p>}
             </section>
           </div>
         ) : null}
@@ -838,11 +855,15 @@ export function ApprovalRequestDialog({
               variant="danger"
               disabled={deleteAttendance.isPending}
               onClick={() => {
-                if (!attendance) return;
+                if (!attendance || submittingRef.current || deleteAttendance.isPending) return;
+                submittingRef.current = true;
                 deleteAttendance.mutate(attendance.id, {
                   onSuccess: () => {
                     setConfirmDeleteAttendanceOpen(false);
                     onOpenChange(false);
+                  },
+                  onError: () => {
+                    submittingRef.current = false;
                   },
                 });
               }}
@@ -859,15 +880,15 @@ export function ApprovalRequestDialog({
             <div className="mt-4 space-y-4">
               <div className="rounded-xl border border-border bg-canvas/50 p-4">
                 <p className="font-semibold">{attendanceDetail.employee.fullName}</p>
-                <p className="text-sm text-ink-muted">{new Date(attendanceDetail.workDate).toLocaleDateString("vi-VN")}</p>
+                <p className="text-sm text-ink-muted">{formatVnDate(attendanceDetail.workDate)}</p>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 {(attendanceDetail.sessions ?? []).map((session) => (
                   <section key={session.id} className="rounded-xl border border-border p-4">
                     <h3 className="font-medium">Ca {session.sequence}</h3>
                     <div className="mt-2 grid grid-cols-2 gap-3 text-sm">
-                      <div><p className="text-ink-muted">Giờ vào</p><p>{new Date(session.checkInAt).toLocaleTimeString("vi-VN")}</p></div>
-                      <div><p className="text-ink-muted">Giờ ra</p><p>{session.checkOutAt ? new Date(session.checkOutAt).toLocaleTimeString("vi-VN") : "--:--"}</p></div>
+                      <div><p className="text-ink-muted">Giờ vào</p><p>{formatVnTime(session.checkInAt)}</p></div>
+                      <div><p className="text-ink-muted">Giờ ra</p><p>{session.checkOutAt ? formatVnTime(session.checkOutAt) : "--:--"}</p></div>
                     </div>
                   </section>
                 ))}

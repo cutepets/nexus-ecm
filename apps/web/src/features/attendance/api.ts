@@ -107,6 +107,7 @@ export interface AttendanceCheckResult extends AttendanceRecord {
 
 export interface AttendanceCorrectionRequest {
   id: string;
+  employeeId?: string;
   attendanceId?: string | null;
   workDate: string;
   proposedCheckIn?: string | null;
@@ -115,10 +116,10 @@ export interface AttendanceCorrectionRequest {
   status: "PENDING" | "NEEDS_MORE_INFO" | "APPROVED" | "REJECTED";
   reviewNote?: string | null;
   evidencePhoto?: string | null;
-  hasEvidencePhoto: boolean;
+  hasEvidencePhoto?: boolean;
   createdAt: string;
   updatedAt: string;
-  history: {
+  history?: {
     id: string;
     action: string;
     note?: string | null;
