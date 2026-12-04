@@ -2,6 +2,14 @@
 
 Source code and Prisma migrations are authoritative. Start with [`docs/system-map.md`](docs/system-map.md) for architecture and local startup; use [`docs/DEV-NEXT.md`](docs/DEV-NEXT.md) for pilot work still open.
 
+## Dev2 workspace integration
+
+- `nexus-ecm` is an independent repo/app under `C:\Dev2\projects\nexus-ecm` (with its own `pnpm-workspace.yaml`, `turbo.json`, `package.json`, `.env`, and Prisma database). Keep changes for this app inside `C:\Dev2\projects\nexus-ecm`.
+- Do not import source code from sibling apps (`Petshop-Management-V2`, `Webhook-BullMQ`), share databases/Redis directly, or require sibling apps in this app's build.
+- Share data only through documented API/webhook/event contracts. Before changing integration endpoints or payloads, read:
+  - [`../../contracts/nexus-integrations.md`](../../contracts/nexus-integrations.md) — `/api/v1/integrations/*` and `/api/v1/integrations/api-keys/*` contracts.
+  - [`../../contracts/inventory.md`](../../contracts/inventory.md) — cross-app API and event inventory across `C:\Dev2`.
+
 ## Change safely
 
 - For unfamiliar code, use GitNexus query/context. Before editing a function, class, or method, run upstream impact analysis and report direct callers, affected flows, and risk. Stop and warn before HIGH/CRITICAL changes.

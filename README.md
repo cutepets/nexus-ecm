@@ -97,10 +97,16 @@ pnpm install
 cp .env.example .env          # adjust secrets if needed
 ```
 
-### 2. Start infra (Postgres, Redis, MinIO, MailHog)
+### 2. Start the full app (Postgres, Redis, storage, API, Web)
 ```bash
-pnpm docker:up
+pnpm docker:up --build
 ```
+
+Keep Docker Desktop set to start with Windows and the app containers will restart
+automatically after Docker starts. Open http://localhost:3100 to use Nexus ECM.
+To run API/Web in hot-reload mode instead, start only infrastructure with
+`docker compose -f docker/docker-compose.yml up -d postgres redis minio mailhog`,
+then use `pnpm dev`.
 
 ### 3. Set up the database
 ```bash
@@ -114,7 +120,7 @@ Required only for the attendance camera pages:
 cd apps/web && node scripts/download-face-models.mjs
 ```
 
-### 5. Run the apps
+### 5. Run the apps without Docker (hot reload)
 ```bash
 pnpm dev            # API on :4100, Web on :3100
 ```

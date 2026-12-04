@@ -102,11 +102,16 @@ Prerequisites: Node.js 20+, pnpm 9+, and Docker. Keep real secrets in the ignore
 
 ```powershell
 pnpm install
-pnpm docker:up
+pnpm docker:up --build
 pnpm db:generate
 pnpm db:migrate
-pnpm dev
 ```
+
+The local Compose stack starts PostgreSQL, Redis, SeaweedFS (S3-compatible
+storage), MailHog, the API, and the web app. Docker restarts the app containers
+after Docker Desktop starts; Docker Desktop itself must be configured to start
+with Windows. For hot reload, start only `postgres redis minio mailhog` through
+Compose and run `pnpm dev` on the host.
 
 The web client uses `http://localhost:3100`; the API uses
 `http://localhost:4100/api/v1`. Postgres, Redis and MinIO use the ports configured
