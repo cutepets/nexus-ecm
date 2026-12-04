@@ -34,3 +34,11 @@ export type DefaultRole = (typeof DEFAULT_ROLES)[number];
 
 /** Helper to build a permission key, e.g. perm('employee', 'create') -> 'employee:create' */
 export const perm = (module: PermissionModule, action: string) => `${module}:${action}`;
+
+export const PAYROLL_PERMISSIONS = {
+  READ: 'payroll:read',
+  CREATE: 'payroll:create',
+  UPDATE: 'payroll:update',
+} as const;
+
+export type PayrollPermission = (typeof PAYROLL_PERMISSIONS)[keyof typeof PAYROLL_PERMISSIONS];

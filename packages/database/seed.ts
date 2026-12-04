@@ -29,7 +29,7 @@ const MODULE_PERMISSIONS: Record<string, string[]> = {
   user: ["read", "update", "delete", "reset-password", "manage-roles"],
   settings: ["read", "update"],
   branch: ["create", "read", "update", "delete"],
-  payroll: ["read", "update"],
+  payroll: ["read", "create", "update"],
   integration: ["create", "read", "update", "delete"],
   timesheet: ["create", "read", "update", "delete"],
 };
@@ -71,6 +71,13 @@ async function main() {
     create: { id: "default" },
   });
   console.log("  ✓ company settings");
+
+  await prisma.payrollSettings.upsert({
+    where: { id: "default" },
+    update: {},
+    create: { id: "default" },
+  });
+  console.log("  ✓ payroll settings");
 
   // 2. Roles + role-permission links
   for (const roleName of ['ADMIN', 'HR']) {

@@ -30,7 +30,7 @@ Modules are registered from `apps/api/src/app.module.ts`:
 | Authentication and access | `auth`, `users`, `rbac` | Login/session, accounts, roles and permissions |
 | People | `employees` | Employee profiles, departments, positions, employment history |
 | Attendance | `attendance` | Face enrollment, check-in/out, schedules, daily roster and approvals |
-| Time and pay | `payroll` | Timesheet calculations, overtime and exports |
+| Time and pay | `payroll` | Timesheet calculations, effective-dated employee compensations (`/api/v1/payroll/compensations`), and payroll settings (`/api/v1/payroll/settings`) |
 | Leave | `leave` | Leave balance, requests and approval workflow |
 | Work delivery | `projects` | Projects, tasks, assignments and progress |
 | Knowledge | `documents` | Folders, document versions and private file access |
@@ -43,6 +43,7 @@ Modules are registered from `apps/api/src/app.module.ts`:
 Cross-cutting providers live under `apps/api/src/core/`: Prisma, encrypted data,
 object storage, audit trail, notifications, and production security configuration.
 The API prefix is `/api/v1`; Swagger is served at `/api/docs` in development.
+During Payroll Phase 1, `/api/v1/payroll/settings` (`payroll_settings`) runs alongside legacy `/api/v1/settings/payroll` (`company_settings`); `/api/v1/payroll/settings` is the source used for the new payroll calculation.
 
 ## Web routes
 
