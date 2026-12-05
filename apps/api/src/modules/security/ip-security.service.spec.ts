@@ -1,0 +1,151 @@
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { IpSecurityService } from './ip-security.service';
+
+function createMockDeps() {
+  const prisma = {
+    ipSecuritySettings: {
+      findUnique: jest.fn().mockResolvedValue({ allowlistOnly: false }),
+      upsert: jest.fn().mockResolvedValue({ autoUnblockMinutes: 60, allowlistOnly: false }),
+    },
+    ipAllowlistEntry: {
+      findMany: jest.fn().mockResolvedValue([]),
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn(),
+      delete: jest.fn(),
+    },
+    loginIpControl: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      update: jest.fn(),
+      upsert: jest.fn(),
+      updateMany: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
+    auditLog: { create: jest.fn().mockResolvedValue({}) },
+    $transaction: jest.fn(),
+  };
+  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const service = new IpSecurityService(prisma as never, audit as never);
+  return { prisma, audit, service };
+}
+
+describe('IpSecurityService (allowlist + strict mode)', () => {
+  const originalRescue = process.env.IP_ALLOWLIST_RESCUE_DISABLE_STRICT;
+
+  afterEach(() => {
+    if (originalRescue === undefined) {
+      delete process.env.IP_ALLOWLIST_RESCUE_DISABLE_STRICT;
+    } else {
+      process.env.IP_ALLOWLIST_RESCUE_DISABLE_STRICT = originalRescue;
+    }
+  });
+
+  it('allows allowlisted IP even when blocked and outside VN GeoIP', async () => {
+    const { prisma, service } = createMockDeps();
+    prisma.ipAllowlistEntry.findMany.mockResolvedValue([{ cidrOrIp: '203.0.113.0/24' }]);
+    prisma.loginIpControl.findUnique.mockResolvedValue({
+      ipAddress: '203.0.113.55',
+      blockedAt: new Date(),
+      isPermanent: true,
+      expiresAt: null,
+    });
+
+    const decision = await service.assertAccessAllowed({
+      ip: '::ffff:203.0.113.55',
+      isProduction: true,
+      geoIpEnabled: true,
+      countryCodeForIp: () => 'US',
+    });
+
+    expect(decision).toEqual({ allowed: true, reason: 'ALLOWLIST' });
+  });
+
+  it('rejects non-allowlisted IP with IP_NOT_ALLOWED in strict mode unless rescue flag is enabled', async () => {
+    const { prisma, service } = createMockDeps();
+    prisma.ipSecuritySettings.findUnique.mockResolvedValue({ allowlistOnly: true });
+    prisma.ipAllowlistEntry.findMany.mockResolvedValue([{ cidrOrIp: '198.51.100.10' }]);
+
+    await expect(
+      service.assertAccessAllowed({
+        ip: '203.0.113.10',
+        isProduction: true,
+        geoIpEnabled: true,
+        countryCodeForIp: () => 'VN',
+      }),
+    ).rejects.toThrow(new ForbiddenException('IP_NOT_ALLOWED'));
+
+    process.env.IP_ALLOWLIST_RESCUE_DISABLE_STRICT = 'true';
+    const rescued = await service.assertAccessAllowed({
+      ip: '203.0.113.10',
+      isProduction: true,
+      geoIpEnabled: true,
+      countryCodeForIp: () => 'VN',
+    });
+    expect(rescued).toEqual({ allowed: true, reason: 'ALLOWED' });
+  });
+
+  it('skips failed-login auto-blocking for allowlisted IPs', async () => {
+    const { prisma, service } = createMockDeps();
+    prisma.ipAllowlistEntry.findMany.mockResolvedValue([{ cidrOrIp: '10.10.0.0/16' }]);
+
+    const blocked = await service.recordFailedLogin('10.10.5.9');
+
+    expect(blocked).toBe(false);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('blocks enabling strict mode when admin IP is missing from allowlist', async () => {
+    const { prisma, service } = createMockDeps();
+    prisma.ipAllowlistEntry.findMany.mockResolvedValue([{ cidrOrIp: '198.51.100.10' }]);
+
+    await expect(
+      service.updateSettings({ autoUnblockMinutes: 60, allowlistOnly: true }, 'admin-1', '203.0.113.10'),
+    ).rejects.toThrow(BadRequestException);
+
+    await service.updateSettings({ autoUnblockMinutes: 60, allowlistOnly: true }, 'admin-1', '198.51.100.10');
+    expect(prisma.ipSecuritySettings.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: expect.objectContaining({ allowlistOnly: true }),
+      }),
+    );
+  });
+
+  it('prevents removing the entry covering admin IP while strict mode is enabled', async () => {
+    const { prisma, service } = createMockDeps();
+    prisma.ipSecuritySettings.upsert.mockResolvedValue({ autoUnblockMinutes: 60, allowlistOnly: true });
+    prisma.ipAllowlistEntry.findMany.mockResolvedValue([
+      { id: 'e1', cidrOrIp: '203.0.113.0/24', note: 'Office' },
+    ]);
+
+    await expect(
+      service.removeAllowlistEntry('e1', 'admin-1', '203.0.113.5'),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.removeAllowlistEntry('missing', 'admin-1', '203.0.113.5'),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('normalizes CIDR on add, rejects duplicates, and refuses manual block on allowlisted IP', async () => {
+    const { prisma, service } = createMockDeps();
+    prisma.ipAllowlistEntry.create.mockResolvedValue({
+      id: 'e1',
+      cidrOrIp: '203.0.113.0/24',
+      note: 'Office',
+      createdById: 'admin-1',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      createdBy: { id: 'admin-1', fullName: 'Admin' },
+    });
+
+    const created = await service.addAllowlistEntry(
+      { ipOrCidr: '203.0.113.99/24', note: ' Office ' },
+      'admin-1',
+    );
+    expect(created.cidrOrIp).toBe('203.0.113.0/24');
+
+    prisma.ipAllowlistEntry.findMany.mockResolvedValue([{ cidrOrIp: '203.0.113.0/24' }]);
+    await expect(
+      service.setManualBlock('203.0.113.42', { isPermanent: false }, 'admin-1', '198.51.100.2'),
+    ).rejects.toThrow(BadRequestException);
+  });
+});

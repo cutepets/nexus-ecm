@@ -7,9 +7,10 @@ import { LoginDto } from './dto/login.dto';
 import { RefreshDto } from './dto/refresh.dto';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { extractHttpClientIp } from '../security/ip-cidr';
 
 function ctxOf(req: Request) {
-  return { ip: req.ip, ua: req.headers['user-agent'] };
+  return { ip: extractHttpClientIp(req) ?? req.ip, ua: req.headers['user-agent'] };
 }
 
 @ApiTags('auth')

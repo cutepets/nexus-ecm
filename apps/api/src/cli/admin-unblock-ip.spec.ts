@@ -339,6 +339,55 @@ describe('admin-unblock-ip CLI', () => {
       expect(errorIo.err[0]).not.toContain('top-secret-password');
       expect(errorIo.err[0]).not.toContain(secretUrl);
     });
+
+    it('supports --disable-allowlist and --allow <ip-or-cidr> rescue commands', async () => {
+      expect(parseCliArgs(['--disable-allowlist'])).toEqual({
+        ok: true,
+        command: { mode: 'disable-allowlist' },
+      });
+      expect(parseCliArgs(['--allow', '203.0.113.45/24'])).toEqual({
+        ok: true,
+        command: { mode: 'allow', ipOrCidr: '203.0.113.0/24' },
+      });
+      expect(parseCliArgs(['--allow', '0.0.0.0/0']).ok).toBe(false);
+      expect(parseCliArgs(['--disable-allowlist', '--list']).ok).toBe(false);
+
+      const { out, err, io } = createIo();
+      const close = jest.fn().mockResolvedValue(undefined);
+      const service: IpSecurityPort = {
+        listBlockedIps: jest.fn(),
+        unblockIp: jest.fn(),
+        disableStrictAllowlist: jest.fn().mockResolvedValue({
+          autoUnblockMinutes: 60,
+          allowlistOnly: false,
+        }),
+        addAllowlistEntry: jest.fn().mockResolvedValue({
+          cidrOrIp: '203.0.113.0/24',
+        }),
+      };
+
+      const disableCode = await runCli({
+        argv: ['--disable-allowlist'],
+        io,
+        env: {},
+        loadEnv: () => undefined,
+        createService: async () => ({ service, close }),
+      });
+      expect(disableCode).toBe(0);
+      expect(service.disableStrictAllowlist).toHaveBeenCalledWith(CLI_ACTOR);
+
+      const allowCode = await runCli({
+        argv: ['--allow', '203.0.113.45/24'],
+        io,
+        env: {},
+        loadEnv: () => undefined,
+        createService: async () => ({ service, close }),
+      });
+      expect(allowCode).toBe(0);
+      expect(err).toEqual([]);
+      expect(out.join('\n')).toContain('Disabled strict IP allowlist mode');
+      expect(out.join('\n')).toContain('Added to IP allowlist: 203.0.113.0/24');
+    });
   });
 
   describe('helpers', () => {

@@ -173,7 +173,10 @@ Caddy tự cấp/gia hạn HTTPS khi DNS đã trỏ đúng và cổng 80/443 đ�
 ## 5. Sau khi cài
 
 - Đăng nhập bằng tài khoản seed admin và đổi mật khẩu ngay; cấu hình domain ứng dụng trùng với `https://hr.petshophanoi.com` trong phần cài đặt.
-- Thử đăng nhập sai 5 lần từ một IP thử nghiệm: IP bị giới hạn 1 giờ theo mặc định; admin có thể mở giới hạn, chặn thủ công hoặc đổi thời gian mở tự động trong phần bảo mật IP.
+- Thử đăng nhập sai 5 lần từ một IP thử nghiệm: IP bị giới hạn 1 giờ theo mặc định; admin có thể mở giới hạn, chặn thủ công, đổi thời gian mở tự động hoặc cấu hình **Danh sách trắng IP** (ưu tiên qua trước bộ đếm sai mật khẩu/GeoIP, tùy chọn chế độ Nghiêm ngặt chỉ cho IP trong danh sách trắng) trong phần **Bảo mật IP**.
+- Cứu hộ khi admin bị khóa bởi danh sách trắng (chế độ Nghiêm ngặt):
+  - Qua CLI trên máy chủ: `pnpm admin:unblock-ip --disable-allowlist` (tắt chế độ Nghiêm ngặt) hoặc `pnpm admin:unblock-ip --allow <ip-or-cidr>` (thêm IP/dải CIDR vào danh sách trắng).
+  - Qua biến môi trường khẩn cấp trên API: đặt `IP_ALLOWLIST_RESCUE_DISABLE_STRICT=true` rồi restart container `api` để tạm bỏ qua chế độ Nghiêm ngặt khi chưa thể truy cập DB.
 - Tạo bản sao lưu định kỳ PostgreSQL và RustFS; lưu bản sao ngoài VPS và thử phục hồi. VPS hiện chưa có swap; cân nhắc cấu hình 2–4 GiB swap nếu chạy đồng thời các stack và theo dõi RAM trước khi quyết định.
 - Sau khi kiểm tra, đổi mật khẩu root đã dùng để đăng nhập; tạo và xác minh SSH key trước khi cân nhắc tắt đăng nhập bằng mật khẩu.
 - Cập nhật phiên bản bằng `git pull`, build lại Compose, chạy migration nếu có, rồi kiểm tra health/log.

@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { isIP } from 'node:net';
 import { resolve } from 'node:path';
 import { AuditService } from '../core/audit/audit.service';
 import { PrismaService } from '../core/prisma/prisma.service';
+import { parseIpOrCidr, tryNormalizeIpAddress } from '../modules/security/ip-cidr';
 import { IpSecurityService } from '../modules/security/ip-security.service';
 
 export const CLI_ACTOR = 'cli:admin-unblock-ip';
@@ -12,12 +12,16 @@ export const USAGE_TEXT = [
   '  pnpm admin:unblock-ip <ip>',
   '  pnpm admin:unblock-ip --list',
   '  pnpm admin:unblock-ip --all --yes',
+  '  pnpm admin:unblock-ip --disable-allowlist',
+  '  pnpm admin:unblock-ip --allow <ip-or-cidr>',
 ].join('\n');
 
 export type CliCommand =
   | { mode: 'list' }
   | { mode: 'unblock'; ip: string }
-  | { mode: 'unblock-all' };
+  | { mode: 'unblock-all' }
+  | { mode: 'disable-allowlist' }
+  | { mode: 'allow'; ipOrCidr: string };
 
 export type ParseResult =
   | { ok: true; command: CliCommand }
@@ -35,6 +39,15 @@ export interface BlockedIpEntry {
 export interface IpSecurityPort {
   listBlockedIps(): Promise<BlockedIpEntry[]>;
   unblockIp(ipAddress: string, actorId: string, actorIp?: string): Promise<{ success: boolean }>;
+  disableStrictAllowlist?(
+    actorId: string,
+    actorIp?: string,
+  ): Promise<{ autoUnblockMinutes: number; allowlistOnly: boolean }>;
+  addAllowlistEntry?(
+    input: { ipOrCidr: string; note?: string },
+    actorId: string | null,
+    actorIp?: string,
+  ): Promise<{ cidrOrIp: string }>;
 }
 
 export interface CliIo {
@@ -54,9 +67,7 @@ export interface RunCliOptions {
 }
 
 export function normalizeIpAddress(ip: string): string | null {
-  const value = ip.trim().replace(/^::ffff:/i, '');
-  if (!isIP(value)) return null;
-  return value.toLowerCase();
+  return tryNormalizeIpAddress(ip);
 }
 
 export function parseCliArgs(rawArgs: string[]): ParseResult {
@@ -66,15 +77,22 @@ export function parseCliArgs(rawArgs: string[]): ParseResult {
   }
 
   if (args.length === 0) {
-    return { ok: false, error: 'Missing required argument (<ip>, --list, or --all --yes).' };
+    return {
+      ok: false,
+      error:
+        'Missing required argument (<ip>, --list, --all --yes, --disable-allowlist, or --allow <ip-or-cidr>).',
+    };
   }
 
   let hasList = false;
   let hasAll = false;
   let hasYes = false;
+  let hasDisableAllowlist = false;
+  let allowArg: string | null = null;
   const positionals: string[] = [];
 
-  for (const arg of args) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
     if (arg === '--list') {
       if (hasList) return { ok: false, error: 'Duplicate flag: --list.' };
       hasList = true;
@@ -90,10 +108,55 @@ export function parseCliArgs(rawArgs: string[]): ParseResult {
       hasYes = true;
       continue;
     }
+    if (arg === '--disable-allowlist') {
+      if (hasDisableAllowlist) {
+        return { ok: false, error: 'Duplicate flag: --disable-allowlist.' };
+      }
+      hasDisableAllowlist = true;
+      continue;
+    }
+    if (arg === '--allow') {
+      if (allowArg !== null) return { ok: false, error: 'Duplicate flag: --allow.' };
+      const next = args[i + 1];
+      if (!next || next.startsWith('-')) {
+        return { ok: false, error: '--allow requires an IP or CIDR argument.' };
+      }
+      allowArg = next;
+      i++;
+      continue;
+    }
     if (arg.startsWith('-')) {
       return { ok: false, error: `Unknown option: ${arg}` };
     }
     positionals.push(arg);
+  }
+
+  if (hasDisableAllowlist) {
+    if (hasList || hasAll || hasYes || allowArg !== null || positionals.length > 0) {
+      return {
+        ok: false,
+        error: '--disable-allowlist cannot be combined with other arguments.',
+      };
+    }
+    return { ok: true, command: { mode: 'disable-allowlist' } };
+  }
+
+  if (allowArg !== null) {
+    if (hasList || hasAll || hasYes || positionals.length > 0) {
+      return {
+        ok: false,
+        error: '--allow cannot be combined with other arguments.',
+      };
+    }
+    try {
+      const parsed = parseIpOrCidr(allowArg);
+      return { ok: true, command: { mode: 'allow', ipOrCidr: parsed.normalized } };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : `Invalid IP or CIDR: ${allowArg}`,
+      };
+    }
   }
 
   if (hasList) {
@@ -291,6 +354,27 @@ export async function runCli(options: RunCliOptions): Promise<number> {
     if (parsed.command.mode === 'list') {
       const blocked = await context.service.listBlockedIps();
       io.stdout(formatBlockedIpsList(blocked));
+      return 0;
+    }
+
+    if (parsed.command.mode === 'disable-allowlist') {
+      if (!context.service.disableStrictAllowlist) {
+        throw new Error('disableStrictAllowlist is not supported by this IpSecurityService.');
+      }
+      await context.service.disableStrictAllowlist(CLI_ACTOR);
+      io.stdout(`Disabled strict IP allowlist mode (audit: ${CLI_ACTOR})`);
+      return 0;
+    }
+
+    if (parsed.command.mode === 'allow') {
+      if (!context.service.addAllowlistEntry) {
+        throw new Error('addAllowlistEntry is not supported by this IpSecurityService.');
+      }
+      const created = await context.service.addAllowlistEntry(
+        { ipOrCidr: parsed.command.ipOrCidr, note: 'Added via rescue CLI' },
+        CLI_ACTOR,
+      );
+      io.stdout(`Added to IP allowlist: ${created.cidrOrIp} (audit: ${CLI_ACTOR})`);
       return 0;
     }
 
