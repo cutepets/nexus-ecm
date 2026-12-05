@@ -81,7 +81,7 @@ function CompanyDashboard() {
               <h2 className="text-base font-semibold">Ca làm hôm nay</h2>
               <p className="mt-1 text-sm text-ink-muted">Lịch nhân sự theo chi nhánh và khung giờ</p>
             </div>
-            <Link href="/dashboard/kalender" className="inline-flex items-center gap-1.5 rounded-lg bg-canvas px-3 py-2 text-sm font-medium text-ink hover:bg-accent-purple/10">
+            <Link href="/dashboard/lich" className="inline-flex items-center gap-1.5 rounded-lg bg-canvas px-3 py-2 text-sm font-medium text-ink hover:bg-accent-purple/10">
               Mở lịch làm việc <ArrowRight className="size-4" />
             </Link>
           </div>
@@ -161,10 +161,10 @@ function CompanyDashboard() {
             <Link href="/dashboard/phe-duyet" className="flex items-center justify-between gap-3 rounded-xl bg-canvas/70 p-3 hover:bg-accent-purple/10">
               <span className="flex items-center gap-3"><span className="flex size-9 items-center justify-center rounded-lg bg-accent-cyan/20 text-cyan-700"><CalendarOff className="size-4" /></span><span className="text-sm font-medium">Đơn nghỉ chờ duyệt</span></span><span className="text-lg font-semibold tabular-nums">{s?.pendingLeaves ?? ''}</span>
             </Link>
-            <Link href="/dashboard/tugas" className="flex items-center justify-between gap-3 rounded-xl bg-canvas/70 p-3 hover:bg-accent-purple/10">
+            <Link href="/dashboard/cong-viec" className="flex items-center justify-between gap-3 rounded-xl bg-canvas/70 p-3 hover:bg-accent-purple/10">
               <span className="flex items-center gap-3"><span className="flex size-9 items-center justify-center rounded-lg bg-accent-purple/15 text-purple-700"><ListTodo className="size-4" /></span><span className="text-sm font-medium">Công việc chưa hoàn tất</span></span><span className="text-lg font-semibold tabular-nums">{s?.pendingTasks ?? ''}</span>
             </Link>
-            <Link href="/dashboard/absensi" className="flex items-center justify-between gap-3 rounded-xl bg-canvas/70 p-3 hover:bg-accent-mint/20">
+            <Link href="/dashboard/cham-cong" className="flex items-center justify-between gap-3 rounded-xl bg-canvas/70 p-3 hover:bg-accent-mint/20">
               <span className="flex items-center gap-3"><span className="flex size-9 items-center justify-center rounded-lg bg-accent-mint/20 text-emerald-700"><Clock className="size-4" /></span><span className="text-sm font-medium">Chấm công hôm nay</span></span><span className="text-sm font-semibold">{s?.presentToday ?? ''} / {s?.activeEmployees ?? ''} có mặt</span>
             </Link>
           </div>

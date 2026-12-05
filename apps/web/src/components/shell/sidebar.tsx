@@ -28,7 +28,7 @@ export function Sidebar({ open = false, onClose }: { open?: boolean; onClose?: (
           className="fixed inset-0 z-20 bg-black/30 md:hidden"
         />
       )}
-      <aside className={cn("fixed left-0 top-0 z-30 h-dvh w-60 flex-col border-r border-border bg-card md:flex", open ? "flex" : "hidden")}>
+      <aside className={cn("fixed left-0 top-0 z-30 h-dvh w-60 flex-col border-r border-border bg-card md:flex print:hidden", open ? "flex" : "hidden")}>
         <Link
           href="/dashboard"
           className="flex h-16 min-w-0 items-center gap-3 px-5 pr-14"
@@ -74,14 +74,14 @@ export function Sidebar({ open = false, onClose }: { open?: boolean; onClose?: (
                   "flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition-colors",
                   item.separatorBefore && index > 0 && "mt-3 border-t border-border pt-4",
                   active
-                    ? item.href === "/dashboard/absensi"
+                    ? item.href === "/dashboard/cham-cong"
                       ? "bg-accent-purple/15 font-semibold text-purple-900 ring-1 ring-accent-purple/30"
                       : "bg-canvas font-medium text-ink"
                     : "text-ink-muted hover:bg-canvas hover:text-ink",
-                  item.href === "/dashboard/absensi" && !active && "bg-accent-purple/5 font-medium text-purple-800 hover:bg-accent-purple/10",
+                  item.href === "/dashboard/cham-cong" && !active && "bg-accent-purple/5 font-medium text-purple-800 hover:bg-accent-purple/10",
                 )}
               >
-                <item.icon className={cn("size-4 shrink-0", item.href === "/dashboard/absensi" && "size-[18px]")} />
+                <item.icon className={cn("size-4 shrink-0", item.href === "/dashboard/cham-cong" && "size-[18px]")} />
                 {item.label}
               </Link>
             );

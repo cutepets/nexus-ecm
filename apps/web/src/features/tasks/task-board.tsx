@@ -99,7 +99,7 @@ function TaskCard({ task, overlay }: { task: TaskListItem; overlay?: boolean }) 
   const router = useRouter();
   return (
     <div
-      onClick={() => !overlay && router.push(`/dashboard/tugas/${task.id}`)}
+      onClick={() => !overlay && router.push(`/dashboard/cong-viec/${task.id}`)}
       className={cn(
         'cursor-pointer rounded-xl border border-border bg-card p-3 shadow-card transition-shadow hover:shadow-card-hover',
         overlay && 'rotate-2 shadow-card-hover',

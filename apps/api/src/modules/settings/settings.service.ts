@@ -3,7 +3,9 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import * as argon2 from "argon2";
 import { createHash, randomBytes } from "node:crypto";
@@ -13,6 +15,7 @@ import { StorageService, type StorageObjectCategory } from "../../core/storage/s
 import { CryptoService } from "../../core/crypto/crypto.service";
 import { GoogleDriveStorageProvider } from "../../core/storage/google-drive-storage.provider";
 import { StorageCleanupService } from "../../core/storage/storage-cleanup.service";
+import { PayslipSyncService } from "../payroll/payslips/payslip-sync.service";
 import {
   CreateBranchDto,
   CreateEmployeeBranchAssignmentDto,
@@ -27,6 +30,8 @@ import {
 
 @Injectable()
 export class SettingsService {
+  private readonly logger = new Logger(SettingsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -34,6 +39,7 @@ export class SettingsService {
     private readonly crypto: CryptoService,
     private readonly googleDrive: GoogleDriveStorageProvider,
     private readonly storageCleanup: StorageCleanupService,
+    @Optional() private readonly payslipSync?: PayslipSyncService,
   ) {}
 
   private async companyRecord() {
@@ -553,6 +559,15 @@ export class SettingsService {
       after,
       ctx,
     });
+    if (this.payslipSync) {
+      try {
+        await this.payslipSync.markAllDraftsDirty("company-settings:update-payroll");
+      } catch (error) {
+        this.logger.warn(
+          `SettingsService payslip sync failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
     return after;
   }
 

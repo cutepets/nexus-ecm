@@ -75,6 +75,15 @@ export interface DataTableProps<TData, TValue> {
     getKey: (row: TData) => string;
     renderLabel: (key: string, rows: TData[]) => React.ReactNode;
   };
+  /** Optional server-side pagination control (disables client-side slicing). */
+  manualPagination?: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+    onPageChange: (page: number) => void;
+    onPageSizeChange: (pageSize: number) => void;
+  };
 }
 
 function SortableColumnOption({
@@ -147,6 +156,7 @@ export function DataTable<TData, TValue>({
   fillAvailableHeight = false,
   contentSized = false,
   rowGroup,
+  manualPagination,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = React.useState('');
@@ -281,21 +291,46 @@ export function DataTable<TData, TValue>({
     });
   }, [sizingStorageKey]);
 
+  const effectivePagination = React.useMemo(
+    () =>
+      manualPagination
+        ? {
+            pageIndex: Math.max(0, manualPagination.page - 1),
+            pageSize: manualPagination.pageSize,
+          }
+        : pagination,
+    [manualPagination, pagination],
+  );
+
   const table = useReactTable({
     data,
     columns,
-    state: { sorting, globalFilter, columnSizing, columnOrder, columnVisibility, pagination },
+    state: {
+      sorting,
+      globalFilter,
+      columnSizing,
+      columnOrder,
+      columnVisibility,
+      pagination: effectivePagination,
+    },
     onSortingChange: setSorting,
     onGlobalFilterChange: setGlobalFilter,
     onColumnSizingChange: handleColumnSizingChange,
     onColumnOrderChange: setColumnOrder,
     onColumnVisibilityChange: setColumnVisibility,
-    onPaginationChange: setPagination,
+    ...(manualPagination
+      ? {
+          manualPagination: true,
+          pageCount: Math.max(1, manualPagination.totalPages),
+        }
+      : {
+          onPaginationChange: setPagination,
+          getPaginationRowModel: getPaginationRowModel(),
+        }),
     columnResizeMode: 'onChange',
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
   });
 
   const rows = table.getRowModel().rows;
@@ -309,17 +344,41 @@ export function DataTable<TData, TValue>({
       }, new Map<string, typeof rows>())
     : null;
   const displayRows = groupedRows
-    ? Array.from(groupedRows.values())
-        .flat()
-        .slice(
-          pagination.pageIndex * pagination.pageSize,
-          (pagination.pageIndex + 1) * pagination.pageSize,
-        )
+    ? manualPagination
+      ? Array.from(groupedRows.values()).flat()
+      : Array.from(groupedRows.values())
+          .flat()
+          .slice(
+            pagination.pageIndex * pagination.pageSize,
+            (pagination.pageIndex + 1) * pagination.pageSize,
+          )
     : rows;
-  const filteredRowCount = table.getFilteredRowModel().rows.length;
-  const pageSizeOptions = [...new Set([10, 25, 50, 100, pagination.pageSize])].sort(
+  const filteredRowCount = manualPagination
+    ? manualPagination.total
+    : table.getFilteredRowModel().rows.length;
+  const activePageSize = manualPagination
+    ? manualPagination.pageSize
+    : pagination.pageSize;
+  const pageSizeOptions = [...new Set([10, 25, 50, 100, activePageSize])].sort(
     (a, b) => a - b,
   );
+  const currentPageNumber = manualPagination
+    ? manualPagination.page
+    : table.getState().pagination.pageIndex + 1;
+  const totalPageCount = manualPagination
+    ? Math.max(1, manualPagination.totalPages)
+    : Math.max(1, table.getPageCount());
+  const canGoPrev = manualPagination
+    ? currentPageNumber > 1
+    : table.getCanPreviousPage();
+  const canGoNext = manualPagination
+    ? currentPageNumber < totalPageCount
+    : table.getCanNextPage();
+  const rangeStart =
+    filteredRowCount === 0 ? 0 : (currentPageNumber - 1) * activePageSize + 1;
+  const rangeEnd = manualPagination
+    ? Math.min(filteredRowCount, rangeStart + Math.max(0, data.length - 1))
+    : Math.min(filteredRowCount, currentPageNumber * activePageSize);
   const columnWidth = (id: string, configuredSize?: number) =>
     columnSizing[id] ?? configuredSize;
   const sensors = useSensors(
@@ -519,9 +578,27 @@ export function DataTable<TData, TValue>({
                       ) : null}
                       <tr
                         onClick={() => onRowClick?.(row.original)}
+                        tabIndex={onRowClick ? 0 : undefined}
+                        onKeyDown={
+                          onRowClick
+                            ? (event) => {
+                                if (event.key !== 'Enter' && event.key !== ' ') return;
+                                const target = event.target as HTMLElement | null;
+                                if (
+                                  target &&
+                                  target !== event.currentTarget &&
+                                  target.closest('button, a, input, select, textarea, [role="button"]')
+                                ) {
+                                  return;
+                                }
+                                event.preventDefault();
+                                onRowClick(row.original);
+                              }
+                            : undefined
+                        }
                         className={cn(
                           'border-b border-border last:border-0 transition-colors',
-                          onRowClick && 'cursor-pointer hover:bg-canvas',
+                          onRowClick && 'cursor-pointer hover:bg-canvas focus-visible:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-purple/40',
                         )}
                       >
                         {row.getVisibleCells().map((cell) => (
@@ -551,19 +628,31 @@ export function DataTable<TData, TValue>({
 
       {filteredRowCount > 0 && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 text-sm text-ink-muted">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <label htmlFor={`page-size-${resolvedTableId}`}>{"S\u1ed1 d\u00f2ng / trang"}</label>
             <select
               id={`page-size-${resolvedTableId}`}
               aria-label="Rows per page"
-              value={table.getState().pagination.pageSize}
-              onChange={(event) => table.setPageSize(Number(event.target.value))}
+              value={activePageSize}
+              onChange={(event) => {
+                const nextSize = Number(event.target.value);
+                if (manualPagination) {
+                  manualPagination.onPageSizeChange(nextSize);
+                } else {
+                  table.setPageSize(nextSize);
+                }
+              }}
               className="h-9 rounded-xl border border-border bg-card px-3 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent-purple/30"
             >
               {pageSizeOptions.map((size) => (
                 <option key={size} value={size}>{size}</option>
               ))}
             </select>
+            {manualPagination ? (
+              <span className="whitespace-nowrap tabular-nums text-xs text-ink-subtle">
+                {rangeStart}–{rangeEnd} / {filteredRowCount}
+              </span>
+            ) : null}
           </div>
           <div className="flex items-center gap-3">
             <Button
@@ -572,13 +661,19 @@ export function DataTable<TData, TValue>({
               className={fillAvailableHeight ? "min-h-9 min-w-9" : "min-h-11 min-w-11"}
               aria-label="Previous page"
               title="Previous page"
-              onClick={() => table.previousPage()}
-              disabled={!table.getCanPreviousPage()}
+              onClick={() => {
+                if (manualPagination) {
+                  manualPagination.onPageChange(Math.max(1, currentPageNumber - 1));
+                } else {
+                  table.previousPage();
+                }
+              }}
+              disabled={!canGoPrev}
             >
               <ChevronLeft />
             </Button>
-            <span className="whitespace-nowrap">
-              Trang {table.getState().pagination.pageIndex + 1} / {table.getPageCount()}
+            <span className="whitespace-nowrap tabular-nums">
+              Trang {currentPageNumber} / {totalPageCount}
             </span>
             <Button
               variant="secondary"
@@ -586,8 +681,16 @@ export function DataTable<TData, TValue>({
               className={fillAvailableHeight ? "min-h-9 min-w-9" : "min-h-11 min-w-11"}
               aria-label="Next page"
               title="Next page"
-              onClick={() => table.nextPage()}
-              disabled={!table.getCanNextPage()}
+              onClick={() => {
+                if (manualPagination) {
+                  manualPagination.onPageChange(
+                    Math.min(totalPageCount, currentPageNumber + 1),
+                  );
+                } else {
+                  table.nextPage();
+                }
+              }}
+              disabled={!canGoNext}
             >
               <ChevronRight />
             </Button>

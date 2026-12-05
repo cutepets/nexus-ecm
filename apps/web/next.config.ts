@@ -28,6 +28,116 @@ const nextConfig: NextConfig = {
   experimental: {
     optimizePackageImports: ['lucide-react'],
   },
+  async redirects() {
+    return [
+      // Specific sub-routes first, general routes after
+      {
+        source: '/dashboard/absensi/lich-su/:id',
+        destination: '/dashboard/cham-cong/lich-su/:id',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/absensi/lich-su',
+        destination: '/dashboard/cham-cong/lich-su',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/absensi/cham-cong',
+        destination: '/dashboard/cham-cong/ca-nhan',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/absensi/check-in',
+        destination: '/dashboard/cham-cong/check-in',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/absensi/check-out',
+        destination: '/dashboard/cham-cong/check-out',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/absensi/enroll',
+        destination: '/dashboard/cham-cong/dang-ky-khuon-mat',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/absensi',
+        destination: '/dashboard/cham-cong',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/cuti/baru',
+        destination: '/dashboard/nghi-phep/moi',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/cuti',
+        destination: '/dashboard/nghi-phep',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/dokumen',
+        destination: '/dashboard/tai-lieu',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/kalender',
+        destination: '/dashboard/lich',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/karyawan/baru',
+        destination: '/dashboard/nhan-vien/moi',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/karyawan/:id/edit',
+        destination: '/dashboard/nhan-vien/:id/sua',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/karyawan/:id',
+        destination: '/dashboard/nhan-vien/:id',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/karyawan',
+        destination: '/dashboard/nhan-vien',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/pengaturan',
+        destination: '/dashboard/cai-dat',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/profil',
+        destination: '/dashboard/ho-so-ca-nhan',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/proyek/:id',
+        destination: '/dashboard/du-an/:id',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/proyek',
+        destination: '/dashboard/du-an',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/tugas/:id',
+        destination: '/dashboard/cong-viec/:id',
+        permanent: true,
+      },
+      {
+        source: '/dashboard/tugas',
+        destination: '/dashboard/cong-viec',
+        permanent: true,
+      },
+    ];
+  },
   async rewrites() {
     return [
       {

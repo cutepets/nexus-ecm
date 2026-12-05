@@ -470,9 +470,12 @@ export class StorageService implements OnModuleInit {
 
   private signedProxyUrl(path: 'upload' | 'download', method: 'GET' | 'PUT', key: string, expirySeconds: number) {
     const expiresAt = Math.floor(Date.now() / 1000) + expirySeconds;
-    const baseUrl = process.env.NODE_ENV === 'production'
-      ? process.env.API_URL
-      : `http://localhost:${process.env.API_PORT ?? 4100}`;
+    const configuredOrigin = process.env.PUBLIC_API_URL?.trim() || process.env.API_URL?.trim() || '';
+    const fallbackPort = process.env.API_PORT?.trim() || '4100';
+    const rawOrigin = process.env.NODE_ENV === 'production'
+      ? configuredOrigin
+      : configuredOrigin || `http://localhost:${fallbackPort}`;
+    const baseUrl = rawOrigin.replace(/\/+$/, '');
     if (!baseUrl) throw new InternalServerErrorException('API_URL is required for storage links');
 
     const url = new URL(`/api/v1/storage/${path}`, baseUrl);

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { Bell, CalendarDays, CheckCircle2, Clock3, FileText, LogOut, Search, Settings, Store, User, Users } from 'lucide-react';
+import { Award, Bell, CalendarDays, CheckCircle2, Clock3, FileText, LogOut, Search, Settings, Store, User, Users } from 'lucide-react';
 import Image from 'next/image';
 import { toast } from 'sonner';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -51,6 +51,12 @@ const SEARCH_TYPE_LABEL: Record<string, string> = {
 };
 
 function notificationVisual(type: string) {
+  if (type.startsWith('REWARD_PENALTY_')) {
+    if (type.endsWith('_APPROVED')) return { icon: Award, tone: 'bg-emerald-100 text-emerald-700' };
+    if (type.endsWith('_CANCELED')) return { icon: Award, tone: 'bg-rose-100 text-rose-700' };
+    if (type.endsWith('_RETURNED')) return { icon: Award, tone: 'bg-amber-100 text-amber-700' };
+    return { icon: Award, tone: 'bg-purple-100 text-purple-700' };
+  }
   if (type.includes('ATTENDANCE')) return { icon: Clock3, tone: 'bg-sky-100 text-sky-700' };
   if (type.includes('LEAVE')) return { icon: CalendarDays, tone: 'bg-rose-100 text-rose-700' };
   if (type.includes('EMPLOYEE') || type.includes('CANDIDATE')) return { icon: Users, tone: 'bg-violet-100 text-violet-700' };
@@ -59,13 +65,76 @@ function notificationVisual(type: string) {
 }
 
 function notificationHref(notification: Notification) {
-  if (notification.type === 'ATTENDANCE_APPROVAL_SUBMITTED' && typeof notification.data?.attendanceId === 'string') {
-    return `/dashboard/phe-duyet?attendanceId=${encodeURIComponent(notification.data.attendanceId)}`;
+  const actionUrl =
+    typeof notification.data?.actionUrl === 'string'
+      ? notification.data.actionUrl.trim()
+      : '';
+  const safeInternalActionUrl = actionUrl.startsWith('/dashboard/')
+    ? actionUrl
+    : '';
+
+  if (notification.type.startsWith('REWARD_PENALTY_')) {
+    if (safeInternalActionUrl) {
+      return safeInternalActionUrl;
+    }
+    const slipId =
+      typeof notification.data?.slipId === 'string'
+        ? notification.data.slipId.trim()
+        : typeof notification.data?.rewardPenaltySlipId === 'string'
+          ? notification.data.rewardPenaltySlipId.trim()
+          : '';
+    if (slipId) {
+      return `/dashboard/thuong-phat/${encodeURIComponent(slipId)}`;
+    }
+    return '/dashboard/thuong-phat';
   }
-  if (notification.type.startsWith('LEAVE_') && typeof notification.data?.requestId === 'string') {
-    return `/dashboard/phe-duyet?leaveId=${encodeURIComponent(notification.data.requestId)}`;
+  if (notification.type.startsWith('ATTENDANCE_CORRECTION_')) {
+    if (safeInternalActionUrl) {
+      return safeInternalActionUrl;
+    }
+    const correctionId =
+      typeof notification.data?.correctionId === 'string'
+        ? notification.data.correctionId.trim()
+        : '';
+    if (correctionId) {
+      return `/dashboard/phe-duyet?correctionId=${encodeURIComponent(correctionId)}`;
+    }
+    return '/dashboard/phe-duyet';
+  }
+  if (notification.type.startsWith('ATTENDANCE_APPROVAL_')) {
+    if (safeInternalActionUrl) {
+      return safeInternalActionUrl;
+    }
+    const attendanceId =
+      typeof notification.data?.attendanceId === 'string'
+        ? notification.data.attendanceId.trim()
+        : '';
+    if (attendanceId) {
+      return `/dashboard/phe-duyet?attendanceId=${encodeURIComponent(attendanceId)}`;
+    }
+    return '/dashboard/phe-duyet';
+  }
+  if (notification.type.startsWith('LEAVE_')) {
+    if (safeInternalActionUrl) {
+      return safeInternalActionUrl;
+    }
+    const requestId =
+      typeof notification.data?.requestId === 'string'
+        ? notification.data.requestId.trim()
+        : '';
+    if (requestId) {
+      return `/dashboard/phe-duyet?leaveId=${encodeURIComponent(requestId)}`;
+    }
+    return '/dashboard/phe-duyet';
   }
   return null;
+}
+
+function notificationActionLabel(notification: Notification) {
+  if (notification.type.startsWith('REWARD_PENALTY_')) {
+    return 'Xem phiếu';
+  }
+  return 'Mở phiếu duyệt';
 }
 
 export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
@@ -74,7 +143,7 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   const setAuth = useAuthStore((s) => s.setAuth);
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const canReadNotifications = hasPermission('notification:read');
-  const settingsRoute = findNavItemForPath('/dashboard/pengaturan');
+  const settingsRoute = findNavItemForPath('/dashboard/cai-dat');
   const canOpenSettings = Boolean(settingsRoute && canAccessNavItem(settingsRoute, hasPermission));
   const logout = useLogout();
   const { data: profile } = useMyProfile();
@@ -133,7 +202,7 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
           <button type="button" className="min-w-0 flex-1 text-left" onClick={() => { if (href) { markOne.mutate(notification.id); toast.dismiss(toastId); router.push(href); } }}>
             <span className="block text-base font-semibold leading-snug">{notification.title}</span>
             {notification.body ? <span className="mt-1.5 block text-sm leading-relaxed text-ink-muted">{notification.body}</span> : null}
-            {href ? <span className="mt-2 block text-sm font-medium text-purple-700">Mở phiếu duyệt</span> : null}
+            {href ? <span className="mt-2 block text-sm font-medium text-purple-700">{notificationActionLabel(notification)}</span> : null}
           </button>
           <button type="button" aria-label="Đóng thông báo" className="rounded-md px-1 text-lg leading-none text-ink-subtle hover:text-ink" onClick={() => toast.dismiss(toastId)}>×</button>
         </div>
@@ -230,7 +299,7 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   };
 
   return (
-    <header className="sticky top-0 z-10 flex h-16 shrink-0 min-w-0 items-center gap-2 border-b border-border bg-canvas/80 px-3 backdrop-blur sm:justify-between sm:gap-3 sm:px-6">
+    <header className="sticky top-0 z-10 flex h-16 shrink-0 min-w-0 items-center gap-2 border-b border-border bg-canvas/80 px-3 backdrop-blur sm:justify-between sm:gap-3 sm:px-6 print:hidden">
       <button
         type="button"
         aria-label="Mở danh mục"
@@ -322,7 +391,7 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
                   (() => {
                     const { icon: Icon, tone } = notificationVisual(n.type);
                     const href = notificationHref(n);
-                    const content = <><span className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl ${tone}`}><Icon className="size-5" /></span><span className="min-w-0 flex-1"><span className="block text-sm font-semibold leading-snug">{n.title}</span>{n.body && <span className="mt-1 block whitespace-normal text-sm leading-relaxed text-ink-muted">{n.body}</span>}<span className="mt-1 block text-xs text-ink-subtle">{formatDate(n.createdAt)}{href ? ' · Mở phiếu duyệt' : ''}</span></span></>;
+                    const content = <><span className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl ${tone}`}><Icon className="size-5" /></span><span className="min-w-0 flex-1"><span className="block text-sm font-semibold leading-snug">{n.title}</span>{n.body && <span className="mt-1 block whitespace-normal text-sm leading-relaxed text-ink-muted">{n.body}</span>}<span className="mt-1 block text-xs text-ink-subtle">{formatDate(n.createdAt)}{href ? ` · ${notificationActionLabel(n)}` : ''}</span></span></>;
                     return href ? (
                       <DropdownMenuItem key={n.id} className={`flex items-start gap-3 px-3 py-3 ${n.isRead ? '' : 'bg-canvas/60'}`} onSelect={() => { markOne.mutate(n.id); router.push(href); }}>
                         {content}
@@ -345,7 +414,7 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
           type="button"
           aria-label="Cài đặt"
           title="Cài đặt"
-          onClick={() => router.push('/dashboard/pengaturan')}
+          onClick={() => router.push('/dashboard/cai-dat')}
           className="flex size-9 items-center justify-center rounded-xl border border-border bg-card text-ink-muted transition-colors hover:bg-canvas hover:text-ink"
         >
           <Settings className="size-4" />
@@ -369,7 +438,7 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
           <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuLabel>{user?.email}</DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => router.push(profile?.employee?.id ? `/dashboard/karyawan/${profile.employee.id}` : '/dashboard')}>
+            <DropdownMenuItem onSelect={() => router.push(profile?.employee?.id ? `/dashboard/nhan-vien/${profile.employee.id}` : '/dashboard')}>
               <User /> Hồ sơ
             </DropdownMenuItem>
             <DropdownMenuSeparator />

@@ -59,3 +59,79 @@ input[type='file']:not(.hidden):not(.sr-only)::file-selector-button {
 input[type='file']:not(.hidden):not(.sr-only):hover::file-selector-button {
   background: #6242c4;
 }
+
+.payroll-print-portal {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body[data-payroll-print-active='true'] > *:not(#payroll-print-portal) {
+    display: none !important;
+  }
+
+  body[data-payroll-print-active='true'] > #payroll-print-portal {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .payroll-print-page {
+    break-after: page;
+    page-break-after: always;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+  }
+
+  .payroll-print-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .payroll-print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  #payroll-print-portal table {
+    border-collapse: collapse;
+  }
+
+  #payroll-print-portal thead {
+    display: table-header-group;
+  }
+
+  #payroll-print-portal tfoot {
+    display: table-row-group;
+  }
+
+  #payroll-print-portal tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+}

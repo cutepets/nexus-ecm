@@ -94,7 +94,7 @@ export class CalendarService {
           date: this.iso(d),
           type: 'leave',
           title: `${l.employee.fullName} — ${l.leaveType.name}`,
-          detail: `Cuti ${this.iso(l.startDate)} s/d ${this.iso(l.endDate)}`,
+          detail: `Nghỉ phép ${this.iso(l.startDate)} – ${this.iso(l.endDate)}`,
         });
       }
     }

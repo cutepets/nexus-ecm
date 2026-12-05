@@ -31,10 +31,10 @@ export class SearchService {
     ]);
 
     return [
-      ...employees.map((e): SearchHit => ({ type: 'employee', id: e.id, title: e.fullName, subtitle: e.employeeNo, href: `/dashboard/karyawan/${e.id}` })),
-      ...projects.map((p): SearchHit => ({ type: 'project', id: p.id, title: p.name, subtitle: p.code, href: `/dashboard/proyek/${p.id}` })),
-      ...tasks.map((t): SearchHit => ({ type: 'task', id: t.id, title: t.title, href: `/dashboard/tugas/${t.id}` })),
-      ...documents.map((d): SearchHit => ({ type: 'document', id: d.id, title: d.title, href: `/dashboard/dokumen` })),
+      ...employees.map((e): SearchHit => ({ type: 'employee', id: e.id, title: e.fullName, subtitle: e.employeeNo, href: `/dashboard/nhan-vien/${e.id}` })),
+      ...projects.map((p): SearchHit => ({ type: 'project', id: p.id, title: p.name, subtitle: p.code, href: `/dashboard/du-an/${p.id}` })),
+      ...tasks.map((t): SearchHit => ({ type: 'task', id: t.id, title: t.title, href: `/dashboard/cong-viec/${t.id}` })),
+      ...documents.map((d): SearchHit => ({ type: 'document', id: d.id, title: d.title, href: `/dashboard/tai-lieu` })),
     ];
   }
 }

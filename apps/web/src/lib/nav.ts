@@ -1,7 +1,8 @@
 import {
   LayoutDashboard, Users, Fingerprint, ClipboardCheck, CalendarDays, FolderKanban,
-  ListTodo, FileText, MessagesSquare, History, UserRoundPlus, Calculator, type LucideIcon,
+  ListTodo, FileText, MessagesSquare, UserRoundPlus, Calculator, Award, Banknote, type LucideIcon,
 } from 'lucide-react';
+import { PAYROLL_ADJUSTMENT_PERMISSIONS } from '@nexus/shared';
 
 export interface NavItem {
   label: string;
@@ -15,17 +16,18 @@ export interface NavItem {
 
 /** Điều hướng cho bản Nhân sự và Chấm công. */
 export const NAV_ITEMS: NavItem[] = [
-  { label: 'Chấm công', href: '/dashboard/absensi', icon: Fingerprint, permission: 'attendance:read' },
+  { label: 'Chấm công', href: '/dashboard/cham-cong', icon: Fingerprint, permission: 'attendance:read' },
   { label: 'Tổng quan', href: '/dashboard', icon: LayoutDashboard, separatorBefore: true },
-  { label: 'Xếp ca', href: '/dashboard/kalender', icon: CalendarDays, permission: 'attendance:read', separatorBefore: true },
-  { label: 'Lịch sử', href: '/dashboard/absensi/lich-su', icon: History, permission: 'attendance:update' },
-  { label: 'Bảng công', href: '/dashboard/bang-cong', icon: Calculator, permission: 'timesheet:read' },
-  { label: 'Phiếu duyệt', href: '/dashboard/phe-duyet', icon: ClipboardCheck, permissionGroups: [['leave:approve'], ['leave:read'], ['attendance:read'], ['leave:create'], ['attendance:create']] },
-  { label: 'Nhân viên', href: '/dashboard/karyawan', icon: Users, permission: 'employee:read', separatorBefore: true },
+  { label: 'Xếp ca', href: '/dashboard/lich', icon: CalendarDays, permission: 'attendance:read', separatorBefore: true },
+  { label: 'Bảng công', href: '/dashboard/bang-cong', icon: Calculator, permissionGroups: [['attendance:update'], ['attendance:review'], ['timesheet:read']] },
+  { label: 'Bảng lương', href: '/dashboard/bang-luong', icon: Banknote, permission: 'payroll:read' },
+  { label: 'Thưởng phạt', href: '/dashboard/thuong-phat', icon: Award, permission: PAYROLL_ADJUSTMENT_PERMISSIONS.READ },
+  { label: 'Phiếu duyệt', href: '/dashboard/phe-duyet', icon: ClipboardCheck, permissionGroups: [['leave:approve'], ['leave:read'], ['leave:create'], ['attendance:read'], ['attendance:create'], ['attendance:review'], ['attendance:update']] },
+  { label: 'Nhân viên', href: '/dashboard/nhan-vien', icon: Users, permission: 'employee:read', separatorBefore: true },
   { label: 'Ứng viên', href: '/dashboard/ung-vien', icon: UserRoundPlus, permission: 'candidate:read' },
-  { label: 'Dự án', href: '/dashboard/proyek', icon: FolderKanban, permission: 'project:read', separatorBefore: true },
-  { label: 'Công việc', href: '/dashboard/tugas', icon: ListTodo, permission: 'task:read' },
-  { label: 'Tài liệu', href: '/dashboard/dokumen', icon: FileText, permission: 'document:read' },
+  { label: 'Dự án', href: '/dashboard/du-an', icon: FolderKanban, permission: 'project:read', separatorBefore: true },
+  { label: 'Công việc', href: '/dashboard/cong-viec', icon: ListTodo, permission: 'task:read' },
+  { label: 'Tài liệu', href: '/dashboard/tai-lieu', icon: FileText, permission: 'document:read' },
   { label: 'Trò chuyện', href: '/dashboard/chat', icon: MessagesSquare, permission: 'chat:read' },
 ];
 
@@ -38,8 +40,8 @@ export function canAccessNavItem(item: NavItem, hasPermission: (permission: stri
 export function findNavItemForPath(pathname: string) {
   const routeAccessItems: NavItem[] = [
     {
-      label: 'Cài đặt', href: '/dashboard/pengaturan', icon: CalendarDays,
-      anyPermissions: ['company:read', 'storage:read', 'security:read', 'settings:read', 'audit:read', 'branch:read', 'attendance-policy:read', 'payroll:read', 'integration:read', 'rbac:read'],
+      label: 'Cài đặt', href: '/dashboard/cai-dat', icon: CalendarDays,
+      anyPermissions: ['company:read', 'storage:read', 'security:read', 'settings:read', 'audit:read', 'branch:read', 'attendance-policy:read', 'payroll:read', PAYROLL_ADJUSTMENT_PERMISSIONS.UPDATE, 'integration:read', 'rbac:read'],
     },
     { label: 'Phân quyền', href: '/dashboard/phan-quyen', icon: CalendarDays, permission: 'rbac:read' },
   ];

@@ -53,18 +53,55 @@ permission-filtered app shell:
 | Route area | Purpose |
 |---|---|
 | `/dashboard` | Role-scoped KPIs and activity |
-| `/dashboard/karyawan` | Employee list, profile, create and edit |
-| `/dashboard/absensi` | Attendance summary, scan/enrollment, history and monthly work roster |
-| `/dashboard/cuti` | Leave requests and detail/approval |
+| `/dashboard/nhan-vien` | Employee list, profile, create and edit |
+| `/dashboard/cham-cong` | Personal attendance summary, face scan/enrollment and self-service corrections (`?mode=history` redirects to `/dashboard/bang-cong?view=daily`) |
+| `/dashboard/bang-cong` | Unified timesheet hub: daily attendance history (`?view=daily`) and calendar-month period timesheets (`?view=period`) |
+| `/dashboard/nghi-phep` | Leave requests and detail/approval |
 | `/dashboard/phe-duyet` | Approval inbox |
-| `/dashboard/proyek`, `/dashboard/tugas` | Projects and task board/detail |
-| `/dashboard/dokumen` | Document workspace |
+| `/dashboard/du-an`, `/dashboard/cong-viec` | Projects and task board/detail |
+| `/dashboard/tai-lieu` | Document workspace |
 | `/dashboard/chat` | Realtime conversations |
-| `/dashboard/kalender` | Company calendar and daily work roster |
+| `/dashboard/lich` | Company calendar and daily work roster |
 | `/dashboard/phan-quyen`, `/dashboard/tai-khoan` | Access and account administration |
 | `/dashboard/thong-bao` | Notification center |
-| `/dashboard/pengaturan` | Company, branch, attendance, payroll, integration and IP security settings |
-| `/dashboard/profil` | Current user's self-service profile |
+| `/dashboard/cai-dat` | Company, branch, attendance, payroll, integration and IP security settings |
+| `/dashboard/ho-so-ca-nhan` | Current user's self-service profile |
+
+### Legacy Indonesian route redirects (HTTP 308)
+
+Configured in `apps/web/next.config.ts` (`permanent: true`, preserving query strings; specific rules ordered before general rules):
+
+| Old route | New route |
+|---|---|
+| `/dashboard/absensi` | `/dashboard/cham-cong` |
+| `/dashboard/absensi/cham-cong` | `/dashboard/cham-cong/ca-nhan` |
+| `/dashboard/absensi/check-in` | `/dashboard/cham-cong/check-in` |
+| `/dashboard/absensi/check-out` | `/dashboard/cham-cong/check-out` |
+| `/dashboard/absensi/enroll` | `/dashboard/cham-cong/dang-ky-khuon-mat` |
+| `/dashboard/absensi/lich-su` | `/dashboard/cham-cong/lich-su` |
+| `/dashboard/absensi/lich-su/[id]` | `/dashboard/cham-cong/lich-su/[id]` |
+| `/dashboard/cuti` | `/dashboard/nghi-phep` |
+| `/dashboard/cuti/baru` | `/dashboard/nghi-phep/moi` |
+| `/dashboard/dokumen` | `/dashboard/tai-lieu` |
+| `/dashboard/kalender` | `/dashboard/lich` |
+| `/dashboard/karyawan` | `/dashboard/nhan-vien` |
+| `/dashboard/karyawan/baru` | `/dashboard/nhan-vien/moi` |
+| `/dashboard/karyawan/[id]` | `/dashboard/nhan-vien/[id]` |
+| `/dashboard/karyawan/[id]/edit` | `/dashboard/nhan-vien/[id]/sua` |
+| `/dashboard/pengaturan` | `/dashboard/cai-dat` |
+| `/dashboard/profil` | `/dashboard/ho-so-ca-nhan` |
+| `/dashboard/proyek` | `/dashboard/du-an` |
+| `/dashboard/proyek/[id]` | `/dashboard/du-an/[id]` |
+| `/dashboard/tugas` | `/dashboard/cong-viec` |
+| `/dashboard/tugas/[id]` | `/dashboard/cong-viec/[id]` |
+
+Additional legacy Vietnamese redirect pages updated:
+- `/dashboard/cham-cong/lich-su` -> `/dashboard/bang-cong?view=daily`
+- `/dashboard/cham-cong/lich-su/[id]` -> `/dashboard/bang-cong?view=daily&attendanceId=[id]`
+- `/dashboard/cham-cong?mode=history` -> `/dashboard/bang-cong?view=daily` (preserving `attendanceId`, `review`)
+- `/dashboard/cai-dat-luong` -> `/dashboard/cai-dat?section=payroll`
+- `/dashboard/ho-so-luong` -> `/dashboard/nhan-vien`
+- `/dashboard/tai-khoan` -> `/dashboard/nhan-vien`
 
 Feature API hooks and UI are grouped under `apps/web/src/features/`; reusable
 shell, shared components and primitives are under `components/`.
@@ -85,7 +122,7 @@ schedule every 15 minutes, generates the next month from the configured generati
 day, and can lock elapsed days. Check-in and timesheet calculations prefer a
 published/locked daily roster, then legacy overrides, then recurring assignments.
 Roster endpoints are part of the attendance API; the management calendar is
-`/dashboard/kalender`.
+`/dashboard/lich`.
 
 ## Persistence and migrations
 

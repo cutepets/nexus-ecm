@@ -38,7 +38,7 @@ type Tab = "policy" | "schedule" | "payroll" | "integration";
 const tabs: { id: Tab; label: string; permission: string }[] = [
   { id: "policy", label: "Chấm công", permission: "attendance-policy:read" },
   { id: "schedule", label: "Ca làm", permission: "attendance-policy:read" },
-  { id: "payroll", label: "Bảng công & lương", permission: "payroll:read" },
+  { id: "payroll", label: "Kỳ công & mức phạt", permission: "payroll:read" },
   {
     id: "integration",
     label: "Tích hợp & KPI",
@@ -631,6 +631,9 @@ function ScheduleEditor({
 function PayrollPanel() {
   const { data } = usePayrollSetting();
   const update = useUpdatePayrollSetting();
+  const canUpdate = useAuthStore((state) =>
+    state.hasPermission("payroll:update"),
+  );
   const [form, setForm] = useState<PayrollSetting>({
     payrollMode: "MONTHLY",
     workUnitMode: "DAILY",
@@ -652,6 +655,7 @@ function PayrollPanel() {
     <form
       onSubmit={(e) => {
         e.preventDefault();
+        if (!canUpdate) return;
         update.mutate(form);
       }}
       className="grid gap-4 sm:grid-cols-3"
@@ -659,6 +663,7 @@ function PayrollPanel() {
       <label className="space-y-1.5">
         <span className="text-sm font-medium text-ink">Quy đổi công</span>
         <Select
+          disabled={!canUpdate}
           value={form.workUnitMode}
           onChange={(e) =>
             setForm({
@@ -674,6 +679,7 @@ function PayrollPanel() {
       <label className="space-y-1.5">
         <span className="text-sm font-medium text-ink">Cách tính lương</span>
         <Select
+          disabled={!canUpdate}
           value={form.payrollMode}
           onChange={(e) =>
             setForm({
@@ -694,6 +700,7 @@ function PayrollPanel() {
           type="number"
           min={1}
           max={31}
+          disabled={!canUpdate}
           value={form.payrollCutoffDay}
           onChange={number("payrollCutoffDay")}
         />
@@ -704,6 +711,7 @@ function PayrollPanel() {
           type="number"
           min={1}
           max={31}
+          disabled={!canUpdate}
           value={form.timesheetStartDay}
           onChange={number("timesheetStartDay")}
         />
@@ -714,6 +722,7 @@ function PayrollPanel() {
           type="number"
           min={1}
           max={31}
+          disabled={!canUpdate}
           value={form.timesheetEndDay}
           onChange={number("timesheetEndDay")}
         />
@@ -726,6 +735,7 @@ function PayrollPanel() {
           type="number"
           min={0}
           max={240}
+          disabled={!canUpdate}
           value={form.overtimeTriggerMinutes}
           onChange={number("overtimeTriggerMinutes")}
         />
@@ -735,6 +745,7 @@ function PayrollPanel() {
           Phạt muộn/phút (VND)
         </span>
         <MoneyInput
+          disabled={!canUpdate}
           value={form.latePenaltyPerMinute}
           onValueChange={(value) => setForm({ ...form, latePenaltyPerMinute: Number(value) })}
         />
@@ -744,26 +755,18 @@ function PayrollPanel() {
           Phạt quên chấm (VND)
         </span>
         <MoneyInput
+          disabled={!canUpdate}
           value={form.missingPunchPenalty}
           onValueChange={(value) => setForm({ ...form, missingPunchPenalty: Number(value) })}
         />
       </label>
-      <label className="space-y-1.5">
-        <span className="text-sm font-medium text-ink">Hệ số tăng ca</span>
-        <Input
-          type="number"
-          step="0.1"
-          min={1}
-          max={10}
-          value={form.overtimeMultiplier}
-          onChange={number("overtimeMultiplier")}
+      {canUpdate ? (
+        <PanelFooter
+          pending={update.isPending}
+          error={update.isError}
+          success={update.isSuccess}
         />
-      </label>
-      <PanelFooter
-        pending={update.isPending}
-        error={update.isError}
-        success={update.isSuccess}
-      />
+      ) : null}
     </form>
   );
 }

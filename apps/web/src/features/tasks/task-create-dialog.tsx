@@ -64,7 +64,7 @@ export function TaskCreateDialog({ projectId }: { projectId?: string }) {
           )}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <Label>Prioritas</Label>
+              <Label>Độ ưu tiên</Label>
               <Select name="priority" defaultValue="MEDIUM">
                 <option value="LOW">Thấp</option>
                 <option value="MEDIUM">Trung bình</option>
@@ -73,7 +73,7 @@ export function TaskCreateDialog({ projectId }: { projectId?: string }) {
               </Select>
             </div>
             <div>
-              <Label>Status</Label>
+              <Label>Trạng thái</Label>
               <Select name="status" defaultValue="TODO">
                 <option value="TODO">Cần thực hiện</option>
                 <option value="IN_PROGRESS">Đang thực hiện</option>
@@ -82,7 +82,7 @@ export function TaskCreateDialog({ projectId }: { projectId?: string }) {
               </Select>
             </div>
             <div>
-              <Label>Tenggat</Label>
+              <Label>Hạn hoàn thành</Label>
               <Input name="dueDate" type="date" />
             </div>
             <div>

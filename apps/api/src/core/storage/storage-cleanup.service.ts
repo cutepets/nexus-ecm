@@ -232,7 +232,23 @@ export class StorageCleanupService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async isReferenced(key: string) {
-    const [user, employee, asset, employeeDocument, face, attendance, session, correction, leave, candidate, attachment, version, setting, messageAttachment] = await Promise.all([
+    const [
+      user,
+      employee,
+      asset,
+      employeeDocument,
+      face,
+      attendance,
+      session,
+      correction,
+      leave,
+      candidate,
+      attachment,
+      version,
+      setting,
+      messageAttachment,
+      rewardPenaltyAttachment,
+    ] = await Promise.all([
       this.prisma.user.count({ where: { OR: [{ avatarUrl: key }, { avatarPortraitUrl: key }, { avatarCropUrl: key }] } }),
       this.prisma.employee.count({ where: { photoUrl: key } }),
       this.prisma.employeeAsset.count({ where: { imageUrl: key } }),
@@ -247,8 +263,25 @@ export class StorageCleanupService implements OnModuleInit, OnModuleDestroy {
       this.prisma.documentVersion.count({ where: { fileUrl: key } }),
       this.prisma.companySetting.count({ where: { OR: [{ logoKey: key }, { shareImageKey: key }] } }),
       this.prisma.messageAttachment.count({ where: { fileUrl: key } }),
+      this.prisma.rewardPenaltyAttachment.count({ where: { storageKey: key } }),
     ]);
-    return [user, employee, asset, employeeDocument, face, attendance, session, correction, leave, candidate, attachment, version, setting, messageAttachment].some((count) => count > 0);
+    return [
+      user,
+      employee,
+      asset,
+      employeeDocument,
+      face,
+      attendance,
+      session,
+      correction,
+      leave,
+      candidate,
+      attachment,
+      version,
+      setting,
+      messageAttachment,
+      rewardPenaltyAttachment,
+    ].some((count) => count > 0);
   }
 
   private async getReferencedKeys() {
@@ -258,7 +291,23 @@ export class StorageCleanupService implements OnModuleInit, OnModuleDestroy {
         if (key && !/^https?:\/\//i.test(key) && !key.startsWith('data:')) referenced.add(key);
       }
     };
-    const [users, employees, assets, employeeDocuments, faces, attendances, sessions, corrections, leaves, candidates, attachments, versions, settings, messageAttachments] = await Promise.all([
+    const [
+      users,
+      employees,
+      assets,
+      employeeDocuments,
+      faces,
+      attendances,
+      sessions,
+      corrections,
+      leaves,
+      candidates,
+      attachments,
+      versions,
+      settings,
+      messageAttachments,
+      rewardPenaltyAttachments,
+    ] = await Promise.all([
       this.prisma.user.findMany({ select: { avatarUrl: true, avatarPortraitUrl: true, avatarCropUrl: true } }),
       this.prisma.employee.findMany({ select: { photoUrl: true } }),
       this.prisma.employeeAsset.findMany({ select: { imageUrl: true } }),
@@ -273,6 +322,7 @@ export class StorageCleanupService implements OnModuleInit, OnModuleDestroy {
       this.prisma.documentVersion.findMany({ select: { fileUrl: true } }),
       this.prisma.companySetting.findMany({ select: { logoKey: true, shareImageKey: true } }),
       this.prisma.messageAttachment.findMany({ select: { fileUrl: true } }),
+      this.prisma.rewardPenaltyAttachment.findMany({ select: { storageKey: true } }),
     ]);
     users.forEach((row) => add(row.avatarUrl, row.avatarPortraitUrl, row.avatarCropUrl));
     employees.forEach((row) => add(row.photoUrl));
@@ -288,6 +338,7 @@ export class StorageCleanupService implements OnModuleInit, OnModuleDestroy {
     versions.forEach((row) => add(row.fileUrl));
     settings.forEach((row) => add(row.logoKey, row.shareImageKey));
     messageAttachments.forEach((row) => add(row.fileUrl));
+    rewardPenaltyAttachments.forEach((row) => add(row.storageKey));
     return referenced;
   }
 

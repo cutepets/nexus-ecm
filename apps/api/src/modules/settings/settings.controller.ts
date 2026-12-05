@@ -108,7 +108,7 @@ export class SettingsController {
         result = "error";
       }
     }
-    return response.redirect(`${webUrl}/dashboard/pengaturan?section=storage&drive_oauth=${result}`);
+    return response.redirect(`${webUrl}/dashboard/cai-dat?section=storage&drive_oauth=${result}`);
   }
 
   @Post("storage/google-drive/test")

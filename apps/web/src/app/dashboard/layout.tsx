@@ -89,8 +89,26 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [accessToken, hydrated, router]);
 
   useEffect(() => {
-    if (hydrated && accessToken && !canViewRoute) router.replace('/dashboard');
-  }, [accessToken, canViewRoute, hydrated, router]);
+    if (!hydrated || !accessToken || canViewRoute) return;
+    if (pathname === '/dashboard/bang-cong') {
+      const params = new URLSearchParams(window.location.search);
+      if (
+        params.get('view') === 'corrections' ||
+        params.get('correctionId') ||
+        params.get('create') === '1'
+      ) {
+        const nextParams = new URLSearchParams();
+        for (const key of ['correctionId', 'create', 'date', 'type']) {
+          const value = params.get(key);
+          if (value) nextParams.set(key, value);
+        }
+        const qs = nextParams.toString();
+        router.replace(qs ? `/dashboard/phe-duyet?${qs}` : '/dashboard/phe-duyet');
+        return;
+      }
+    }
+    router.replace('/dashboard');
+  }, [accessToken, canViewRoute, hydrated, pathname, router]);
 
   useEffect(() => {
     if (!hydrated || !accessToken) return;
@@ -135,12 +153,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }
 
   return (
-    <div className="flex h-dvh min-h-0 overflow-hidden">
+    <div className="flex h-dvh min-h-0 overflow-hidden print:block print:h-auto print:overflow-visible">
       <Sidebar open={mobileNavOpen} onClose={() => setMobileNavOpen(false)} />
       <PasswordOnboardingDialog />
-      <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden md:ml-60">
+      <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden md:ml-60 print:ml-0 print:block print:h-auto print:overflow-visible">
         <Topbar onMenuClick={() => setMobileNavOpen(true)} />
-        <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-6">
+        <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-6 print:overflow-visible print:p-0">
           {children}
         </main>
       </div>
