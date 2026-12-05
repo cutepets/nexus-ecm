@@ -8,6 +8,7 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { TimeInput } from "@/components/ui/time-input";
 import {
   type AttendanceRecord,
   type ApprovalRequestPayload,
@@ -19,10 +20,12 @@ import {
   useEligibleLocations,
   useManualAttendanceWorkSchedules,
   useReviewAttendanceApproval,
+  useWithdrawAttendanceApprovalRequest,
 } from "@/features/attendance/api";
 import { useEmployees } from "@/features/employees/api";
 import type { LeaveRequest } from "@/features/leave/api";
 import {
+  formatLeaveTypeName,
   useDecideLeave,
   useDeleteLeaveAsManager,
   useLeaveRequest,
@@ -43,6 +46,7 @@ const ATTENDANCE_REASON: Record<string, string> = {
   OUTSIDE_GEOFENCE: "Ngoài điểm chấm công",
   CAMERA_PERMISSION_DENIED: "Không cấp quyền camera",
   FACE_UNRECOGNIZED: "Lỗi nhận diện",
+  MANUAL_ATTENDANCE: "Chấm công thủ công",
   MISSED_PUNCH: "Quên chấm công",
   LATE_ARRIVAL: "Xin đi muộn",
   OVERTIME: "Làm thêm giờ",
@@ -51,14 +55,12 @@ const ATTENDANCE_REASON: Record<string, string> = {
 
 function requestedTime(value?: string | null) {
   if (!value) return "";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : new Intl.DateTimeFormat("vi-VN", {
-      timeZone: "Asia/Ho_Chi_Minh",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(date);
+  const formatted = formatVnTime(value, { seconds: false });
+  return formatted || value;
+}
+
+function isCompleteTime(value: string) {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(value.trim());
 }
 
 function requestedDateTime(workDate: string, time: string) {
@@ -143,21 +145,37 @@ export function ApprovalRequestDialog({
 }) {
   const attendance = value?.kind === "ATTENDANCE" ? value.request : null;
   const leave = value?.kind === "LEAVE" ? value.request : null;
+  const hasPermission = useAuthStore((state) => state.hasPermission);
+  const employeeId = useAuthStore((state) => state.user?.employeeId);
+  const permissionScopes = useAuthStore((state) => state.user?.permissionScopes);
+  const isAdmin = useAuthStore((state) =>
+    Boolean(
+      state.user?.isSuperAdmin ||
+        state.user?.roles.includes("admin") ||
+        state.user?.roles.includes("ADMIN"),
+    ),
+  );
+  const canReadAttendance = hasPermission("attendance:read");
+  const canReviewAttendance = hasPermission("attendance:review");
+  const attendanceReadScope = permissionScopes?.["attendance:read"];
+  const canReadAttendanceDetail = Boolean(
+    canReadAttendance &&
+      (isAdmin ||
+        canReviewAttendance ||
+        hasPermission("attendance:update") ||
+        attendanceReadScope === "ALL" ||
+        attendanceReadScope === "BRANCH" ||
+        (attendance && employeeId === attendance.employee.id)),
+  );
   const leaveDetailQuery = useLeaveRequest(open && leave ? leave.id : "");
   const leaveData = leaveDetailQuery.data ?? leave;
   const attendanceDetailQuery = useAttendanceDetail(
-    open && attendance ? attendance.id : "",
+    open && attendance && canReadAttendanceDetail ? attendance.id : "",
   );
   const attendanceDetail = attendanceDetailQuery.data ?? attendance;
   const status = attendance
     ? (attendance.approvalDisplayStatus ?? attendance.approvalStatus)
     : leaveData?.status;
-  const hasPermission = useAuthStore((state) => state.hasPermission);
-  const employeeId = useAuthStore((state) => state.user?.employeeId);
-  const isAdmin = useAuthStore((state) =>
-    Boolean(state.user?.roles.includes("admin")),
-  );
-  const canReviewAttendance = hasPermission("attendance:review");
   const isOwner = Boolean(attendance && employeeId === attendance.employee.id);
   const isEditableStatus = status === "PENDING" || status === "NEEDS_MORE_INFO";
   const canEditAttendance = Boolean(isOwner && isEditableStatus);
@@ -180,10 +198,16 @@ export function ApprovalRequestDialog({
     hasPermission("leave:approve") &&
     ["PENDING", "NEEDS_MORE_INFO"].includes(leaveData.status),
   );
+  const canWithdrawAttendance = Boolean(
+    attendance &&
+      isOwner &&
+      hasPermission("attendance:create") &&
+      ["PENDING", "NEEDS_MORE_INFO"].includes(status ?? ""),
+  );
   const canDeleteAttendance = Boolean(
     attendance &&
-    isAdmin &&
-    ["PENDING", "NEEDS_MORE_INFO"].includes(status ?? ""),
+      (canWithdrawAttendance || isAdmin) &&
+      ["PENDING", "NEEDS_MORE_INFO"].includes(status ?? ""),
   );
   const [editing, setEditing] = useState(false);
   const [confirmDeleteAttendanceOpen, setConfirmDeleteAttendanceOpen] = useState(false);
@@ -209,7 +233,7 @@ export function ApprovalRequestDialog({
   const [reviewNote, setReviewNote] = useState("");
   const historyQuery = useAttendanceApprovalHistory(
     attendance?.id,
-    Boolean(open && attendance),
+    Boolean(open && attendance && canReadAttendance),
   );
   const updateRequest = useCreateAttendanceApprovalRequest();
   const reviewRequest = useReviewAttendanceApproval();
@@ -217,7 +241,10 @@ export function ApprovalRequestDialog({
   const decideLeave = useDecideLeave(leaveData?.id ?? "");
   const deleteLeave = useDeleteLeaveAsManager();
   const deleteAttendance = useDeleteAttendanceApprovalRequest();
+  const withdrawAttendance = useWithdrawAttendanceApprovalRequest();
   const withdrawLeave = useWithdrawLeave();
+  const isRemovingAttendance =
+    withdrawAttendance.isPending || deleteAttendance.isPending;
   const submittingRef = useRef(false);
   const firstItem = attendanceDetail?.approvalItems?.[0] ?? attendance?.approvalItems?.[0];
   const { data: schedules } = useManualAttendanceWorkSchedules(
@@ -227,7 +254,14 @@ export function ApprovalRequestDialog({
     Boolean(open && editing && attendance && requestType === "WRONG_SCHEDULE"),
   );
   const { data: locations } = useEligibleLocations(
-    attendance?.employee.id ?? "",
+    open &&
+      editing &&
+      attendance &&
+      ["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(
+        requestType,
+      )
+      ? attendance.employee.id
+      : "",
   );
   const { data: employees } = useEmployees(
     { pageSize: 100, sortBy: "fullName", sortOrder: "asc" },
@@ -240,6 +274,7 @@ export function ApprovalRequestDialog({
     note.trim().length < 5 ||
     remainingEvidenceCount > 5 ||
     (requestType === "MISSED_PUNCH" && !checkIn && !checkOut && !checkIn2 && !checkOut2) ||
+    (requestType === "LATE_ARRIVAL" && !isCompleteTime(checkIn)) ||
     (requestType === "WRONG_SCHEDULE" && (!workScheduleId || workScheduleBranchIds.length !== scheduleSegmentCount || workScheduleBranchIds.some((id) => !id))) ||
     (["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(requestType) && !branchLocationId) ||
     (requestType === "FACE_UNRECOGNIZED" && !targetEmployeeId) ||
@@ -275,6 +310,7 @@ export function ApprovalRequestDialog({
     setLeavePhotos([]);
     setReviewNote("");
     setEditing(false);
+    setConfirmDeleteAttendanceOpen(false);
     setAttendanceDetailOpen(false);
     submittingRef.current = false;
   }, [
@@ -285,16 +321,14 @@ export function ApprovalRequestDialog({
     attendance?.exceptionType,
     attendance?.approvalItems,
     attendanceDetail?.approvalItems,
-    leaveData?.id,
-    leaveData?.reason,
-    leaveData?.startDate,
-    leaveData?.endDate,
+    leaveData,
   ]);
   const saveEdit = () => {
     if (submittingRef.current || updateRequest.isPending) return;
     if (!attendance || note.trim().length < 5) return;
     const type = requestType as ApprovalRequestPayload["exceptionType"];
     if (type === "MISSED_PUNCH" && !checkIn && !checkOut && !checkIn2 && !checkOut2) return;
+    if (type === "LATE_ARRIVAL" && !isCompleteTime(checkIn)) return;
     if (type === "WRONG_SCHEDULE" && (!workScheduleId || workScheduleBranchIds.some((id) => !id))) return;
     if (["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(type) && !branchLocationId) return;
     if (type === "FACE_UNRECOGNIZED" && !targetEmployeeId) return;
@@ -309,10 +343,22 @@ export function ApprovalRequestDialog({
         action: "REVIEW",
         exceptionType: type,
         note: note.trim(),
-        proposedCheckIn: requestedDateTime(workDate, checkIn),
-        proposedCheckOut: requestedDateTime(workDate, checkOut),
-        proposedCheckIn2: requestedDateTime(workDate, checkIn2),
-        proposedCheckOut2: requestedDateTime(workDate, checkOut2),
+        proposedCheckIn:
+          type === "MISSED_PUNCH" || type === "LATE_ARRIVAL"
+            ? requestedDateTime(workDate, checkIn)
+            : undefined,
+        proposedCheckOut:
+          type === "MISSED_PUNCH"
+            ? requestedDateTime(workDate, checkOut)
+            : undefined,
+        proposedCheckIn2:
+          type === "MISSED_PUNCH"
+            ? requestedDateTime(workDate, checkIn2)
+            : undefined,
+        proposedCheckOut2:
+          type === "MISSED_PUNCH"
+            ? requestedDateTime(workDate, checkOut2)
+            : undefined,
         overtimeMinutes: type === "OVERTIME" ? Number(overtimeMinutes) : undefined,
         workScheduleId: type === "WRONG_SCHEDULE" ? workScheduleId : undefined,
         workScheduleBranchIds: type === "WRONG_SCHEDULE" ? workScheduleBranchIds : undefined,
@@ -391,8 +437,24 @@ export function ApprovalRequestDialog({
           <DialogTitle>
             {leave ? "Chi tiết phiếu duyệt" : "Chi tiết phiếu duyệt"}
           </DialogTitle>
+          <DialogDescription className="sr-only">
+            Xem thông tin, chỉnh sửa hoặc phê duyệt phiếu yêu cầu.
+          </DialogDescription>
           <div className="flex items-center gap-2">
-            {canDeleteAttendance ? <Button type="button" variant="danger" size="icon" aria-label="Xóa phiếu xin duyệt" title="Xóa phiếu xin duyệt" disabled={deleteAttendance.isPending} onClick={() => setConfirmDeleteAttendanceOpen(true)}><Trash2 /></Button> : null}
+            {canDeleteAttendance ? (
+              <Button
+                type="button"
+                variant="danger"
+                size="sm"
+                aria-label={canWithdrawAttendance ? "Rút đơn" : "Xóa"}
+                title={canWithdrawAttendance ? "Rút đơn" : "Xóa"}
+                disabled={isRemovingAttendance}
+                onClick={() => setConfirmDeleteAttendanceOpen(true)}
+              >
+                <Trash2 className="size-4" />{" "}
+                {canWithdrawAttendance ? "Rút đơn" : "Xóa"}
+              </Button>
+            ) : null}
             {canDeleteLeave ? <Button type="button" variant="danger" size="sm" disabled={deleteLeave.isPending} onClick={() => window.confirm("Xóa phiếu này? Lịch sử thao tác sẽ được giữ lại.") && deleteLeave.mutate(leaveData!.id, { onSuccess: () => onOpenChange(false) })}><Trash2 /></Button> : null}
             <Button type="button" variant="ghost" size="icon" aria-label="Đóng chi tiết phiếu duyệt" title="Đóng" onClick={() => onOpenChange(false)}><X /></Button>
           </div>
@@ -410,7 +472,7 @@ export function ApprovalRequestDialog({
                 {status ? <StatusBadge status={status} /> : null}
               </div>
               <Button type="button" variant="secondary" onClick={() => setAttendanceDetailOpen(true)}>
-                <Clock3 /> Chi tiết chấm công
+                <Clock3 /> Xem chấm công
               </Button>
               <section className="space-y-3 rounded-xl border border-border p-4">
                 <h3 className="font-semibold">
@@ -500,24 +562,33 @@ export function ApprovalRequestDialog({
                           <option value="FACE_UNRECOGNIZED">Lỗi nhận diện</option>
                           <option value="LATE_ARRIVAL">Xin đi muộn</option>
                           <option value="OVERTIME">Làm thêm giờ</option>
+                          <option value="OTHER">Lý do khác</option>
                         </Select>
                       </label>
-                      {requestType === "MISSED_PUNCH" || requestType === "LATE_ARRIVAL" ? (
+                      {requestType === "MISSED_PUNCH" ? (
                         <div className="grid gap-3 sm:grid-cols-2">
-                          <label className="text-sm">
-                            Giờ vào
-                            <Input className="mt-1" type="time" value={checkIn} onChange={(event) => setCheckIn(event.target.value)} />
-                          </label>
-                          <label className="text-sm">
-                            Giờ ra
-                            <Input className="mt-1" type="time" value={checkOut} onChange={(event) => setCheckOut(event.target.value)} />
-                          </label>
-                          {requestType === "MISSED_PUNCH" ? (
-                            <>
-                              <label className="text-sm">Giờ vào ca 2<Input className="mt-1" type="time" value={checkIn2} onChange={(event) => setCheckIn2(event.target.value)} /></label>
-                              <label className="text-sm">Giờ ra ca 2<Input className="mt-1" type="time" value={checkOut2} onChange={(event) => setCheckOut2(event.target.value)} /></label>
-                            </>
-                          ) : null}
+                          <div className="text-sm">
+                            <span className="block">Giờ vào 1</span>
+                            <TimeInput className="mt-1" aria-label="Giờ vào 1" showSeconds={false} value={checkIn} onChange={setCheckIn} />
+                          </div>
+                          <div className="text-sm">
+                            <span className="block">Giờ ra 1</span>
+                            <TimeInput className="mt-1" aria-label="Giờ ra 1" showSeconds={false} value={checkOut} onChange={setCheckOut} />
+                          </div>
+                          <div className="text-sm">
+                            <span className="block">Giờ vào 2</span>
+                            <TimeInput className="mt-1" aria-label="Giờ vào 2" showSeconds={false} value={checkIn2} onChange={setCheckIn2} />
+                          </div>
+                          <div className="text-sm">
+                            <span className="block">Giờ ra 2</span>
+                            <TimeInput className="mt-1" aria-label="Giờ ra 2" showSeconds={false} value={checkOut2} onChange={setCheckOut2} />
+                          </div>
+                        </div>
+                      ) : null}
+                      {requestType === "LATE_ARRIVAL" ? (
+                        <div className="text-sm">
+                          <span className="block">Giờ dự kiến đến *</span>
+                          <TimeInput className="mt-1" aria-label="Giờ dự kiến đến" showSeconds={false} required value={checkIn} onChange={setCheckIn} />
                         </div>
                       ) : null}
                       {requestType === "WRONG_SCHEDULE" ? (
@@ -526,18 +597,20 @@ export function ApprovalRequestDialog({
                             Ca muốn đổi sang
                             <Select className="mt-1" value={workScheduleId} onChange={(event) => setWorkScheduleId(event.target.value)}>
                               <option value="">Chọn ca</option>
-                              {(schedules ?? []).map((schedule) => <option key={schedule.id} value={schedule.id}>{schedule.name} · {schedule.startTime}–{schedule.endTime}</option>)}
+                              {(schedules ?? []).map((schedule) => <option key={schedule.id} value={schedule.id}>{schedule.name} · {schedule.startTime}–{schedule.endTime}{schedule.secondStartTime && schedule.secondEndTime ? ` · ${schedule.secondStartTime}–${schedule.secondEndTime}` : ""}</option>)}
                             </Select>
                           </label>
-                          {Array.from({ length: scheduleSegmentCount }, (_, index) => (
-                            <label className="block text-sm" key={index}>
-                              Chi nhánh
-                              <Select className="mt-1" value={workScheduleBranchIds[index] ?? ""} onChange={(event) => setWorkScheduleBranchIds((current) => current.map((id, item) => item === index ? event.target.value : id))}>
-                                <option value="">Chọn chi nhánh</option>
-                                {(branches ?? []).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-                              </Select>
-                            </label>
-                          ))}
+                          <div className={scheduleSegmentCount === 2 ? "grid gap-3 sm:grid-cols-2" : "space-y-3"}>
+                            {Array.from({ length: scheduleSegmentCount }, (_, index) => (
+                              <label className="block text-sm" key={index}>
+                                {scheduleSegmentCount === 2 ? `Chi nhánh ca ${index + 1}` : "Chi nhánh"}
+                                <Select className="mt-1" value={workScheduleBranchIds[index] ?? ""} onChange={(event) => setWorkScheduleBranchIds((current) => current.map((id, item) => item === index ? event.target.value : id))}>
+                                  <option value="">Chọn chi nhánh</option>
+                                  {(branches ?? []).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                                </Select>
+                              </label>
+                            ))}
+                          </div>
                         </div>
                       ) : null}
                       {["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(requestType) ? (
@@ -690,13 +763,13 @@ export function ApprovalRequestDialog({
                 <div>
                   <p className="font-semibold">{leaveData.employee.fullName}</p>
                   <p className="text-sm text-ink-muted">
-                    {leaveData.leaveType.name} · {leaveData.employee.employeeNo}
+                    {formatLeaveTypeName(leaveData.leaveType.name)} · {leaveData.employee.employeeNo}
                   </p>
                 </div>
                 <StatusBadge status={leaveData.status} />
               </div>
               <section className="rounded-xl border border-border p-4">
-                <h3 className="font-semibold">{leaveData.leaveType.name}</h3>
+                <h3 className="font-semibold">{formatLeaveTypeName(leaveData.leaveType.name)}</h3>
                 {editing && canEditLeave ? (
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     <label className="space-y-1 text-sm">Từ ngày<Input type="date" value={leaveStartDate} onChange={(event) => setLeaveStartDate(event.target.value)} /></label>
@@ -778,7 +851,12 @@ export function ApprovalRequestDialog({
                 <section className="rounded-xl border border-border p-4">
                   <h3 className="mb-3 font-medium">Ảnh chứng minh</h3>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    {leaveData.evidencePhotos.map((photo, index) => <a key={`${photo.slice(-12)}-${index}`} href={photo} target="_blank" rel="noreferrer"><img src={photo} alt={`Ảnh chứng minh ${index + 1}`} className="aspect-square w-full rounded-lg object-cover" /></a>)}
+                    {leaveData.evidencePhotos.map((photo, index) => (
+                      <a key={`${photo.slice(-12)}-${index}`} href={photo} target="_blank" rel="noreferrer">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={photo} alt={`Ảnh chứng minh ${index + 1}`} className="aspect-square w-full rounded-lg object-cover" />
+                      </a>
+                    ))}
                   </div>
                 </section>
               ) : null}
@@ -837,15 +915,19 @@ export function ApprovalRequestDialog({
       </DialogContent>
       <Dialog open={confirmDeleteAttendanceOpen} onOpenChange={setConfirmDeleteAttendanceOpen}>
         <DialogContent className="max-w-md p-6">
-          <DialogTitle>Xóa phiếu xin duyệt?</DialogTitle>
+          <DialogTitle>
+            {canWithdrawAttendance ? "Rút đơn này?" : "Xóa phiếu này?"}
+          </DialogTitle>
           <DialogDescription>
-            Phiếu sẽ bị xóa. Lịch sử thao tác vẫn được giữ lại.
+            {canWithdrawAttendance
+              ? "Đơn xin duyệt sẽ được rút lại. Lịch sử thao tác vẫn được giữ lại."
+              : "Phiếu sẽ bị xóa. Lịch sử thao tác vẫn được giữ lại."}
           </DialogDescription>
           <div className="mt-6 flex justify-end gap-2">
             <Button
               type="button"
               variant="secondary"
-              disabled={deleteAttendance.isPending}
+              disabled={isRemovingAttendance}
               onClick={() => setConfirmDeleteAttendanceOpen(false)}
             >
               Hủy
@@ -853,22 +935,33 @@ export function ApprovalRequestDialog({
             <Button
               type="button"
               variant="danger"
-              disabled={deleteAttendance.isPending}
+              disabled={isRemovingAttendance}
               onClick={() => {
-                if (!attendance || submittingRef.current || deleteAttendance.isPending) return;
+                if (!attendance || submittingRef.current || isRemovingAttendance) return;
                 submittingRef.current = true;
-                deleteAttendance.mutate(attendance.id, {
+                const callbacks = {
                   onSuccess: () => {
                     setConfirmDeleteAttendanceOpen(false);
                     onOpenChange(false);
                   },
-                  onError: () => {
+                  onSettled: () => {
                     submittingRef.current = false;
                   },
-                });
+                };
+                if (canWithdrawAttendance) {
+                  withdrawAttendance.mutate(attendance.id, callbacks);
+                } else {
+                  deleteAttendance.mutate(attendance.id, callbacks);
+                }
               }}
             >
-              {deleteAttendance.isPending ? "Đang xóa…" : "Xóa phiếu"}
+              {isRemovingAttendance
+                ? canWithdrawAttendance
+                  ? "Đang rút…"
+                  : "Đang xóa…"
+                : canWithdrawAttendance
+                  ? "Rút đơn"
+                  : "Xóa"}
             </Button>
           </div>
         </DialogContent>
@@ -876,6 +969,9 @@ export function ApprovalRequestDialog({
       <Dialog open={attendanceDetailOpen} onOpenChange={setAttendanceDetailOpen}>
         <DialogContent className="max-h-[85dvh] max-w-3xl overflow-y-auto p-6">
           <DialogTitle>Chi tiết chấm công</DialogTitle>
+          <DialogDescription className="sr-only">
+            Thông tin chi tiết các phiên chấm công trong ngày.
+          </DialogDescription>
           {attendanceDetail ? (
             <div className="mt-4 space-y-4">
               <div className="rounded-xl border border-border bg-canvas/50 p-4">
