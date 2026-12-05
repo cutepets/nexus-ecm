@@ -96,6 +96,17 @@ export class CreateCompensationDto {
   @IsBoolean()
   socialInsuranceApplies?: boolean;
 
+  @ApiPropertyOptional({
+    example: 5500000,
+    minimum: 0,
+    default: 0,
+    description: 'Social insurance base salary in VND',
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  socialInsuranceSalary?: number;
+
   @ApiPropertyOptional({ maxLength: 500 })
   @IsOptional()
   @IsString()
@@ -153,6 +164,16 @@ export class UpdateCompensationDto {
   @IsOptional()
   @IsBoolean()
   socialInsuranceApplies?: boolean;
+
+  @ApiPropertyOptional({
+    example: 5500000,
+    minimum: 0,
+    description: 'Social insurance base salary in VND',
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  socialInsuranceSalary?: number;
 
   @ApiPropertyOptional({ maxLength: 500 })
   @IsOptional()

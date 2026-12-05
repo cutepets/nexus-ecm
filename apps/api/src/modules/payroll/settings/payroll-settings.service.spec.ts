@@ -17,6 +17,15 @@ function makeHarness() {
     roundingUnit: 1000,
     roundingMode: 'NEAREST' as 'NEAREST' | 'UP' | 'DOWN',
     socialInsuranceRate: new Prisma.Decimal(10.5),
+    probationRate: new Prisma.Decimal(80),
+    probationAppliesToAllowances: true,
+    fullTimeAllowedOffDays: 2,
+    fullTimeAttendanceBonus: new Prisma.Decimal(0),
+    fullTimeMinShiftRatioForAttendanceDay: new Prisma.Decimal(0.5),
+    partTimeStandardHoursPerDay: new Prisma.Decimal(4),
+    partTimeAttendanceBonus: new Prisma.Decimal(0),
+    noWeekendOffCondition: true,
+    approvedLeaveOnScheduledWeekendLosesBonus: true,
     updatedBy: null as string | null,
     createdAt: new Date('2026-12-04T00:00:00.000Z'),
     updatedAt: new Date('2026-12-04T00:00:00.000Z'),
@@ -64,6 +73,15 @@ describe('PayrollSettingsService', () => {
       roundingUnit: 1000,
       roundingMode: 'NEAREST',
       socialInsuranceRate: 10.5,
+      probationRate: 80,
+      probationAppliesToAllowances: true,
+      fullTimeAllowedOffDays: 2,
+      fullTimeAttendanceBonus: 0,
+      fullTimeMinShiftRatioForAttendanceDay: 0.5,
+      partTimeStandardHoursPerDay: 4,
+      partTimeAttendanceBonus: 0,
+      noWeekendOffCondition: true,
+      approvedLeaveOnScheduledWeekendLosesBonus: true,
     });
   });
 
@@ -80,6 +98,15 @@ describe('PayrollSettingsService', () => {
         roundingUnit: 500,
         roundingMode: 'UP',
         socialInsuranceRate: 8.5,
+        probationRate: 85,
+        probationAppliesToAllowances: false,
+        fullTimeAllowedOffDays: 3,
+        fullTimeAttendanceBonus: 500000,
+        fullTimeMinShiftRatioForAttendanceDay: 0.75,
+        partTimeStandardHoursPerDay: 4.5,
+        partTimeAttendanceBonus: 300000,
+        noWeekendOffCondition: false,
+        approvedLeaveOnScheduledWeekendLosesBonus: false,
       },
       ctx,
     );
@@ -92,6 +119,15 @@ describe('PayrollSettingsService', () => {
       roundingUnit: 500,
       roundingMode: 'UP',
       socialInsuranceRate: 8.5,
+      probationRate: 85,
+      probationAppliesToAllowances: false,
+      fullTimeAllowedOffDays: 3,
+      fullTimeAttendanceBonus: 500000,
+      fullTimeMinShiftRatioForAttendanceDay: 0.75,
+      partTimeStandardHoursPerDay: 4.5,
+      partTimeAttendanceBonus: 300000,
+      noWeekendOffCondition: false,
+      approvedLeaveOnScheduledWeekendLosesBonus: false,
       updatedBy: 'user-admin-1',
     });
 
@@ -105,6 +141,15 @@ describe('PayrollSettingsService', () => {
         roundingUnit: 1000,
         roundingMode: 'NEAREST',
         socialInsuranceRate: 10.5,
+        probationRate: 80,
+        probationAppliesToAllowances: true,
+        fullTimeAllowedOffDays: 2,
+        fullTimeAttendanceBonus: 0,
+        fullTimeMinShiftRatioForAttendanceDay: 0.5,
+        partTimeStandardHoursPerDay: 4,
+        partTimeAttendanceBonus: 0,
+        noWeekendOffCondition: true,
+        approvedLeaveOnScheduledWeekendLosesBonus: true,
       }),
       after: expect.objectContaining({
         weekdayOtMultiplier: 1.75,
@@ -112,6 +157,15 @@ describe('PayrollSettingsService', () => {
         roundingUnit: 500,
         roundingMode: 'UP',
         socialInsuranceRate: 8.5,
+        probationRate: 85,
+        probationAppliesToAllowances: false,
+        fullTimeAllowedOffDays: 3,
+        fullTimeAttendanceBonus: 500000,
+        fullTimeMinShiftRatioForAttendanceDay: 0.75,
+        partTimeStandardHoursPerDay: 4.5,
+        partTimeAttendanceBonus: 300000,
+        noWeekendOffCondition: false,
+        approvedLeaveOnScheduledWeekendLosesBonus: false,
         updatedBy: 'user-admin-1',
       }),
       ctx,
@@ -148,6 +202,48 @@ describe('PayrollSettingsService', () => {
     await expect(
       service.update({ roundingMode: 'INVALID' as never }, ctx),
     ).rejects.toThrow(BadRequestException);
+    await expect(service.update({ probationRate: -0.01 }, ctx)).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(service.update({ probationRate: 100.01 }, ctx)).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(service.update({ fullTimeAllowedOffDays: -1 }, ctx)).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(service.update({ fullTimeAllowedOffDays: 32 }, ctx)).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(service.update({ fullTimeAllowedOffDays: 1.5 }, ctx)).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(service.update({ fullTimeAttendanceBonus: -1 }, ctx)).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(
+      service.update({ fullTimeMinShiftRatioForAttendanceDay: 0 }, ctx),
+    ).rejects.toThrow(BadRequestException);
+    await expect(
+      service.update({ fullTimeMinShiftRatioForAttendanceDay: 1.01 }, ctx),
+    ).rejects.toThrow(BadRequestException);
+    await expect(service.update({ partTimeStandardHoursPerDay: 0 }, ctx)).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(service.update({ partTimeStandardHoursPerDay: 24.5 }, ctx)).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(service.update({ partTimeAttendanceBonus: -100 }, ctx)).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(
+      service.update({ probationAppliesToAllowances: 'yes' as never }, ctx),
+    ).rejects.toThrow(BadRequestException);
+    await expect(
+      service.update({ noWeekendOffCondition: 1 as never }, ctx),
+    ).rejects.toThrow(BadRequestException);
+    await expect(
+      service.update({ approvedLeaveOnScheduledWeekendLosesBonus: 'true' as never }, ctx),
+    ).rejects.toThrow(BadRequestException);
 
     expect(audit.record).not.toHaveBeenCalled();
   });
@@ -159,6 +255,15 @@ describe('PayrollSettingsService', () => {
       roundingUnit: -100,
       roundingMode: 'HALF_EVEN',
       socialInsuranceRate: 120,
+      probationRate: 105,
+      probationAppliesToAllowances: 'true',
+      fullTimeAllowedOffDays: -1,
+      fullTimeAttendanceBonus: -50,
+      fullTimeMinShiftRatioForAttendanceDay: 0,
+      partTimeStandardHoursPerDay: 0,
+      partTimeAttendanceBonus: -10,
+      noWeekendOffCondition: 'false',
+      approvedLeaveOnScheduledWeekendLosesBonus: 0,
     });
     const errors = await validate(invalid);
     expect(errors.map((e) => e.property)).toEqual(
@@ -168,6 +273,15 @@ describe('PayrollSettingsService', () => {
         'roundingUnit',
         'roundingMode',
         'socialInsuranceRate',
+        'probationRate',
+        'probationAppliesToAllowances',
+        'fullTimeAllowedOffDays',
+        'fullTimeAttendanceBonus',
+        'fullTimeMinShiftRatioForAttendanceDay',
+        'partTimeStandardHoursPerDay',
+        'partTimeAttendanceBonus',
+        'noWeekendOffCondition',
+        'approvedLeaveOnScheduledWeekendLosesBonus',
       ]),
     );
 
@@ -179,6 +293,15 @@ describe('PayrollSettingsService', () => {
       roundingUnit: 1000,
       roundingMode: 'NEAREST',
       socialInsuranceRate: 10.5,
+      probationRate: 80,
+      probationAppliesToAllowances: true,
+      fullTimeAllowedOffDays: 2,
+      fullTimeAttendanceBonus: 500000,
+      fullTimeMinShiftRatioForAttendanceDay: 0.5,
+      partTimeStandardHoursPerDay: 4,
+      partTimeAttendanceBonus: 300000,
+      noWeekendOffCondition: true,
+      approvedLeaveOnScheduledWeekendLosesBonus: true,
     });
     expect(await validate(valid)).toHaveLength(0);
   });

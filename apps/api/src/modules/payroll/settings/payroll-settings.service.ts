@@ -1,7 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import { AuditContext, AuditService } from '../../../core/audit/audit.service';
 import { PrismaService } from '../../../core/prisma/prisma.service';
+import { PayslipSyncService } from '../payslips/payslip-sync.service';
 import {
   PAYROLL_ROUNDING_MODES,
   PayrollRoundingModeValue,
@@ -19,6 +20,15 @@ type PayrollSettingsRecord = {
   roundingUnit: number;
   roundingMode: PayrollRoundingModeValue;
   socialInsuranceRate: Prisma.Decimal | number | string;
+  probationRate: Prisma.Decimal | number | string;
+  probationAppliesToAllowances: boolean;
+  fullTimeAllowedOffDays: number;
+  fullTimeAttendanceBonus: Prisma.Decimal | number | string;
+  fullTimeMinShiftRatioForAttendanceDay: Prisma.Decimal | number | string;
+  partTimeStandardHoursPerDay: Prisma.Decimal | number | string;
+  partTimeAttendanceBonus: Prisma.Decimal | number | string;
+  noWeekendOffCondition: boolean;
+  approvedLeaveOnScheduledWeekendLosesBonus: boolean;
   updatedBy: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -33,6 +43,15 @@ export interface SerializedPayrollSettings {
   roundingUnit: number;
   roundingMode: PayrollRoundingModeValue;
   socialInsuranceRate: number;
+  probationRate: number;
+  probationAppliesToAllowances: boolean;
+  fullTimeAllowedOffDays: number;
+  fullTimeAttendanceBonus: number;
+  fullTimeMinShiftRatioForAttendanceDay: number;
+  partTimeStandardHoursPerDay: number;
+  partTimeAttendanceBonus: number;
+  noWeekendOffCondition: boolean;
+  approvedLeaveOnScheduledWeekendLosesBonus: boolean;
   updatedBy: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -40,9 +59,12 @@ export interface SerializedPayrollSettings {
 
 @Injectable()
 export class PayrollSettingsService {
+  private readonly logger = new Logger(PayrollSettingsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    @Optional() private readonly payslipSync?: PayslipSyncService,
   ) {}
 
   async get(): Promise<SerializedPayrollSettings> {
@@ -78,6 +100,40 @@ export class PayrollSettingsService {
         ...(dto.socialInsuranceRate !== undefined
           ? { socialInsuranceRate: new Prisma.Decimal(dto.socialInsuranceRate) }
           : {}),
+        ...(dto.probationRate !== undefined
+          ? { probationRate: new Prisma.Decimal(dto.probationRate) }
+          : {}),
+        ...(dto.probationAppliesToAllowances !== undefined
+          ? { probationAppliesToAllowances: dto.probationAppliesToAllowances }
+          : {}),
+        ...(dto.fullTimeAllowedOffDays !== undefined
+          ? { fullTimeAllowedOffDays: dto.fullTimeAllowedOffDays }
+          : {}),
+        ...(dto.fullTimeAttendanceBonus !== undefined
+          ? { fullTimeAttendanceBonus: new Prisma.Decimal(dto.fullTimeAttendanceBonus) }
+          : {}),
+        ...(dto.fullTimeMinShiftRatioForAttendanceDay !== undefined
+          ? {
+              fullTimeMinShiftRatioForAttendanceDay: new Prisma.Decimal(
+                dto.fullTimeMinShiftRatioForAttendanceDay,
+              ),
+            }
+          : {}),
+        ...(dto.partTimeStandardHoursPerDay !== undefined
+          ? { partTimeStandardHoursPerDay: new Prisma.Decimal(dto.partTimeStandardHoursPerDay) }
+          : {}),
+        ...(dto.partTimeAttendanceBonus !== undefined
+          ? { partTimeAttendanceBonus: new Prisma.Decimal(dto.partTimeAttendanceBonus) }
+          : {}),
+        ...(dto.noWeekendOffCondition !== undefined
+          ? { noWeekendOffCondition: dto.noWeekendOffCondition }
+          : {}),
+        ...(dto.approvedLeaveOnScheduledWeekendLosesBonus !== undefined
+          ? {
+              approvedLeaveOnScheduledWeekendLosesBonus:
+                dto.approvedLeaveOnScheduledWeekendLosesBonus,
+            }
+          : {}),
         updatedBy: ctx.actorId ?? null,
       },
     });
@@ -91,6 +147,15 @@ export class PayrollSettingsService {
       after,
       ctx,
     });
+    if (this.payslipSync) {
+      try {
+        await this.payslipSync.markAllDraftsDirty('payroll-settings:update');
+      } catch (error) {
+        this.logger.warn(
+          `PayrollSettingsService payslip sync failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
     return after;
   }
 
@@ -147,6 +212,79 @@ export class PayrollSettingsService {
     ) {
       throw new BadRequestException('socialInsuranceRate phải nằm trong khoảng từ 0 đến 100');
     }
+
+    if (
+      dto.probationRate !== undefined &&
+      (!Number.isFinite(dto.probationRate) ||
+        dto.probationRate < 0 ||
+        dto.probationRate > 100)
+    ) {
+      throw new BadRequestException('probationRate phải nằm trong khoảng từ 0 đến 100');
+    }
+
+    if (
+      dto.probationAppliesToAllowances !== undefined &&
+      typeof dto.probationAppliesToAllowances !== 'boolean'
+    ) {
+      throw new BadRequestException('probationAppliesToAllowances phải là kiểu boolean');
+    }
+
+    if (
+      dto.fullTimeAllowedOffDays !== undefined &&
+      (!Number.isInteger(dto.fullTimeAllowedOffDays) ||
+        dto.fullTimeAllowedOffDays < 0 ||
+        dto.fullTimeAllowedOffDays > 31)
+    ) {
+      throw new BadRequestException('fullTimeAllowedOffDays phải là số nguyên từ 0 đến 31');
+    }
+
+    const bonusFields: Array<[string, number | undefined]> = [
+      ['fullTimeAttendanceBonus', dto.fullTimeAttendanceBonus],
+      ['partTimeAttendanceBonus', dto.partTimeAttendanceBonus],
+    ];
+    for (const [field, value] of bonusFields) {
+      if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
+        throw new BadRequestException(`${field} phải lớn hơn hoặc bằng 0`);
+      }
+    }
+
+    if (
+      dto.fullTimeMinShiftRatioForAttendanceDay !== undefined &&
+      (!Number.isFinite(dto.fullTimeMinShiftRatioForAttendanceDay) ||
+        dto.fullTimeMinShiftRatioForAttendanceDay <= 0 ||
+        dto.fullTimeMinShiftRatioForAttendanceDay > 1)
+    ) {
+      throw new BadRequestException(
+        'fullTimeMinShiftRatioForAttendanceDay phải lớn hơn 0 và không vượt quá 1',
+      );
+    }
+
+    if (
+      dto.partTimeStandardHoursPerDay !== undefined &&
+      (!Number.isFinite(dto.partTimeStandardHoursPerDay) ||
+        dto.partTimeStandardHoursPerDay <= 0 ||
+        dto.partTimeStandardHoursPerDay > 24)
+    ) {
+      throw new BadRequestException(
+        'partTimeStandardHoursPerDay phải lớn hơn 0 và không vượt quá 24',
+      );
+    }
+
+    if (
+      dto.noWeekendOffCondition !== undefined &&
+      typeof dto.noWeekendOffCondition !== 'boolean'
+    ) {
+      throw new BadRequestException('noWeekendOffCondition phải là kiểu boolean');
+    }
+
+    if (
+      dto.approvedLeaveOnScheduledWeekendLosesBonus !== undefined &&
+      typeof dto.approvedLeaveOnScheduledWeekendLosesBonus !== 'boolean'
+    ) {
+      throw new BadRequestException(
+        'approvedLeaveOnScheduledWeekendLosesBonus phải là kiểu boolean',
+      );
+    }
   }
 
   private serialize(record: PayrollSettingsRecord): SerializedPayrollSettings {
@@ -159,6 +297,18 @@ export class PayrollSettingsService {
       roundingUnit: record.roundingUnit,
       roundingMode: record.roundingMode,
       socialInsuranceRate: Number(record.socialInsuranceRate),
+      probationRate: Number(record.probationRate),
+      probationAppliesToAllowances: record.probationAppliesToAllowances,
+      fullTimeAllowedOffDays: record.fullTimeAllowedOffDays,
+      fullTimeAttendanceBonus: Number(record.fullTimeAttendanceBonus),
+      fullTimeMinShiftRatioForAttendanceDay: Number(
+        record.fullTimeMinShiftRatioForAttendanceDay,
+      ),
+      partTimeStandardHoursPerDay: Number(record.partTimeStandardHoursPerDay),
+      partTimeAttendanceBonus: Number(record.partTimeAttendanceBonus),
+      noWeekendOffCondition: record.noWeekendOffCondition,
+      approvedLeaveOnScheduledWeekendLosesBonus:
+        record.approvedLeaveOnScheduledWeekendLosesBonus,
       updatedBy: record.updatedBy,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,

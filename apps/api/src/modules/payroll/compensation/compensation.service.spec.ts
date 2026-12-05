@@ -18,6 +18,7 @@ type StoredCompensation = {
   salesBonusRate: Prisma.Decimal;
   spaBonusRate: Prisma.Decimal;
   socialInsuranceApplies: boolean;
+  socialInsuranceSalary: Prisma.Decimal;
   note: string | null;
   createdBy: string | null;
   createdAt: Date;
@@ -179,6 +180,7 @@ describe('CompensationService', () => {
           salesBonusRate: 2.5,
           spaBonusRate: 5,
           socialInsuranceApplies: true,
+          socialInsuranceSalary: 5500000,
           note: 'Điều chỉnh giữa năm',
         },
         ctx,
@@ -208,12 +210,14 @@ describe('CompensationService', () => {
       expect(inMay.compensation?.effectiveFrom).toBe('2026-01-01');
       expect(inMay.compensation?.hourlyRate).toBe(30000);
       expect(inMay.compensation?.hoursPerWorkUnit).toBe(5);
+      expect(inMay.compensation?.socialInsuranceSalary).toBe(0);
 
       // Exact boundary match -> Jun 1
       const onJune1 = await service.getEffective('emp-demo-1', '2026-06-01');
       expect(onJune1.compensation?.effectiveFrom).toBe('2026-06-01');
       expect(onJune1.compensation?.hourlyRate).toBe(35000);
       expect(onJune1.compensation?.hoursPerWorkUnit).toBe(6);
+      expect(onJune1.compensation?.socialInsuranceSalary).toBe(5500000);
 
       // Between Jun 1 and Dec 1 -> Jun 1
       const inNovember = await service.getEffective('emp-demo-1', '2026-11-30');
@@ -342,6 +346,18 @@ describe('CompensationService', () => {
             employeeId: 'emp-demo-1',
             effectiveFrom: '2026-12-01',
             hourlyRate: 30000,
+            socialInsuranceSalary: -1,
+          },
+          ctx,
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.create(
+          {
+            employeeId: 'emp-demo-1',
+            effectiveFrom: '2026-12-01',
+            hourlyRate: 30000,
             salesBonusRate: 100.01,
           },
           ctx,
@@ -414,6 +430,7 @@ describe('CompensationService', () => {
         salesBonusRate: 150,
         spaBonusRate: -1,
         hoursPerWorkUnit: 0,
+        socialInsuranceSalary: -100,
       });
       const createErrors = await validate(invalidCreate);
       const invalidProps = createErrors.map((err) => err.property);
@@ -424,13 +441,22 @@ describe('CompensationService', () => {
           'salesBonusRate',
           'spaBonusRate',
           'hoursPerWorkUnit',
+          'socialInsuranceSalary',
         ]),
+      );
+
+      const invalidUpdate = plainToInstance(UpdateCompensationDto, {
+        socialInsuranceSalary: -1,
+      });
+      expect((await validate(invalidUpdate)).map((err) => err.property)).toContain(
+        'socialInsuranceSalary',
       );
 
       const validUpdate = plainToInstance(UpdateCompensationDto, {
         hourlyRate: 52000,
         salesBonusRate: 5.5,
         spaBonusRate: 10,
+        socialInsuranceSalary: 5500000,
       });
       expect(await validate(validUpdate)).toHaveLength(0);
     });
@@ -451,6 +477,7 @@ describe('CompensationService', () => {
           salesBonusRate: 2,
           spaBonusRate: 5,
           socialInsuranceApplies: true,
+          socialInsuranceSalary: 5500000,
           note: 'Hồ sơ thử nghiệm',
         },
         ctx,
@@ -471,6 +498,7 @@ describe('CompensationService', () => {
           salesBonusRate: 2,
           spaBonusRate: 5,
           socialInsuranceApplies: true,
+          socialInsuranceSalary: 5500000,
           createdBy: 'user-hr-1',
         }),
         ctx,
@@ -496,18 +524,33 @@ describe('CompensationService', () => {
 
       const updated = await service.update(
         first.id,
-        { hourlyRate: 32500, spaBonusRate: 4.5, note: 'Cập nhật thử nghiệm' },
+        {
+          hourlyRate: 32500,
+          spaBonusRate: 4.5,
+          socialInsuranceApplies: true,
+          socialInsuranceSalary: 5200000,
+          note: 'Cập nhật thử nghiệm',
+        },
         ctx,
       );
 
       expect(updated.hourlyRate).toBe(32500);
       expect(updated.spaBonusRate).toBe(4.5);
+      expect(updated.socialInsuranceSalary).toBe(5200000);
       expect(audit.record).toHaveBeenLastCalledWith({
         action: 'UPDATE',
         entity: 'EmployeeCompensation',
         entityId: first.id,
-        before: expect.objectContaining({ hourlyRate: 30000, spaBonusRate: 0 }),
-        after: expect.objectContaining({ hourlyRate: 32500, spaBonusRate: 4.5 }),
+        before: expect.objectContaining({
+          hourlyRate: 30000,
+          spaBonusRate: 0,
+          socialInsuranceSalary: 0,
+        }),
+        after: expect.objectContaining({
+          hourlyRate: 32500,
+          spaBonusRate: 4.5,
+          socialInsuranceSalary: 5200000,
+        }),
         ctx,
       });
     });

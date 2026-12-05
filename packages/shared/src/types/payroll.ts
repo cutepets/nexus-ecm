@@ -1,0 +1,106 @@
+/**
+ * Payroll Phase 1 & Phase 3 P1 — Compensation & Payroll Settings shared contract
+ * Shared between backend (`@nexus/api`) and frontend (`@nexus/web`).
+ */
+
+export const PAYROLL_ROUNDING_MODES = ['NEAREST', 'UP', 'DOWN'] as const;
+export type PayrollRoundingMode = (typeof PAYROLL_ROUNDING_MODES)[number];
+
+export interface CompensationEmployeeRef {
+  id: string;
+  employeeNo: string;
+  fullName: string;
+}
+
+export interface EmployeeCompensationProfile {
+  id: string;
+  employeeId: string;
+  effectiveFrom: string;
+  hourlyRate: number;
+  hoursPerWorkUnit: number;
+  seniorityAllowance: number;
+  responsibilityAllowance: number;
+  salesBonusRate: number;
+  spaBonusRate: number;
+  socialInsuranceApplies: boolean;
+  socialInsuranceSalary: number;
+  note: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  employee?: CompensationEmployeeRef;
+}
+
+export interface EffectiveCompensationResponse {
+  employeeId: string;
+  date: string;
+  compensation: EmployeeCompensationProfile | null;
+}
+
+export interface CreateCompensationPayload {
+  employeeId: string;
+  effectiveFrom: string;
+  hourlyRate: number;
+  hoursPerWorkUnit?: number;
+  seniorityAllowance?: number;
+  responsibilityAllowance?: number;
+  salesBonusRate?: number;
+  spaBonusRate?: number;
+  socialInsuranceApplies?: boolean;
+  socialInsuranceSalary?: number;
+  note?: string;
+}
+
+export interface UpdateCompensationPayload {
+  effectiveFrom?: string;
+  hourlyRate?: number;
+  hoursPerWorkUnit?: number;
+  seniorityAllowance?: number;
+  responsibilityAllowance?: number;
+  salesBonusRate?: number;
+  spaBonusRate?: number;
+  socialInsuranceApplies?: boolean;
+  socialInsuranceSalary?: number;
+  note?: string;
+}
+
+export interface PayrollCalculationSettings {
+  id: string;
+  weekdayOtMultiplier: number;
+  weekendOtMultiplier: number;
+  holidayOtMultiplier: number;
+  defaultHoursPerWorkUnit: number;
+  roundingUnit: number;
+  roundingMode: PayrollRoundingMode;
+  socialInsuranceRate: number;
+  probationRate: number;
+  probationAppliesToAllowances: boolean;
+  fullTimeAllowedOffDays: number;
+  fullTimeAttendanceBonus: number;
+  fullTimeMinShiftRatioForAttendanceDay: number;
+  partTimeStandardHoursPerDay: number;
+  partTimeAttendanceBonus: number;
+  noWeekendOffCondition: boolean;
+  approvedLeaveOnScheduledWeekendLosesBonus: boolean;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpdatePayrollCalculationSettingsPayload {
+  weekdayOtMultiplier?: number;
+  weekendOtMultiplier?: number;
+  holidayOtMultiplier?: number;
+  defaultHoursPerWorkUnit?: number;
+  roundingUnit?: number;
+  roundingMode?: PayrollRoundingMode;
+  socialInsuranceRate?: number;
+  probationRate?: number;
+  probationAppliesToAllowances?: boolean;
+  fullTimeAllowedOffDays?: number;
+  fullTimeAttendanceBonus?: number;
+  fullTimeMinShiftRatioForAttendanceDay?: number;
+  partTimeStandardHoursPerDay?: number;
+  partTimeAttendanceBonus?: number;
+  noWeekendOffCondition?: boolean;
+  approvedLeaveOnScheduledWeekendLosesBonus?: boolean;
+}

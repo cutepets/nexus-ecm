@@ -2,12 +2,15 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import { AuditContext, AuditService } from '../../../core/audit/audit.service';
 import { PrismaService } from '../../../core/prisma/prisma.service';
 import { workDateInTimeZone } from '../../../common/utils/company-time';
+import { PayslipSyncService } from '../payslips/payslip-sync.service';
 import { CreateCompensationDto, UpdateCompensationDto } from './dto/compensation.dto';
 
 const PAYROLL_TIMEZONE = 'Asia/Ho_Chi_Minh';
@@ -24,6 +27,7 @@ type CompensationRecord = {
   salesBonusRate: Prisma.Decimal | number | string;
   spaBonusRate: Prisma.Decimal | number | string;
   socialInsuranceApplies: boolean;
+  socialInsuranceSalary: Prisma.Decimal | number | string;
   note: string | null;
   createdBy: string | null;
   createdAt: Date;
@@ -45,6 +49,7 @@ export interface SerializedCompensation {
   salesBonusRate: number;
   spaBonusRate: number;
   socialInsuranceApplies: boolean;
+  socialInsuranceSalary: number;
   note: string | null;
   createdBy: string | null;
   createdAt: Date;
@@ -57,9 +62,12 @@ export interface SerializedCompensation {
 
 @Injectable()
 export class CompensationService {
+  private readonly logger = new Logger(CompensationService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    @Optional() private readonly payslipSync?: PayslipSyncService,
   ) {}
 
   async list(employeeId?: string): Promise<SerializedCompensation[]> {
@@ -85,6 +93,7 @@ export class CompensationService {
       responsibilityAllowance: dto.responsibilityAllowance ?? 0,
       salesBonusRate: dto.salesBonusRate ?? 0,
       spaBonusRate: dto.spaBonusRate ?? 0,
+      socialInsuranceSalary: dto.socialInsuranceSalary ?? 0,
     });
 
     await this.assertEmployeeExists(dto.employeeId);
@@ -120,6 +129,7 @@ export class CompensationService {
           salesBonusRate: new Prisma.Decimal(dto.salesBonusRate ?? 0),
           spaBonusRate: new Prisma.Decimal(dto.spaBonusRate ?? 0),
           socialInsuranceApplies: dto.socialInsuranceApplies ?? false,
+          socialInsuranceSalary: new Prisma.Decimal(dto.socialInsuranceSalary ?? 0),
           note: dto.note?.trim() || null,
           createdBy: ctx.actorId ?? null,
         },
@@ -142,6 +152,11 @@ export class CompensationService {
       after: this.auditSnapshot(serialized),
       ctx,
     });
+    await this.safeMarkDraftsFromMonth(
+      created.employeeId,
+      serialized.effectiveFrom.slice(0, 7),
+      'compensation:create',
+    );
     return serialized;
   }
 
@@ -172,6 +187,7 @@ export class CompensationService {
       responsibilityAllowance: dto.responsibilityAllowance,
       salesBonusRate: dto.salesBonusRate,
       spaBonusRate: dto.spaBonusRate,
+      socialInsuranceSalary: dto.socialInsuranceSalary,
     });
 
     if (
@@ -217,6 +233,9 @@ export class CompensationService {
           ...(dto.socialInsuranceApplies !== undefined
             ? { socialInsuranceApplies: dto.socialInsuranceApplies }
             : {}),
+          ...(dto.socialInsuranceSalary !== undefined
+            ? { socialInsuranceSalary: new Prisma.Decimal(dto.socialInsuranceSalary) }
+            : {}),
           ...(dto.note !== undefined ? { note: dto.note.trim() || null } : {}),
         },
         include: {
@@ -240,6 +259,15 @@ export class CompensationService {
       after: this.auditSnapshot(afterSerialized),
       ctx,
     });
+    const minEffectiveMonth =
+      beforeSerialized.effectiveFrom <= afterSerialized.effectiveFrom
+        ? beforeSerialized.effectiveFrom.slice(0, 7)
+        : afterSerialized.effectiveFrom.slice(0, 7);
+    await this.safeMarkDraftsFromMonth(
+      updated.employeeId,
+      minEffectiveMonth,
+      'compensation:update',
+    );
     return afterSerialized;
   }
 
@@ -300,11 +328,13 @@ export class CompensationService {
     responsibilityAllowance?: number;
     salesBonusRate?: number;
     spaBonusRate?: number;
+    socialInsuranceSalary?: number;
   }) {
     const moneyFields: Array<[string, number | undefined]> = [
       ['hourlyRate', values.hourlyRate],
       ['seniorityAllowance', values.seniorityAllowance],
       ['responsibilityAllowance', values.responsibilityAllowance],
+      ['socialInsuranceSalary', values.socialInsuranceSalary],
     ];
     for (const [field, value] of moneyFields) {
       if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
@@ -368,6 +398,7 @@ export class CompensationService {
       salesBonusRate: Number(record.salesBonusRate),
       spaBonusRate: Number(record.spaBonusRate),
       socialInsuranceApplies: record.socialInsuranceApplies,
+      socialInsuranceSalary: Number(record.socialInsuranceSalary),
       note: record.note,
       createdBy: record.createdBy,
       createdAt: record.createdAt,
@@ -378,5 +409,24 @@ export class CompensationService {
   private auditSnapshot(record: SerializedCompensation) {
     const { employee: _employee, ...snapshot } = record;
     return snapshot;
+  }
+
+  private async safeMarkDraftsFromMonth(
+    employeeId: string,
+    fromPayrollMonth: string,
+    reason: string,
+  ): Promise<void> {
+    if (!this.payslipSync) return;
+    try {
+      await this.payslipSync.markDraftsFromMonth(
+        [employeeId],
+        fromPayrollMonth,
+        reason,
+      );
+    } catch (error) {
+      this.logger.warn(
+        `CompensationService payslip sync failed (${reason}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 }

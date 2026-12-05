@@ -19,9 +19,18 @@ export class TimesheetsController {
   @RequirePermissions('timesheet:create')
   create(@Body() dto: CreateTimesheetPeriodDto, @CurrentUser() user: RequestUser) { return this.timesheets.create(dto.startDate, dto.endDate, { actorId: user.id }); }
 
+  @Get('entries/:entryId')
+  @RequirePermissions('timesheet:read')
+  @ApiOperation({ summary: 'Read detailed timesheet entry with attendance, sessions, and correction requests' })
+  entryDetail(@Param('entryId') entryId: string, @CurrentUser() user: RequestUser) {
+    return this.timesheets.getEntryDetail(entryId, user);
+  }
+
   @Get(':id/entries')
   @RequirePermissions('timesheet:read')
-  entries(@Param('id') id: string, @Query() query: TimesheetQueryDto) { return this.timesheets.entries(id, query.employeeId); }
+  entries(@Param('id') id: string, @Query() query: TimesheetQueryDto, @CurrentUser() user: RequestUser) {
+    return this.timesheets.entries(id, query.employeeId, user);
+  }
 
   @Post(':id/recalculate')
   @RequirePermissions('timesheet:update')

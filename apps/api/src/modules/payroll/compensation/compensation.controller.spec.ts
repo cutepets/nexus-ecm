@@ -176,4 +176,29 @@ describe('CompensationController permissions & authorization', () => {
       controller.getEffective({ employeeId: 'emp-demo-2', date: '2026-12-01' }, selfScopedUser),
     ).toThrow(ForbiddenException);
   });
+
+  it('forwards socialInsuranceSalary on create and update for HR/admin', async () => {
+    const { controller, service } = createController();
+    const createDto = {
+      employeeId: 'emp-demo-1',
+      effectiveFrom: '2026-12-01',
+      hourlyRate: 45000,
+      socialInsuranceApplies: true,
+      socialInsuranceSalary: 5500000,
+    };
+    await controller.create(createDto, hrUser);
+    expect(service.create).toHaveBeenCalledWith(createDto, {
+      actorId: 'user-hr-1',
+      ip: undefined,
+      ua: undefined,
+    });
+
+    const updateDto = { socialInsuranceSalary: 6000000 };
+    await controller.update('comp-1', updateDto, hrUser);
+    expect(service.update).toHaveBeenCalledWith('comp-1', updateDto, {
+      actorId: 'user-hr-1',
+      ip: undefined,
+      ua: undefined,
+    });
+  });
 });

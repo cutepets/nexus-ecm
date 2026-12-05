@@ -101,4 +101,26 @@ describe('PayrollSettingsController permissions & authorization', () => {
     expect(service.get).not.toHaveBeenCalled();
     expect(service.update).not.toHaveBeenCalled();
   });
+
+  it('forwards Phase 3 P1 settings updates for authorized HR users', async () => {
+    const { controller, service } = createController();
+    const payload = {
+      probationRate: 85,
+      probationAppliesToAllowances: false,
+      fullTimeAllowedOffDays: 2,
+      fullTimeAttendanceBonus: 500000,
+      fullTimeMinShiftRatioForAttendanceDay: 0.5,
+      partTimeStandardHoursPerDay: 4,
+      partTimeAttendanceBonus: 300000,
+      noWeekendOffCondition: true,
+      approvedLeaveOnScheduledWeekendLosesBonus: false,
+    };
+
+    await controller.update(payload, hrFull);
+    expect(service.update).toHaveBeenCalledWith(payload, {
+      actorId: 'user-hr-1',
+      ip: undefined,
+      ua: undefined,
+    });
+  });
 });
