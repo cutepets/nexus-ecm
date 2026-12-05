@@ -3,26 +3,60 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type {
+  AttendancePenaltiesResponse,
+  AttendancePenaltyBranchDto,
   AuthUser,
   CompensationEmployeeRef,
   CreateCompensationPayload,
+  CutoffMonthTarget,
   EffectiveCompensationResponse,
   EmployeeCompensationProfile,
   PayrollCalculationSettings,
+  PayrollCutoffSettingsResponse,
+  PayrollPoliciesResponse,
+  PayrollPolicyBranchDto,
   PayrollRoundingMode,
+  PenaltyCalculationMode,
+  SocialInsuranceBaseMode,
+  SocialInsuranceBranchDto,
+  SocialInsuranceSettingsResponse,
+  UpdateAttendancePenaltiesPayload,
+  UpdateAttendancePenaltyBranchPayload,
   UpdateCompensationPayload,
   UpdatePayrollCalculationSettingsPayload,
+  UpdatePayrollCutoffSettingsPayload,
+  UpdatePayrollPoliciesPayload,
+  UpdatePayrollPolicyBranchPayload,
+  UpdateSocialInsuranceBranchPayload,
+  UpdateSocialInsuranceSettingsPayload,
 } from "@nexus/shared";
 import { api } from "@/lib/api-client";
 
 export type PayrollPermissionScope = "ALL" | "BRANCH" | "SELF" | "NONE";
 
 export type {
+  AttendancePenaltiesResponse,
+  AttendancePenaltyBranchDto,
   CreateCompensationPayload,
+  CutoffMonthTarget,
   PayrollCalculationSettings,
+  PayrollCutoffSettingsResponse,
+  PayrollPoliciesResponse,
+  PayrollPolicyBranchDto,
   PayrollRoundingMode,
+  PenaltyCalculationMode,
+  SocialInsuranceBaseMode,
+  SocialInsuranceBranchDto,
+  SocialInsuranceSettingsResponse,
+  UpdateAttendancePenaltiesPayload,
+  UpdateAttendancePenaltyBranchPayload,
   UpdateCompensationPayload,
   UpdatePayrollCalculationSettingsPayload,
+  UpdatePayrollCutoffSettingsPayload,
+  UpdatePayrollPoliciesPayload,
+  UpdatePayrollPolicyBranchPayload,
+  UpdateSocialInsuranceBranchPayload,
+  UpdateSocialInsuranceSettingsPayload,
 };
 
 export interface CompensationEmployee extends CompensationEmployeeRef {
@@ -48,6 +82,34 @@ export const PAYROLL_ROUNDING_MODE_OPTIONS: ReadonlyArray<{
   { value: "NEAREST", label: "Gần nhất" },
   { value: "UP", label: "Làm tròn lên" },
   { value: "DOWN", label: "Làm tròn xuống" },
+];
+
+export const SOCIAL_INSURANCE_BASE_MODE_OPTIONS: ReadonlyArray<{
+  value: SocialInsuranceBaseMode;
+  label: string;
+}> = [
+  {
+    value: "COMPENSATION_SI_SALARY",
+    label: "Mức đóng riêng trong hồ sơ lương",
+  },
+  { value: "BASE_SALARY", label: "Lương cơ bản" },
+  { value: "FIXED_AMOUNT", label: "Mức cố định toàn công ty" },
+];
+
+export const PENALTY_CALCULATION_MODE_OPTIONS: ReadonlyArray<{
+  value: PenaltyCalculationMode;
+  label: string;
+}> = [
+  { value: "PER_MINUTE", label: "Theo từng phút" },
+  { value: "FIXED_PER_OCCURRENCE", label: "Cố định mỗi lần" },
+];
+
+export const CUTOFF_MONTH_TARGET_OPTIONS: ReadonlyArray<{
+  value: CutoffMonthTarget;
+  label: string;
+}> = [
+  { value: "NEXT_MONTH", label: "Tháng kế tiếp" },
+  { value: "SAME_MONTH", label: "Cùng tháng" },
 ];
 
 const vndFormatter = new Intl.NumberFormat("vi-VN", {
@@ -210,5 +272,138 @@ export function useUpdatePayrollCalculationSettings() {
     },
     onError: (error) =>
       toast.error(errMsg(error, "Không thể lưu cài đặt lương")),
+  });
+}
+
+export function usePayrollPolicies(enabled = true) {
+  return useQuery({
+    queryKey: ["payroll", "policies"],
+    queryFn: async () =>
+      (await api.get<PayrollPoliciesResponse>("/payroll/settings/policies"))
+        .data,
+    enabled,
+    retry: (failureCount, error) => !isForbiddenError(error) && failureCount < 1,
+  });
+}
+
+export function useUpdatePayrollPolicies() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: UpdatePayrollPoliciesPayload) =>
+      (
+        await api.put<PayrollPoliciesResponse>(
+          "/payroll/settings/policies",
+          payload,
+        )
+      ).data,
+    onSuccess: (updated) => {
+      qc.setQueryData(["payroll", "policies"], updated);
+      void Promise.all([
+        qc.invalidateQueries({ queryKey: ["payroll", "policies"] }),
+        qc.invalidateQueries({ queryKey: ["payroll", "settings"] }),
+        qc.invalidateQueries({ queryKey: ["settings", "attendance-rules"] }),
+      ]);
+    },
+  });
+}
+
+export function useSocialInsuranceSettings(enabled = true) {
+  return useQuery({
+    queryKey: ["payroll", "social-insurance"],
+    queryFn: async () =>
+      (
+        await api.get<SocialInsuranceSettingsResponse>(
+          "/payroll/settings/social-insurance",
+        )
+      ).data,
+    enabled,
+    retry: (failureCount, error) => !isForbiddenError(error) && failureCount < 1,
+  });
+}
+
+export function useUpdateSocialInsuranceSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: UpdateSocialInsuranceSettingsPayload) =>
+      (
+        await api.put<SocialInsuranceSettingsResponse>(
+          "/payroll/settings/social-insurance",
+          payload,
+        )
+      ).data,
+    onSuccess: (updated) => {
+      qc.setQueryData(["payroll", "social-insurance"], updated);
+      void Promise.all([
+        qc.invalidateQueries({ queryKey: ["payroll", "social-insurance"] }),
+        qc.invalidateQueries({ queryKey: ["payroll", "settings"] }),
+      ]);
+    },
+  });
+}
+
+export function useAttendancePenaltiesSettings(enabled = true) {
+  return useQuery({
+    queryKey: ["payroll", "attendance-penalties"],
+    queryFn: async () =>
+      (
+        await api.get<AttendancePenaltiesResponse>(
+          "/payroll/settings/attendance-penalties",
+        )
+      ).data,
+    enabled,
+    retry: (failureCount, error) => !isForbiddenError(error) && failureCount < 1,
+  });
+}
+
+export function useUpdateAttendancePenaltiesSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: UpdateAttendancePenaltiesPayload) =>
+      (
+        await api.put<AttendancePenaltiesResponse>(
+          "/payroll/settings/attendance-penalties",
+          payload,
+        )
+      ).data,
+    onSuccess: (updated) => {
+      qc.setQueryData(["payroll", "attendance-penalties"], updated);
+      void Promise.all([
+        qc.invalidateQueries({ queryKey: ["payroll", "attendance-penalties"] }),
+        qc.invalidateQueries({ queryKey: ["settings", "payroll"] }),
+      ]);
+    },
+  });
+}
+
+export function usePayrollCutoffSettings(enabled = true) {
+  return useQuery({
+    queryKey: ["payroll", "cutoff"],
+    queryFn: async () =>
+      (await api.get<PayrollCutoffSettingsResponse>("/payroll/settings/cutoff"))
+        .data,
+    enabled,
+    retry: (failureCount, error) => !isForbiddenError(error) && failureCount < 1,
+  });
+}
+
+export function useUpdatePayrollCutoffSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: UpdatePayrollCutoffSettingsPayload) =>
+      (
+        await api.put<PayrollCutoffSettingsResponse>(
+          "/payroll/settings/cutoff",
+          payload,
+        )
+      ).data,
+    onSuccess: (updated) => {
+      qc.setQueryData(["payroll", "cutoff"], updated);
+      void Promise.all([
+        qc.invalidateQueries({ queryKey: ["payroll", "cutoff"] }),
+        qc.invalidateQueries({ queryKey: ["settings", "company"] }),
+        qc.invalidateQueries({ queryKey: ["settings", "payroll"] }),
+        qc.invalidateQueries({ queryKey: ["payroll", "payslips"] }),
+      ]);
+    },
   });
 }

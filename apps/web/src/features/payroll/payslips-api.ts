@@ -3,6 +3,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
+  EARLY_LEAVE_PENALTY_LINE_CODE,
+  EARLY_LEAVE_PENALTY_LINE_LABEL,
+  HOLIDAY_BONUS_LINE_CODE,
+  HOLIDAY_BONUS_LINE_LABEL,
   PAYSLIP_EDITABLE_FIELDS,
   PAYSLIP_EDITABLE_FIELD_LABELS,
   PAYSLIP_HISTORY_ACTION_LABELS,
@@ -13,7 +17,13 @@ import {
   PAYSLIP_STATUS_LABELS,
   type AuthUser,
   type CreatePayslipLineItemPayload,
+  type GracePoolSummary,
   type PayslipAttendanceBonusDetail,
+  type PayslipBonusBreakdownCode,
+  type PayslipBonusBreakdownItem,
+  type PayslipCompanyInfoDto,
+  type PayslipDeductionBreakdownCode,
+  type PayslipDeductionBreakdownItem,
   type PayslipDetailResponse,
   type PayslipEditableField,
   type PayslipHistoryAction,
@@ -30,15 +40,21 @@ import {
   type PayslipStatus,
   type PayslipWarning,
   type PayslipWarningCode,
+  type PrintBatchPayslipsRequest,
+  type PrintBatchPayslipsResponse,
   type ReplacePayslipLineItemEntryPayload,
   type ReplacePayslipLineItemsPayload,
   type UpdatePayslipLineItemPayload,
 } from "@nexus/shared";
-import { api } from "@/lib/api-client";
+import { api, resolveClientApiBaseUrl } from "@/lib/api-client";
 import { COMPANY_TIMEZONE } from "@/lib/vn-time";
 import { isForbiddenError } from "./api";
 
 export {
+  EARLY_LEAVE_PENALTY_LINE_CODE,
+  EARLY_LEAVE_PENALTY_LINE_LABEL,
+  HOLIDAY_BONUS_LINE_CODE,
+  HOLIDAY_BONUS_LINE_LABEL,
   PAYSLIP_EDITABLE_FIELDS,
   PAYSLIP_EDITABLE_FIELD_LABELS,
   PAYSLIP_HISTORY_ACTION_LABELS,
@@ -49,9 +65,75 @@ export {
   PAYSLIP_STATUS_LABELS,
 };
 
+export function getPayslipHolidayBonus(
+  payslip:
+    | {
+        holidayBonus?: number | string | null;
+        bonusBreakdown?: ReadonlyArray<PayslipBonusBreakdownItem> | null;
+      }
+    | null
+    | undefined,
+): number {
+  const direct = Number(payslip?.holidayBonus ?? 0);
+  if (Number.isFinite(direct) && direct > 0) return direct;
+  const fromBreakdown = payslip?.bonusBreakdown?.find(
+    (item) => item.code === HOLIDAY_BONUS_LINE_CODE,
+  )?.amount;
+  const fallback = Number(fromBreakdown ?? 0);
+  return Number.isFinite(fallback) && fallback > 0 ? fallback : 0;
+}
+
+export function getPayslipEarlyLeavePenalty(
+  payslip:
+    | {
+        earlyLeavePenalty?: number | string | null;
+        deductionBreakdown?: ReadonlyArray<PayslipDeductionBreakdownItem> | null;
+      }
+    | null
+    | undefined,
+): number {
+  const direct = Number(payslip?.earlyLeavePenalty ?? 0);
+  if (Number.isFinite(direct) && direct > 0) return direct;
+  const fromBreakdown = payslip?.deductionBreakdown?.find(
+    (item) => item.code === EARLY_LEAVE_PENALTY_LINE_CODE,
+  )?.amount;
+  const fallback = Number(fromBreakdown ?? 0);
+  return Number.isFinite(fallback) && fallback > 0 ? fallback : 0;
+}
+
+export function getPayslipEarlyLeaveMinutes(
+  payslip:
+    | {
+        earlyLeaveMinutes?: number | string | null;
+      }
+    | null
+    | undefined,
+): number {
+  const value = Number(payslip?.earlyLeaveMinutes ?? 0);
+  return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+}
+
+export function getPayslipSocialInsuranceEmployerAmount(
+  payslip:
+    | {
+        socialInsuranceEmployerAmount?: number | string | null;
+      }
+    | null
+    | undefined,
+): number {
+  const value = Number(payslip?.socialInsuranceEmployerAmount ?? 0);
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
 export type {
   CreatePayslipLineItemPayload,
+  GracePoolSummary,
   PayslipAttendanceBonusDetail,
+  PayslipBonusBreakdownCode,
+  PayslipBonusBreakdownItem,
+  PayslipCompanyInfoDto,
+  PayslipDeductionBreakdownCode,
+  PayslipDeductionBreakdownItem,
   PayslipDetailResponse,
   PayslipEditableField,
   PayslipHistoryAction,
@@ -68,10 +150,56 @@ export type {
   PayslipStatus,
   PayslipWarning,
   PayslipWarningCode,
+  PrintBatchPayslipsRequest,
+  PrintBatchPayslipsResponse,
   ReplacePayslipLineItemEntryPayload,
   ReplacePayslipLineItemsPayload,
   UpdatePayslipLineItemPayload,
 };
+
+export function resolvePayslipTimezone(timezone?: string | null): string {
+  const candidate = timezone?.trim();
+  if (!candidate) return COMPANY_TIMEZONE;
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: candidate });
+    return candidate;
+  } catch {
+    return COMPANY_TIMEZONE;
+  }
+}
+
+export function resolvePayslipAssetUrl(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^(https?:|data:|blob:)/i.test(trimmed)) return trimmed;
+  try {
+    const base = `${resolveClientApiBaseUrl()}/`;
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "http://localhost";
+    const resolvedBase = base.startsWith("/")
+      ? new URL(base, origin).toString()
+      : base;
+    return new URL(trimmed, resolvedBase).toString();
+  } catch {
+    return trimmed;
+  }
+}
+
+export function formatPayslipDateTime(
+  value?: string | Date | null,
+  timezone?: string | null,
+  dateStyle: "short" | "medium" = "short",
+): string {
+  if (!value) return "";
+  const date = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("vi-VN", {
+    timeZone: resolvePayslipTimezone(timezone),
+    dateStyle,
+    timeStyle: "short",
+  }).format(date);
+}
 
 export interface MyPayslipsParams {
   year?: string;
@@ -330,6 +458,16 @@ export async function ensurePayslip(
 ): Promise<PayslipDetailResponse> {
   const { data } = await api.post<PayslipDetailResponse>(
     "/payroll/payslips/ensure",
+    payload,
+  );
+  return data;
+}
+
+export async function printBatchPayslips(
+  payload: PrintBatchPayslipsRequest,
+): Promise<PrintBatchPayslipsResponse> {
+  const { data } = await api.post<PrintBatchPayslipsResponse>(
+    "/payroll/payslips/print-batch",
     payload,
   );
   return data;
@@ -614,6 +752,18 @@ export function useReopenPayslip() {
     },
     onError: (error) => {
       toast.error(getPayslipErrorMessage(error, "Không thể mở lại phiếu lương"));
+    },
+  });
+}
+
+export function usePrintBatchPayslips() {
+  return useMutation({
+    mutationFn: (payload: PrintBatchPayslipsRequest) =>
+      printBatchPayslips(payload),
+    onError: (error) => {
+      toast.error(
+        getPayslipErrorMessage(error, "Không thể tải danh sách phiếu lương để in"),
+      );
     },
   });
 }

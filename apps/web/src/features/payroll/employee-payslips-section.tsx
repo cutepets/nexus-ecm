@@ -42,6 +42,7 @@ import {
   fetchPayslipDetail,
   formatPayrollMonthLabel,
   getPayslipErrorMessage,
+  getPayslipHolidayBonus,
   payslipKeys,
   useEnsurePayslip,
   useMyPayslips,
@@ -60,6 +61,7 @@ export interface EmployeePayslipsSectionProps {
 const DEFAULT_PAGE_SIZE = 12;
 
 function toSelfListItem(detail: PayslipDetailResponse): PayslipSelfListItem {
+  const holidayBonus = getPayslipHolidayBonus(detail);
   return {
     id: detail.id,
     idLabel: detail.idLabel,
@@ -78,6 +80,7 @@ function toSelfListItem(detail: PayslipDetailResponse): PayslipSelfListItem {
     probationDays: detail.probationDays,
     officialDays: detail.officialDays,
     salaryByWorkUnits: detail.salaryByWorkUnits,
+    holidayBonus,
     totalBonus: detail.totalBonus,
     grossPay: detail.grossPay,
     grossTotal: detail.grossTotal,
@@ -761,6 +764,7 @@ export function EmployeePayslipsSection({
 
       <RealPayslipPrintPreviewDialog
         payslip={printingPayslip}
+        fallbackCompanyInfo={myPayslipsQuery.data?.companyInfo ?? null}
         preparerName={actorName}
         onOpenChange={(open) => {
           if (!open) setPrintingPayslip(null);

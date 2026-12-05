@@ -6,14 +6,30 @@ import type {
   PayslipStatus,
 } from '@nexus/database';
 import type { RewardPenaltyPayrollAdjustmentTotals } from '../reward-penalty/dto/reward-penalty.types';
+import type {
+  GracePoolSummary,
+  PayslipBonusBreakdownItem,
+  PayslipDeductionBreakdownItem,
+  PayslipHolidaySnapshotItem,
+  PayslipPolicySnapshot,
+  ResolvedEmploymentTypePolicy,
+  WorkUnitMode,
+} from './attendance-policy.util';
 
 export type {
+  GracePoolSummary,
   PayrollRoundingMode,
+  PayslipBonusBreakdownItem,
+  PayslipDeductionBreakdownItem,
   PayslipFieldSource,
   PayslipHistoryAction,
+  PayslipHolidaySnapshotItem,
   PayslipLineItemType,
+  PayslipPolicySnapshot,
   PayslipStatus,
+  ResolvedEmploymentTypePolicy,
   RewardPenaltyPayrollAdjustmentTotals,
+  WorkUnitMode,
 };
 
 export const PAYSLIP_EDITABLE_FIELDS = [
@@ -99,11 +115,17 @@ export interface PayslipDailyBreakdownItem {
   date: string;
   dayOfWeek: number;
   isWeekend: boolean;
+  isHoliday?: boolean;
+  holidayName?: string | null;
+  holidayBonusPercent?: number;
+  isPaidHoliday?: boolean;
+  holidayBonus?: number;
   isScheduledDay: boolean;
   scheduleSource: ResolvedScheduleSource | null;
   scheduleName: string | null;
   scheduledMinutes: number;
   regularWorkedMinutes: number;
+  roundedRegularMinutes?: number;
   overtimeMinutes: number;
   overtimeApprovedMinutes: number;
   otMultiplier: number;
@@ -118,12 +140,17 @@ export interface PayslipDailyBreakdownItem {
   hourlyRate: number;
   dailyPay: number;
   lateMinutes: number;
+  effectiveLateMinutes?: number;
+  earlyLeaveMinutes?: number;
+  effectiveEarlyLeaveMinutes?: number;
   latePenalty: number;
+  earlyLeavePenalty?: number;
   latePenaltyWaived: boolean;
   missingPunch: boolean;
   missingPunchPenalty: number;
   hasApprovedLeave: boolean;
   leaveTypeName: string | null;
+  leaveIsPaid?: boolean | null;
   hasPendingAttendance: boolean;
   attendanceId: string | null;
   attendanceApprovalStatus: 'APPROVED' | 'PENDING' | 'REJECTED' | null;
@@ -165,6 +192,7 @@ export interface DailyAttendanceApprovalUpdateInput {
   items?: DailyAttendanceApprovalItemInput[];
   manualLatePenalty?: number;
   latePenaltyWaived?: boolean;
+  earlyLeavePenaltyWaived?: boolean;
   manualReward?: number;
   manualScheduleTimes?: {
     startTime: string;
@@ -194,25 +222,37 @@ export interface DailyAttendanceDayResult {
   date: string; // YYYY-MM-DD in Asia/Ho_Chi_Minh
   dayOfWeek: number; // 0 = Sun .. 6 = Sat
   isWeekend: boolean;
+  isHoliday?: boolean;
+  holidayName?: string | null;
+  holidayBonusPercent?: number;
+  isPaidHoliday?: boolean;
   isScheduledDay: boolean;
   scheduleSource: ResolvedScheduleSource | null;
   schedule: ResolvedScheduleShape | null;
   scheduledMinutes: number;
   regularWorkedMinutes: number;
+  roundedRegularMinutes?: number;
   overtimeMinutes: number;
   overtimeApprovedMinutes: number;
   workedMinutes: number;
   roundedWorkMinutes: number;
   timesheetWorkUnits: number;
+  workUnitMode?: WorkUnitMode;
+  workUnitLabel?: 'ngày' | 'giờ';
   lateMinutes: number;
   earlyLeaveMinutes: number;
+  effectiveLateMinutes?: number;
+  effectiveEarlyLeaveMinutes?: number;
   latePenalty: number;
+  earlyLeavePenalty?: number;
   latePenaltyWaived: boolean;
   missingPunch: boolean;
   missingPunchPenalty: number;
+  gracePoolSummary?: GracePoolSummary | null;
   hasApprovedLeave: boolean;
   leaveRequestId: string | null;
   leaveTypeName: string | null;
+  leaveIsPaid?: boolean | null;
   attendanceId: string | null;
   approvedAttendanceId: string | null;
   attendanceApprovalStatus: 'APPROVED' | 'PENDING' | 'REJECTED' | null;
@@ -228,7 +268,16 @@ export interface DailyAttendanceRangeParams {
   workUnitMode?: 'DAILY' | 'HOURLY';
   latePenaltyPerMinute?: number;
   missingPunchPenalty?: number;
+  weekendDays?: number[];
   respectGeneratedRosterMonth?: boolean;
+}
+
+export interface PayslipEngineHolidayInput {
+  date: string; // YYYY-MM-DD
+  name: string;
+  bonusPercent: number;
+  isPaidForFullTime: boolean;
+  isPaidForPartTime: boolean;
 }
 
 export interface PayslipEngineEmployeeInput {
@@ -240,6 +289,8 @@ export interface PayslipEngineEmployeeInput {
   joinDate: string; // YYYY-MM-DD
   probationDays: number;
   officialDate: string | null; // YYYY-MM-DD | null
+  exitDate?: string | null; // YYYY-MM-DD | null
+  terminatedAt?: string | null; // YYYY-MM-DD | null
   primaryBranchId: string | null;
   primaryBranchName: string | null;
 }
@@ -291,6 +342,14 @@ export interface PayslipCalculationInput {
   rewardPenalty?: RewardPenaltyPayrollAdjustmentTotals | null;
   manualInputs?: PayslipEngineInputOverride[];
   lineItems?: PayslipEngineLineItemInput[];
+  /** Optional Phase 2 employment-type policy for this employee */
+  policy?: ResolvedEmploymentTypePolicy | null;
+  /** Active company holidays overlapping this payrollMonth */
+  holidays?: PayslipEngineHolidayInput[];
+  /** Company weekend days (0=Sun..6=Sat, default [0, 6]) */
+  weekendDays?: number[];
+  /** Company standard work weekdays (0=Sun..6=Sat, default [1..6]) */
+  standardWorkWeekdays?: number[];
   /**
    * Signed carry-over balance from previous month (`Nợ/Dư kỳ trước`):
    * `< 0` = Nợ kỳ trước, `> 0` = Dư kỳ trước, `0` = không có.
@@ -339,6 +398,7 @@ export interface PayslipCalculationResult {
   // Bonuses & gross pay
   attendanceBonus: number;
   attendanceBonusDetail: PayslipAttendanceBonusDetail;
+  holidayBonus?: number;
   pointBonus: number;
   salesRevenue: number;
   salesBonusRate: number;
@@ -349,11 +409,14 @@ export interface PayslipCalculationResult {
   hotelBonus: number;
   otherBonus: number;
   totalBonus: number;
+  bonusBreakdown?: PayslipBonusBreakdownItem[];
   grossPay: number;
 
   // Penalties, social insurance & deductions
   lateMinutes: number;
   latePenalty: number;
+  earlyLeaveMinutes?: number;
+  earlyLeavePenalty?: number;
   missingPunchCount: number;
   missingPunchPenalty: number;
   workPenalty: number;
@@ -362,6 +425,7 @@ export interface PayslipCalculationResult {
   socialInsuranceSalary: number;
   socialInsuranceRate: number;
   socialInsuranceDeduction: number;
+  socialInsuranceEmployerAmount?: number;
   otherDeduction: number;
   advanceDeduction: number;
   /** Signed carry-over balance (`Nợ/Dư kỳ trước`): < 0 = Nợ kỳ trước, > 0 = Dư kỳ trước, 0 = không có */
@@ -369,6 +433,7 @@ export interface PayslipCalculationResult {
   /** Explicit alias of `previousDebt` (same signed value) */
   previousBalance: number;
   totalDeductions: number;
+  deductionBreakdown?: PayslipDeductionBreakdownItem[];
 
   // Final result (allowed to be < 0)
   netPay: number;
@@ -379,6 +444,8 @@ export interface PayslipCalculationResult {
   compensationSnapshot: PayslipCompensationSnapshot;
   dailyBreakdown: PayslipDailyBreakdownItem[];
   warnings: PayslipWarning[];
+  gracePoolSummary?: GracePoolSummary | null;
+  policySnapshot?: PayslipPolicySnapshot | null;
   fieldSources: Partial<Record<string, PayslipFieldSource>>;
   manualReasons: Partial<Record<string, string>>;
 }

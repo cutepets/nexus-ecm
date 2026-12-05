@@ -1,7 +1,10 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import {
+  DEFAULT_COMPANY_TIMEZONE,
   isoDateInTimeZone,
+  loadCompanyTimezone,
+  resolveSafeTimezone,
   workDateFromIsoDate,
 } from '../../../common/utils/company-time';
 import { PrismaService } from '../../../core/prisma/prisma.service';
@@ -14,7 +17,7 @@ import type {
   PayslipCompensationSnapshot,
 } from './payslip-engine.types';
 
-const PAYROLL_TIMEZONE = 'Asia/Ho_Chi_Minh';
+const PAYROLL_TIMEZONE = DEFAULT_COMPANY_TIMEZONE;
 const PAYROLL_MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DEFAULT_HOURS_PER_WORK_UNIT = 5;
 const DEFAULT_PROBATION_RATE = 80;
@@ -41,27 +44,33 @@ export class PayslipSyncService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  payrollMonthFromDate(date: Date | string, timeZone = PAYROLL_TIMEZONE): string {
+  async resolveCompanyTimezone(): Promise<string> {
+    return loadCompanyTimezone(this.prisma);
+  }
+
+  payrollMonthFromDate(date: Date | string, timeZone: string = PAYROLL_TIMEZONE): string {
+    const safeTz = resolveSafeTimezone(timeZone);
     if (typeof date === 'string') {
       const trimmed = date.trim();
       if (PAYROLL_MONTH_REGEX.test(trimmed)) return trimmed;
       if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) return trimmed.slice(0, 7);
       const parsed = new Date(trimmed);
       if (!Number.isNaN(parsed.getTime())) {
-        return isoDateInTimeZone(parsed, timeZone).slice(0, 7);
+        return isoDateInTimeZone(parsed, safeTz).slice(0, 7);
       }
       return '';
     }
-    return isoDateInTimeZone(date, timeZone).slice(0, 7);
+    return isoDateInTimeZone(date, safeTz).slice(0, 7);
   }
 
   payrollMonthsInRange(
     startDate: Date | string,
     endDate: Date | string,
-    timeZone = PAYROLL_TIMEZONE,
+    timeZone: string = PAYROLL_TIMEZONE,
   ): string[] {
-    const startMonth = this.payrollMonthFromDate(startDate, timeZone);
-    const endMonth = this.payrollMonthFromDate(endDate, timeZone);
+    const safeTz = resolveSafeTimezone(timeZone);
+    const startMonth = this.payrollMonthFromDate(startDate, safeTz);
+    const endMonth = this.payrollMonthFromDate(endDate, safeTz);
     if (!PAYROLL_MONTH_REGEX.test(startMonth) || !PAYROLL_MONTH_REGEX.test(endMonth)) {
       return [];
     }
@@ -363,6 +372,42 @@ export class PayslipSyncService {
     } catch (error) {
       this.logger.warn(
         `PayslipSyncService.markNeedsRecalc failed (${reason ?? 'no-reason'}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return 0;
+    }
+  }
+
+  /**
+   * Atomically marks all `DRAFT` payslips dirty for the given payroll months (`YYYY-MM`).
+   * Used when company holidays change for specific month(s).
+   */
+  async markDraftsForMonths(
+    payrollMonths: string[],
+    reason?: string,
+  ): Promise<number> {
+    const uniqueMonths = [
+      ...new Set(payrollMonths.filter((m) => PAYROLL_MONTH_REGEX.test(m))),
+    ];
+    if (uniqueMonths.length === 0) {
+      return 0;
+    }
+
+    try {
+      const now = new Date();
+      const updated = await this.prisma.$executeRaw`
+        UPDATE "payslips"
+        SET "needsRecalc" = true,
+            "dirtySince" = COALESCE("dirtySince", ${now}),
+            "recalcUpdatedAt" = ${now},
+            "recalcVersion" = "recalcVersion" + 1,
+            "updatedAt" = ${now}
+        WHERE "status" = 'DRAFT'::"PayslipStatus"
+          AND "payrollMonth" = ANY(${uniqueMonths}::text[])
+      `;
+      return Number(updated ?? 0);
+    } catch (error) {
+      this.logger.warn(
+        `PayslipSyncService.markDraftsForMonths failed (${reason ?? 'no-reason'}): ${error instanceof Error ? error.message : String(error)}`,
       );
       return 0;
     }

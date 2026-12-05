@@ -1,8 +1,18 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../core/prisma/prisma.service';
-import { workDateFromIsoDate } from '../../../common/utils/company-time';
+import {
+  loadCompanyTimezone,
+  workDateFromIsoDate,
+} from '../../../common/utils/company-time';
 import { RewardPenaltyService } from '../reward-penalty/reward-penalty.service';
 import { PayrollSettingsService } from '../settings/payroll-settings.service';
+import {
+  DEFAULT_STANDARD_WORK_WEEKDAYS,
+  DEFAULT_WEEKEND_DAYS,
+  defaultEmploymentTypePolicy,
+  isWeekendDay,
+  serializeEmploymentTypePolicyRecord,
+} from './attendance-policy.util';
 import { DailyAttendanceCalculator } from './daily-attendance.calculator';
 import {
   computePreviousPeriodCarryover,
@@ -10,19 +20,25 @@ import {
 } from './payslip-carryover.util';
 import {
   DailyAttendanceDayResult,
+  GracePoolSummary,
   PayrollRoundingMode,
   PayslipAttendanceBonusDetail,
+  PayslipBonusBreakdownItem,
   PayslipCalculationInput,
   PayslipCalculationResult,
   PayslipCompensationSliceSnapshot,
   PayslipDailyBreakdownItem,
+  PayslipDeductionBreakdownItem,
   PayslipEngineCompensationInput,
+  PayslipEngineHolidayInput,
   PayslipEngineInputOverride,
   PayslipEngineLineItemInput,
   PayslipFieldSource,
   PayslipLineItemType,
+  PayslipPolicySnapshot,
   PayslipSalarySegment,
   PayslipWarning,
+  ResolvedEmploymentTypePolicy,
   RewardPenaltyPayrollAdjustmentTotals,
 } from './payslip-engine.types';
 
@@ -66,6 +82,7 @@ export class PayslipCalculationEngine {
     this.assertValidPayrollMonth(payrollMonth);
     const { monthStartIso, monthEndIso, previousMonth } =
       this.getMonthBoundaries(payrollMonth);
+    const monthStartDb = workDateFromIsoDate(monthStartIso);
     const monthEndDb = workDateFromIsoDate(monthEndIso);
 
     const employee = await this.prisma.employee.findFirst({
@@ -79,6 +96,8 @@ export class PayslipCalculationEngine {
         joinDate: true,
         probationDays: true,
         officialDate: true,
+        exitDate: true,
+        terminatedAt: true,
         primaryBranchId: true,
         primaryBranch: { select: { id: true, name: true } },
       },
@@ -87,6 +106,8 @@ export class PayslipCalculationEngine {
       throw new NotFoundException('Không tìm thấy nhân viên để tính phiếu lương');
     }
 
+    const companyTimezone = await loadCompanyTimezone(this.prisma);
+
     const [
       settings,
       compensations,
@@ -94,6 +115,9 @@ export class PayslipCalculationEngine {
       rewardPenaltySummary,
       existingPayslip,
       previousPayslip,
+      policyRow,
+      companyCalendar,
+      holidayRows,
     ] = await Promise.all([
       this.payrollSettings.get(),
       this.prisma.employeeCompensation.findMany({
@@ -107,6 +131,7 @@ export class PayslipCalculationEngine {
         employeeIds: [employeeId],
         startDate: monthStartIso,
         endDate: monthEndIso,
+        timezone: companyTimezone,
       }),
       this.rewardPenalty.getPayrollSummaryByMonth(payrollMonth, [employeeId]),
       options?.manualInputsOverride && options?.lineItemsOverride
@@ -172,6 +197,33 @@ export class PayslipCalculationEngine {
         },
         select: { status: true, netPay: true, paidAmount: true },
       }),
+      this.prisma.employmentTypePolicy?.findUnique
+        ? this.prisma.employmentTypePolicy.findUnique({
+            where: { employmentType: employee.employmentType },
+          })
+        : Promise.resolve(null),
+      this.prisma.companySetting?.findUnique
+        ? this.prisma.companySetting.findUnique({
+            where: { id: 'default' },
+            select: { standardWorkWeekdays: true, weekendDays: true },
+          })
+        : Promise.resolve(null),
+      this.prisma.companyHoliday?.findMany
+        ? this.prisma.companyHoliday.findMany({
+            where: {
+              isActive: true,
+              date: { gte: monthStartDb, lte: monthEndDb },
+            },
+            orderBy: [{ date: 'asc' }],
+            select: {
+              date: true,
+              name: true,
+              bonusPercent: true,
+              isPaidForFullTime: true,
+              isPaidForPartTime: true,
+            },
+          })
+        : Promise.resolve([]),
     ]);
 
     const manualInputs: PayslipEngineInputOverride[] =
@@ -203,6 +255,25 @@ export class PayslipCalculationEngine {
       (item) => item.employeeId === employeeId,
     );
 
+    const policy = policyRow
+      ? serializeEmploymentTypePolicyRecord(policyRow as unknown as Record<string, unknown>)
+      : null;
+    const holidays: PayslipEngineHolidayInput[] = (
+      holidayRows as Array<{
+        date: Date;
+        name: string;
+        bonusPercent: unknown;
+        isPaidForFullTime: boolean;
+        isPaidForPartTime: boolean;
+      }>
+    ).map((h) => ({
+      date: this.isoDayFromDate(h.date),
+      name: h.name,
+      bonusPercent: Number(h.bonusPercent ?? 0),
+      isPaidForFullTime: Boolean(h.isPaidForFullTime),
+      isPaidForPartTime: Boolean(h.isPaidForPartTime),
+    }));
+
     return this.calculate({
       payrollMonth,
       employee: {
@@ -215,6 +286,10 @@ export class PayslipCalculationEngine {
         probationDays: employee.probationDays,
         officialDate: employee.officialDate
           ? this.isoDayFromDate(employee.officialDate)
+          : null,
+        exitDate: employee.exitDate ? this.isoDayFromDate(employee.exitDate) : null,
+        terminatedAt: employee.terminatedAt
+          ? this.isoDayFromDate(employee.terminatedAt)
           : null,
         primaryBranchId: employee.primaryBranchId,
         primaryBranchName: employee.primaryBranch?.name ?? null,
@@ -236,6 +311,14 @@ export class PayslipCalculationEngine {
       rewardPenalty: rpItem?.payrollAdjustment ?? null,
       manualInputs,
       lineItems,
+      policy,
+      holidays,
+      weekendDays: Array.isArray(companyCalendar?.weekendDays)
+        ? companyCalendar.weekendDays
+        : undefined,
+      standardWorkWeekdays: Array.isArray(companyCalendar?.standardWorkWeekdays)
+        ? companyCalendar.standardWorkWeekdays
+        : undefined,
       autoPreviousDebt: autoPreviousBalance,
       autoPreviousBalance,
     });
@@ -254,6 +337,22 @@ export class PayslipCalculationEngine {
     const standardWorkUnits = monthDays;
     const idLabel = `${this.shortMonthCode(input.payrollMonth)}.${employee.employeeNo}`;
 
+    const effectivePolicy =
+      input.policy ??
+      defaultEmploymentTypePolicy(employee.employmentType, null, settings);
+    const weekendDays = Array.isArray(input.weekendDays)
+      ? [...input.weekendDays]
+      : [...DEFAULT_WEEKEND_DAYS];
+    const standardWorkWeekdays =
+      Array.isArray(input.standardWorkWeekdays) &&
+      input.standardWorkWeekdays.length > 0
+        ? [...input.standardWorkWeekdays]
+        : [...DEFAULT_STANDARD_WORK_WEEKDAYS];
+    const holidayByDate = new Map<string, PayslipEngineHolidayInput>();
+    for (const h of input.holidays ?? []) {
+      holidayByDate.set(h.date, h);
+    }
+
     const sortedComps = [...input.compensations].sort((a, b) =>
       a.effectiveFrom.localeCompare(b.effectiveFrom),
     );
@@ -269,7 +368,11 @@ export class PayslipCalculationEngine {
     );
 
     const defaultHoursPerWorkUnit =
-      settings.defaultHoursPerWorkUnit > 0 ? settings.defaultHoursPerWorkUnit : 5;
+      effectivePolicy.standardHoursPerDay > 0
+        ? effectivePolicy.standardHoursPerDay
+        : settings.defaultHoursPerWorkUnit > 0
+          ? settings.defaultHoursPerWorkUnit
+          : 5;
 
     let regularHoursRaw = 0;
     let overtimeHoursRaw = 0;
@@ -277,6 +380,7 @@ export class PayslipCalculationEngine {
     let totalPayableHoursRaw = 0;
     let totalActualWorkedMinutes = 0;
     let actualWorkUnitsRaw = 0;
+    let holidayBonusRaw = 0;
 
     let probationDays = 0;
     let probationWorkUnitsRaw = 0;
@@ -290,8 +394,11 @@ export class PayslipCalculationEngine {
 
     let lateMinutes = 0;
     let latePenaltyRaw = 0;
+    let earlyLeaveMinutes = 0;
+    let earlyLeavePenaltyRaw = 0;
     let missingPunchCount = 0;
     let missingPunchPenaltyRaw = 0;
+    let latestGracePoolSummary: GracePoolSummary | null = null;
 
     let fullTimeAttendedDays = 0;
     const missedScheduledWeekendDates: string[] = [];
@@ -326,7 +433,8 @@ export class PayslipCalculationEngine {
     for (const dateIso of allDateIsos) {
       const workDate = workDateFromIsoDate(dateIso);
       const dayOfWeek = workDate.getUTCDay();
-      const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+      const isWeekend = isWeekendDay(dayOfWeek, weekendDays);
+      const holiday = holidayByDate.get(dateIso) ?? null;
 
       const day: DailyAttendanceDayResult = dayMap.get(dateIso) ?? {
         employeeId: employee.id,
@@ -334,11 +442,21 @@ export class PayslipCalculationEngine {
         date: dateIso,
         dayOfWeek,
         isWeekend,
+        isHoliday: Boolean(holiday),
+        holidayName: holiday?.name ?? null,
+        holidayBonusPercent: holiday?.bonusPercent ?? 0,
+        isPaidHoliday: Boolean(
+          holiday &&
+            (employee.employmentType === 'FULL_TIME'
+              ? holiday.isPaidForFullTime
+              : holiday.isPaidForPartTime),
+        ),
         isScheduledDay: false,
         scheduleSource: null,
         schedule: null,
         scheduledMinutes: 0,
         regularWorkedMinutes: 0,
+        roundedRegularMinutes: 0,
         overtimeMinutes: 0,
         overtimeApprovedMinutes: 0,
         workedMinutes: 0,
@@ -346,19 +464,34 @@ export class PayslipCalculationEngine {
         timesheetWorkUnits: 0,
         lateMinutes: 0,
         earlyLeaveMinutes: 0,
+        effectiveLateMinutes: 0,
+        effectiveEarlyLeaveMinutes: 0,
         latePenalty: 0,
+        earlyLeavePenalty: 0,
         latePenaltyWaived: false,
         missingPunch: false,
         missingPunchPenalty: 0,
         hasApprovedLeave: false,
         leaveRequestId: null,
         leaveTypeName: null,
+        leaveIsPaid: null,
         attendanceId: null,
         approvedAttendanceId: null,
         attendanceApprovalStatus: null,
         hasPendingAttendance: false,
         pendingAttendanceId: null,
       };
+
+      if (day.gracePoolSummary) {
+        latestGracePoolSummary = day.gracePoolSummary;
+      }
+
+      const isHoliday = Boolean(holiday || day.isHoliday);
+      const holidayName = holiday?.name ?? day.holidayName ?? null;
+      const holidayBonusPercent =
+        holiday !== null
+          ? holiday.bonusPercent
+          : Number(day.holidayBonusPercent ?? 0);
 
       const comp = this.findEffectiveCompensation(sortedComps, dateIso);
       if (comp) {
@@ -376,18 +509,49 @@ export class PayslipCalculationEngine {
       }
 
       const isProbation = officialDateIso !== null && dateIso < officialDateIso;
-      const dayProbationRate = isProbation ? settings.probationRate : 100;
+      const dayProbationRate = isProbation ? effectivePolicy.probationRate : 100;
       const compHoursPerWorkUnit =
         comp && comp.hoursPerWorkUnit > 0
           ? comp.hoursPerWorkUnit
           : defaultHoursPerWorkUnit;
 
-      // OT multiplier strictly from payroll_settings (holiday multiplier deferred per P2 decision #3)
-      const otMultiplier = day.isWeekend
-        ? settings.weekendOtMultiplier
-        : settings.weekdayOtMultiplier;
+      // Priority: Holiday > Weekend (configurable weekendDays) > Weekday
+      const otMultiplier = isHoliday
+        ? effectivePolicy.holidayOtMultiplier
+        : isWeekend
+          ? effectivePolicy.weekendOtMultiplier
+          : effectivePolicy.weekdayOtMultiplier;
 
-      const regularHours = day.regularWorkedMinutes / 60;
+      const roundedRegularMinutes =
+        day.roundedRegularMinutes ?? day.regularWorkedMinutes;
+      const isEmployeeActiveOnDay =
+        employee.workStatus !== 'INACTIVE' &&
+        employee.workStatus !== 'ABANDONED' &&
+        (!employee.joinDate || employee.joinDate <= dateIso) &&
+        (!employee.exitDate || employee.exitDate >= dateIso) &&
+        (!employee.terminatedAt || employee.terminatedAt >= dateIso);
+      const holidayPaysThisBranch = holiday
+        ? employee.employmentType === 'FULL_TIME'
+          ? holiday.isPaidForFullTime
+          : holiday.isPaidForPartTime
+        : Boolean(day.isPaidHoliday);
+      const isPaidHolidayOffDay =
+        isHoliday &&
+        holidayPaysThisBranch &&
+        day.workedMinutes === 0 &&
+        roundedRegularMinutes === 0 &&
+        isEmployeeActiveOnDay;
+
+      let regularHours = roundedRegularMinutes / 60;
+      if (isPaidHolidayOffDay) {
+        regularHours =
+          employee.employmentType === 'FULL_TIME'
+            ? compHoursPerWorkUnit
+            : effectivePolicy.standardHoursPerDay > 0
+              ? effectivePolicy.standardHoursPerDay
+              : compHoursPerWorkUnit;
+      }
+
       const overtimeHours = day.overtimeApprovedMinutes / 60;
       const overtimeWeightedHours = overtimeHours * otMultiplier;
       const payableHours = regularHours + overtimeWeightedHours;
@@ -397,27 +561,45 @@ export class PayslipCalculationEngine {
       let compBaseSalary = 0;
       let compTotalBaseSalary = 0;
       let dailyRawPay = 0;
+      let dayHolidayBonusRaw = 0;
 
       if (comp) {
-        compBaseSalary = comp.hourlyRate * comp.hoursPerWorkUnit * standardWorkUnits;
+        compBaseSalary = comp.hourlyRate * compHoursPerWorkUnit * standardWorkUnits;
         const allowances = comp.seniorityAllowance + comp.responsibilityAllowance;
         compTotalBaseSalary = compBaseSalary + allowances;
 
-        const rateFactor = isProbation ? settings.probationRate / 100 : 1;
+        const rateFactor = isProbation ? effectivePolicy.probationRate / 100 : 1;
         const effectiveMonthlyBase =
-          isProbation && !settings.probationAppliesToAllowances
+          isProbation && !effectivePolicy.probationAppliesToAllowances
             ? compBaseSalary * rateFactor + allowances
             : compTotalBaseSalary * rateFactor;
 
         dailyRawPay = (effectiveMonthlyBase / standardWorkUnits) * dayWorkUnits;
+
+        // Holiday bonus (Option A: additive % over regular shift base pay; NEVER stacked on OT hours; 0 for unpaid/paid off days)
+        if (
+          isHoliday &&
+          !isPaidHolidayOffDay &&
+          roundedRegularMinutes > 0 &&
+          holidayBonusPercent > 0 &&
+          compHoursPerWorkUnit > 0
+        ) {
+          const regularWorkUnits = regularHours / compHoursPerWorkUnit;
+          const regularBasePay =
+            ((compBaseSalary * rateFactor) / standardWorkUnits) * regularWorkUnits;
+          dayHolidayBonusRaw = regularBasePay * (holidayBonusPercent / 100);
+        }
       }
 
       regularHoursRaw += regularHours;
       overtimeHoursRaw += overtimeHours;
       overtimeWeightedHoursRaw += overtimeWeightedHours;
       totalPayableHoursRaw += payableHours;
-      totalActualWorkedMinutes += day.workedMinutes;
+      totalActualWorkedMinutes += isPaidHolidayOffDay
+        ? Math.round(regularHours * 60)
+        : day.workedMinutes;
       actualWorkUnitsRaw += dayWorkUnits;
+      holidayBonusRaw += dayHolidayBonusRaw;
 
       if (dayWorkUnits > 0) {
         if (isProbation) {
@@ -433,14 +615,21 @@ export class PayslipCalculationEngine {
         }
       }
 
-      lateMinutes += day.lateMinutes;
+      const dayEffectiveLateMinutes = day.effectiveLateMinutes ?? day.lateMinutes;
+      const dayEffectiveEarlyLeaveMinutes =
+        day.effectiveEarlyLeaveMinutes ?? day.earlyLeaveMinutes;
+      lateMinutes += dayEffectiveLateMinutes;
       latePenaltyRaw += day.latePenalty;
+      earlyLeaveMinutes += dayEffectiveEarlyLeaveMinutes;
+      earlyLeavePenaltyRaw += day.earlyLeavePenalty ?? 0;
       missingPunchPenaltyRaw += day.missingPunchPenalty;
 
-      // Full-time attendance day check (threshold ratio default 0.5 of shift)
-      const minRatio = settings.fullTimeMinShiftRatioForAttendanceDay;
+      // Full-time attendance day check (threshold ratio default 0.5 of shift; paid holiday off day counts as present)
+      const minRatio = effectivePolicy.minShiftRatioForAttendanceDay;
       let countsAsFullTimeAttendanceDay = false;
-      if (day.isScheduledDay && day.scheduledMinutes > 0) {
+      if (isPaidHolidayOffDay) {
+        countsAsFullTimeAttendanceDay = true;
+      } else if (day.isScheduledDay && day.scheduledMinutes > 0) {
         countsAsFullTimeAttendanceDay =
           day.workedMinutes >= day.scheduledMinutes * minRatio;
       } else if (!day.isScheduledDay && day.workedMinutes > 0) {
@@ -451,17 +640,18 @@ export class PayslipCalculationEngine {
         fullTimeAttendedDays += 1;
       }
 
-      // Scheduled weekend off check
+      // Scheduled weekend off check (paid holiday falling on weekend is NEVER penalized as missed weekend)
       let missedScheduledWeekend = false;
       if (
-        settings.noWeekendOffCondition &&
-        day.isWeekend &&
+        effectivePolicy.noWeekendOffCondition &&
+        isWeekend &&
+        !isPaidHolidayOffDay &&
         day.isScheduledDay &&
         day.workedMinutes === 0
       ) {
         if (
           !day.hasApprovedLeave ||
-          settings.approvedLeaveOnScheduledWeekendLosesBonus
+          effectivePolicy.approvedLeaveOnScheduledWeekendLosesBonus
         ) {
           missedScheduledWeekend = true;
           missedScheduledWeekendDates.push(dateIso);
@@ -500,7 +690,8 @@ export class PayslipCalculationEngine {
           totalBaseSalary: Math.round(compTotalBaseSalary),
           isProbation,
           probationRate: dayProbationRate,
-          probationAppliesToAllowances: settings.probationAppliesToAllowances,
+          probationAppliesToAllowances:
+            effectivePolicy.probationAppliesToAllowances,
           rawAmount: dailyRawPay,
         });
       }
@@ -509,11 +700,17 @@ export class PayslipCalculationEngine {
         date: dateIso,
         dayOfWeek,
         isWeekend,
+        isHoliday,
+        holidayName,
+        holidayBonusPercent,
+        isPaidHoliday: isPaidHolidayOffDay,
+        holidayBonus: Math.round(dayHolidayBonusRaw),
         isScheduledDay: day.isScheduledDay,
         scheduleSource: day.scheduleSource,
         scheduleName: day.schedule?.name ?? null,
         scheduledMinutes: day.scheduledMinutes,
         regularWorkedMinutes: day.regularWorkedMinutes,
+        roundedRegularMinutes,
         overtimeMinutes: day.overtimeMinutes,
         overtimeApprovedMinutes: day.overtimeApprovedMinutes,
         otMultiplier,
@@ -528,12 +725,17 @@ export class PayslipCalculationEngine {
         hourlyRate: comp?.hourlyRate ?? 0,
         dailyPay: Math.round(dailyRawPay),
         lateMinutes: day.lateMinutes,
+        effectiveLateMinutes: dayEffectiveLateMinutes,
+        earlyLeaveMinutes: day.earlyLeaveMinutes,
+        effectiveEarlyLeaveMinutes: dayEffectiveEarlyLeaveMinutes,
         latePenalty: Math.round(day.latePenalty),
+        earlyLeavePenalty: Math.round(day.earlyLeavePenalty ?? 0),
         latePenaltyWaived: day.latePenaltyWaived,
         missingPunch: day.missingPunch,
         missingPunchPenalty: Math.round(day.missingPunchPenalty),
         hasApprovedLeave: day.hasApprovedLeave,
         leaveTypeName: day.leaveTypeName,
+        leaveIsPaid: day.leaveIsPaid ?? null,
         hasPendingAttendance: day.hasPendingAttendance,
         attendanceId: day.attendanceId,
         attendanceApprovalStatus: day.attendanceApprovalStatus,
@@ -577,14 +779,14 @@ export class PayslipCalculationEngine {
     const officialPay = Math.round(officialRawPay);
     const salaryByWorkUnits = probationPay + officialPay;
 
-    // Attendance bonus calculation
+    // Attendance bonus calculation (branch-specific FT / PT policy)
     const attendanceBonusDetail = this.computeAttendanceBonus({
       employmentType: employee.employmentType,
       monthDays,
       fullTimeAttendedDays,
       totalActualWorkedMinutes,
       missedScheduledWeekendDates,
-      settings,
+      policy: effectivePolicy,
     });
 
     // Reward-penalty GĐ2 totals (payrollAdjustment only)
@@ -712,9 +914,12 @@ export class PayslipCalculationEngine {
     const salesBonus = Math.round((salesRevenue * salesBonusRate) / 100);
     const spaBonusRate = latestComp?.spaBonusRate ?? 0;
     const spaBonus = Math.round((spaRevenue * spaBonusRate) / 100);
+    const holidayBonus = Math.round(holidayBonusRaw);
+    fieldSources.holidayBonus = 'AUTO';
 
     const totalBonus = Math.round(
       attendanceBonus +
+        holidayBonus +
         pointBonus +
         salesBonus +
         spaBonus +
@@ -722,21 +927,67 @@ export class PayslipCalculationEngine {
         otherBonus,
     );
 
+    const bonusBreakdown: PayslipBonusBreakdownItem[] = [
+      { code: 'ATTENDANCE_BONUS', label: 'Thưởng chuyên cần', amount: attendanceBonus },
+      ...(holidayBonus > 0
+        ? [{ code: 'HOLIDAY_BONUS' as const, label: 'Thưởng ngày lễ', amount: holidayBonus }]
+        : []),
+      { code: 'POINT_BONUS', label: 'Thưởng điểm', amount: pointBonus },
+      { code: 'SALES_BONUS', label: 'Thưởng doanh số', amount: salesBonus },
+      { code: 'SPA_BONUS', label: 'Thưởng SPA', amount: spaBonus },
+      { code: 'HOTEL_BONUS', label: 'Thưởng Hotel', amount: hotelBonus },
+      { code: 'OTHER_BONUS', label: 'Thưởng khác', amount: otherBonus },
+    ];
+
     const rawGross = salaryByWorkUnits + totalBonus;
     const grossPay = this.applyRounding(
       rawGross,
-      settings.roundingUnit,
-      settings.roundingMode,
+      effectivePolicy.roundingUnit,
+      effectivePolicy.roundingMode,
     );
 
     const socialInsuranceApplies = latestComp?.socialInsuranceApplies ?? false;
-    const socialInsuranceSalary = latestComp?.socialInsuranceSalary ?? 0;
-    const socialInsuranceRate = settings.socialInsuranceRate;
-    const socialInsuranceDeduction = socialInsuranceApplies
-      ? Math.round((socialInsuranceSalary * socialInsuranceRate) / 100)
+    const isProbationFullMonth =
+      officialDateIso !== null && officialDateIso > monthEndIso;
+    const exemptSocialInsuranceByProbation =
+      effectivePolicy.socialInsuranceApplyProbation === false &&
+      isProbationFullMonth;
+    const monthlyRegularHoursRounded = this.roundTo(regularHoursRaw, 2);
+    const exemptSocialInsuranceByMinHours =
+      employee.employmentType === 'PART_TIME' &&
+      effectivePolicy.socialInsuranceMinMonthlyHours !== null &&
+      effectivePolicy.socialInsuranceMinMonthlyHours > 0 &&
+      monthlyRegularHoursRounded < effectivePolicy.socialInsuranceMinMonthlyHours;
+
+    const socialInsuranceEligible =
+      socialInsuranceApplies &&
+      !exemptSocialInsuranceByProbation &&
+      !exemptSocialInsuranceByMinHours;
+
+    const siBaseRaw =
+      effectivePolicy.socialInsuranceBaseMode === 'BASE_SALARY'
+        ? baseSalary
+        : effectivePolicy.socialInsuranceBaseMode === 'FIXED_AMOUNT'
+          ? effectivePolicy.socialInsuranceFixedBase
+          : (latestComp?.socialInsuranceSalary ?? 0);
+
+    const socialInsuranceSalary = socialInsuranceEligible
+      ? Math.round(Math.max(0, siBaseRaw))
+      : effectivePolicy.socialInsuranceBaseMode === 'COMPENSATION_SI_SALARY'
+        ? (latestComp?.socialInsuranceSalary ?? 0)
+        : 0;
+    const socialInsuranceRate = effectivePolicy.socialInsuranceEmployeeRate;
+    const socialInsuranceDeduction = socialInsuranceEligible
+      ? Math.round((Math.max(0, siBaseRaw) * socialInsuranceRate) / 100)
+      : 0;
+    const socialInsuranceEmployerAmount = socialInsuranceEligible
+      ? Math.round(
+          (Math.max(0, siBaseRaw) * effectivePolicy.socialInsuranceEmployerRate) / 100,
+        )
       : 0;
 
     const latePenalty = Math.round(latePenaltyRaw);
+    const earlyLeavePenalty = Math.round(earlyLeavePenaltyRaw);
     const missingPunchPenalty = Math.round(missingPunchPenaltyRaw);
     const workPenalty = Math.round(rp.workPenalty);
     const workCompensationPenalty = Math.round(rp.damageShipCompensation);
@@ -750,6 +1001,7 @@ export class PayslipCalculationEngine {
 
     const totalDeductions = Math.round(
       latePenalty +
+        earlyLeavePenalty +
         missingPunchPenalty +
         workPenalty +
         workCompensationPenalty +
@@ -758,6 +1010,50 @@ export class PayslipCalculationEngine {
         advanceDeduction +
         previousDebtDeduction,
     );
+
+    const deductionBreakdown: PayslipDeductionBreakdownItem[] = [
+      { code: 'LATE_PENALTY', label: 'Phạt đi muộn', amount: latePenalty },
+      ...(earlyLeavePenalty > 0
+        ? [
+            {
+              code: 'EARLY_LEAVE_PENALTY' as const,
+              label: 'Phạt về sớm',
+              amount: earlyLeavePenalty,
+            },
+          ]
+        : []),
+      {
+        code: 'MISSING_PUNCH_PENALTY',
+        label: 'Phạt quên chấm công',
+        amount: missingPunchPenalty,
+      },
+      { code: 'WORK_PENALTY', label: 'Phạt công việc', amount: workPenalty },
+      {
+        code: 'WORK_COMPENSATION_PENALTY',
+        label: 'Đền hàng / đền ship',
+        amount: workCompensationPenalty,
+      },
+      {
+        code: 'SOCIAL_INSURANCE',
+        label: 'Bảo hiểm xã hội',
+        amount: socialInsuranceDeduction,
+      },
+      { code: 'OTHER_DEDUCTION', label: 'Trừ khác', amount: otherDeduction },
+      {
+        code: 'ADVANCE_DEDUCTION',
+        label: 'Trừ tạm ứng',
+        amount: advanceDeduction,
+      },
+      ...(previousDebtDeduction > 0
+        ? [
+            {
+              code: 'PREVIOUS_DEBT' as const,
+              label: 'Nợ kỳ trước',
+              amount: previousDebtDeduction,
+            },
+          ]
+        : []),
+    ];
 
     // Allowed to be negative (< 0); unpaid/underpaid or negative remainder carries over next month
     const netPay = Math.round(
@@ -810,6 +1106,80 @@ export class PayslipCalculationEngine {
       a.effectiveFrom.localeCompare(b.effectiveFrom),
     );
 
+    const gracePoolSummary: GracePoolSummary = latestGracePoolSummary ?? {
+      mode: effectivePolicy.graceMode,
+      poolMinutes:
+        effectivePolicy.graceMode === 'MONTHLY_POOL'
+          ? effectivePolicy.monthlyGracePoolMinutes
+          : 0,
+      usedMinutes: 0,
+      remainingMinutes:
+        effectivePolicy.graceMode === 'MONTHLY_POOL'
+          ? effectivePolicy.monthlyGracePoolMinutes
+          : 0,
+      includesEarlyLeave: effectivePolicy.monthlyGraceIncludesEarlyLeave,
+    };
+
+    const policySnapshot: PayslipPolicySnapshot = {
+      employmentType: employee.employmentType,
+      standardWorkWeekdays,
+      weekendDays,
+      policy: {
+        workUnitMode: effectivePolicy.workUnitMode,
+        standardHoursPerDay: effectivePolicy.standardHoursPerDay,
+        minBillableMinutesPerShift: effectivePolicy.minBillableMinutesPerShift,
+        graceMode: effectivePolicy.graceMode,
+        graceExcessRule: effectivePolicy.graceExcessRule,
+        lateGraceMinutesPerShift: effectivePolicy.lateGraceMinutesPerShift,
+        earlyLeaveGraceMinutesPerShift:
+          effectivePolicy.earlyLeaveGraceMinutesPerShift,
+        monthlyGracePoolMinutes: effectivePolicy.monthlyGracePoolMinutes,
+        monthlyGraceIncludesEarlyLeave:
+          effectivePolicy.monthlyGraceIncludesEarlyLeave,
+        workRoundingStepMinutes: effectivePolicy.workRoundingStepMinutes,
+        workRoundingMode: effectivePolicy.workRoundingMode,
+        overtimeTriggerMinutes: effectivePolicy.overtimeTriggerMinutes,
+        weekdayOtMultiplier: effectivePolicy.weekdayOtMultiplier,
+        weekendOtMultiplier: effectivePolicy.weekendOtMultiplier,
+        holidayOtMultiplier: effectivePolicy.holidayOtMultiplier,
+        roundingUnit: effectivePolicy.roundingUnit,
+        roundingMode: effectivePolicy.roundingMode,
+        probationRate: effectivePolicy.probationRate,
+        probationAppliesToAllowances:
+          effectivePolicy.probationAppliesToAllowances,
+        attendanceBonusAmount: effectivePolicy.attendanceBonusAmount,
+        allowedOffDaysPerMonth: effectivePolicy.allowedOffDaysPerMonth,
+        minShiftRatioForAttendanceDay:
+          effectivePolicy.minShiftRatioForAttendanceDay,
+        minMonthlyHoursForBonus: effectivePolicy.minMonthlyHoursForBonus,
+        noWeekendOffCondition: effectivePolicy.noWeekendOffCondition,
+        approvedLeaveOnScheduledWeekendLosesBonus:
+          effectivePolicy.approvedLeaveOnScheduledWeekendLosesBonus,
+        socialInsuranceDefaultEnabled:
+          effectivePolicy.socialInsuranceDefaultEnabled,
+        socialInsuranceEmployeeRate: effectivePolicy.socialInsuranceEmployeeRate,
+        socialInsuranceEmployerRate: effectivePolicy.socialInsuranceEmployerRate,
+        socialInsuranceBaseMode: effectivePolicy.socialInsuranceBaseMode,
+        socialInsuranceFixedBase: effectivePolicy.socialInsuranceFixedBase,
+        socialInsuranceApplyProbation:
+          effectivePolicy.socialInsuranceApplyProbation,
+        socialInsuranceMinMonthlyHours:
+          effectivePolicy.socialInsuranceMinMonthlyHours,
+        latePenaltyMode: effectivePolicy.latePenaltyMode,
+        latePenaltyAmount: effectivePolicy.latePenaltyAmount,
+        latePenaltyMaxPerShift: effectivePolicy.latePenaltyMaxPerShift,
+        earlyLeavePenaltyMode: effectivePolicy.earlyLeavePenaltyMode,
+        earlyLeavePenaltyAmount: effectivePolicy.earlyLeavePenaltyAmount,
+        earlyLeavePenaltyMaxPerShift:
+          effectivePolicy.earlyLeavePenaltyMaxPerShift,
+        missingPunchPenalty: effectivePolicy.missingPunchPenalty,
+        freeMissingPunchesPerMonth: effectivePolicy.freeMissingPunchesPerMonth,
+      },
+      holidays: [...holidayByDate.values()].sort((a, b) =>
+        a.date.localeCompare(b.date),
+      ),
+    };
+
     return {
       idLabel,
       payrollMonth: input.payrollMonth,
@@ -833,7 +1203,7 @@ export class PayslipCalculationEngine {
       officialDays,
       officialWorkUnits: this.roundTo(officialWorkUnitsRaw, 4),
       officialHours: this.roundTo(officialHoursRaw, 2),
-      probationRate: settings.probationRate,
+      probationRate: effectivePolicy.probationRate,
       probationPay,
       officialPay,
 
@@ -846,6 +1216,7 @@ export class PayslipCalculationEngine {
 
       attendanceBonus,
       attendanceBonusDetail,
+      holidayBonus,
       pointBonus,
       salesRevenue,
       salesBonusRate,
@@ -856,10 +1227,13 @@ export class PayslipCalculationEngine {
       hotelBonus,
       otherBonus,
       totalBonus,
+      bonusBreakdown,
       grossPay,
 
       lateMinutes,
       latePenalty,
+      earlyLeaveMinutes,
+      earlyLeavePenalty,
       missingPunchCount,
       missingPunchPenalty,
       workPenalty,
@@ -868,11 +1242,13 @@ export class PayslipCalculationEngine {
       socialInsuranceSalary,
       socialInsuranceRate,
       socialInsuranceDeduction,
+      socialInsuranceEmployerAmount,
       otherDeduction,
       advanceDeduction,
       previousDebt,
       previousBalance: previousDebt,
       totalDeductions,
+      deductionBreakdown,
 
       netPay,
       note,
@@ -885,6 +1261,8 @@ export class PayslipCalculationEngine {
       },
       dailyBreakdown,
       warnings,
+      gracePoolSummary,
+      policySnapshot,
       fieldSources,
       manualReasons,
     };
@@ -896,7 +1274,7 @@ export class PayslipCalculationEngine {
     fullTimeAttendedDays: number;
     totalActualWorkedMinutes: number;
     missedScheduledWeekendDates: string[];
-    settings: PayslipCalculationInput['settings'];
+    policy: ResolvedEmploymentTypePolicy;
   }): PayslipAttendanceBonusDetail {
     const {
       employmentType,
@@ -904,21 +1282,23 @@ export class PayslipCalculationEngine {
       fullTimeAttendedDays,
       totalActualWorkedMinutes,
       missedScheduledWeekendDates,
-      settings,
+      policy,
     } = params;
 
     const weekendRulePassed =
-      !settings.noWeekendOffCondition || missedScheduledWeekendDates.length === 0;
+      !policy.noWeekendOffCondition || missedScheduledWeekendDates.length === 0;
 
     if (employmentType === 'PART_TIME') {
       const actualHours = this.roundTo(totalActualWorkedMinutes / 60, 2);
-      const targetHours = this.roundTo(
-        monthDays * settings.partTimeStandardHoursPerDay,
-        2,
-      );
+      const targetHoursRaw =
+        policy.minMonthlyHoursForBonus !== null &&
+        policy.minMonthlyHoursForBonus > 0
+          ? policy.minMonthlyHoursForBonus
+          : monthDays * policy.standardHoursPerDay;
+      const targetHours = this.roundTo(targetHoursRaw, 2);
       const meetsQuota = actualHours >= targetHours;
       const achieved = meetsQuota && weekendRulePassed;
-      const autoAmount = achieved ? settings.partTimeAttendanceBonus : 0;
+      const autoAmount = achieved ? policy.attendanceBonusAmount : 0;
 
       const reasons: string[] = [];
       if (!meetsQuota) {
@@ -940,22 +1320,22 @@ export class PayslipCalculationEngine {
         weekendRulePassed,
         missedScheduledWeekendDates,
         reason: achieved
-          ? `Đạt chuyên cần Part-time (${actualHours}/${targetHours} giờ)${settings.noWeekendOffCondition ? ' và không nghỉ thứ 7, Chủ nhật được xếp ca' : ''}.`
+          ? `Đạt chuyên cần Part-time (${actualHours}/${targetHours} giờ)${policy.noWeekendOffCondition ? ' và không nghỉ thứ 7, Chủ nhật được xếp ca' : ''}.`
           : `${reasons.join('; ')}.`,
         autoAmount,
       };
     }
 
-    const targetDays = Math.max(0, monthDays - settings.fullTimeAllowedOffDays);
+    const targetDays = Math.max(0, monthDays - policy.allowedOffDaysPerMonth);
     const offDays = Math.max(0, monthDays - fullTimeAttendedDays);
-    const meetsQuota = offDays <= settings.fullTimeAllowedOffDays;
+    const meetsQuota = offDays <= policy.allowedOffDaysPerMonth;
     const achieved = meetsQuota && weekendRulePassed;
-    const autoAmount = achieved ? settings.fullTimeAttendanceBonus : 0;
+    const autoAmount = achieved ? policy.attendanceBonusAmount : 0;
 
     const reasons: string[] = [];
     if (!meetsQuota) {
       reasons.push(
-        `Chưa đủ ngày công chuyên cần (${fullTimeAttendedDays}/${targetDays} ngày, nghỉ ${offDays} > ${settings.fullTimeAllowedOffDays} ngày cho phép)`,
+        `Chưa đủ ngày công chuyên cần (${fullTimeAttendedDays}/${targetDays} ngày, nghỉ ${offDays} > ${policy.allowedOffDaysPerMonth} ngày cho phép)`,
       );
     }
     if (!weekendRulePassed) {
@@ -972,7 +1352,7 @@ export class PayslipCalculationEngine {
       weekendRulePassed,
       missedScheduledWeekendDates,
       reason: achieved
-        ? `Đạt chuyên cần (${fullTimeAttendedDays}/${targetDays} ngày)${settings.noWeekendOffCondition ? ' và không nghỉ thứ 7, Chủ nhật được xếp ca' : ''}.`
+        ? `Đạt chuyên cần (${fullTimeAttendedDays}/${targetDays} ngày)${policy.noWeekendOffCondition ? ' và không nghỉ thứ 7, Chủ nhật được xếp ca' : ''}.`
         : `${reasons.join('; ')}.`,
       autoAmount,
     };

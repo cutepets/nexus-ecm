@@ -1,6 +1,9 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { Prisma } from '@nexus/database';
-import { workDateInTimeZone } from '../../common/utils/company-time';
+import {
+  resolveSafeTimezone,
+  workDateInTimeZone,
+} from '../../common/utils/company-time';
 import { AuditContext, AuditService } from '../../core/audit/audit.service';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
@@ -29,7 +32,7 @@ export class WorkRosterService {
       update: {},
     });
     const setting = await this.prisma.companySetting.findUnique({ where: { id: 'default' }, select: { timezone: true } });
-    const today = workDateInTimeZone(new Date(), setting?.timezone ?? 'Asia/Ho_Chi_Minh');
+    const today = workDateInTimeZone(new Date(), resolveSafeTimezone(setting?.timezone));
 
     const assignments = await this.prisma.employeeWorkScheduleAssignment.findMany({
       where: {

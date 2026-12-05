@@ -11,7 +11,12 @@ import { RewardPenaltyController } from './reward-penalty/reward-penalty.control
 import { RewardPenaltyReasonsController } from './reward-penalty/reward-penalty-reasons.controller';
 import { RewardPenaltyReasonsService } from './reward-penalty/reward-penalty-reasons.service';
 import { RewardPenaltyService } from './reward-penalty/reward-penalty.service';
-import { PayrollSettingsController } from './settings/payroll-settings.controller';
+import { CutoffReminderAutomationService } from './settings/cutoff-reminder-automation.service';
+import {
+  PayrollSettingsController,
+  SettingsAttendancePenaltiesController,
+  SettingsPayrollCutoffController,
+} from './settings/payroll-settings.controller';
 import { PayrollSettingsService } from './settings/payroll-settings.service';
 import { TimesheetsController } from './timesheets.controller';
 import { TimesheetsService } from './timesheets.service';
@@ -22,6 +27,8 @@ import { TimesheetsService } from './timesheets.service';
     TimesheetsController,
     CompensationController,
     PayrollSettingsController,
+    SettingsAttendancePenaltiesController,
+    SettingsPayrollCutoffController,
     RewardPenaltyController,
     RewardPenaltyReasonsController,
     PayslipsController,
@@ -34,6 +41,7 @@ import { TimesheetsService } from './timesheets.service';
     TimesheetsService,
     CompensationService,
     PayrollSettingsService,
+    CutoffReminderAutomationService,
     RewardPenaltyService,
     RewardPenaltyReasonsService,
   ],
@@ -45,6 +53,7 @@ import { TimesheetsService } from './timesheets.service';
     PayslipsService,
     CompensationService,
     PayrollSettingsService,
+    CutoffReminderAutomationService,
     RewardPenaltyService,
     RewardPenaltyReasonsService,
   ],

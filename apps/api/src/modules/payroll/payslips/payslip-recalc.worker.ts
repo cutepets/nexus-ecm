@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import {
+  loadCompanyTimezone,
   workDateFromIsoDate,
   zonedDateParts,
 } from '../../../common/utils/company-time';
@@ -14,7 +15,6 @@ import { PayslipCalculationEngine } from './payslip-calculation.engine';
 import type { PayslipCalculationResult } from './payslip-engine.types';
 import { PayslipSyncService } from './payslip-sync.service';
 
-const PAYROLL_TIMEZONE = 'Asia/Ho_Chi_Minh';
 const DEFAULT_INTERVAL_MS = 30_000;
 const DEBOUNCE_MS = 30_000;
 const ANTI_STARVATION_MS = 2 * 60_000;
@@ -97,7 +97,7 @@ export class PayslipRecalcWorkerService
     this.timer.unref();
 
     this.logger.log(
-      `PayslipRecalcWorkerService started (interval=${interval}ms, timezone=${PAYROLL_TIMEZONE})`,
+      `PayslipRecalcWorkerService started (interval=${interval}ms, dynamic company timezone)`,
     );
 
     void this.processOnce().catch((error: unknown) => {
@@ -351,7 +351,8 @@ export class PayslipRecalcWorkerService
    * - Then triggers recalculation for dirty DRAFT payslips.
    */
   async maybeRunNightlySweep(now = new Date()): Promise<NightlySweepSummary> {
-    const { year, month, day, hour } = zonedDateParts(now, PAYROLL_TIMEZONE);
+    const companyTimezone = await loadCompanyTimezone(this.prisma);
+    const { year, month, day, hour } = zonedDateParts(now, companyTimezone);
     const dateKey = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 
     if (
@@ -493,12 +494,15 @@ export class PayslipRecalcWorkerService
       spaBonusRate: new Prisma.Decimal(result.spaBonusRate),
       spaBonus: new Prisma.Decimal(result.spaBonus),
       hotelBonus: new Prisma.Decimal(result.hotelBonus),
+      holidayBonus: new Prisma.Decimal(result.holidayBonus ?? 0),
       otherBonus: new Prisma.Decimal(result.otherBonus),
       totalBonus: new Prisma.Decimal(result.totalBonus),
       grossPay: new Prisma.Decimal(result.grossPay),
 
       lateMinutes: result.lateMinutes,
       latePenalty: new Prisma.Decimal(result.latePenalty),
+      earlyLeaveMinutes: result.earlyLeaveMinutes ?? 0,
+      earlyLeavePenalty: new Prisma.Decimal(result.earlyLeavePenalty ?? 0),
       missingPunchCount: result.missingPunchCount,
       missingPunchPenalty: new Prisma.Decimal(result.missingPunchPenalty),
       workPenalty: new Prisma.Decimal(result.workPenalty),
@@ -510,6 +514,9 @@ export class PayslipRecalcWorkerService
       socialInsuranceRate: new Prisma.Decimal(result.socialInsuranceRate),
       socialInsuranceDeduction: new Prisma.Decimal(
         result.socialInsuranceDeduction,
+      ),
+      socialInsuranceEmployerAmount: new Prisma.Decimal(
+        result.socialInsuranceEmployerAmount ?? 0,
       ),
       otherDeduction: new Prisma.Decimal(result.otherDeduction),
       advanceDeduction: new Prisma.Decimal(result.advanceDeduction),
@@ -524,6 +531,12 @@ export class PayslipRecalcWorkerService
       dailyBreakdown:
         result.dailyBreakdown as unknown as Prisma.InputJsonValue,
       warnings: result.warnings as unknown as Prisma.InputJsonValue,
+      gracePoolSummary: result.gracePoolSummary
+        ? (result.gracePoolSummary as unknown as Prisma.InputJsonValue)
+        : Prisma.JsonNull,
+      policySnapshot: result.policySnapshot
+        ? (result.policySnapshot as unknown as Prisma.InputJsonValue)
+        : Prisma.JsonNull,
       calculatedAt,
     };
   }

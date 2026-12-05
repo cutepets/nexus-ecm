@@ -39,17 +39,24 @@ import {
   formatVnd,
   getPayrollPermissionScope,
 } from "@/features/payroll/api";
-import { COMPANY_TIMEZONE, formatVnDate, formatVnDateTime } from "@/lib/vn-time";
+import { COMPANY_TIMEZONE, formatVnDate } from "@/lib/vn-time";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
 import {
+  EARLY_LEAVE_PENALTY_LINE_LABEL,
+  HOLIDAY_BONUS_LINE_LABEL,
   PAYSLIP_EDITABLE_FIELD_LABELS,
   PAYSLIP_HISTORY_ACTION_LABELS,
   PAYSLIP_LINE_ITEM_TYPE_LABELS,
   PAYSLIP_PERMISSIONS,
   formatPayrollMonthLabel,
+  formatPayslipDateTime,
   getApiErrorStatus,
+  getPayslipEarlyLeaveMinutes,
+  getPayslipEarlyLeavePenalty,
   getPayslipErrorMessage,
+  getPayslipHolidayBonus,
+  getPayslipSocialInsuranceEmployerAmount,
   isAdminUser,
   useConfirmPayslip,
   usePayPayslip,
@@ -1245,6 +1252,11 @@ export function PayslipDetailDialog({
     payslip && payslip.probationDays > 0 && payslip.officialDays === 0,
   );
   const displayedNetPay = previewTotals?.netPay ?? payslip?.netPay ?? 0;
+  const holidayBonus = getPayslipHolidayBonus(payslip);
+  const earlyLeavePenalty = getPayslipEarlyLeavePenalty(payslip);
+  const earlyLeaveMinutes = getPayslipEarlyLeaveMinutes(payslip);
+  const socialInsuranceEmployerAmount =
+    getPayslipSocialInsuranceEmployerAmount(payslip);
   const isNegativeNet = Boolean(payslip && displayedNetPay < 0);
   const payDiff =
     payslip && payAmount !== ""
@@ -1910,6 +1922,13 @@ export function PayslipDetailDialog({
                       editableField: "hotelBonus",
                       emphasis: payslip.hotelBonus > 0 ? "bonus" : "normal",
                     })}
+                    {holidayBonus > 0
+                      ? renderRow({
+                          label: HOLIDAY_BONUS_LINE_LABEL,
+                          value: formatVnd(holidayBonus),
+                          emphasis: "bonus",
+                        })
+                      : null}
                     <ReasonAmountLineListBlock
                       title={PAYSLIP_LINE_ITEM_TYPE_LABELS.OTHER_BONUS}
                       totalLabel="Tổng thưởng khác"
@@ -1959,9 +1978,18 @@ export function PayslipDetailDialog({
 
                 {/* 6. Phạt, khấu trừ & Nợ/Dư kỳ trước */}
                 <section className="rounded-xl border border-border bg-card p-3.5">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-subtle">
-                    Phạt, khấu trừ &amp; Nợ/Dư kỳ trước
-                  </h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-subtle">
+                      Phạt, khấu trừ &amp; Nợ/Dư kỳ trước
+                    </h3>
+                    {payslip.gracePoolSummary?.mode === "MONTHLY_POOL" ? (
+                      <Badge tone="cyan" className="tabular-nums">
+                        Ân hạn tháng: đã dùng{" "}
+                        {payslip.gracePoolSummary.usedMinutes}/
+                        {payslip.gracePoolSummary.poolMinutes} phút
+                      </Badge>
+                    ) : null}
+                  </div>
                   <div className="mt-2">
                     {renderRow({
                       label: `Phạt đi muộn (${payslip.lateMinutes} phút)`,
@@ -1969,6 +1997,16 @@ export function PayslipDetailDialog({
                       emphasis:
                         payslip.latePenalty > 0 ? "deduction" : "normal",
                     })}
+                    {earlyLeavePenalty > 0
+                      ? renderRow({
+                          label:
+                            earlyLeaveMinutes > 0
+                              ? `${EARLY_LEAVE_PENALTY_LINE_LABEL} (${earlyLeaveMinutes} phút)`
+                              : EARLY_LEAVE_PENALTY_LINE_LABEL,
+                          value: formatVnd(earlyLeavePenalty),
+                          emphasis: "deduction",
+                        })
+                      : null}
                     {renderRow({
                       label:
                         payslip.missingPunchCount > 0
@@ -2005,6 +2043,16 @@ export function PayslipDetailDialog({
                           ? "deduction"
                           : "normal",
                     })}
+                    {socialInsuranceEmployerAmount > 0 ? (
+                      <div className="flex items-center justify-between gap-2 border-b border-border/60 py-1.5 text-xs text-ink-muted">
+                        <span>
+                          BHXH doanh nghiệp đóng (thống kê, không trừ lương)
+                        </span>
+                        <span className="shrink-0 font-medium tabular-nums text-ink-muted">
+                          {formatVnd(socialInsuranceEmployerAmount)}
+                        </span>
+                      </div>
+                    ) : null}
                     <ReasonAmountLineListBlock
                       title={PAYSLIP_LINE_ITEM_TYPE_LABELS.OTHER_PENALTY}
                       totalLabel="Tổng phạt khác"
@@ -2214,7 +2262,7 @@ export function PayslipDetailDialog({
                         {formatVnd(payslip.paidAmount)}
                       </strong>
                       {payslip.paidAt
-                        ? ` · Lúc ${formatVnDateTime(payslip.paidAt)}`
+                        ? ` · Lúc ${formatPayslipDateTime(payslip.paidAt, payslip.companyInfo?.timezone)}`
                         : ""}
                       {payslip.paidByName ? ` · Bởi ${payslip.paidByName}` : ""}
                     </p>
@@ -2222,7 +2270,10 @@ export function PayslipDetailDialog({
                   {payslip.timesheetConfirmedAt ? (
                     <p className="mt-1 text-xs text-ink-subtle">
                       Xác nhận công lúc{" "}
-                      {formatVnDateTime(payslip.timesheetConfirmedAt)}
+                      {formatPayslipDateTime(
+                        payslip.timesheetConfirmedAt,
+                        payslip.companyInfo?.timezone,
+                      )}
                       {payslip.timesheetConfirmedByName
                         ? ` bởi ${payslip.timesheetConfirmedByName}`
                         : ""}
@@ -2302,7 +2353,10 @@ export function PayslipDetailDialog({
                               ) : null}
                             </div>
                             <span className="shrink-0 tabular-nums text-ink-subtle">
-                              {formatVnDateTime(entry.createdAt)}
+                              {formatPayslipDateTime(
+                                entry.createdAt,
+                                payslip.companyInfo?.timezone,
+                              )}
                             </span>
                           </li>
                         );
@@ -2314,6 +2368,12 @@ export function PayslipDetailDialog({
                     </p>
                   )}
                 </section>
+
+                {payslip.companyInfo?.payslipFooterNote?.trim() ? (
+                  <p className="whitespace-pre-line rounded-xl border border-dashed border-border bg-canvas/50 px-3.5 py-2 text-xs text-ink-muted">
+                    {payslip.companyInfo.payslipFooterNote.trim()}
+                  </p>
+                ) : null}
               </div>
             </>
           ) : (

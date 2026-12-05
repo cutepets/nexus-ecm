@@ -17,13 +17,22 @@ import {
   formatVnd,
 } from "@/features/payroll/api";
 import { useCompanyBranding } from "@/features/settings/api";
-import { COMPANY_TIMEZONE, formatVnDate } from "@/lib/vn-time";
+import { formatVnDate } from "@/lib/vn-time";
 import { cn } from "@/lib/utils";
 import {
+  EARLY_LEAVE_PENALTY_LINE_LABEL,
+  HOLIDAY_BONUS_LINE_LABEL,
   PAYSLIP_EDITABLE_FIELD_LABELS,
   PAYSLIP_STATUS_LABELS,
+  getPayslipEarlyLeaveMinutes,
+  getPayslipEarlyLeavePenalty,
+  getPayslipHolidayBonus,
+  resolvePayslipAssetUrl,
+  resolvePayslipTimezone,
+  type PayslipCompanyInfoDto,
   type PayslipDetailResponse,
   type PayslipStatus,
+  type PrintBatchPayslipsResponse,
 } from "./payslips-api";
 import {
   resolvePayslipLineItems,
@@ -46,9 +55,10 @@ function formatMonthMmYyyy(month: string): string {
   return `${m.padStart(2, "0")}/${y}`;
 }
 
-function formatVnPrintTimestamp(date: Date): string {
+function formatPrintTimestamp(date: Date, timezone?: string | null): string {
+  const resolvedTimezone = resolvePayslipTimezone(timezone);
   const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: COMPANY_TIMEZONE,
+    timeZone: resolvedTimezone,
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -63,19 +73,64 @@ function formatVnPrintTimestamp(date: Date): string {
 
 interface RealPayslipPrintDocumentProps {
   payslip: PayslipDetailResponse;
+  companyInfo?: PayslipCompanyInfoDto | null;
+  fallbackCompanyName?: string;
+  fallbackLogoUrl?: string | null;
   lineItems?: PayslipLineItemsBundle;
-  companyName: string;
-  printedAtLabel: string;
+  companyName?: string;
+  printedAt?: Date;
+  printedAtLabel?: string;
   preparerName: string;
+  pageIndex?: number;
+  totalPages?: number;
 }
 
 export function RealPayslipPrintDocument({
   payslip,
+  companyInfo,
+  fallbackCompanyName,
+  fallbackLogoUrl,
   lineItems,
   companyName,
+  printedAt,
   printedAtLabel,
   preparerName,
+  pageIndex,
+  totalPages,
 }: RealPayslipPrintDocumentProps) {
+  const resolvedCompanyInfo = companyInfo ?? payslip.companyInfo ?? null;
+  const resolvedCompanyName =
+    resolvedCompanyInfo?.companyName?.trim() ||
+    companyName?.trim() ||
+    fallbackCompanyName?.trim() ||
+    "Nexus ECM";
+  const resolvedLogoUrl = resolvePayslipAssetUrl(
+    resolvedCompanyInfo?.logoUrl ?? fallbackLogoUrl,
+  );
+  const resolvedTaxCode =
+    resolvedCompanyInfo?.showCompanyTaxOnPayslip === false
+      ? null
+      : resolvedCompanyInfo?.taxCode?.trim() || null;
+  const resolvedAddress = resolvedCompanyInfo?.address?.trim() || null;
+  const resolvedPhone = resolvedCompanyInfo?.phone?.trim() || null;
+  const resolvedEmail = resolvedCompanyInfo?.email?.trim() || null;
+  const contactLine = [
+    resolvedPhone ? `ĐT: ${resolvedPhone}` : null,
+    resolvedEmail ? `Email: ${resolvedEmail}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const resolvedTimezone = resolvePayslipTimezone(
+    resolvedCompanyInfo?.timezone,
+  );
+  const resolvedPrintedAtLabel = useMemo(() => {
+    if (printedAt) return formatPrintTimestamp(printedAt, resolvedTimezone);
+    if (printedAtLabel) return printedAtLabel;
+    return formatPrintTimestamp(new Date(), resolvedTimezone);
+  }, [printedAt, printedAtLabel, resolvedTimezone]);
+  const resolvedFooterNote =
+    resolvedCompanyInfo?.payslipFooterNote?.trim() || null;
+
   const resolvedLines = useMemo(
     () => lineItems ?? resolvePayslipLineItems(payslip),
     [lineItems, payslip],
@@ -90,11 +145,15 @@ export function RealPayslipPrintDocument({
     .filter(Boolean)
     .join(" / ");
   const signedPreviousBalance = payslip.previousBalance ?? payslip.previousDebt;
+  const holidayBonus = getPayslipHolidayBonus(payslip);
+  const earlyLeavePenalty = getPayslipEarlyLeavePenalty(payslip);
+  const earlyLeaveMinutes = getPayslipEarlyLeaveMinutes(payslip);
   const previousDebtDeduction =
     signedPreviousBalance < 0 ? Math.abs(signedPreviousBalance) : 0;
   const totalDeductionsWithDebt = Number.isFinite(payslip.totalDeductions)
     ? payslip.totalDeductions
     : payslip.latePenalty +
+      earlyLeavePenalty +
       payslip.missingPunchPenalty +
       payslip.workPenalty +
       payslip.workCompensationPenalty +
@@ -110,13 +169,41 @@ export function RealPayslipPrintDocument({
     >
       {/* Tiêu đề công ty & tên phiếu */}
       <header className="flex items-start justify-between gap-4 border-b-2 border-slate-800 pb-2.5">
-        <div className="min-w-0">
-          <p className="text-[13px] font-bold uppercase tracking-wide text-slate-950">
-            {companyName}
-          </p>
-          <p className="text-[11px] font-medium text-slate-700">
-            {payslip.branchName || "—"}
-          </p>
+        <div className="flex min-w-0 items-start gap-2.5">
+          {resolvedLogoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={resolvedLogoUrl}
+              alt={resolvedCompanyName}
+              className="size-10 shrink-0 rounded-md border border-slate-200 bg-white object-contain p-0.5"
+            />
+          ) : null}
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-[13px] font-bold uppercase tracking-wide text-slate-950">
+              {resolvedCompanyName}
+            </p>
+            {payslip.branchName ? (
+              <p className="text-[11px] font-medium text-slate-700">
+                {payslip.branchName}
+              </p>
+            ) : null}
+            {resolvedTaxCode ? (
+              <p className="text-[9.5px] text-slate-600">
+                MST:{" "}
+                <span className="font-medium tabular-nums text-slate-800">
+                  {resolvedTaxCode}
+                </span>
+              </p>
+            ) : null}
+            {resolvedAddress ? (
+              <p className="text-[9.5px] text-slate-600">
+                Địa chỉ: {resolvedAddress}
+              </p>
+            ) : null}
+            {contactLine ? (
+              <p className="text-[9.5px] text-slate-600">{contactLine}</p>
+            ) : null}
+          </div>
         </div>
         <div className="shrink-0 text-right text-[10px] text-slate-600">
           <p className="font-semibold tabular-nums text-slate-900">
@@ -124,6 +211,13 @@ export function RealPayslipPrintDocument({
           </p>
           <p>Trạng thái: {PAYSLIP_STATUS_LABELS[payslip.status]}</p>
           <p>Đơn vị tính: VND</p>
+          {typeof pageIndex === "number" &&
+          typeof totalPages === "number" &&
+          totalPages > 1 ? (
+            <p className="tabular-nums text-slate-500">
+              Phiếu {pageIndex + 1}/{totalPages}
+            </p>
+          ) : null}
         </div>
       </header>
 
@@ -385,6 +479,16 @@ export function RealPayslipPrintDocument({
                   {formatVnd(payslip.attendanceBonus)}
                 </td>
               </tr>
+              {holidayBonus > 0 ? (
+                <tr className="border-b border-slate-200">
+                  <td className="py-1 pr-2 text-slate-700">
+                    {HOLIDAY_BONUS_LINE_LABEL}
+                  </td>
+                  <td className="whitespace-nowrap py-1 text-right font-medium tabular-nums text-emerald-800">
+                    {formatVnd(holidayBonus)}
+                  </td>
+                </tr>
+              ) : null}
               <tr className="border-b border-slate-200">
                 <td className="py-1 pr-2 text-slate-700">Thưởng điểm</td>
                 <td className="whitespace-nowrap py-1 text-right font-medium tabular-nums text-emerald-800">
@@ -482,6 +586,19 @@ export function RealPayslipPrintDocument({
                   {formatVnd(payslip.latePenalty)}
                 </td>
               </tr>
+              {earlyLeavePenalty > 0 ? (
+                <tr className="border-b border-slate-200">
+                  <td className="py-1 pr-2 text-slate-700">
+                    {EARLY_LEAVE_PENALTY_LINE_LABEL}
+                    {earlyLeaveMinutes > 0
+                      ? ` (${earlyLeaveMinutes} phút)`
+                      : ""}
+                  </td>
+                  <td className="whitespace-nowrap py-1 text-right font-medium tabular-nums text-rose-700">
+                    {formatVnd(earlyLeavePenalty)}
+                  </td>
+                </tr>
+              ) : null}
               <tr className="border-b border-slate-200">
                 <td className="py-1 pr-2 text-slate-700">
                   Quên chấm công
@@ -729,7 +846,9 @@ export function RealPayslipPrintDocument({
       {/* Chỗ ký cuối phiếu */}
       <footer className="payroll-print-avoid-break mt-2 border-t border-slate-300 pt-2">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-600">
-          <span>Ngày giờ in: {printedAtLabel} (Asia/Ho_Chi_Minh)</span>
+          <span>
+            Ngày giờ in: {resolvedPrintedAtLabel} ({resolvedTimezone})
+          </span>
           <span>Đơn vị tiền tệ: VND</span>
         </div>
         <div className="grid grid-cols-2 gap-6 text-center">
@@ -754,20 +873,29 @@ export function RealPayslipPrintDocument({
             </p>
           </div>
         </div>
+        {resolvedFooterNote ? (
+          <p className="mt-2.5 whitespace-pre-line border-t border-dashed border-slate-300 pt-1.5 text-[9.5px] leading-[1.4] text-slate-600">
+            {resolvedFooterNote}
+          </p>
+        ) : null}
       </footer>
     </article>
   );
 }
 
 export interface RealPayslipPrintPreviewDialogProps {
-  payslip: PayslipDetailResponse | null;
+  payslip?: PayslipDetailResponse | null;
+  batch?: PrintBatchPayslipsResponse | null;
+  fallbackCompanyInfo?: PayslipCompanyInfoDto | null;
   lineItems?: PayslipLineItemsBundle;
   preparerName?: string;
   onOpenChange: (open: boolean) => void;
 }
 
 export function RealPayslipPrintPreviewDialog({
-  payslip,
+  payslip = null,
+  batch = null,
+  fallbackCompanyInfo = null,
   lineItems,
   preparerName,
   onOpenChange,
@@ -776,57 +904,97 @@ export function RealPayslipPrintPreviewDialog({
   const [mounted, setMounted] = useState(false);
   const [printedAt, setPrintedAt] = useState<Date>(() => new Date());
 
+  const batchItems = useMemo(() => batch?.items ?? [], [batch]);
+  const isBatchMode = batchItems.length > 0;
+  const items = useMemo<PayslipDetailResponse[]>(() => {
+    if (isBatchMode) return batchItems;
+    return payslip ? [payslip] : [];
+  }, [batchItems, isBatchMode, payslip]);
+  const isOpen = items.length > 0;
+
   useEffect(() => {
     setMounted(true);
   }, []);
 
   useEffect(() => {
-    if (payslip) {
-      setPrintedAt(new Date());
+    if (!isOpen) return;
+    if (batch?.printedAt) {
+      const parsed = new Date(batch.printedAt);
+      if (!Number.isNaN(parsed.getTime())) {
+        setPrintedAt(parsed);
+        return;
+      }
     }
-  }, [payslip]);
+    setPrintedAt(new Date());
+  }, [batch?.printedAt, isOpen, payslip]);
 
   useEffect(() => {
-    if (!payslip) return;
+    if (!isOpen) return;
     document.body.dataset.payrollPrintActive = "true";
     return () => {
       delete document.body.dataset.payrollPrintActive;
     };
-  }, [payslip]);
+  }, [isOpen]);
 
-  const companyName = branding?.companyName?.trim() || "Nexus ECM";
-  const printedAtLabel = useMemo(
-    () => formatVnPrintTimestamp(printedAt),
-    [printedAt],
-  );
-  const resolvedLineItems = useMemo(() => {
-    if (!payslip) return undefined;
+  const fallbackCompanyName = branding?.companyName?.trim() || "Nexus ECM";
+  const fallbackLogoUrl = branding?.logoUrl ?? null;
+
+  const resolvedSingleLineItems = useMemo(() => {
+    if (isBatchMode || !payslip) return undefined;
     if (lineItems) return lineItems;
     return resolvePayslipLineItems(payslip);
-  }, [lineItems, payslip]);
+  }, [isBatchMode, lineItems, payslip]);
 
-  if (!payslip) return null;
+  if (!isOpen) return null;
 
   const resolvedPreparer = preparerName?.trim() || "Người lập phiếu";
   const pageRuleCss =
     "@media print { @page { size: A4 portrait; margin: 10mm; } }";
 
+  const dialogTitle = isBatchMode
+    ? `Xem trước bản in hàng loạt (${items.length} phiếu)`
+    : `Xem trước bản in — Phiếu lương ${items[0].idLabel}`;
+  const dialogDescription = isBatchMode
+    ? `Bản xem trước trước khi in hoặc lưu PDF ${items.length} phiếu lương`
+    : `Bản xem trước trước khi in hoặc lưu PDF phiếu lương ${items[0].idLabel} của ${items[0].fullName}`;
+  const paperHint = isBatchMode
+    ? `Khổ A4 dọc · ${items.length} phiếu lương tách trang riêng`
+    : "Khổ A4 dọc · 1 phiếu lương cá nhân";
+
+  const renderDocuments = () => (
+    <div className={isBatchMode ? "space-y-6 print:space-y-0" : undefined}>
+      {items.map((slip, index) => (
+        <RealPayslipPrintDocument
+          key={slip.id}
+          payslip={slip}
+          companyInfo={
+            slip.companyInfo ?? batch?.companyInfo ?? fallbackCompanyInfo
+          }
+          fallbackCompanyName={fallbackCompanyName}
+          fallbackLogoUrl={fallbackLogoUrl}
+          lineItems={isBatchMode ? undefined : resolvedSingleLineItems}
+          printedAt={printedAt}
+          preparerName={resolvedPreparer}
+          pageIndex={isBatchMode ? index : undefined}
+          totalPages={isBatchMode ? items.length : undefined}
+        />
+      ))}
+    </div>
+  );
+
   return (
     <>
-      <Dialog open={Boolean(payslip)} onOpenChange={onOpenChange}>
+      <Dialog open={isOpen} onOpenChange={onOpenChange}>
         <DialogContent className="z-[60] flex max-h-[94dvh] max-w-4xl flex-col overflow-hidden p-0 print:hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-4 py-3 pr-14 sm:px-6">
             <div className="min-w-0">
               <DialogTitle className="!text-base sm:!text-lg">
-                Xem trước bản in — Phiếu lương {payslip.idLabel}
+                {dialogTitle}
               </DialogTitle>
               <DialogDescription className="sr-only">
-                Bản xem trước trước khi in hoặc lưu PDF phiếu lương{" "}
-                {payslip.idLabel} của {payslip.fullName}
+                {dialogDescription}
               </DialogDescription>
-              <p className="mt-0.5 text-xs text-ink-muted">
-                Khổ A4 dọc · 1 phiếu lương cá nhân
-              </p>
+              <p className="mt-0.5 text-xs text-ink-muted">{paperHint}</p>
             </div>
 
             <div className="flex items-center gap-2">
@@ -849,13 +1017,7 @@ export function RealPayslipPrintPreviewDialog({
           </div>
 
           <div className="min-h-0 flex-1 overflow-auto bg-slate-200/70 p-4 sm:p-6">
-            <RealPayslipPrintDocument
-              payslip={payslip}
-              lineItems={resolvedLineItems}
-              companyName={companyName}
-              printedAtLabel={printedAtLabel}
-              preparerName={resolvedPreparer}
-            />
+            {renderDocuments()}
           </div>
         </DialogContent>
       </Dialog>
@@ -866,16 +1028,10 @@ export function RealPayslipPrintPreviewDialog({
               id="payroll-print-portal"
               className="payroll-print-portal"
               aria-hidden="true"
-              data-print-mode="single"
+              data-print-mode={isBatchMode ? "batch" : "single"}
             >
               <style>{pageRuleCss}</style>
-              <RealPayslipPrintDocument
-                payslip={payslip}
-                lineItems={resolvedLineItems}
-                companyName={companyName}
-                printedAtLabel={printedAtLabel}
-                preparerName={resolvedPreparer}
-              />
+              {renderDocuments()}
             </div>,
             document.body,
           )

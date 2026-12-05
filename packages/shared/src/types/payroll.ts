@@ -104,3 +104,24 @@ export interface UpdatePayrollCalculationSettingsPayload {
   noWeekendOffCondition?: boolean;
   approvedLeaveOnScheduledWeekendLosesBonus?: boolean;
 }
+
+export type {
+  AttendancePenaltiesResponse,
+  AttendancePenaltyBranchDto,
+  CutoffMonthTarget,
+  CutoffReminderKind,
+  PayrollCutoffSettingsResponse,
+  PayrollPoliciesResponse,
+  PayrollPolicyBranchDto,
+  PenaltyCalculationMode,
+  SocialInsuranceBaseMode,
+  SocialInsuranceBranchDto,
+  SocialInsuranceSettingsResponse,
+  UpdateAttendancePenaltiesPayload,
+  UpdateAttendancePenaltyBranchPayload,
+  UpdatePayrollCutoffSettingsPayload,
+  UpdatePayrollPoliciesPayload,
+  UpdatePayrollPolicyBranchPayload,
+  UpdateSocialInsuranceBranchPayload,
+  UpdateSocialInsuranceSettingsPayload,
+} from './settings-phase2';

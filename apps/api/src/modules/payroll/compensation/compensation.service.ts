@@ -9,11 +9,13 @@ import {
 import { Prisma } from '@nexus/database';
 import { AuditContext, AuditService } from '../../../core/audit/audit.service';
 import { PrismaService } from '../../../core/prisma/prisma.service';
-import { workDateInTimeZone } from '../../../common/utils/company-time';
+import {
+  loadCompanyTimezone,
+  workDateInTimeZone,
+} from '../../../common/utils/company-time';
 import { PayslipSyncService } from '../payslips/payslip-sync.service';
 import { CreateCompensationDto, UpdateCompensationDto } from './dto/compensation.dto';
 
-const PAYROLL_TIMEZONE = 'Asia/Ho_Chi_Minh';
 const DEFAULT_HOURS_PER_WORK_UNIT = 5;
 
 type CompensationRecord = {
@@ -96,7 +98,7 @@ export class CompensationService {
       socialInsuranceSalary: dto.socialInsuranceSalary ?? 0,
     });
 
-    await this.assertEmployeeExists(dto.employeeId);
+    const employee = await this.assertEmployeeExists(dto.employeeId);
 
     const existing = await this.prisma.employeeCompensation.findUnique({
       where: {
@@ -111,10 +113,14 @@ export class CompensationService {
       throw new ConflictException('Nhân viên đã có hồ sơ lương có hiệu lực từ ngày này');
     }
 
-    const hoursPerWorkUnit =
+    const [hoursPerWorkUnit, socialInsuranceApplies] = await Promise.all([
       dto.hoursPerWorkUnit !== undefined
-        ? dto.hoursPerWorkUnit
-        : await this.resolveDefaultHoursPerWorkUnit();
+        ? Promise.resolve(dto.hoursPerWorkUnit)
+        : this.resolveDefaultHoursPerWorkUnit(),
+      dto.socialInsuranceApplies !== undefined
+        ? Promise.resolve(dto.socialInsuranceApplies)
+        : this.resolveDefaultSocialInsuranceEnabled(employee.employmentType),
+    ]);
 
     let created: CompensationRecord;
     try {
@@ -128,7 +134,7 @@ export class CompensationService {
           responsibilityAllowance: new Prisma.Decimal(dto.responsibilityAllowance ?? 0),
           salesBonusRate: new Prisma.Decimal(dto.salesBonusRate ?? 0),
           spaBonusRate: new Prisma.Decimal(dto.spaBonusRate ?? 0),
-          socialInsuranceApplies: dto.socialInsuranceApplies ?? false,
+          socialInsuranceApplies,
           socialInsuranceSalary: new Prisma.Decimal(dto.socialInsuranceSalary ?? 0),
           note: dto.note?.trim() || null,
           createdBy: ctx.actorId ?? null,
@@ -278,9 +284,10 @@ export class CompensationService {
     if (!employeeId?.trim()) {
       throw new BadRequestException('employeeId là bắt buộc');
     }
+    const companyTimezone = date ? undefined : await loadCompanyTimezone(this.prisma);
     const targetDate = date
       ? this.parseIsoDate(date, 'date')
-      : workDateInTimeZone(new Date(), PAYROLL_TIMEZONE);
+      : workDateInTimeZone(new Date(), companyTimezone!);
 
     await this.assertEmployeeExists(employeeId);
 
@@ -302,14 +309,37 @@ export class CompensationService {
     };
   }
 
-  private async assertEmployeeExists(employeeId: string) {
+  private async assertEmployeeExists(
+    employeeId: string,
+  ): Promise<{ id: string; employmentType: 'FULL_TIME' | 'PART_TIME' }> {
     const employee = await this.prisma.employee.findFirst({
       where: { id: employeeId, deletedAt: null },
-      select: { id: true },
+      select: { id: true, employmentType: true },
     });
     if (!employee) {
       throw new NotFoundException('Không tìm thấy nhân viên');
     }
+    return {
+      id: employee.id,
+      employmentType:
+        employee.employmentType === 'PART_TIME' ? 'PART_TIME' : 'FULL_TIME',
+    };
+  }
+
+  private async resolveDefaultSocialInsuranceEnabled(
+    employmentType: 'FULL_TIME' | 'PART_TIME',
+  ): Promise<boolean> {
+    if (!this.prisma.employmentTypePolicy?.findUnique) {
+      return false;
+    }
+    const policy = await this.prisma.employmentTypePolicy.findUnique({
+      where: { employmentType },
+      select: { socialInsuranceDefaultEnabled: true },
+    });
+    if (!policy) {
+      return false;
+    }
+    return Boolean(policy.socialInsuranceDefaultEnabled);
   }
 
   private async resolveDefaultHoursPerWorkUnit(): Promise<number> {

@@ -15,13 +15,17 @@ import {
   RequestUser,
 } from '../../../common/decorators/current-user.decorator';
 import {
+  DEFAULT_COMPANY_TIMEZONE,
   isoDateInTimeZone,
+  loadCompanyTimezone,
+  resolveSafeTimezone,
   workDateFromIsoDate,
   workDateInTimeZone,
 } from '../../../common/utils/company-time';
 import { AuditContext, AuditService } from '../../../core/audit/audit.service';
 import { NotificationService } from '../../../core/notification/notification.service';
 import { PrismaService } from '../../../core/prisma/prisma.service';
+import { StorageService } from '../../../core/storage/storage.service';
 import {
   ConfirmPayslipDto,
   CreatePayslipLineItemDto,
@@ -47,9 +51,13 @@ import {
   UpdatePayslipInputsDto,
   UpdatePayslipLineItemDto,
   isRewardPenaltyBonusType,
+  type GracePoolSummary,
   type PayslipAttendanceBonusDetail,
+  type PayslipBonusBreakdownItem,
+  type PayslipCompanyInfoDto,
   type PayslipCompensationSnapshot,
   type PayslipDailyBreakdownItem,
+  type PayslipDeductionBreakdownItem,
   type PayslipDetailResponse,
   type PayslipEditableField,
   type PayslipFieldSource,
@@ -63,6 +71,7 @@ import {
   type PayslipListResponse,
   type PayslipListSortBy,
   type PayslipListSummary,
+  type PayslipPolicySnapshot,
   type PayslipRewardPenaltyLine,
   type PayslipSalarySegment,
   type PayslipSelfListItem,
@@ -85,7 +94,6 @@ import type {
 } from './payslip-engine.types';
 import { PayslipSyncService } from './payslip-sync.service';
 
-const PAYROLL_TIMEZONE = 'Asia/Ho_Chi_Minh' as const;
 const PAYROLL_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const ISO_DATE_PATTERN = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const MIN_REASON_LENGTH = 3;
@@ -187,6 +195,7 @@ type PayslipSummaryRow = Prisma.PayslipGetPayload<{
 const AUTO_DEFAULT_SOURCE_FIELDS = [
   'salaryByWorkUnits',
   'attendanceBonus',
+  'holidayBonus',
   'pointBonus',
   'salesRevenue',
   'spaRevenue',
@@ -265,6 +274,7 @@ export class PayslipsService {
     private readonly payslipSync: PayslipSyncService,
     private readonly audit: AuditService,
     @Optional() private readonly notifications?: NotificationService,
+    @Optional() private readonly storage?: StorageService,
   ) {}
 
   /**
@@ -288,7 +298,11 @@ export class PayslipsService {
       Math.max(1, query.pageSize ?? DEFAULT_LIST_PAGE_SIZE),
     );
 
-    const filterResult = this.buildListWhere(query, user, scope);
+    const companyTimezone =
+      scope === 'BRANCH' && !query.payrollMonth
+        ? await loadCompanyTimezone(this.prisma)
+        : DEFAULT_COMPANY_TIMEZONE;
+    const filterResult = this.buildListWhere(query, user, scope, companyTimezone);
     if (filterResult.empty) {
       return {
         items: [],
@@ -365,6 +379,10 @@ export class PayslipsService {
       : 'BangLuong';
     const sheet = workbook.addWorksheet(sheetName.slice(0, 31));
 
+    const hasHolidayBonusColumn = rows.some(
+      (row) => this.toNumber(row.holidayBonus) > 0,
+    );
+
     const columns: Array<Partial<ExcelJS.Column>> = [
       { header: 'STT', key: 'index', width: 6 },
       { header: 'Kỳ lương', key: 'payrollMonth', width: 12 },
@@ -381,6 +399,9 @@ export class PayslipsService {
       { header: 'Phụ cấp trách nhiệm (3)', key: 'responsibilityAllowance', width: 18 },
       { header: 'Lương theo công', key: 'salaryByWorkUnits', width: 18 },
       { header: 'Thưởng chuyên cần', key: 'attendanceBonus', width: 16 },
+      ...(hasHolidayBonusColumn
+        ? [{ header: 'Thưởng ngày lễ', key: 'holidayBonus', width: 16 }]
+        : []),
       { header: 'Thưởng điểm', key: 'pointBonus', width: 15 },
       { header: 'Thưởng DS', key: 'salesBonus', width: 15 },
       { header: 'Thưởng SPA', key: 'spaBonus', width: 15 },
@@ -412,6 +433,7 @@ export class PayslipsService {
       responsibilityAllowance: 0,
       salaryByWorkUnits: 0,
       attendanceBonus: 0,
+      holidayBonus: 0,
       pointBonus: 0,
       salesBonus: 0,
       spaBonus: 0,
@@ -443,6 +465,7 @@ export class PayslipsService {
       totals.responsibilityAllowance += item.responsibilityAllowance;
       totals.salaryByWorkUnits += item.salaryByWorkUnits;
       totals.attendanceBonus += item.attendanceBonus;
+      totals.holidayBonus += item.holidayBonus;
       totals.pointBonus += item.pointBonus;
       totals.salesBonus += item.salesBonus;
       totals.spaBonus += item.spaBonus;
@@ -479,6 +502,7 @@ export class PayslipsService {
         responsibilityAllowance: item.responsibilityAllowance,
         salaryByWorkUnits: item.salaryByWorkUnits,
         attendanceBonus: item.attendanceBonus,
+        holidayBonus: item.holidayBonus,
         pointBonus: item.pointBonus,
         salesBonus: item.salesBonus,
         spaBonus: item.spaBonus,
@@ -522,6 +546,7 @@ export class PayslipsService {
       responsibilityAllowance: this.round2(totals.responsibilityAllowance),
       salaryByWorkUnits: this.round2(totals.salaryByWorkUnits),
       attendanceBonus: this.round2(totals.attendanceBonus),
+      holidayBonus: this.round2(totals.holidayBonus),
       pointBonus: this.round2(totals.pointBonus),
       salesBonus: this.round2(totals.salesBonus),
       spaBonus: this.round2(totals.spaBonus),
@@ -550,6 +575,7 @@ export class PayslipsService {
       'responsibilityAllowance',
       'salaryByWorkUnits',
       'attendanceBonus',
+      ...(hasHolidayBonusColumn ? ['holidayBonus'] : []),
       'pointBonus',
       'salesBonus',
       'spaBonus',
@@ -595,7 +621,8 @@ export class PayslipsService {
 
     const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
     const payrollMonths = [...new Set(rows.map((r) => r.payrollMonth))].sort();
-    const todayIso = isoDateInTimeZone(new Date(), PAYROLL_TIMEZONE);
+    const companyTimezone = await loadCompanyTimezone(this.prisma);
+    const todayIso = isoDateInTimeZone(new Date(), companyTimezone);
     const filename = query.payrollMonth
       ? `bang-luong-${query.payrollMonth}.xlsx`
       : `bang-luong-${todayIso}.xlsx`;
@@ -692,14 +719,18 @@ export class PayslipsService {
     }
 
     const orderedRecords = orderedIds.map((id) => byId.get(id)!);
-    const rewardPenaltiesMap =
-      await this.loadApprovedRewardPenaltiesBatch(orderedRecords);
+    const companyInfo = await this.loadPayslipCompanyInfo();
+    const rewardPenaltiesMap = await this.loadApprovedRewardPenaltiesBatch(
+      orderedRecords,
+      companyInfo.timezone,
+    );
 
     const items = await Promise.all(
       orderedRecords.map((record) =>
         this.buildDetailResponse(
           record,
           rewardPenaltiesMap.get(`${record.employeeId}::${record.payrollMonth}`),
+          companyInfo,
         ),
       ),
     );
@@ -751,6 +782,7 @@ export class PayslipsService {
       items,
       total: items.length,
       printedAt: printedAt.toISOString(),
+      companyInfo,
     };
   }
 
@@ -788,7 +820,7 @@ export class PayslipsService {
       where.status = query.status;
     }
 
-    const [total, rows] = await Promise.all([
+    const [total, rows, companyInfo] = await Promise.all([
       this.prisma.payslip.count({ where }),
       this.prisma.payslip.findMany({
         where,
@@ -813,6 +845,7 @@ export class PayslipsService {
           probationDays: true,
           officialDays: true,
           salaryByWorkUnits: true,
+          holidayBonus: true,
           totalBonus: true,
           grossPay: true,
           totalDeductions: true,
@@ -828,6 +861,7 @@ export class PayslipsService {
           updatedAt: true,
         },
       }),
+      this.loadPayslipCompanyInfo(),
     ]);
 
     const items: PayslipSelfListItem[] = rows.map((row) => {
@@ -850,6 +884,7 @@ export class PayslipsService {
         probationDays: row.probationDays,
         officialDays: row.officialDays,
         salaryByWorkUnits: this.toNumber(row.salaryByWorkUnits),
+        holidayBonus: this.toNumber(row.holidayBonus),
         totalBonus: this.toNumber(row.totalBonus),
         grossPay,
         grossTotal: grossPay,
@@ -874,6 +909,7 @@ export class PayslipsService {
       page,
       pageSize,
       totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
+      companyInfo,
     };
   }
 
@@ -1203,7 +1239,10 @@ export class PayslipsService {
           }
           const advanceDateIso =
             lineItemType === 'SALARY_ADVANCE'
-              ? this.defaultAdvanceDateForMonth(existing.payrollMonth)
+              ? this.defaultAdvanceDateForMonth(
+                  existing.payrollMonth,
+                  await loadCompanyTimezone(this.prisma),
+                )
               : null;
           projectedLineItems.push({
             type: lineItemType,
@@ -2682,8 +2721,11 @@ export class PayslipsService {
     return branchIdsForPeriod(user, monthStartDb, monthEndDb);
   }
 
-  private resolveCurrentManagedBranchIds(user: RequestUser): string[] {
-    const todayStart = workDateInTimeZone(new Date(), PAYROLL_TIMEZONE);
+  private resolveCurrentManagedBranchIds(
+    user: RequestUser,
+    timeZone: string = DEFAULT_COMPANY_TIMEZONE,
+  ): string[] {
+    const todayStart = workDateInTimeZone(new Date(), timeZone);
     const todayEnd = new Date(todayStart.getTime() + 86_400_000 - 1);
     return branchIdsForPeriod(user, todayStart, todayEnd);
   }
@@ -2692,6 +2734,7 @@ export class PayslipsService {
     query: PayslipFilterQueryDto,
     user: RequestUser,
     scope: 'ALL' | 'BRANCH' | 'SELF',
+    timeZone: string = DEFAULT_COMPANY_TIMEZONE,
   ): { empty: true; where?: never } | { empty: false; where: Prisma.PayslipWhereInput } {
     if (query.payrollMonth && !PAYROLL_MONTH_PATTERN.test(query.payrollMonth)) {
       throw new BadRequestException('payrollMonth phải có định dạng YYYY-MM');
@@ -2718,7 +2761,7 @@ export class PayslipsService {
     } else if (scope === 'BRANCH') {
       const allowedBranchIds = query.payrollMonth
         ? this.resolveManagedBranchIds(user, query.payrollMonth)
-        : this.resolveCurrentManagedBranchIds(user);
+        : this.resolveCurrentManagedBranchIds(user, timeZone);
 
       if (query.branchId) {
         if (!allowedBranchIds.includes(query.branchId)) {
@@ -2981,6 +3024,7 @@ export class PayslipsService {
       segmentCount: segments.length,
 
       attendanceBonus: this.toNumber(row.attendanceBonus),
+      holidayBonus: this.toNumber(row.holidayBonus),
       pointBonus: this.toNumber(row.pointBonus),
       salesRevenue: this.toNumber(row.salesRevenue),
       salesBonusRate: this.toNumber(row.salesBonusRate),
@@ -2996,6 +3040,8 @@ export class PayslipsService {
 
       lateMinutes: row.lateMinutes,
       latePenalty: this.toNumber(row.latePenalty),
+      earlyLeaveMinutes: row.earlyLeaveMinutes ?? 0,
+      earlyLeavePenalty: this.toNumber(row.earlyLeavePenalty),
       missingPunchCount: row.missingPunchCount,
       missingPunchPenalty: this.toNumber(row.missingPunchPenalty),
       workPenalty: this.toNumber(row.workPenalty),
@@ -3004,6 +3050,9 @@ export class PayslipsService {
       socialInsuranceSalary: this.toNumber(row.socialInsuranceSalary),
       socialInsuranceRate: this.toNumber(row.socialInsuranceRate),
       socialInsuranceDeduction: this.toNumber(row.socialInsuranceDeduction),
+      socialInsuranceEmployerAmount: this.toNumber(
+        row.socialInsuranceEmployerAmount,
+      ),
       otherDeduction: this.toNumber(row.otherDeduction),
       advanceDeduction: this.toNumber(row.advanceDeduction),
       previousDebt: this.toNumber(row.previousDebt),
@@ -3058,15 +3107,78 @@ export class PayslipsService {
     return record;
   }
 
+  private async loadPayslipCompanyInfo(): Promise<PayslipCompanyInfoDto> {
+    let setting: {
+      companyName?: string | null;
+      logoKey?: string | null;
+      taxCode?: string | null;
+      address?: string | null;
+      phone?: string | null;
+      email?: string | null;
+      timezone?: string | null;
+      showCompanyTaxOnPayslip?: boolean | null;
+      payslipFooterNote?: string | null;
+    } | null = null;
+
+    if (this.prisma.companySetting?.findUnique) {
+      try {
+        setting = await this.prisma.companySetting.findUnique({
+          where: { id: 'default' },
+          select: {
+            companyName: true,
+            logoKey: true,
+            taxCode: true,
+            address: true,
+            phone: true,
+            email: true,
+            timezone: true,
+            showCompanyTaxOnPayslip: true,
+            payslipFooterNote: true,
+          },
+        });
+      } catch {
+        setting = null;
+      }
+    }
+
+    let logoUrl: string | null = null;
+    if (setting?.logoKey && this.storage?.presignedDownload) {
+      try {
+        logoUrl = await this.storage.presignedDownload(setting.logoKey, 3600);
+      } catch {
+        logoUrl = null;
+      }
+    }
+
+    const showCompanyTaxOnPayslip = setting?.showCompanyTaxOnPayslip ?? true;
+    const rawTaxCode = setting?.taxCode?.trim() || null;
+
+    return {
+      companyName: setting?.companyName?.trim() || 'Nexus ECM',
+      logoUrl,
+      taxCode: showCompanyTaxOnPayslip ? rawTaxCode : null,
+      address: setting?.address?.trim() || null,
+      phone: setting?.phone?.trim() || null,
+      email: setting?.email?.trim() || null,
+      timezone: resolveSafeTimezone(setting?.timezone),
+      showCompanyTaxOnPayslip,
+      payslipFooterNote: setting?.payslipFooterNote?.trim() || null,
+    };
+  }
+
   private async buildDetailResponse(
     record: PayslipDetailRecord,
     preloadedRewardPenalties?: PayslipRewardPenaltyLine[],
+    preloadedCompanyInfo?: PayslipCompanyInfoDto,
   ): Promise<PayslipDetailResponse> {
+    const companyInfo =
+      preloadedCompanyInfo ?? (await this.loadPayslipCompanyInfo());
     const rewardPenalties =
       preloadedRewardPenalties ??
       (await this.loadApprovedRewardPenalties(
         record.employeeId,
         record.payrollMonth,
+        companyInfo.timezone,
       ));
 
     const compensationSnapshot = this.parseCompensationSnapshot(
@@ -3160,6 +3272,7 @@ export class PayslipsService {
 
       attendanceBonus: this.toNumber(record.attendanceBonus),
       attendanceDetail,
+      holidayBonus: this.toNumber(record.holidayBonus),
       pointBonus: this.toNumber(record.pointBonus),
       salesRevenue: this.toNumber(record.salesRevenue),
       salesBonusRate: this.toNumber(record.salesBonusRate),
@@ -3170,11 +3283,22 @@ export class PayslipsService {
       hotelBonus: this.toNumber(record.hotelBonus),
       otherBonus: this.toNumber(record.otherBonus),
       totalBonus: this.toNumber(record.totalBonus),
+      bonusBreakdown: this.buildBonusBreakdown({
+        attendanceBonus: this.toNumber(record.attendanceBonus),
+        holidayBonus: this.toNumber(record.holidayBonus),
+        pointBonus: this.toNumber(record.pointBonus),
+        salesBonus: this.toNumber(record.salesBonus),
+        spaBonus: this.toNumber(record.spaBonus),
+        hotelBonus: this.toNumber(record.hotelBonus),
+        otherBonus: this.toNumber(record.otherBonus),
+      }),
       grossPay,
       grossTotal: grossPay,
 
       lateMinutes: record.lateMinutes,
       latePenalty: this.toNumber(record.latePenalty),
+      earlyLeaveMinutes: record.earlyLeaveMinutes ?? 0,
+      earlyLeavePenalty: this.toNumber(record.earlyLeavePenalty),
       missingPunchCount: record.missingPunchCount,
       missingPunchPenalty: this.toNumber(record.missingPunchPenalty),
       workPenalty: this.toNumber(record.workPenalty),
@@ -3183,11 +3307,28 @@ export class PayslipsService {
       socialInsuranceSalary: this.toNumber(record.socialInsuranceSalary),
       socialInsuranceRate: this.toNumber(record.socialInsuranceRate),
       socialInsuranceDeduction: this.toNumber(record.socialInsuranceDeduction),
+      socialInsuranceEmployerAmount: this.toNumber(
+        record.socialInsuranceEmployerAmount,
+      ),
       otherDeduction: this.toNumber(record.otherDeduction),
       advanceDeduction: this.toNumber(record.advanceDeduction),
       previousDebt: this.toNumber(record.previousDebt),
       previousBalance: this.toNumber(record.previousDebt),
       totalDeductions: this.toNumber(record.totalDeductions),
+      deductionBreakdown: this.buildDeductionBreakdown({
+        latePenalty: this.toNumber(record.latePenalty),
+        earlyLeavePenalty: this.toNumber(record.earlyLeavePenalty),
+        missingPunchPenalty: this.toNumber(record.missingPunchPenalty),
+        workPenalty: this.toNumber(record.workPenalty),
+        workCompensationPenalty: this.toNumber(record.workCompensationPenalty),
+        socialInsuranceDeduction: this.toNumber(record.socialInsuranceDeduction),
+        otherDeduction: this.toNumber(record.otherDeduction),
+        advanceDeduction: this.toNumber(record.advanceDeduction),
+        previousDebt: this.toNumber(record.previousDebt),
+      }),
+
+      gracePoolSummary: this.parseGracePoolSummary(record.gracePoolSummary),
+      policySnapshot: this.parsePolicySnapshot(record.policySnapshot),
 
       netPay: this.toNumber(record.netPay),
       paidAmount:
@@ -3214,6 +3355,8 @@ export class PayslipsService {
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
 
+      companyInfo,
+
       inputs,
       lineItems,
       otherBonusItems,
@@ -3227,6 +3370,7 @@ export class PayslipsService {
   private async loadApprovedRewardPenalties(
     employeeId: string,
     payrollMonth: string,
+    timeZone: string = DEFAULT_COMPANY_TIMEZONE,
   ): Promise<PayslipRewardPenaltyLine[]> {
     if (!this.prisma.rewardPenaltyLine?.findMany) {
       return [];
@@ -3276,7 +3420,7 @@ export class PayslipsService {
           categoryLabel: REWARD_PENALTY_TYPE_LABELS[effectiveType] ?? effectiveType,
           isBonus: isRewardPenaltyBonusType(effectiveType),
           amount: this.toNumber(line.amount),
-          occurredDate: isoDateInTimeZone(line.slip.occurredAt, PAYROLL_TIMEZONE),
+          occurredDate: isoDateInTimeZone(line.slip.occurredAt, timeZone),
           reason: line.note?.trim() || line.slip.reason,
           href: `/dashboard/thuong-phat/${line.slip.id}`,
         };
@@ -3285,6 +3429,7 @@ export class PayslipsService {
 
   private async loadApprovedRewardPenaltiesBatch(
     records: ReadonlyArray<{ employeeId: string; payrollMonth: string }>,
+    timeZone: string = DEFAULT_COMPANY_TIMEZONE,
   ): Promise<Map<string, PayslipRewardPenaltyLine[]>> {
     const result = new Map<string, PayslipRewardPenaltyLine[]>();
     if (records.length === 0 || !this.prisma.rewardPenaltyLine?.findMany) {
@@ -3352,7 +3497,7 @@ export class PayslipsService {
           REWARD_PENALTY_TYPE_LABELS[effectiveType] ?? effectiveType,
         isBonus: isRewardPenaltyBonusType(effectiveType),
         amount: this.toNumber(line.amount),
-        occurredDate: isoDateInTimeZone(line.slip.occurredAt, PAYROLL_TIMEZONE),
+        occurredDate: isoDateInTimeZone(line.slip.occurredAt, timeZone),
         reason: line.note?.trim() || line.slip.reason,
         href: `/dashboard/thuong-phat/${line.slip.id}`,
       });
@@ -3832,12 +3977,15 @@ export class PayslipsService {
       spaBonusRate: new Prisma.Decimal(result.spaBonusRate),
       spaBonus: new Prisma.Decimal(result.spaBonus),
       hotelBonus: new Prisma.Decimal(result.hotelBonus),
+      holidayBonus: new Prisma.Decimal(result.holidayBonus ?? 0),
       otherBonus: new Prisma.Decimal(result.otherBonus),
       totalBonus: new Prisma.Decimal(result.totalBonus),
       grossPay: new Prisma.Decimal(result.grossPay),
 
       lateMinutes: result.lateMinutes,
       latePenalty: new Prisma.Decimal(result.latePenalty),
+      earlyLeaveMinutes: result.earlyLeaveMinutes ?? 0,
+      earlyLeavePenalty: new Prisma.Decimal(result.earlyLeavePenalty ?? 0),
       missingPunchCount: result.missingPunchCount,
       missingPunchPenalty: new Prisma.Decimal(result.missingPunchPenalty),
       workPenalty: new Prisma.Decimal(result.workPenalty),
@@ -3849,6 +3997,9 @@ export class PayslipsService {
       socialInsuranceRate: new Prisma.Decimal(result.socialInsuranceRate),
       socialInsuranceDeduction: new Prisma.Decimal(
         result.socialInsuranceDeduction,
+      ),
+      socialInsuranceEmployerAmount: new Prisma.Decimal(
+        result.socialInsuranceEmployerAmount ?? 0,
       ),
       otherDeduction: new Prisma.Decimal(result.otherDeduction),
       advanceDeduction: new Prisma.Decimal(result.advanceDeduction),
@@ -3867,6 +4018,12 @@ export class PayslipsService {
       dailyBreakdown:
         result.dailyBreakdown as unknown as Prisma.InputJsonValue,
       warnings: result.warnings as unknown as Prisma.InputJsonValue,
+      gracePoolSummary: result.gracePoolSummary
+        ? (result.gracePoolSummary as unknown as Prisma.InputJsonValue)
+        : Prisma.JsonNull,
+      policySnapshot: result.policySnapshot
+        ? (result.policySnapshot as unknown as Prisma.InputJsonValue)
+        : Prisma.JsonNull,
       calculatedAt,
     };
   }
@@ -4024,8 +4181,11 @@ export class PayslipsService {
     return value;
   }
 
-  private defaultAdvanceDateForMonth(payrollMonth: string): string {
-    const todayIso = isoDateInTimeZone(new Date(), PAYROLL_TIMEZONE);
+  private defaultAdvanceDateForMonth(
+    payrollMonth: string,
+    timeZone: string = DEFAULT_COMPANY_TIMEZONE,
+  ): string {
+    const todayIso = isoDateInTimeZone(new Date(), timeZone);
     if (todayIso.slice(0, 7) === payrollMonth) {
       return todayIso;
     }
@@ -4317,6 +4477,110 @@ export class PayslipsService {
         : [],
       segments: Array.isArray(obj.segments) ? obj.segments : [],
     };
+  }
+
+  private buildBonusBreakdown(values: {
+    attendanceBonus: number;
+    holidayBonus: number;
+    pointBonus: number;
+    salesBonus: number;
+    spaBonus: number;
+    hotelBonus: number;
+    otherBonus: number;
+  }): PayslipBonusBreakdownItem[] {
+    return [
+      {
+        code: 'ATTENDANCE_BONUS',
+        label: 'Thưởng chuyên cần',
+        amount: values.attendanceBonus,
+      },
+      ...(values.holidayBonus > 0
+        ? [
+            {
+              code: 'HOLIDAY_BONUS' as const,
+              label: 'Thưởng ngày lễ',
+              amount: values.holidayBonus,
+            },
+          ]
+        : []),
+      { code: 'POINT_BONUS', label: 'Thưởng điểm', amount: values.pointBonus },
+      { code: 'SALES_BONUS', label: 'Thưởng doanh số', amount: values.salesBonus },
+      { code: 'SPA_BONUS', label: 'Thưởng SPA', amount: values.spaBonus },
+      { code: 'HOTEL_BONUS', label: 'Thưởng Hotel', amount: values.hotelBonus },
+      { code: 'OTHER_BONUS', label: 'Thưởng khác', amount: values.otherBonus },
+    ];
+  }
+
+  private buildDeductionBreakdown(values: {
+    latePenalty: number;
+    earlyLeavePenalty: number;
+    missingPunchPenalty: number;
+    workPenalty: number;
+    workCompensationPenalty: number;
+    socialInsuranceDeduction: number;
+    otherDeduction: number;
+    advanceDeduction: number;
+    previousDebt: number;
+  }): PayslipDeductionBreakdownItem[] {
+    const previousDebtDeduction =
+      values.previousDebt < 0 ? Math.abs(values.previousDebt) : 0;
+    return [
+      { code: 'LATE_PENALTY', label: 'Phạt đi muộn', amount: values.latePenalty },
+      ...(values.earlyLeavePenalty > 0
+        ? [
+            {
+              code: 'EARLY_LEAVE_PENALTY' as const,
+              label: 'Phạt về sớm',
+              amount: values.earlyLeavePenalty,
+            },
+          ]
+        : []),
+      {
+        code: 'MISSING_PUNCH_PENALTY',
+        label: 'Phạt quên chấm công',
+        amount: values.missingPunchPenalty,
+      },
+      { code: 'WORK_PENALTY', label: 'Phạt công việc', amount: values.workPenalty },
+      {
+        code: 'WORK_COMPENSATION_PENALTY',
+        label: 'Đền hàng / đền ship',
+        amount: values.workCompensationPenalty,
+      },
+      {
+        code: 'SOCIAL_INSURANCE',
+        label: 'Bảo hiểm xã hội',
+        amount: values.socialInsuranceDeduction,
+      },
+      {
+        code: 'OTHER_DEDUCTION',
+        label: 'Trừ khác',
+        amount: values.otherDeduction,
+      },
+      {
+        code: 'ADVANCE_DEDUCTION',
+        label: 'Trừ tạm ứng',
+        amount: values.advanceDeduction,
+      },
+      ...(previousDebtDeduction > 0
+        ? [
+            {
+              code: 'PREVIOUS_DEBT' as const,
+              label: 'Nợ kỳ trước',
+              amount: previousDebtDeduction,
+            },
+          ]
+        : []),
+    ];
+  }
+
+  private parseGracePoolSummary(value: unknown): GracePoolSummary | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    return value as GracePoolSummary;
+  }
+
+  private parsePolicySnapshot(value: unknown): PayslipPolicySnapshot | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    return value as PayslipPolicySnapshot;
   }
 
   private parseAttendanceDetail(

@@ -7,10 +7,14 @@ import type {
 } from '@nexus/database';
 import {
   PAYSLIP_EDITABLE_FIELDS,
+  type GracePoolSummary,
   type PayslipAttendanceBonusDetail,
+  type PayslipBonusBreakdownItem,
   type PayslipCompensationSnapshot,
   type PayslipDailyBreakdownItem,
+  type PayslipDeductionBreakdownItem,
   type PayslipEditableField,
+  type PayslipPolicySnapshot,
   type PayslipSalarySegment,
   type PayslipWarning,
 } from '../payslip-engine.types';
@@ -21,13 +25,17 @@ export {
   isRewardPenaltyBonusType,
 };
 export type {
+  GracePoolSummary,
   PayslipAttendanceBonusDetail,
+  PayslipBonusBreakdownItem,
   PayslipCompensationSnapshot,
   PayslipDailyBreakdownItem,
+  PayslipDeductionBreakdownItem,
   PayslipEditableField,
   PayslipFieldSource,
   PayslipHistoryAction,
   PayslipLineItemType,
+  PayslipPolicySnapshot,
   PayslipSalarySegment,
   PayslipStatus,
   PayslipWarning,
@@ -174,6 +182,19 @@ export interface PayslipHistoryItem {
   createdAt: string;
 }
 
+export interface PayslipCompanyInfoDto {
+  companyName: string;
+  logoUrl: string | null;
+  /** Masked to `null` when `showCompanyTaxOnPayslip === false` */
+  taxCode: string | null;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+  timezone: string;
+  showCompanyTaxOnPayslip: boolean;
+  payslipFooterNote: string | null;
+}
+
 export interface PayslipDetailResponse {
   id: string;
   idLabel: string;
@@ -219,6 +240,7 @@ export interface PayslipDetailResponse {
 
   attendanceBonus: number;
   attendanceDetail: PayslipAttendanceBonusDetail | null;
+  holidayBonus: number;
   pointBonus: number;
   salesRevenue: number;
   salesBonusRate: number;
@@ -229,11 +251,14 @@ export interface PayslipDetailResponse {
   hotelBonus: number;
   otherBonus: number;
   totalBonus: number;
+  bonusBreakdown: PayslipBonusBreakdownItem[];
   grossPay: number;
   grossTotal: number;
 
   lateMinutes: number;
   latePenalty: number;
+  earlyLeaveMinutes: number;
+  earlyLeavePenalty: number;
   missingPunchCount: number;
   missingPunchPenalty: number;
   workPenalty: number;
@@ -242,11 +267,16 @@ export interface PayslipDetailResponse {
   socialInsuranceSalary: number;
   socialInsuranceRate: number;
   socialInsuranceDeduction: number;
+  socialInsuranceEmployerAmount: number;
   otherDeduction: number;
   advanceDeduction: number;
   previousDebt: number;
   previousBalance: number;
   totalDeductions: number;
+  deductionBreakdown: PayslipDeductionBreakdownItem[];
+
+  gracePoolSummary: GracePoolSummary | null;
+  policySnapshot: PayslipPolicySnapshot | null;
 
   netPay: number;
   paidAmount: number | null;
@@ -271,6 +301,8 @@ export interface PayslipDetailResponse {
   recalcError: string | null;
   createdAt: string;
   updatedAt: string;
+
+  companyInfo: PayslipCompanyInfoDto;
 
   inputs: PayslipInputItem[];
   lineItems: PayslipLineItem[];
@@ -299,6 +331,7 @@ export interface PayslipSelfListItem {
   probationDays: number;
   officialDays: number;
   salaryByWorkUnits: number;
+  holidayBonus: number;
   totalBonus: number;
   grossPay: number;
   grossTotal: number;
@@ -322,6 +355,7 @@ export interface PayslipSelfListResponse {
   page: number;
   pageSize: number;
   totalPages: number;
+  companyInfo?: PayslipCompanyInfoDto;
 }
 
 export interface PayslipHistoryResponse {
@@ -371,6 +405,7 @@ export interface PayslipListItem {
   segmentCount: number;
 
   attendanceBonus: number;
+  holidayBonus: number;
   pointBonus: number;
   salesRevenue: number;
   salesBonusRate: number;
@@ -386,6 +421,8 @@ export interface PayslipListItem {
 
   lateMinutes: number;
   latePenalty: number;
+  earlyLeaveMinutes: number;
+  earlyLeavePenalty: number;
   missingPunchCount: number;
   missingPunchPenalty: number;
   workPenalty: number;
@@ -394,6 +431,7 @@ export interface PayslipListItem {
   socialInsuranceSalary: number;
   socialInsuranceRate: number;
   socialInsuranceDeduction: number;
+  socialInsuranceEmployerAmount: number;
   otherDeduction: number;
   advanceDeduction: number;
   previousDebt: number;
@@ -450,4 +488,5 @@ export interface PrintBatchPayslipsResponse {
   items: PayslipDetailResponse[];
   total: number;
   printedAt: string;
+  companyInfo?: PayslipCompanyInfoDto;
 }

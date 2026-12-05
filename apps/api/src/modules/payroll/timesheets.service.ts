@@ -17,7 +17,10 @@ import {
 } from "../../common/decorators/current-user.decorator";
 import {
   isoDateInTimeZone,
+  loadCompanyTimezone,
+  resolveSafeTimezone,
   workDateFromIsoDate,
+  zonedDayBoundsUtc,
 } from "../../common/utils/company-time";
 import { DailyAttendanceCalculator } from "./payslips/daily-attendance.calculator";
 import {
@@ -32,8 +35,6 @@ import {
   TimesheetSafeBranch,
   TimesheetSafeLocation,
 } from "./dto/timesheet.dto";
-
-const VIETNAM_TIMEZONE = "Asia/Ho_Chi_Minh" as const;
 
 type AttendanceApprovalUpdatePayload = {
   reviewState?: string;
@@ -179,12 +180,41 @@ export class TimesheetsService {
       where.employeeId = employeeId;
     }
 
-    return this.prisma.timesheetEntry.findMany({
+    const rows = await this.prisma.timesheetEntry.findMany({
       where,
       include: {
-        employee: { select: { id: true, employeeNo: true, fullName: true } },
+        employee: {
+          select: {
+            id: true,
+            employeeNo: true,
+            fullName: true,
+            employmentType: true,
+          },
+        },
       },
       orderBy: [{ employee: { fullName: "asc" } }, { workDate: "asc" }],
+    });
+    return rows.map((row) => {
+      const snap = this.asPlainObject(row.sourceSnapshot);
+      const snapMode =
+        snap?.workUnitMode === "HOURLY"
+          ? ("HOURLY" as const)
+          : snap?.workUnitMode === "DAILY"
+            ? ("DAILY" as const)
+            : row.employee?.employmentType === "PART_TIME"
+              ? ("HOURLY" as const)
+              : ("DAILY" as const);
+      const workUnitLabel: "ngày" | "giờ" =
+        snapMode === "HOURLY" ? "giờ" : "ngày";
+      return {
+        ...row,
+        workUnitMode: snapMode,
+        workUnitLabel,
+        gracePoolSummary:
+          snap && typeof snap.gracePoolSummary === "object" && snap.gracePoolSummary !== null
+            ? snap.gracePoolSummary
+            : null,
+      };
     });
   }
 
@@ -211,11 +241,17 @@ export class TimesheetsService {
         workUnits: true,
         lateMinutes: true,
         earlyLeaveMinutes: true,
+        effectiveLateMinutes: true,
+        effectiveEarlyLeaveMinutes: true,
         latePenalty: true,
+        earlyLeavePenalty: true,
         missingPunch: true,
         missingPunchPenalty: true,
         overtimeMinutes: true,
         overtimeApprovedMinutes: true,
+        isHoliday: true,
+        holidayBonusPercent: true,
+        isPaidHoliday: true,
         sourceSnapshot: true,
         createdAt: true,
         updatedAt: true,
@@ -263,11 +299,14 @@ export class TimesheetsService {
       throw new NotFoundException("Không tìm thấy dòng bảng công");
     }
 
-    const workDateIso = isoDateInTimeZone(entry.workDate, VIETNAM_TIMEZONE);
+    const companyTimezone = await loadCompanyTimezone(this.prisma);
+    const workDateIso = isoDateInTimeZone(entry.workDate, companyTimezone);
     const workDateDb = workDateFromIsoDate(workDateIso);
     const workDateEnd = new Date(workDateDb.getTime() + 86_400_000 - 1);
-    const vnDayStart = new Date(`${workDateIso}T00:00:00.000+07:00`);
-    const vnDayEnd = new Date(vnDayStart.getTime() + 86_400_000);
+    const { start: vnDayStart, end: vnDayEnd } = zonedDayBoundsUtc(
+      workDateIso,
+      companyTimezone,
+    );
 
     const activeBranchAssignments = (entry.employee.branchAssignments ?? []).filter(
       (assignment) =>
@@ -430,7 +469,7 @@ export class TimesheetsService {
       if (attendanceRecord && request.attendanceId === attendanceRecord.id) {
         return true;
       }
-      if (isoDateInTimeZone(request.workDate, VIETNAM_TIMEZONE) === workDateIso) {
+      if (isoDateInTimeZone(request.workDate, companyTimezone) === workDateIso) {
         return true;
       }
       if (
@@ -617,7 +656,7 @@ export class TimesheetsService {
             id: request.id,
             employeeId: request.employeeId,
             attendanceId: request.attendanceId ?? null,
-            workDate: isoDateInTimeZone(request.workDate, VIETNAM_TIMEZONE),
+            workDate: isoDateInTimeZone(request.workDate, companyTimezone),
             proposedCheckIn: request.proposedCheckIn
               ? request.proposedCheckIn.toISOString()
               : null,
@@ -780,7 +819,7 @@ export class TimesheetsService {
       attendance = {
         id: attendanceRecord.id,
         employeeId: attendanceRecord.employeeId,
-        workDate: isoDateInTimeZone(attendanceRecord.workDate, VIETNAM_TIMEZONE),
+        workDate: isoDateInTimeZone(attendanceRecord.workDate, companyTimezone),
         status: attendanceRecord.status,
         checkInAt: attendanceRecord.checkInAt
           ? attendanceRecord.checkInAt.toISOString()
@@ -891,11 +930,11 @@ export class TimesheetsService {
 
     const periodStartIso = isoDateInTimeZone(
       entry.period.startDate,
-      VIETNAM_TIMEZONE,
+      companyTimezone,
     );
     const periodEndIso = isoDateInTimeZone(
       entry.period.endDate,
-      VIETNAM_TIMEZONE,
+      companyTimezone,
     );
     const [periodYearStr, periodMonthStr] = periodEndIso.split("-");
 
@@ -904,8 +943,29 @@ export class TimesheetsService {
       activeBranchAssignments[0]?.branch ??
       null;
 
+    const resolvedWorkUnitMode: "DAILY" | "HOURLY" =
+      sourceSnapshot?.workUnitMode === "HOURLY"
+        ? "HOURLY"
+        : sourceSnapshot?.workUnitMode === "DAILY"
+          ? "DAILY"
+          : entry.employee.employmentType === "PART_TIME"
+            ? "HOURLY"
+            : "DAILY";
+    const resolvedWorkUnitLabel: "ngày" | "giờ" =
+      resolvedWorkUnitMode === "HOURLY" ? "giờ" : "ngày";
+    const resolvedGracePoolSummary =
+      sourceSnapshot &&
+      typeof sourceSnapshot.gracePoolSummary === "object" &&
+      sourceSnapshot.gracePoolSummary !== null
+        ? (sourceSnapshot.gracePoolSummary as TimesheetEntryDetailResponse["entry"]["gracePoolSummary"])
+        : null;
+    const resolvedHolidayName =
+      sourceSnapshot && typeof sourceSnapshot.holidayName === "string"
+        ? sourceSnapshot.holidayName
+        : null;
+
     return {
-      timezone: VIETNAM_TIMEZONE,
+      timezone: companyTimezone,
       workDate: workDateIso,
       entry: {
         id: entry.id,
@@ -917,9 +977,15 @@ export class TimesheetsService {
         workedMinutes: entry.workedMinutes,
         roundedWorkMinutes: entry.roundedWorkMinutes,
         workUnits: Number(entry.workUnits),
+        workUnitMode: resolvedWorkUnitMode,
+        workUnitLabel: resolvedWorkUnitLabel,
         lateMinutes: entry.lateMinutes,
         earlyLeaveMinutes: entry.earlyLeaveMinutes,
+        effectiveLateMinutes: entry.effectiveLateMinutes ?? entry.lateMinutes,
+        effectiveEarlyLeaveMinutes:
+          entry.effectiveEarlyLeaveMinutes ?? entry.earlyLeaveMinutes,
         latePenalty: Number(entry.latePenalty),
+        earlyLeavePenalty: Number(entry.earlyLeavePenalty ?? 0),
         latePenaltyWaived,
         latePenaltyWaiverNote,
         missingPunch: entry.missingPunch,
@@ -929,6 +995,11 @@ export class TimesheetsService {
         manualReward: attendance?.manualReward ?? null,
         overtimeMinutes: entry.overtimeMinutes,
         overtimeApprovedMinutes: entry.overtimeApprovedMinutes,
+        isHoliday: Boolean(entry.isHoliday),
+        holidayName: resolvedHolidayName,
+        holidayBonusPercent: Number(entry.holidayBonusPercent ?? 0),
+        isPaidHoliday: Boolean(entry.isPaidHoliday),
+        gracePoolSummary: resolvedGracePoolSummary,
         sourceSnapshot,
         createdAt: entry.createdAt.toISOString(),
         updatedAt: entry.updatedAt.toISOString(),
@@ -1019,10 +1090,7 @@ export class TimesheetsService {
       employeeIds,
       startDate: period.startDate,
       endDate: period.endDate,
-      timezone: config.timezone,
-      workUnitMode: config.workUnitMode === "HOURLY" ? "HOURLY" : "DAILY",
-      latePenaltyPerMinute: Number(config.latePenaltyPerMinute),
-      missingPunchPenalty: Number(config.missingPunchPenalty),
+      timezone: resolveSafeTimezone(config.timezone),
     });
 
     let written = 0;
@@ -1038,16 +1106,29 @@ export class TimesheetsService {
           workUnits: new Prisma.Decimal(day.timesheetWorkUnits),
           lateMinutes: day.lateMinutes,
           earlyLeaveMinutes: day.earlyLeaveMinutes,
+          effectiveLateMinutes: day.effectiveLateMinutes ?? day.lateMinutes,
+          effectiveEarlyLeaveMinutes:
+            day.effectiveEarlyLeaveMinutes ?? day.earlyLeaveMinutes,
           latePenalty: new Prisma.Decimal(day.latePenalty),
+          earlyLeavePenalty: new Prisma.Decimal(day.earlyLeavePenalty ?? 0),
           missingPunch: day.missingPunch,
           missingPunchPenalty: new Prisma.Decimal(day.missingPunchPenalty),
           overtimeMinutes: day.overtimeMinutes,
           overtimeApprovedMinutes: day.overtimeApprovedMinutes,
+          isHoliday: Boolean(day.isHoliday),
+          holidayBonusPercent: new Prisma.Decimal(day.holidayBonusPercent ?? 0),
+          isPaidHoliday: Boolean(day.isPaidHoliday),
           sourceSnapshot: {
             schedule: day.schedule,
             scheduleSource: day.scheduleSource,
             attendanceId: day.approvedAttendanceId,
             latePenaltyWaived: day.latePenaltyWaived,
+            workUnitMode: day.workUnitMode ?? "DAILY",
+            workUnitLabel: day.workUnitLabel ?? "ngày",
+            roundedRegularMinutes:
+              day.roundedRegularMinutes ?? day.regularWorkedMinutes,
+            holidayName: day.holidayName ?? null,
+            gracePoolSummary: day.gracePoolSummary ?? null,
           } as Prisma.InputJsonValue,
         };
         const entry = await this.prisma.timesheetEntry.upsert({

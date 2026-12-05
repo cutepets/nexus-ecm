@@ -5,6 +5,12 @@
  * for seamless P2 / P3 / P4 and batch-print UI integration.
  */
 
+import type {
+  GracePoolSummary,
+  PayslipCompanyInfoDto,
+  PayslipPolicySnapshot,
+} from './settings-phase2';
+
 export const PAYSLIP_STATUSES = ['DRAFT', 'PENDING_CONFIRM', 'PAID'] as const;
 export type PayslipStatus = (typeof PAYSLIP_STATUSES)[number];
 
@@ -193,15 +199,53 @@ export interface PayslipAttendanceBonusDetail {
   autoAmount: number;
 }
 
+export type PayslipBonusBreakdownCode =
+  | 'ATTENDANCE_BONUS'
+  | 'HOLIDAY_BONUS'
+  | 'POINT_BONUS'
+  | 'SALES_BONUS'
+  | 'SPA_BONUS'
+  | 'HOTEL_BONUS'
+  | 'OTHER_BONUS';
+
+export interface PayslipBonusBreakdownItem {
+  code: PayslipBonusBreakdownCode;
+  label: string;
+  amount: number;
+}
+
+export type PayslipDeductionBreakdownCode =
+  | 'LATE_PENALTY'
+  | 'EARLY_LEAVE_PENALTY'
+  | 'MISSING_PUNCH_PENALTY'
+  | 'WORK_PENALTY'
+  | 'WORK_COMPENSATION_PENALTY'
+  | 'SOCIAL_INSURANCE'
+  | 'OTHER_DEDUCTION'
+  | 'ADVANCE_DEDUCTION'
+  | 'PREVIOUS_DEBT';
+
+export interface PayslipDeductionBreakdownItem {
+  code: PayslipDeductionBreakdownCode;
+  label: string;
+  amount: number;
+}
+
 export interface PayslipDailyBreakdownItem {
   date: string;
   dayOfWeek: number;
   isWeekend: boolean;
+  isHoliday?: boolean;
+  holidayName?: string | null;
+  holidayBonusPercent?: number;
+  isPaidHoliday?: boolean;
+  holidayBonus?: number;
   isScheduledDay: boolean;
   scheduleSource: 'MANUAL_TIMES' | 'MANUAL_SCHEDULE' | 'ROSTER' | 'OVERRIDE' | 'ASSIGNMENT' | null;
   scheduleName: string | null;
   scheduledMinutes: number;
   regularWorkedMinutes: number;
+  roundedRegularMinutes?: number;
   overtimeMinutes: number;
   overtimeApprovedMinutes: number;
   otMultiplier: number;
@@ -216,12 +260,17 @@ export interface PayslipDailyBreakdownItem {
   hourlyRate: number;
   dailyPay: number;
   lateMinutes: number;
+  effectiveLateMinutes?: number;
+  earlyLeaveMinutes?: number;
+  effectiveEarlyLeaveMinutes?: number;
   latePenalty: number;
+  earlyLeavePenalty?: number;
   latePenaltyWaived: boolean;
   missingPunch: boolean;
   missingPunchPenalty: number;
   hasApprovedLeave: boolean;
   leaveTypeName: string | null;
+  leaveIsPaid?: boolean | null;
   hasPendingAttendance: boolean;
   attendanceId: string | null;
   attendanceApprovalStatus: 'APPROVED' | 'PENDING' | 'REJECTED' | null;
@@ -325,6 +374,7 @@ export interface PayslipRecord {
   // Bonuses & gross
   attendanceBonus: number;
   attendanceDetail: PayslipAttendanceBonusDetail | null;
+  holidayBonus: number;
   pointBonus: number;
   salesRevenue: number;
   salesBonusRate: number;
@@ -335,6 +385,8 @@ export interface PayslipRecord {
   hotelBonus: number;
   otherBonus: number;
   totalBonus: number;
+  /** Structured bonus rows; includes `{ code: 'HOLIDAY_BONUS', label: 'Thưởng ngày lễ', amount }` ONLY when `holidayBonus > 0` */
+  bonusBreakdown: PayslipBonusBreakdownItem[];
   grossPay: number;
   /** Alias of grossPay for UI compatibility (payroll-sketch) */
   grossTotal: number;
@@ -342,6 +394,8 @@ export interface PayslipRecord {
   // Penalties & deductions
   lateMinutes: number;
   latePenalty: number;
+  earlyLeaveMinutes?: number;
+  earlyLeavePenalty?: number;
   missingPunchCount: number;
   missingPunchPenalty: number;
   workPenalty: number;
@@ -350,6 +404,7 @@ export interface PayslipRecord {
   socialInsuranceSalary: number;
   socialInsuranceRate: number;
   socialInsuranceDeduction: number;
+  socialInsuranceEmployerAmount?: number;
   otherDeduction: number;
   advanceDeduction: number;
   /** Signed carry-over balance (`Nợ/Dư kỳ trước`): < 0 = Nợ kỳ trước, > 0 = Dư kỳ trước, 0 = không có */
@@ -357,6 +412,11 @@ export interface PayslipRecord {
   /** Alias of `previousDebt` (same signed value) for explicit UI clarity */
   previousBalance?: number;
   totalDeductions: number;
+  /** Structured deduction rows; includes `{ code: 'EARLY_LEAVE_PENALTY', label: 'Phạt về sớm', amount }` ONLY when `earlyLeavePenalty > 0` */
+  deductionBreakdown?: PayslipDeductionBreakdownItem[];
+
+  gracePoolSummary?: GracePoolSummary | null;
+  policySnapshot?: PayslipPolicySnapshot | null;
 
   // Net pay & payment
   netPay: number;
@@ -387,6 +447,7 @@ export interface PayslipRecord {
 }
 
 export interface PayslipDetailResponse extends PayslipRecord {
+  companyInfo: PayslipCompanyInfoDto;
   inputs: PayslipInputItem[];
   lineItems: PayslipLineItem[];
   otherBonusItems: PayslipLineItem[];
@@ -414,6 +475,7 @@ export interface PayslipSelfListItem {
   probationDays: number;
   officialDays: number;
   salaryByWorkUnits: number;
+  holidayBonus: number;
   totalBonus: number;
   grossPay: number;
   grossTotal: number;
@@ -439,6 +501,7 @@ export interface PayslipSelfListResponse {
   page: number;
   pageSize: number;
   totalPages: number;
+  companyInfo?: PayslipCompanyInfoDto;
 }
 
 export interface PayslipHistoryResponse {
@@ -524,6 +587,7 @@ export interface PayslipListItem {
 
   // Bonuses & gross
   attendanceBonus: number;
+  holidayBonus: number;
   pointBonus: number;
   salesRevenue: number;
   salesBonusRate: number;
@@ -541,6 +605,8 @@ export interface PayslipListItem {
   // Penalties & deductions
   lateMinutes: number;
   latePenalty: number;
+  earlyLeaveMinutes?: number;
+  earlyLeavePenalty?: number;
   missingPunchCount: number;
   missingPunchPenalty: number;
   workPenalty: number;
@@ -549,6 +615,7 @@ export interface PayslipListItem {
   socialInsuranceSalary: number;
   socialInsuranceRate: number;
   socialInsuranceDeduction: number;
+  socialInsuranceEmployerAmount?: number;
   otherDeduction: number;
   advanceDeduction: number;
   /** Signed carry-over balance (`Nợ/Dư kỳ trước`): < 0 = Nợ kỳ trước, > 0 = Dư kỳ trước, 0 = không có */
@@ -556,6 +623,8 @@ export interface PayslipListItem {
   /** Alias of `previousDebt` (same signed value) for explicit UI clarity */
   previousBalance?: number;
   totalDeductions: number;
+  /** Structured deduction rows; includes `{ code: 'EARLY_LEAVE_PENALTY', label: 'Phạt về sớm', amount }` ONLY when `earlyLeavePenalty > 0` */
+  deductionBreakdown?: PayslipDeductionBreakdownItem[];
 
   // Net pay & payment
   netPay: number;
@@ -616,4 +685,5 @@ export interface PrintBatchPayslipsResponse {
   items: PayslipDetailResponse[];
   total: number;
   printedAt: string;
+  companyInfo?: PayslipCompanyInfoDto;
 }

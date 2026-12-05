@@ -85,9 +85,14 @@ export interface TimesheetEntryDetailEntry {
   workedMinutes: number;
   roundedWorkMinutes: number;
   workUnits: number;
+  workUnitMode?: 'DAILY' | 'HOURLY';
+  workUnitLabel?: 'ngày' | 'giờ';
   lateMinutes: number;
   earlyLeaveMinutes: number;
+  effectiveLateMinutes?: number;
+  effectiveEarlyLeaveMinutes?: number;
   latePenalty: number;
+  earlyLeavePenalty?: number;
   latePenaltyWaived: boolean;
   latePenaltyWaiverNote: string | null;
   missingPunch: boolean;
@@ -97,6 +102,17 @@ export interface TimesheetEntryDetailEntry {
   manualReward: number | null;
   overtimeMinutes: number;
   overtimeApprovedMinutes: number;
+  isHoliday?: boolean;
+  holidayName?: string | null;
+  holidayBonusPercent?: number;
+  isPaidHoliday?: boolean;
+  gracePoolSummary?: {
+    mode: 'PER_SHIFT' | 'MONTHLY_POOL';
+    poolMinutes: number;
+    usedMinutes: number;
+    remainingMinutes: number;
+    includesEarlyLeave: boolean;
+  } | null;
   sourceSnapshot: Record<string, unknown> | null;
   createdAt: string;
   updatedAt: string;
@@ -248,7 +264,7 @@ export interface TimesheetEntryDetailCorrectionRequest {
 }
 
 export interface TimesheetEntryDetailResponse {
-  timezone: 'Asia/Ho_Chi_Minh';
+  timezone: string;
   workDate: string;
   entry: TimesheetEntryDetailEntry;
   attendance: TimesheetEntryDetailAttendance | null;

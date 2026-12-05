@@ -1,32 +1,51 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../core/prisma/prisma.service';
 import {
+  DEFAULT_COMPANY_TIMEZONE,
   isoDateInTimeZone,
   minutesInTimeZone,
+  resolveSafeTimezone,
   workDateFromIsoDate,
 } from '../../../common/utils/company-time';
+import {
+  applyPerShiftGrace,
+  computePenaltyAmount,
+  DEFAULT_WEEKEND_DAYS,
+  defaultEmploymentTypePolicy,
+  GracePoolSummary,
+  isWeekendDay,
+  ResolvedEmploymentTypePolicy,
+  roundWorkMinutes,
+  serializeEmploymentTypePolicyRecord,
+} from './attendance-policy.util';
 import {
   DailyAttendanceApprovalUpdateInput,
   DailyAttendanceDayResult,
   DailyAttendanceRangeParams,
   DailyAttendanceRecordInput,
   DailyAttendanceSessionInput,
+  PayslipEngineHolidayInput,
   ResolvedScheduleShape,
   ResolvedScheduleSource,
 } from './payslip-engine.types';
 
-const DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh';
+const DEFAULT_TIMEZONE = DEFAULT_COMPANY_TIMEZONE;
 
 interface ComputeDayConfig {
   timezone: string;
   workUnitMode: 'DAILY' | 'HOURLY';
   latePenaltyPerMinute: number;
   missingPunchPenalty: number;
+  weekendDays?: readonly number[];
+  policy?: ResolvedEmploymentTypePolicy;
+  employmentType?: 'FULL_TIME' | 'PART_TIME';
+  holiday?: PayslipEngineHolidayInput | null;
 }
 
 interface ComputeDayLeave {
   id: string;
   leaveTypeName: string;
+  leaveIsPaid: boolean;
 }
 
 interface ComputeDayParams {
@@ -39,21 +58,27 @@ interface ComputeDayParams {
   config: ComputeDayConfig;
 }
 
+interface InternalComputedDay {
+  day: DailyAttendanceDayResult;
+  hasApprovedAttendance: boolean;
+  hasManualLateOverride: boolean;
+  earlyLeavePenaltyWaived: boolean;
+  topLevelManualLatePenalty: number | undefined;
+  itemManualLatePenalty: number | undefined;
+  itemMissingPunchPenalty: number | undefined;
+}
+
 /**
  * Shared daily attendance calculator decoupled from TimesheetPeriod (26-25).
- * Loads all attendance, roster, override, assignment, and approved leave rows
- * in a fixed batch (0 N+1 queries) for any `(employeeIds, startDate, endDate)`.
+ * Loads all attendance, roster, override, assignment, approved leave, policy,
+ * and holiday rows in a fixed batch (0 N+1 queries) for any `(employeeIds, startDate, endDate)`.
  *
- * Fixes Phase 3 A0 defects:
- * 1) Reads `approvalUpdate.manualLatePenalty` at both top-level and MISSED_PUNCH item,
- *    respects `latePenaltyWaived`, and never double-counts `manualReward` with GĐ2.
- * 2) Counts days with `APPROVED` attendance even when no schedule exists, and does not
- *    exclude `INACTIVE`/`ABANDONED` employees who worked during the range.
- * 3) Only counts `APPROVED` attendance toward worked minutes/pay, while flagging
- *    `PENDING` attendance for warning visibility.
- * 4) When `WorkRosterMonth` exists for a calendar month, resolves shifts strictly from
- *    `EmployeeDailySchedule` (+ manual schedule / `EmployeeScheduleOverride`), never
- *    falling back to `EmployeeWorkScheduleAssignment` (`weekdays = []`) on deleted days.
+ * Phase 2 Stage 1 enhancements:
+ * - Two-branch `EmploymentTypePolicy` (`FULL_TIME` vs `PART_TIME`) for `workUnitMode`,
+ *   work-minute rounding (`workRoundingStepMinutes` + `workRoundingMode`), grace periods
+ *   (`PER_SHIFT` with `EXCESS_ONLY`/`FULL_MINUTES`, and `MONTHLY_POOL` with optional early leave),
+ *   and penalties (`latePenalty`, `earlyLeavePenalty`, `freeMissingPunchesPerMonth`).
+ * - Configurable `weekendDays` (default `[0, 6]`) and `CompanyHoliday` tagging.
  */
 @Injectable()
 export class DailyAttendanceCalculator {
@@ -84,20 +109,10 @@ export class DailyAttendanceCalculator {
       params.timezone === undefined ||
       params.workUnitMode === undefined ||
       params.latePenaltyPerMinute === undefined ||
-      params.missingPunchPenalty === undefined;
+      params.missingPunchPenalty === undefined ||
+      params.weekendDays === undefined;
 
-    const monthStarts = this.collectMonthStarts(startDateDb, endDateDb);
-    const respectGeneratedRosterMonth = params.respectGeneratedRosterMonth ?? true;
-
-    const [
-      companySetting,
-      attendances,
-      rosterMonths,
-      dailySchedules,
-      scheduleOverrides,
-      scheduleAssignments,
-      approvedLeaves,
-    ] = await Promise.all([
+    const [companySetting, policyRows, employeeRows] = await Promise.all([
       needCompanySetting && this.prisma.companySetting?.findUnique
         ? this.prisma.companySetting.findUnique({
             where: { id: 'default' },
@@ -106,13 +121,88 @@ export class DailyAttendanceCalculator {
               workUnitMode: true,
               latePenaltyPerMinute: true,
               missingPunchPenalty: true,
+              weekendDays: true,
+              overtimeTriggerMinutes: true,
             },
           })
         : Promise.resolve(null),
+      this.prisma.employmentTypePolicy?.findMany
+        ? this.prisma.employmentTypePolicy.findMany()
+        : Promise.resolve([]),
+      this.prisma.employee?.findMany
+        ? this.prisma.employee.findMany({
+            where: { id: { in: uniqueEmployeeIds } },
+            select: { id: true, employmentType: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const employeeTypeById = new Map<string, 'FULL_TIME' | 'PART_TIME'>();
+    for (const emp of employeeRows as Array<{ id: string; employmentType?: string }>) {
+      employeeTypeById.set(
+        emp.id,
+        emp.employmentType === 'PART_TIME' ? 'PART_TIME' : 'FULL_TIME',
+      );
+    }
+
+    const dbPolicies = new Map<'FULL_TIME' | 'PART_TIME', ResolvedEmploymentTypePolicy>();
+    for (const row of policyRows as Array<Record<string, unknown>>) {
+      const serialized = serializeEmploymentTypePolicyRecord(row);
+      dbPolicies.set(serialized.employmentType, serialized);
+    }
+
+    const resolvePolicyForType = (
+      employmentType: 'FULL_TIME' | 'PART_TIME',
+    ): ResolvedEmploymentTypePolicy => {
+      const base =
+        dbPolicies.get(employmentType) ??
+        defaultEmploymentTypePolicy(employmentType, companySetting);
+      return {
+        ...base,
+        ...(params.workUnitMode !== undefined
+          ? { workUnitMode: params.workUnitMode }
+          : {}),
+        ...(params.latePenaltyPerMinute !== undefined
+          ? {
+              latePenaltyMode: 'PER_MINUTE' as const,
+              latePenaltyAmount: params.latePenaltyPerMinute,
+            }
+          : {}),
+        ...(params.missingPunchPenalty !== undefined
+          ? { missingPunchPenalty: params.missingPunchPenalty }
+          : {}),
+      };
+    };
+
+    const fullTimePolicy = resolvePolicyForType('FULL_TIME');
+    const partTimePolicy = resolvePolicyForType('PART_TIME');
+    const needsMonthPrefix =
+      startDateDb.getUTCDate() > 1 &&
+      (fullTimePolicy.graceMode === 'MONTHLY_POOL' ||
+        partTimePolicy.graceMode === 'MONTHLY_POOL' ||
+        fullTimePolicy.freeMissingPunchesPerMonth > 0 ||
+        partTimePolicy.freeMissingPunchesPerMonth > 0);
+
+    const fetchStartDateDb = needsMonthPrefix
+      ? new Date(Date.UTC(startDateDb.getUTCFullYear(), startDateDb.getUTCMonth(), 1))
+      : startDateDb;
+
+    const monthStarts = this.collectMonthStarts(fetchStartDateDb, endDateDb);
+    const respectGeneratedRosterMonth = params.respectGeneratedRosterMonth ?? true;
+
+    const [
+      attendances,
+      rosterMonths,
+      dailySchedules,
+      scheduleOverrides,
+      scheduleAssignments,
+      approvedLeaves,
+      companyHolidays,
+    ] = await Promise.all([
       this.prisma.attendance.findMany({
         where: {
           employeeId: { in: uniqueEmployeeIds },
-          workDate: { gte: startDateDb, lte: endDateDb },
+          workDate: { gte: fetchStartDateDb, lte: endDateDb },
         },
         include: {
           sessions: {
@@ -131,7 +221,7 @@ export class DailyAttendanceCalculator {
         ? this.prisma.employeeDailySchedule.findMany({
             where: {
               employeeId: { in: uniqueEmployeeIds },
-              workDate: { gte: startDateDb, lte: endDateDb },
+              workDate: { gte: fetchStartDateDb, lte: endDateDb },
             },
             include: {
               workSchedule: true,
@@ -146,7 +236,7 @@ export class DailyAttendanceCalculator {
         ? this.prisma.employeeScheduleOverride.findMany({
             where: {
               employeeId: { in: uniqueEmployeeIds },
-              workDate: { gte: startDateDb, lte: endDateDb },
+              workDate: { gte: fetchStartDateDb, lte: endDateDb },
             },
             include: { workSchedule: true },
           })
@@ -156,7 +246,7 @@ export class DailyAttendanceCalculator {
             where: {
               employeeId: { in: uniqueEmployeeIds },
               effectiveFrom: { lte: endDateDb },
-              OR: [{ effectiveTo: null }, { effectiveTo: { gte: startDateDb } }],
+              OR: [{ effectiveTo: null }, { effectiveTo: { gte: fetchStartDateDb } }],
             },
             include: { workSchedule: true },
             orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
@@ -168,14 +258,29 @@ export class DailyAttendanceCalculator {
               employeeId: { in: uniqueEmployeeIds },
               status: 'APPROVED',
               startDate: { lte: endDateDb },
-              endDate: { gte: startDateDb },
+              endDate: { gte: fetchStartDateDb },
             },
             select: {
               id: true,
               employeeId: true,
               startDate: true,
               endDate: true,
-              leaveType: { select: { name: true } },
+              leaveType: { select: { name: true, isPaid: true } },
+            },
+          })
+        : Promise.resolve([]),
+      this.prisma.companyHoliday?.findMany
+        ? this.prisma.companyHoliday.findMany({
+            where: {
+              isActive: true,
+              date: { gte: fetchStartDateDb, lte: endDateDb },
+            },
+            select: {
+              date: true,
+              name: true,
+              bonusPercent: true,
+              isPaidForFullTime: true,
+              isPaidForPartTime: true,
             },
           })
         : Promise.resolve([]),
@@ -203,16 +308,32 @@ export class DailyAttendanceCalculator {
         })
       : [];
 
-    const config: ComputeDayConfig = {
-      timezone: params.timezone ?? companySetting?.timezone ?? DEFAULT_TIMEZONE,
-      workUnitMode:
-        params.workUnitMode ??
-        (companySetting?.workUnitMode === 'HOURLY' ? 'HOURLY' : 'DAILY'),
-      latePenaltyPerMinute:
-        params.latePenaltyPerMinute ?? Number(companySetting?.latePenaltyPerMinute ?? 0),
-      missingPunchPenalty:
-        params.missingPunchPenalty ?? Number(companySetting?.missingPunchPenalty ?? 0),
-    };
+    const timezone = resolveSafeTimezone(
+      params.timezone ?? companySetting?.timezone,
+    );
+    const weekendDays = Array.isArray(params.weekendDays)
+      ? params.weekendDays
+      : Array.isArray(companySetting?.weekendDays)
+        ? companySetting.weekendDays
+        : DEFAULT_WEEKEND_DAYS;
+
+    const holidayByDate = new Map<string, PayslipEngineHolidayInput>();
+    for (const h of companyHolidays as Array<{
+      date: Date;
+      name: string;
+      bonusPercent: unknown;
+      isPaidForFullTime: boolean;
+      isPaidForPartTime: boolean;
+    }>) {
+      const dateIso = this.isoDayFromUtcDate(h.date);
+      holidayByDate.set(dateIso, {
+        date: dateIso,
+        name: h.name,
+        bonusPercent: Number(h.bonusPercent ?? 0),
+        isPaidForFullTime: Boolean(h.isPaidForFullTime),
+        isPaidForPartTime: Boolean(h.isPaidForPartTime),
+      });
+    }
 
     const rosterMonthKeys = new Set(
       rosterMonths.map((item) => this.isoMonthFromUtcDate(item.monthStart)),
@@ -279,7 +400,8 @@ export class DailyAttendanceCalculator {
 
     const leaveByKey = new Map<string, ComputeDayLeave>();
     for (const leave of approvedLeaves) {
-      const clampedStart = leave.startDate < startDateDb ? startDateDb : leave.startDate;
+      const clampedStart =
+        leave.startDate < fetchStartDateDb ? fetchStartDateDb : leave.startDate;
       const clampedEnd = leave.endDate > endDateDb ? endDateDb : leave.endDate;
       for (
         let cur = new Date(clampedStart);
@@ -288,9 +410,15 @@ export class DailyAttendanceCalculator {
       ) {
         const key = `${leave.employeeId}:${this.isoDayFromUtcDate(cur)}`;
         if (!leaveByKey.has(key)) {
+          const rawIsPaid = (leave.leaveType as { name: string; isPaid?: boolean }).isPaid;
+          const leaveIsPaid =
+            typeof rawIsPaid === 'boolean'
+              ? rawIsPaid
+              : !/không lương|khong luong|unpaid/i.test(leave.leaveType.name);
           leaveByKey.set(key, {
             id: leave.id,
             leaveTypeName: leave.leaveType.name,
+            leaveIsPaid,
           });
         }
       }
@@ -298,7 +426,7 @@ export class DailyAttendanceCalculator {
 
     const allDates: Date[] = [];
     for (
-      let cursor = new Date(startDateDb);
+      let cursor = new Date(fetchStartDateDb);
       cursor <= endDateDb;
       cursor.setUTCDate(cursor.getUTCDate() + 1)
     ) {
@@ -306,8 +434,10 @@ export class DailyAttendanceCalculator {
     }
 
     for (const employeeId of uniqueEmployeeIds) {
+      const employmentType = employeeTypeById.get(employeeId) ?? 'FULL_TIME';
+      const policy = employmentType === 'PART_TIME' ? partTimePolicy : fullTimePolicy;
       const empAssignments = assignmentsByEmployee.get(employeeId) ?? [];
-      const days: DailyAttendanceDayResult[] = [];
+      const computedEntries: InternalComputedDay[] = [];
 
       for (const workDate of allDates) {
         const dateIso = this.isoDayFromUtcDate(workDate);
@@ -315,6 +445,7 @@ export class DailyAttendanceCalculator {
         const key = `${employeeId}:${dateIso}`;
         const attendance = attendanceByKey.get(key);
         const leave = leaveByKey.get(key);
+        const holiday = holidayByDate.get(dateIso) ?? null;
 
         const resolved = this.resolveScheduleForDay({
           workDate,
@@ -327,20 +458,37 @@ export class DailyAttendanceCalculator {
           rosterMonthExists: respectGeneratedRosterMonth && rosterMonthKeys.has(monthKey),
         });
 
-        days.push(
-          this.computeDay({
+        computedEntries.push(
+          this.computeDayInternal({
             employeeId,
             workDate,
             schedule: resolved.schedule,
             scheduleSource: resolved.source,
             attendance,
             leave,
-            config,
+            config: {
+              timezone,
+              workUnitMode: policy.workUnitMode,
+              latePenaltyPerMinute: policy.latePenaltyAmount,
+              missingPunchPenalty: policy.missingPunchPenalty,
+              weekendDays,
+              policy,
+              employmentType,
+              holiday,
+            },
           }),
         );
       }
 
-      result.set(employeeId, days);
+      // Monthly cumulative pass for MONTHLY_POOL grace & freeMissingPunchesPerMonth
+      this.applyMonthlyCumulativeRules(computedEntries, policy);
+
+      // Slice back to requested [startDateIso..endDateIso]
+      const slicedDays = computedEntries
+        .filter((entry) => entry.day.date >= startDateIso && entry.day.date <= endDateIso)
+        .map((entry) => entry.day);
+
+      result.set(employeeId, slicedDays);
     }
 
     return result;
@@ -350,10 +498,34 @@ export class DailyAttendanceCalculator {
    * Pure single-day calculation helper (testable independently of DB).
    */
   computeDay(params: ComputeDayParams): DailyAttendanceDayResult {
+    return this.computeDayInternal(params).day;
+  }
+
+  private computeDayInternal(params: ComputeDayParams): InternalComputedDay {
     const { employeeId, workDate, schedule, scheduleSource, attendance, leave, config } = params;
     const dateIso = this.isoDayFromUtcDate(workDate);
     const dayOfWeek = workDate.getUTCDay();
-    const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+    const isWeekend = isWeekendDay(dayOfWeek, config.weekendDays);
+
+    const policy: ResolvedEmploymentTypePolicy =
+      config.policy ??
+      defaultEmploymentTypePolicy(config.employmentType ?? 'FULL_TIME', {
+        workUnitMode: config.workUnitMode,
+        latePenaltyPerMinute: config.latePenaltyPerMinute,
+        missingPunchPenalty: config.missingPunchPenalty,
+      });
+
+    const employmentType = config.employmentType ?? policy.employmentType;
+    const holiday = config.holiday ?? null;
+    const isHoliday = Boolean(holiday);
+    const holidayName = holiday?.name ?? null;
+    const holidayBonusPercent = holiday ? holiday.bonusPercent : 0;
+    const isPaidHoliday = Boolean(
+      holiday &&
+        (employmentType === 'FULL_TIME'
+          ? holiday.isPaidForFullTime
+          : holiday.isPaidForPartTime),
+    );
 
     const hasPendingAttendance = attendance?.approvalStatus === 'PENDING';
     const approvedAttendance =
@@ -377,6 +549,8 @@ export class DailyAttendanceCalculator {
     let overtimeMinutes = 0;
     let lateMinutes = 0;
     let earlyLeaveMinutes = 0;
+    let perShiftEffectiveLateMinutes = 0;
+    let perShiftEffectiveEarlyLeaveMinutes = 0;
 
     if (schedule) {
       const segments = [
@@ -397,7 +571,13 @@ export class DailyAttendanceCalculator {
         const startMinute = this.timeMinutes(segment.start);
         const endMinute = this.timeMinutes(segment.end);
         const checkInMinute = minutesInTimeZone(session.checkInAt, config.timezone);
-        lateMinutes += Math.max(0, checkInMinute - startMinute);
+        const segLate = Math.max(0, checkInMinute - startMinute);
+        lateMinutes += segLate;
+        perShiftEffectiveLateMinutes += applyPerShiftGrace(
+          segLate,
+          policy.lateGraceMinutesPerShift,
+          policy.graceExcessRule,
+        );
 
         if (!session.checkOutAt) continue;
         const checkOutMinute = minutesInTimeZone(session.checkOutAt, config.timezone);
@@ -411,7 +591,13 @@ export class DailyAttendanceCalculator {
             checkOutMinute - Math.max(checkInMinute, endMinute),
           );
         }
-        earlyLeaveMinutes += Math.max(0, endMinute - checkOutMinute);
+        const segEarly = Math.max(0, endMinute - checkOutMinute);
+        earlyLeaveMinutes += segEarly;
+        perShiftEffectiveEarlyLeaveMinutes += applyPerShiftGrace(
+          segEarly,
+          policy.earlyLeaveGraceMinutesPerShift,
+          policy.graceExcessRule,
+        );
       }
     } else if (approvedAttendance) {
       // Bug fix 2: unscheduled day with APPROVED attendance still counts worked minutes
@@ -424,8 +610,13 @@ export class DailyAttendanceCalculator {
       }
     }
 
+    const roundedRegularMinutes = roundWorkMinutes(
+      regularWorkedMinutes,
+      policy.workRoundingStepMinutes,
+      policy.workRoundingMode,
+    );
     const workedMinutes = regularWorkedMinutes + overtimeApprovedMinutes;
-    const roundedWorkMinutes = workedMinutes;
+    const roundedWorkMinutes = roundedRegularMinutes + overtimeApprovedMinutes;
 
     const missingPunch = Boolean(
       approvedAttendance &&
@@ -437,14 +628,29 @@ export class DailyAttendanceCalculator {
       (item) => item.type === 'MISSED_PUNCH' && item.decision === 'APPROVED',
     );
 
-    // Bug fix 1: read both top-level `approvalUpdate.manualLatePenalty` (written by
-    // AttendanceService.updateAdjustment) and item-level `MISSED_PUNCH.manualLatePenalty`,
-    // respect `latePenaltyWaived`, and never double-count `manualReward`.
     const latePenaltyWaived = Boolean(
       approvedAttendance?.latePenaltyWaived || approvalUpdate?.latePenaltyWaived,
     );
+    const earlyLeavePenaltyWaived = Boolean(
+      approvalUpdate?.earlyLeavePenaltyWaived ||
+        approvedItems.some(
+          (item) => item.type === 'EARLY_LEAVE' && item.decision === 'APPROVED',
+        ),
+    );
     const topLevelManualLatePenalty = this.finiteNonNegative(approvalUpdate?.manualLatePenalty);
     const itemManualLatePenalty = this.finiteNonNegative(approvedMissedPunch?.manualLatePenalty);
+    const hasManualLateOverride =
+      latePenaltyWaived ||
+      topLevelManualLatePenalty !== undefined ||
+      itemManualLatePenalty !== undefined;
+
+    const effectiveLateMinutes =
+      policy.graceMode === 'PER_SHIFT' ? perShiftEffectiveLateMinutes : lateMinutes;
+    const effectiveEarlyLeaveMinutes = earlyLeavePenaltyWaived
+      ? 0
+      : policy.graceMode === 'PER_SHIFT'
+        ? perShiftEffectiveEarlyLeaveMinutes
+        : earlyLeaveMinutes;
 
     let latePenalty = 0;
     if (!approvedAttendance || latePenaltyWaived) {
@@ -454,8 +660,23 @@ export class DailyAttendanceCalculator {
     } else if (itemManualLatePenalty !== undefined) {
       latePenalty = itemManualLatePenalty;
     } else {
-      latePenalty = lateMinutes * config.latePenaltyPerMinute;
+      latePenalty = computePenaltyAmount(
+        effectiveLateMinutes,
+        policy.latePenaltyMode,
+        policy.latePenaltyAmount,
+        policy.latePenaltyMaxPerShift,
+      );
     }
+
+    const earlyLeavePenalty =
+      !approvedAttendance || earlyLeavePenaltyWaived
+        ? 0
+        : computePenaltyAmount(
+            effectiveEarlyLeaveMinutes,
+            policy.earlyLeavePenaltyMode,
+            policy.earlyLeavePenaltyAmount,
+            policy.earlyLeavePenaltyMaxPerShift,
+          );
 
     const itemMissingPunchPenalty = this.finiteNonNegative(
       approvedMissedPunch?.missingPunchPenalty,
@@ -466,49 +687,182 @@ export class DailyAttendanceCalculator {
     } else if (itemMissingPunchPenalty !== undefined) {
       missingPunchPenalty = itemMissingPunchPenalty;
     } else if (missingPunch) {
-      missingPunchPenalty = config.missingPunchPenalty;
+      missingPunchPenalty = policy.missingPunchPenalty;
     }
 
+    const workUnitMode = policy.workUnitMode;
+    const workUnitLabel: 'ngày' | 'giờ' = workUnitMode === 'HOURLY' ? 'giờ' : 'ngày';
     const overtimeWorkUnits =
       scheduledMinutes > 0 ? overtimeApprovedMinutes / scheduledMinutes : 0;
     const timesheetWorkUnits =
-      config.workUnitMode === 'HOURLY'
+      workUnitMode === 'HOURLY'
         ? roundedWorkMinutes / 60
         : scheduledMinutes > 0
-          ? Math.min(1, regularWorkedMinutes / scheduledMinutes) + overtimeWorkUnits
+          ? Math.min(1, roundedRegularMinutes / scheduledMinutes) + overtimeWorkUnits
           : roundedWorkMinutes / 60;
 
-    return {
-      employeeId,
-      workDate,
-      date: dateIso,
-      dayOfWeek,
-      isWeekend,
-      isScheduledDay: Boolean(schedule),
-      scheduleSource,
-      schedule,
-      scheduledMinutes,
-      regularWorkedMinutes,
-      overtimeMinutes,
-      overtimeApprovedMinutes,
-      workedMinutes,
-      roundedWorkMinutes,
-      timesheetWorkUnits,
-      lateMinutes,
-      earlyLeaveMinutes,
-      latePenalty,
-      latePenaltyWaived,
-      missingPunch,
-      missingPunchPenalty,
-      hasApprovedLeave: Boolean(leave),
-      leaveRequestId: leave?.id ?? null,
-      leaveTypeName: leave?.leaveTypeName ?? null,
-      attendanceId: attendance?.id ?? null,
-      approvedAttendanceId: approvedAttendance?.id ?? null,
-      attendanceApprovalStatus: attendance?.approvalStatus ?? null,
-      hasPendingAttendance,
-      pendingAttendanceId: hasPendingAttendance ? (attendance?.id ?? null) : null,
+    const gracePoolSummary: GracePoolSummary = {
+      mode: policy.graceMode,
+      poolMinutes: policy.graceMode === 'MONTHLY_POOL' ? policy.monthlyGracePoolMinutes : 0,
+      usedMinutes: 0,
+      remainingMinutes:
+        policy.graceMode === 'MONTHLY_POOL' ? policy.monthlyGracePoolMinutes : 0,
+      includesEarlyLeave: policy.monthlyGraceIncludesEarlyLeave,
     };
+
+    return {
+      day: {
+        employeeId,
+        workDate,
+        date: dateIso,
+        dayOfWeek,
+        isWeekend,
+        isHoliday,
+        holidayName,
+        holidayBonusPercent,
+        isPaidHoliday,
+        isScheduledDay: Boolean(schedule),
+        scheduleSource,
+        schedule,
+        scheduledMinutes,
+        regularWorkedMinutes,
+        roundedRegularMinutes,
+        overtimeMinutes,
+        overtimeApprovedMinutes,
+        workedMinutes,
+        roundedWorkMinutes,
+        timesheetWorkUnits,
+        workUnitMode,
+        workUnitLabel,
+        lateMinutes,
+        earlyLeaveMinutes,
+        effectiveLateMinutes,
+        effectiveEarlyLeaveMinutes,
+        latePenalty,
+        earlyLeavePenalty,
+        latePenaltyWaived,
+        missingPunch,
+        missingPunchPenalty,
+        gracePoolSummary,
+        hasApprovedLeave: Boolean(leave),
+        leaveRequestId: leave?.id ?? null,
+        leaveTypeName: leave?.leaveTypeName ?? null,
+        leaveIsPaid: leave ? leave.leaveIsPaid : null,
+        attendanceId: attendance?.id ?? null,
+        approvedAttendanceId: approvedAttendance?.id ?? null,
+        attendanceApprovalStatus: attendance?.approvalStatus ?? null,
+        hasPendingAttendance,
+        pendingAttendanceId: hasPendingAttendance ? (attendance?.id ?? null) : null,
+      },
+      hasApprovedAttendance: Boolean(approvedAttendance),
+      hasManualLateOverride,
+      earlyLeavePenaltyWaived,
+      topLevelManualLatePenalty,
+      itemManualLatePenalty,
+      itemMissingPunchPenalty,
+    };
+  }
+
+  private applyMonthlyCumulativeRules(
+    entries: InternalComputedDay[],
+    policy: ResolvedEmploymentTypePolicy,
+  ): void {
+    const byMonth = new Map<string, InternalComputedDay[]>();
+    for (const entry of entries) {
+      const monthKey = entry.day.date.slice(0, 7);
+      const bucket = byMonth.get(monthKey) ?? [];
+      bucket.push(entry);
+      byMonth.set(monthKey, bucket);
+    }
+
+    for (const monthEntries of byMonth.values()) {
+      monthEntries.sort((a, b) => a.day.date.localeCompare(b.day.date));
+
+      let remainingPool =
+        policy.graceMode === 'MONTHLY_POOL' ? policy.monthlyGracePoolMinutes : 0;
+      let usedPool = 0;
+      let freeMissingPunchesRemaining = policy.freeMissingPunchesPerMonth;
+
+      for (const item of monthEntries) {
+        const { day } = item;
+
+        if (policy.graceMode === 'MONTHLY_POOL') {
+          if (!item.hasApprovedAttendance) {
+            day.effectiveLateMinutes = 0;
+            day.effectiveEarlyLeaveMinutes = 0;
+            day.latePenalty = 0;
+            day.earlyLeavePenalty = 0;
+          } else {
+            if (item.hasManualLateOverride) {
+              // Do NOT deduct from monthly grace pool when late penalty is waived or manually overridden
+              day.effectiveLateMinutes = day.latePenaltyWaived ? 0 : day.lateMinutes;
+            } else {
+              const rawLate = day.lateMinutes;
+              const usedLate = Math.min(rawLate, remainingPool);
+              remainingPool -= usedLate;
+              usedPool += usedLate;
+              const effectiveLate = rawLate - usedLate;
+              day.effectiveLateMinutes = effectiveLate;
+              day.latePenalty = computePenaltyAmount(
+                effectiveLate,
+                policy.latePenaltyMode,
+                policy.latePenaltyAmount,
+                policy.latePenaltyMaxPerShift,
+              );
+            }
+
+            if (item.earlyLeavePenaltyWaived) {
+              // Do NOT deduct from monthly grace pool when early leave is approved/waived
+              day.effectiveEarlyLeaveMinutes = 0;
+              day.earlyLeavePenalty = 0;
+            } else {
+              let effectiveEarly = day.earlyLeaveMinutes;
+              if (policy.monthlyGraceIncludesEarlyLeave) {
+                const rawEarly = day.earlyLeaveMinutes;
+                const usedEarly = Math.min(rawEarly, remainingPool);
+                remainingPool -= usedEarly;
+                usedPool += usedEarly;
+                effectiveEarly = rawEarly - usedEarly;
+              }
+              day.effectiveEarlyLeaveMinutes = effectiveEarly;
+              day.earlyLeavePenalty = computePenaltyAmount(
+                effectiveEarly,
+                policy.earlyLeavePenaltyMode,
+                policy.earlyLeavePenaltyAmount,
+                policy.earlyLeavePenaltyMaxPerShift,
+              );
+            }
+          }
+        }
+
+        // Apply freeMissingPunchesPerMonth chronologically when not manually overridden
+        if (
+          item.hasApprovedAttendance &&
+          day.missingPunch &&
+          item.itemMissingPunchPenalty === undefined &&
+          policy.freeMissingPunchesPerMonth > 0
+        ) {
+          if (freeMissingPunchesRemaining > 0) {
+            freeMissingPunchesRemaining -= 1;
+            day.missingPunchPenalty = 0;
+          } else {
+            day.missingPunchPenalty = policy.missingPunchPenalty;
+          }
+        }
+      }
+
+      const monthSummary: GracePoolSummary = {
+        mode: policy.graceMode,
+        poolMinutes:
+          policy.graceMode === 'MONTHLY_POOL' ? policy.monthlyGracePoolMinutes : 0,
+        usedMinutes: usedPool,
+        remainingMinutes: remainingPool,
+        includesEarlyLeave: policy.monthlyGraceIncludesEarlyLeave,
+      };
+      for (const item of monthEntries) {
+        item.day.gracePoolSummary = { ...monthSummary };
+      }
+    }
   }
 
   private resolveScheduleForDay(params: {
@@ -559,9 +913,6 @@ export class DailyAttendanceCalculator {
       return { schedule: params.overrideSchedule, source: 'OVERRIDE' };
     }
 
-    // Bug fix 4: If WorkRosterMonth exists for this calendar month, do NOT fall back
-    // to EmployeeWorkScheduleAssignment (which often has weekdays = [] for every day),
-    // otherwise shifts deleted by a manager on Sat/Sun get resurrected as absent shifts.
     if (params.rosterMonthExists) {
       return { schedule: null, source: null };
     }
@@ -619,10 +970,13 @@ export class DailyAttendanceCalculator {
     return hours * 60 + minutes;
   }
 
-  private normalizeIsoDate(value: Date | string): string {
+  private normalizeIsoDate(
+    value: Date | string,
+    timeZone = DEFAULT_TIMEZONE,
+  ): string {
     if (typeof value === 'string') {
       if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-      return isoDateInTimeZone(new Date(value), DEFAULT_TIMEZONE);
+      return isoDateInTimeZone(new Date(value), resolveSafeTimezone(timeZone));
     }
     return this.isoDayFromUtcDate(value);
   }

@@ -1,5 +1,8 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { workDateInTimeZone } from '../../common/utils/company-time';
+import {
+  resolveSafeTimezone,
+  workDateInTimeZone,
+} from '../../common/utils/company-time';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { WorkRosterService } from './work-roster.service';
 
@@ -38,7 +41,7 @@ export class WorkRosterAutomationService implements OnModuleInit, OnModuleDestro
           rosterGenerationDay: true,
         },
       });
-      const today = workDateInTimeZone(now, setting.timezone);
+      const today = workDateInTimeZone(now, resolveSafeTimezone(setting.timezone));
       if (setting.rosterAutoGenerateEnabled && today.getUTCDate() >= setting.rosterGenerationDay) {
         const nextMonth = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1));
         const exists = await this.prisma.workRosterMonth.findUnique({ where: { monthStart: nextMonth }, select: { id: true } });
