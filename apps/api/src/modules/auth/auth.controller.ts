@@ -20,7 +20,12 @@ export class AuthController {
 
   @Public()
   @Post('login')
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Throttle({
+    default: {
+      limit: () => (process.env.NODE_ENV === 'production' ? 5 : 30),
+      ttl: 60_000,
+    },
+  })
   @HttpCode(200)
   @ApiOperation({ summary: 'Login with username, phone, or email + password' })
   login(@Body() dto: LoginDto, @Req() req: Request) {
@@ -29,7 +34,12 @@ export class AuthController {
 
   @Public()
   @Post('refresh')
-  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  @Throttle({
+    default: {
+      limit: () => (process.env.NODE_ENV === 'production' ? 15 : 60),
+      ttl: 60_000,
+    },
+  })
   @HttpCode(200)
   @ApiOperation({ summary: 'Exchange a refresh token for a new token pair (rotating)' })
   refresh(@Body() dto: RefreshDto, @Req() req: Request) {
@@ -49,5 +59,12 @@ export class AuthController {
   @ApiOperation({ summary: 'Get the current authenticated user' })
   me(@CurrentUser('id') userId: string) {
     return this.auth.me(userId);
+  }
+
+  @Get('password-requirements')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get current password complexity requirements for any authenticated user' })
+  passwordRequirements() {
+    return this.auth.getPasswordRequirements();
   }
 }

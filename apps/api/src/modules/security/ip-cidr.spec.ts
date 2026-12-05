@@ -5,9 +5,11 @@ import {
   canRemoveAllowlistEntry,
   evaluateIpAccess,
   extractClientIp,
+  extractHttpClientIp,
   isHealthCheckPath,
   isIpInAllowlist,
   isLoopbackIp,
+  isPrivateBridgeIp,
   parseIpOrCidr,
   tryNormalizeIpAddress,
 } from './ip-cidr';
@@ -126,6 +128,19 @@ describe('ip-cidr pure security utilities', () => {
           trustProxyHops: 1,
         }),
       ).toBe('127.0.0.1');
+
+      expect(isPrivateBridgeIp('172.20.0.1')).toBe(true);
+      expect(isPrivateBridgeIp('100.115.124.62')).toBe(false);
+
+      expect(
+        extractHttpClientIp(
+          {
+            ip: '::ffff:172.20.0.1',
+            headers: { 'x-forwarded-for': '100.88.1.5' },
+          },
+          { NODE_ENV: 'development', TRUST_PROXY_HOPS: '1' } as unknown as NodeJS.ProcessEnv,
+        ),
+      ).toBe('100.88.1.5');
     });
   });
 

@@ -7,7 +7,14 @@ import type { IncomingMessage } from "node:http";
 import { AppModule } from "./app.module";
 import { PrismaService } from "./core/prisma/prisma.service";
 import { assertProductionSecurityConfig } from "./core/config/production-security";
-import { isLocalDevLanOrigin } from "./core/config/cors-origin";
+import {
+  getCachedTrustedOrigins,
+  isLocalDevLanOrigin,
+} from "./core/config/cors-origin";
+import {
+  resolveStorageRequestOrigin,
+  runWithStorageRequestOrigin,
+} from "./core/storage/storage-request-context";
 
 async function bootstrap() {
   assertProductionSecurityConfig();
@@ -31,6 +38,12 @@ async function bootstrap() {
     limit: "4mb",
     type: (request: IncomingMessage) => !isStorageUpload(request) && contentType(request) === "application/x-www-form-urlencoded",
   }));
+
+  if (process.env.NODE_ENV !== "production") {
+    app.use((request: IncomingMessage, _response: unknown, next: () => void) =>
+      runWithStorageRequestOrigin(resolveStorageRequestOrigin(request), next),
+    );
+  }
 
   // API needs only a restrictive CSP; the web CSP is set at its reverse proxy.
   app.use(
@@ -73,14 +86,17 @@ async function bootstrap() {
       const localhost =
         process.env.NODE_ENV === "production" ? [] : ["http://localhost:3100"];
       try {
-        const setting = await prisma.companySetting.findUnique({
-          where: { id: "default" },
-          select: { trustedWebOrigins: true },
+        const trustedWebOrigins = await getCachedTrustedOrigins(async () => {
+          const setting = await prisma.companySetting.findUnique({
+            where: { id: "default" },
+            select: { trustedWebOrigins: true },
+          });
+          return setting?.trustedWebOrigins ?? [];
         });
         const allowedOrigins = new Set([
           ...configured,
           ...localhost,
-          ...(setting?.trustedWebOrigins ?? []),
+          ...trustedWebOrigins,
         ]);
         const allowed =
           allowedOrigins.has(origin) ||

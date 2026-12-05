@@ -148,4 +148,66 @@ describe('IpSecurityService (allowlist + strict mode)', () => {
       service.setManualBlock('203.0.113.42', { isPermanent: false }, 'admin-1', '198.51.100.2'),
     ).rejects.toThrow(BadRequestException);
   });
+
+  it('skips auto-blocking Docker bridge NAT gateway in dev and isolates failed attempts per account', async () => {
+    const origEnv = process.env.NODE_ENV;
+    const origHops = process.env.TRUST_PROXY_HOPS;
+    try {
+      process.env.NODE_ENV = 'development';
+      delete process.env.TRUST_PROXY_HOPS;
+      const { prisma, service } = createMockDeps();
+      expect(await service.recordFailedLogin('172.20.0.1', 'qa@test.local')).toBe(false);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+
+      process.env.NODE_ENV = 'production';
+      prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<boolean>) =>
+        fn({
+          $queryRaw: jest.fn().mockResolvedValue([]),
+          loginIpControl: {
+            findUnique: jest.fn().mockResolvedValue({ failedAttempts: 4, failureWindowStartedAt: new Date() }),
+            upsert: jest.fn().mockResolvedValue({}),
+          },
+        }),
+      );
+      // One failure on alice + one failure on bob on the same NAT IP stay isolated
+      expect(await service.recordFailedLogin('198.51.100.10', 'alice@co.vn')).toBe(false);
+      expect(await service.recordFailedLogin('198.51.100.10', 'bob@co.vn')).toBe(false);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+
+      // Multi-account spray: <20 distinct accounts does not block IP; 20th blocks IP
+      const upserted: Array<{ where: { ipAddress: string }; create: Record<string, unknown> }> = [];
+      prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<boolean>) =>
+        fn({
+          $queryRaw: jest.fn().mockResolvedValue([]),
+          loginIpControl: {
+            findUnique: jest.fn().mockResolvedValue(null),
+            upsert: jest.fn(async (args: { where: { ipAddress: string }; create: Record<string, unknown> }) => {
+              upserted.push(args);
+              return args.create;
+            }),
+          },
+        }),
+      );
+      for (let i = 1; i <= 19; i += 1) {
+        const res = await service.recordLoginAttemptFailure({
+          ipAddress: '198.51.100.22',
+          identifier: `spray${i}@co.vn`,
+        });
+        expect(res.ipBlocked).toBe(false);
+      }
+      expect(upserted).toHaveLength(0);
+
+      const res20 = await service.recordLoginAttemptFailure({
+        ipAddress: '198.51.100.22',
+        identifier: 'spray20@co.vn',
+      });
+      expect(res20.ipBlocked).toBe(true);
+      expect(upserted).toHaveLength(1);
+      expect(upserted[0].create.reason).toBe('AUTO_MULTI_ACCOUNT_LOGIN_FAILURES');
+    } finally {
+      process.env.NODE_ENV = origEnv;
+      if (origHops === undefined) delete process.env.TRUST_PROXY_HOPS;
+      else process.env.TRUST_PROXY_HOPS = origHops;
+    }
+  });
 });

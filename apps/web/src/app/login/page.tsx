@@ -5,9 +5,50 @@ import { useRouter } from 'next/navigation';
 import { useLogin } from '@/features/auth/api';
 import { useCompanyBranding } from '@/features/settings/api';
 
-function getLoginErrorMessage(error: unknown): string {
+function parseRetryAfterSeconds(error: unknown): number | null {
   const err = error as {
-    response?: { status?: number; data?: { message?: string | string[] } };
+    response?: {
+      data?: { retryAfterSeconds?: unknown };
+      headers?: Record<string, unknown> & { get?: (name: string) => string | null };
+    };
+  } | null;
+  const fromBody = Number(err?.response?.data?.retryAfterSeconds);
+  if (Number.isFinite(fromBody) && fromBody > 0) {
+    return Math.ceil(fromBody);
+  }
+  const headers = err?.response?.headers;
+  if (!headers) return null;
+  const raw =
+    typeof headers.get === 'function'
+      ? headers.get('retry-after')
+      : (headers['retry-after'] ?? headers['Retry-After']);
+  if (raw === undefined || raw === null || raw === '') return null;
+  const rawText = String(raw).trim();
+  if (/^\d+(\.\d+)?$/.test(rawText)) {
+    const secs = Math.ceil(Number(rawText));
+    return secs > 0 ? secs : null;
+  }
+  const targetMs = Date.parse(rawText);
+  if (!Number.isFinite(targetMs)) return null;
+  const diffSecs = Math.ceil((targetMs - Date.now()) / 1000);
+  return diffSecs > 0 ? diffSecs : null;
+}
+
+function formatRetryWaitDuration(seconds: number): string {
+  const safe = Math.max(1, Math.ceil(seconds));
+  if (safe < 60) return `${safe} giây`;
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return secs > 0 ? `${mins} phút ${secs} giây` : `${mins} phút`;
+}
+
+function getLoginErrorMessage(error: unknown, countdownSeconds?: number | null): string {
+  const err = error as {
+    response?: {
+      status?: number;
+      data?: { message?: string | string[]; retryAfterSeconds?: unknown };
+      headers?: Record<string, unknown> & { get?: (name: string) => string | null };
+    };
   } | null;
   if (!err?.response) {
     return 'Không thể kết nối tới máy chủ API. Vui lòng kiểm tra mạng hoặc cấu hình máy chủ.';
@@ -16,6 +57,16 @@ function getLoginErrorMessage(error: unknown): string {
   const code = Array.isArray(raw) ? raw[0] : raw;
   if (code === 'ACCOUNT_DISABLED' || code?.includes('Tài khoản đã bị vô hiệu hóa')) {
     return 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.';
+  }
+  if (code === 'ACCOUNT_TEMPORARILY_LOCKED') {
+    if (countdownSeconds === 0) {
+      return 'Đã hết thời gian tạm khóa tài khoản. Bạn có thể thử đăng nhập lại ngay bây giờ.';
+    }
+    const waitSeconds = countdownSeconds ?? parseRetryAfterSeconds(error);
+    if (waitSeconds && waitSeconds > 0) {
+      return `Tài khoản tạm thời bị khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau ${formatRetryWaitDuration(waitSeconds)}.`;
+    }
+    return 'Tài khoản tạm thời bị khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau.';
   }
   if (code === 'IP_BLOCKED' || code?.includes('Địa chỉ IP này đang bị chặn')) {
     return 'Địa chỉ IP này đang bị chặn. Vui lòng liên hệ quản trị viên.';
@@ -27,6 +78,13 @@ function getLoginErrorMessage(error: unknown): string {
     return 'Ứng dụng chỉ cho phép đăng nhập từ Việt Nam.';
   }
   if (err.response.status === 429) {
+    if (countdownSeconds === 0) {
+      return 'Đã hết thời gian chờ. Bạn có thể thử đăng nhập lại ngay bây giờ.';
+    }
+    const waitSeconds = countdownSeconds ?? parseRetryAfterSeconds(error);
+    if (waitSeconds && waitSeconds > 0) {
+      return `Bạn thao tác quá nhanh. Vui lòng đợi ${formatRetryWaitDuration(waitSeconds)} rồi thử lại.`;
+    }
     return 'Bạn thao tác quá nhanh. Vui lòng đợi một lát rồi thử lại.';
   }
   if (
@@ -50,11 +108,35 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
   const [isEmbeddedBrowser, setIsEmbeddedBrowser] = useState(false);
-  const loginErrorMessage = login.isError ? getLoginErrorMessage(login.error) : null;
+  const [retryCountdownSeconds, setRetryCountdownSeconds] = useState<number | null>(null);
+  const loginErrorMessage = login.isError
+    ? getLoginErrorMessage(login.error, retryCountdownSeconds)
+    : null;
 
   useEffect(() => {
     setIsEmbeddedBrowser(/Zalo|FBAN|FBAV|Instagram|Messenger|Line\/|TikTok|;\s?wv\)/i.test(navigator.userAgent));
   }, []);
+
+  useEffect(() => {
+    if (!login.isError) {
+      setRetryCountdownSeconds(null);
+      return;
+    }
+    const initial = parseRetryAfterSeconds(login.error);
+    setRetryCountdownSeconds(initial);
+    if (!initial || initial <= 0) return;
+
+    const timer = window.setInterval(() => {
+      setRetryCountdownSeconds((prev) => {
+        if (prev === null || prev <= 1) {
+          window.clearInterval(timer);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [login.isError, login.error]);
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();

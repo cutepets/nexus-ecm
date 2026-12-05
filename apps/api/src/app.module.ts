@@ -1,7 +1,12 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
+import {
+  AppThrottlerGuard,
+  isLoginPostRequest,
+  resolveNormalizedClientIp,
+} from './core/guards/app-throttler.guard';
 import { PrismaModule } from './core/prisma/prisma.module';
 import { StorageModule } from './core/storage/storage.module';
 import { AuditModule } from './core/audit/audit.module';
@@ -33,8 +38,17 @@ import { PermissionsGuard } from './common/guards/permissions.guard';
     ConfigModule.forRoot({ isGlobal: true }),
     ThrottlerModule.forRoot([
       {
+        name: 'default',
         ttl: Number(process.env.THROTTLE_TTL ?? 60) * 1000,
         limit: Number(process.env.THROTTLE_LIMIT ?? 100),
+      },
+      {
+        name: 'ipBurst',
+        ttl: 60_000,
+        // High IP-level ceiling only stops wide spray attacks without blocking coworkers on shared store NAT.
+        limit: () => (process.env.NODE_ENV === 'production' ? 150 : 300),
+        skipIf: (context) => !isLoginPostRequest(context),
+        getTracker: (req) => resolveNormalizedClientIp(req),
       },
     ]),
     PrismaModule,
@@ -63,7 +77,7 @@ import { PermissionsGuard } from './common/guards/permissions.guard';
   providers: [
     // Order matters: throttle → authenticate → authorize.
     { provide: APP_GUARD, useClass: IpSecurityGuard },
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: AppThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
   ],

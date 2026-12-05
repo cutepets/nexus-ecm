@@ -4,6 +4,7 @@ import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { useAuthStore } from '@/stores/auth-store';
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+const INTERNAL_CONTAINER_HOSTS = new Set(['api', 'minio']);
 
 /** Resolve API base URL for browser requests without hardcoding a LAN IP. */
 export function resolveClientApiBaseUrl(): string {
@@ -28,6 +29,50 @@ export function resolveClientApiBaseUrl(): string {
   }
 }
 
+/**
+ * Rewrite signed storage/API URLs whose host is loopback or Docker-internal
+ * so browsers on LAN or Tailscale reach the active API host directly.
+ */
+export function resolveClientUrl(rawUrl: string): string {
+  if (!rawUrl) return rawUrl;
+  if (rawUrl.startsWith('data:') || rawUrl.startsWith('blob:')) return rawUrl;
+  if (typeof window === 'undefined') return rawUrl;
+
+  const apiOrigin = (() => {
+    try {
+      return new URL(resolveClientApiBaseUrl(), window.location.origin).origin;
+    } catch {
+      return window.location.origin;
+    }
+  })();
+
+  if (rawUrl.startsWith('/')) {
+    return rawUrl.startsWith('/api/v1/') ? `${apiOrigin}${rawUrl}` : rawUrl;
+  }
+
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    const browserHost = window.location.hostname;
+    if (
+      (LOOPBACK_HOSTS.has(host) || INTERNAL_CONTAINER_HOSTS.has(host)) &&
+      browserHost &&
+      !LOOPBACK_HOSTS.has(browserHost.toLowerCase())
+    ) {
+      parsed.protocol = window.location.protocol;
+      parsed.hostname = browserHost;
+      if (host === 'api' && parsed.port === '4000') {
+        const apiPort = new URL(apiOrigin).port;
+        if (apiPort) parsed.port = apiPort;
+      }
+      return parsed.toString();
+    }
+    return rawUrl;
+  } catch {
+    return rawUrl;
+  }
+}
+
 export const api = axios.create({ baseURL: resolveClientApiBaseUrl(), withCredentials: false });
 
 const vietnameseApiMessages: Record<string, string> = {
@@ -41,6 +86,7 @@ const vietnameseApiMessages: Record<string, string> = {
   'Schedule not found': 'Không tìm thấy ca làm',
   'Invalid credentials': 'Thông tin đăng nhập không chính xác',
   'ACCOUNT_DISABLED': 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên để kích hoạt lại.',
+  'ACCOUNT_TEMPORARILY_LOCKED': 'Tài khoản tạm thời bị khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau.',
   'IP_BLOCKED': 'Địa chỉ IP này đang bị chặn. Vui lòng liên hệ quản trị viên.',
   'IP_NOT_ALLOWED': 'Địa chỉ IP này chưa được phép truy cập. Vui lòng liên hệ quản trị viên.',
   'VIETNAM_ONLY': 'Ứng dụng chỉ cho phép truy cập từ Việt Nam.',

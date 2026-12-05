@@ -290,6 +290,19 @@ export function isLoopbackIp(ip: string | null | undefined): boolean {
   return normalized === '::1' || normalized.startsWith('127.');
 }
 
+const DOCKER_BRIDGE_BLOCK_LIST = (() => {
+  const list = new BlockList();
+  list.addSubnet('172.16.0.0', 12, 'ipv4');
+  return list;
+})();
+
+/** Checks whether an IP belongs to RFC 1918 172.16.0.0/12 (Docker bridge NAT). */
+export function isPrivateBridgeIp(ip: string | null | undefined): boolean {
+  const normalized = tryNormalizeIpAddress(ip);
+  if (!normalized) return false;
+  return isIP(normalized) === 4 && DOCKER_BRIDGE_BLOCK_LIST.check(normalized, 'ipv4');
+}
+
 export function isHealthCheckPath(path: string | null | undefined): boolean {
   if (!path) return false;
   const clean = path.split('?', 1)[0];
@@ -332,7 +345,6 @@ export function extractClientIp(source: ClientIpSource): string | null {
 }
 
 export function getTrustProxyHops(env: NodeJS.ProcessEnv = process.env): number {
-  if (env.NODE_ENV !== 'production') return 0;
   const hops = Number(env.TRUST_PROXY_HOPS ?? 0);
   if (!Number.isInteger(hops) || hops < 0 || hops > 5) return 0;
   return hops;
@@ -344,10 +356,24 @@ export function isStrictAllowlistRescueDisabled(
   return env.IP_ALLOWLIST_RESCUE_DISABLE_STRICT === 'true';
 }
 
-export function extractHttpClientIp(request: {
-  ip?: string | null;
-}): string | null {
-  return extractClientIp({ directIp: request.ip });
+export function extractHttpClientIp(
+  request: {
+    ip?: string | null;
+    headers?: Record<string, string | string[] | undefined>;
+    socket?: { remoteAddress?: string | null };
+  },
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
+  const directIp = request.socket?.remoteAddress ?? request.ip;
+  const forwardedFor =
+    request.headers?.['x-forwarded-for'] ?? request.headers?.['x-real-ip'];
+  return (
+    extractClientIp({
+      directIp,
+      forwardedFor,
+      trustProxyHops: getTrustProxyHops(env),
+    }) ?? tryNormalizeIpAddress(request.ip)
+  );
 }
 
 export function extractWsClientIp(

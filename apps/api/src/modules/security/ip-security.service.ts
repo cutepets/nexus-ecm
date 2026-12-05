@@ -3,22 +3,56 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { AuditService } from '../../core/audit/audit.service';
 import { PrismaService } from '../../core/prisma/prisma.service';
+import { GeoIpCountryService, type GeoIpStatusDto } from './geoip-country.service';
 import {
   InvalidIpOrCidrError,
   canEnableStrictAllowlist,
   canRemoveAllowlistEntry,
   evaluateIpAccess,
+  getTrustProxyHops,
   isIpInAllowlist,
+  isLoopbackIp,
+  isPrivateBridgeIp,
   isStrictAllowlistRescueDisabled,
   parseIpOrCidr,
   tryNormalizeIpAddress,
 } from './ip-cidr';
 
-const FAILURE_LIMIT = 5;
-const FAILURE_WINDOW_MS = 60 * 60 * 1000;
+export const DEFAULT_AUTO_UNBLOCK_MINUTES = 60;
+export const DEFAULT_MAX_FAILED_ATTEMPTS = 5;
+export const DEFAULT_FAILURE_WINDOW_MINUTES = 60;
+export const DEFAULT_IP_DISTINCT_ACCOUNT_BLOCK_THRESHOLD = 20;
+const ALLOWLIST_CACHE_TTL_MS = 5_000;
+
+export interface AccountLoginLockStatus {
+  locked: boolean;
+  retryAfterSeconds: number;
+}
+
+export interface LoginFailureOutcome {
+  accountLocked: boolean;
+  retryAfterSeconds: number;
+  ipBlocked: boolean;
+}
+
+export interface IpSecuritySettingsDto {
+  autoUnblockMinutes: number;
+  allowlistOnly: boolean;
+  maxFailedAttempts: number;
+  failureWindowMinutes: number;
+  geoIp: GeoIpStatusDto;
+}
+
+export interface UpdateIpSecuritySettingsInput {
+  autoUnblockMinutes?: number;
+  allowlistOnly?: boolean;
+  maxFailedAttempts?: number;
+  failureWindowMinutes?: number;
+}
 
 function normalizeIpAddress(ip: string) {
   const normalized = tryNormalizeIpAddress(ip);
@@ -36,10 +70,54 @@ export interface AssertAccessOptions {
 
 @Injectable()
 export class IpSecurityService {
+  // Isolate failed-login counts per account so one mistyped password never locks
+  // out colleagues on a shared store/office NAT IP; only block the IP when many
+  // distinct accounts fail from it inside the configured failure window.
+  private readonly scopedFailedAttempts = new Map<
+    string,
+    { count: number; windowStartedAt: number }
+  >();
+  private readonly accountFailures = new Map<
+    string,
+    { count: number; windowStartedAt: number; lockedUntil: number | null }
+  >();
+  private readonly ipDistinctFailedAccounts = new Map<string, Map<string, number>>();
+  private allowlistCache: { patterns: string[]; expiresAt: number } | null = null;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    @Optional() private readonly geoIp?: GeoIpCountryService,
   ) {}
+
+  private getGeoIpStatus(): GeoIpStatusDto {
+    if (this.geoIp) {
+      return this.geoIp.getStatus();
+    }
+    return {
+      enabled: process.env.GEOIP_COUNTRY_FILTER_ENABLED === 'true',
+      allowedCountries: ['VN'],
+      databaseReady: false,
+      source: 'ENV',
+    };
+  }
+
+  private normalizePositiveInt(
+    value: unknown,
+    fallback: number,
+    min: number,
+    max: number,
+  ): number {
+    if (
+      typeof value === 'number' &&
+      Number.isInteger(value) &&
+      value >= min &&
+      value <= max
+    ) {
+      return value;
+    }
+    return fallback;
+  }
 
   async assertAccessAllowed(options: AssertAccessOptions) {
     const preDecision = evaluateIpAccess({
@@ -138,7 +216,189 @@ export class IpSecurityService {
     });
   }
 
-  async recordFailedLogin(ipAddress: string) {
+  async isIpAllowlisted(ipAddress: string | null | undefined): Promise<boolean> {
+    const ip = tryNormalizeIpAddress(ipAddress);
+    if (!ip) return false;
+    const now = Date.now();
+    if (!this.allowlistCache || this.allowlistCache.expiresAt <= now) {
+      const rows = await this.prisma.ipAllowlistEntry.findMany({
+        select: { cidrOrIp: true },
+      });
+      this.allowlistCache = {
+        patterns: rows.map((entry) => entry.cidrOrIp),
+        expiresAt: now + ALLOWLIST_CACHE_TTL_MS,
+      };
+    }
+    return (
+      this.allowlistCache.patterns.length > 0 &&
+      isIpInAllowlist(ip, this.allowlistCache.patterns)
+    );
+  }
+
+  checkAccountLoginLock(
+    keys: readonly (string | null | undefined)[],
+    nowMs = Date.now(),
+  ): AccountLoginLockStatus {
+    let maxRemainingMs = 0;
+    for (const rawKey of keys) {
+      const key = rawKey?.trim().toLowerCase();
+      if (!key) continue;
+      const entry = this.accountFailures.get(key);
+      if (!entry) continue;
+      if (entry.lockedUntil && entry.lockedUntil > nowMs) {
+        maxRemainingMs = Math.max(maxRemainingMs, entry.lockedUntil - nowMs);
+      } else if (entry.lockedUntil && entry.lockedUntil <= nowMs) {
+        this.accountFailures.delete(key);
+      }
+    }
+    if (maxRemainingMs > 0) {
+      return {
+        locked: true,
+        retryAfterSeconds: Math.max(1, Math.ceil(maxRemainingMs / 1000)),
+      };
+    }
+    return { locked: false, retryAfterSeconds: 0 };
+  }
+
+  clearAccountLoginFailures(keys: readonly (string | null | undefined)[]): void {
+    for (const rawKey of keys) {
+      const key = rawKey?.trim().toLowerCase();
+      if (key) this.accountFailures.delete(key);
+    }
+  }
+
+  async recordLoginAttemptFailure(input: {
+    ipAddress: string;
+    identifier?: string | null;
+    accountId?: string | null;
+    now?: Date;
+  }): Promise<LoginFailureOutcome> {
+    const now = input.now ?? new Date();
+    const nowMs = now.getTime();
+    const settings = await this.getSettings();
+    const maxFailedAttempts = this.normalizePositiveInt(
+      settings.maxFailedAttempts,
+      DEFAULT_MAX_FAILED_ATTEMPTS,
+      3,
+      50,
+    );
+    const failureWindowMinutes = this.normalizePositiveInt(
+      settings.failureWindowMinutes,
+      DEFAULT_FAILURE_WINDOW_MINUTES,
+      5,
+      1440,
+    );
+    const autoUnblockMinutes = this.normalizePositiveInt(
+      settings.autoUnblockMinutes,
+      DEFAULT_AUTO_UNBLOCK_MINUTES,
+      5,
+      10080,
+    );
+    const failureWindowMs = failureWindowMinutes * 60_000;
+    const lockDurationMs = autoUnblockMinutes * 60_000;
+
+    const normalizedIdent = input.identifier?.trim().toLowerCase();
+    const acctKeys = [
+      input.accountId ? `id:${input.accountId}` : null,
+      normalizedIdent ? `ident:${normalizedIdent}` : null,
+    ].filter((value): value is string => Boolean(value));
+    const distinctAcctKey =
+      acctKeys[0] ?? 'ident:anonymous';
+
+    if (this.accountFailures.size > 5000) {
+      for (const [key, entry] of this.accountFailures) {
+        const expiredWindow = nowMs - entry.windowStartedAt >= failureWindowMs;
+        const expiredLock = !entry.lockedUntil || entry.lockedUntil <= nowMs;
+        if (expiredWindow && expiredLock) {
+          this.accountFailures.delete(key);
+        }
+      }
+    }
+
+    let accountLocked = false;
+    let retryAfterSeconds = 0;
+    for (const key of acctKeys) {
+      const prev = this.accountFailures.get(key);
+      if (prev?.lockedUntil && prev.lockedUntil > nowMs) {
+        accountLocked = true;
+        retryAfterSeconds = Math.max(
+          retryAfterSeconds,
+          Math.max(1, Math.ceil((prev.lockedUntil - nowMs) / 1000)),
+        );
+        continue;
+      }
+      const inWindow = Boolean(prev && nowMs - prev.windowStartedAt < failureWindowMs);
+      const count = inWindow ? prev!.count + 1 : 1;
+      const windowStartedAt = inWindow ? prev!.windowStartedAt : nowMs;
+      const shouldLockAccount = count >= maxFailedAttempts;
+      const lockedUntil = shouldLockAccount ? nowMs + lockDurationMs : null;
+      this.accountFailures.set(key, { count, windowStartedAt, lockedUntil });
+      if (shouldLockAccount) {
+        accountLocked = true;
+        retryAfterSeconds = Math.max(retryAfterSeconds, Math.ceil(lockDurationMs / 1000));
+      }
+    }
+
+    const ip = normalizeIpAddress(input.ipAddress);
+    const isAllowlisted = await this.isIpAllowlisted(ip);
+    const isDevBridgeNat =
+      process.env.NODE_ENV !== 'production' &&
+      getTrustProxyHops() === 0 &&
+      isPrivateBridgeIp(ip);
+
+    if (isAllowlisted || isLoopbackIp(ip) || isDevBridgeNat) {
+      return { accountLocked, retryAfterSeconds, ipBlocked: false };
+    }
+
+    let ipAccounts = this.ipDistinctFailedAccounts.get(ip);
+    if (!ipAccounts) {
+      ipAccounts = new Map<string, number>();
+      this.ipDistinctFailedAccounts.set(ip, ipAccounts);
+    }
+    for (const [acct, ts] of ipAccounts) {
+      if (nowMs - ts >= failureWindowMs) {
+        ipAccounts.delete(acct);
+      }
+    }
+    ipAccounts.set(distinctAcctKey, nowMs);
+    if (this.ipDistinctFailedAccounts.size > 2000) {
+      for (const [trackedIp, map] of this.ipDistinctFailedAccounts) {
+        if (map.size === 0) this.ipDistinctFailedAccounts.delete(trackedIp);
+      }
+    }
+
+    if (ipAccounts.size < DEFAULT_IP_DISTINCT_ACCOUNT_BLOCK_THRESHOLD) {
+      return { accountLocked, retryAfterSeconds, ipBlocked: false };
+    }
+
+    const distinctCount = ipAccounts.size;
+    const ipBlocked = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${ip}))::text AS lock_result`;
+      const existing = await tx.loginIpControl.findUnique({ where: { ipAddress: ip } });
+      if (existing?.isPermanent || (existing?.expiresAt && existing.expiresAt > now)) {
+        return true;
+      }
+      const expiresAt = new Date(nowMs + lockDurationMs);
+      const data = {
+        failedAttempts: distinctCount,
+        failureWindowStartedAt: now,
+        blockedAt: now,
+        expiresAt,
+        isPermanent: false,
+        reason: 'AUTO_MULTI_ACCOUNT_LOGIN_FAILURES',
+      };
+      await tx.loginIpControl.upsert({
+        where: { ipAddress: ip },
+        create: { ipAddress: ip, ...data },
+        update: data,
+      });
+      return true;
+    });
+
+    return { accountLocked, retryAfterSeconds, ipBlocked };
+  }
+
+  async recordFailedLogin(ipAddress: string, identifier?: string) {
     const ip = normalizeIpAddress(ipAddress);
     const allowlistEntries = await this.prisma.ipAllowlistEntry.findMany({
       select: { cidrOrIp: true },
@@ -155,8 +415,70 @@ export class IpSecurityService {
       return false;
     }
 
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      getTrustProxyHops() === 0 &&
+      isPrivateBridgeIp(ip)
+    ) {
+      // Docker Desktop on Windows NATs all external dev traffic via 172.20.0.1;
+      // auto-blocking that gateway would lock out every local and Tailscale user.
+      return false;
+    }
+
     const now = new Date();
     const settings = await this.getSettings();
+    const maxFailedAttempts = this.normalizePositiveInt(
+      settings.maxFailedAttempts,
+      DEFAULT_MAX_FAILED_ATTEMPTS,
+      3,
+      50,
+    );
+    const failureWindowMinutes = this.normalizePositiveInt(
+      settings.failureWindowMinutes,
+      DEFAULT_FAILURE_WINDOW_MINUTES,
+      5,
+      1440,
+    );
+    const failureWindowMs = failureWindowMinutes * 60_000;
+
+    const normalizedIdentifier = identifier?.trim().toLowerCase();
+    if (normalizedIdentifier) {
+      const existingBlock = await this.prisma.loginIpControl.findUnique({
+        where: { ipAddress: ip },
+      });
+      if (
+        existingBlock?.isPermanent ||
+        (existingBlock?.expiresAt && existingBlock.expiresAt > now)
+      ) {
+        return true;
+      }
+
+      const nowMs = now.getTime();
+      if (this.scopedFailedAttempts.size > 2000) {
+        for (const [key, entry] of this.scopedFailedAttempts) {
+          if (nowMs - entry.windowStartedAt >= failureWindowMs) {
+            this.scopedFailedAttempts.delete(key);
+          }
+        }
+      }
+
+      const scopeKey = `${ip}::${normalizedIdentifier}`;
+      const prev = this.scopedFailedAttempts.get(scopeKey);
+      const inScopedWindow = Boolean(
+        prev && nowMs - prev.windowStartedAt < failureWindowMs,
+      );
+      const scopedCount = inScopedWindow ? prev!.count + 1 : 1;
+      const scopedStart = inScopedWindow ? prev!.windowStartedAt : nowMs;
+      this.scopedFailedAttempts.set(scopeKey, {
+        count: scopedCount,
+        windowStartedAt: scopedStart,
+      });
+      if (scopedCount < maxFailedAttempts) {
+        return false;
+      }
+      this.scopedFailedAttempts.delete(scopeKey);
+    }
+
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${ip}))::text AS lock_result`;
       const existing = await tx.loginIpControl.findUnique({ where: { ipAddress: ip } });
@@ -164,11 +486,11 @@ export class IpSecurityService {
 
       const inWindow = Boolean(
         existing?.failureWindowStartedAt &&
-        now.getTime() - existing.failureWindowStartedAt.getTime() < FAILURE_WINDOW_MS,
+        now.getTime() - existing.failureWindowStartedAt.getTime() < failureWindowMs,
       );
       const failedAttempts = inWindow ? (existing?.failedAttempts ?? 0) + 1 : 1;
       const failureWindowStartedAt = inWindow ? existing!.failureWindowStartedAt! : now;
-      const shouldBlock = failedAttempts >= FAILURE_LIMIT;
+      const shouldBlock = failedAttempts >= maxFailedAttempts;
       const expiresAt = shouldBlock
         ? new Date(now.getTime() + settings.autoUnblockMinutes * 60_000)
         : null;
@@ -186,26 +508,97 @@ export class IpSecurityService {
     });
   }
 
-  async getSettings() {
-    return this.prisma.ipSecuritySettings.upsert({
+  async getSettings(): Promise<IpSecuritySettingsDto> {
+    const row = await this.prisma.ipSecuritySettings.upsert({
       where: { id: 'default' },
-      create: { id: 'default', autoUnblockMinutes: 60, allowlistOnly: false },
+      create: {
+        id: 'default',
+        autoUnblockMinutes: DEFAULT_AUTO_UNBLOCK_MINUTES,
+        allowlistOnly: false,
+        maxFailedAttempts: DEFAULT_MAX_FAILED_ATTEMPTS,
+        failureWindowMinutes: DEFAULT_FAILURE_WINDOW_MINUTES,
+      },
       update: {},
-      select: { autoUnblockMinutes: true, allowlistOnly: true },
+      select: {
+        autoUnblockMinutes: true,
+        allowlistOnly: true,
+        maxFailedAttempts: true,
+        failureWindowMinutes: true,
+      },
     });
+    return {
+      autoUnblockMinutes: this.normalizePositiveInt(
+        row?.autoUnblockMinutes,
+        DEFAULT_AUTO_UNBLOCK_MINUTES,
+        5,
+        10080,
+      ),
+      allowlistOnly: Boolean(row?.allowlistOnly),
+      maxFailedAttempts: this.normalizePositiveInt(
+        row?.maxFailedAttempts,
+        DEFAULT_MAX_FAILED_ATTEMPTS,
+        3,
+        50,
+      ),
+      failureWindowMinutes: this.normalizePositiveInt(
+        row?.failureWindowMinutes,
+        DEFAULT_FAILURE_WINDOW_MINUTES,
+        5,
+        1440,
+      ),
+      geoIp: this.getGeoIpStatus(),
+    };
   }
 
   async updateSettings(
-    input: number | { autoUnblockMinutes: number; allowlistOnly?: boolean },
+    input: number | UpdateIpSecuritySettingsInput,
     actorId: string,
     actorIp?: string,
-  ) {
-    const autoUnblockMinutes =
-      typeof input === 'number' ? input : input.autoUnblockMinutes;
-    const requestedAllowlistOnly =
-      typeof input === 'number' ? undefined : input.allowlistOnly;
+  ): Promise<IpSecuritySettingsDto> {
+    const patch: UpdateIpSecuritySettingsInput =
+      typeof input === 'number' ? { autoUnblockMinutes: input } : (input ?? {});
 
-    if (requestedAllowlistOnly === true) {
+    if (
+      patch.autoUnblockMinutes !== undefined &&
+      (typeof patch.autoUnblockMinutes !== 'number' ||
+        !Number.isInteger(patch.autoUnblockMinutes) ||
+        patch.autoUnblockMinutes < 5 ||
+        patch.autoUnblockMinutes > 10080)
+    ) {
+      throw new BadRequestException(
+        'autoUnblockMinutes phải là số nguyên từ 5 đến 10080 phút',
+      );
+    }
+    if (
+      patch.allowlistOnly !== undefined &&
+      typeof patch.allowlistOnly !== 'boolean'
+    ) {
+      throw new BadRequestException('allowlistOnly phải là kiểu đúng/sai');
+    }
+    if (
+      patch.maxFailedAttempts !== undefined &&
+      (typeof patch.maxFailedAttempts !== 'number' ||
+        !Number.isInteger(patch.maxFailedAttempts) ||
+        patch.maxFailedAttempts < 3 ||
+        patch.maxFailedAttempts > 50)
+    ) {
+      throw new BadRequestException(
+        'maxFailedAttempts phải là số nguyên từ 3 đến 50 lần',
+      );
+    }
+    if (
+      patch.failureWindowMinutes !== undefined &&
+      (typeof patch.failureWindowMinutes !== 'number' ||
+        !Number.isInteger(patch.failureWindowMinutes) ||
+        patch.failureWindowMinutes < 5 ||
+        patch.failureWindowMinutes > 1440)
+    ) {
+      throw new BadRequestException(
+        'failureWindowMinutes phải là số nguyên từ 5 đến 1440 phút',
+      );
+    }
+
+    if (patch.allowlistOnly === true) {
       const entries = await this.prisma.ipAllowlistEntry.findMany({
         select: { cidrOrIp: true },
       });
@@ -218,46 +611,159 @@ export class IpSecurityService {
       }
     }
 
+    const current = await this.getSettings();
+    const before = {
+      autoUnblockMinutes: current.autoUnblockMinutes,
+      allowlistOnly: current.allowlistOnly,
+      maxFailedAttempts: current.maxFailedAttempts,
+      failureWindowMinutes: current.failureWindowMinutes,
+    };
+
+    const next = {
+      autoUnblockMinutes: patch.autoUnblockMinutes ?? before.autoUnblockMinutes,
+      allowlistOnly: patch.allowlistOnly ?? before.allowlistOnly,
+      maxFailedAttempts: patch.maxFailedAttempts ?? before.maxFailedAttempts,
+      failureWindowMinutes:
+        patch.failureWindowMinutes ?? before.failureWindowMinutes,
+    };
+
+    const changed =
+      next.autoUnblockMinutes !== before.autoUnblockMinutes ||
+      next.allowlistOnly !== before.allowlistOnly ||
+      next.maxFailedAttempts !== before.maxFailedAttempts ||
+      next.failureWindowMinutes !== before.failureWindowMinutes;
+
+    if (!changed) {
+      return current;
+    }
+
+    const updateData: {
+      autoUnblockMinutes?: number;
+      allowlistOnly?: boolean;
+      maxFailedAttempts?: number;
+      failureWindowMinutes?: number;
+    } = {};
+    if (patch.autoUnblockMinutes !== undefined) {
+      updateData.autoUnblockMinutes = patch.autoUnblockMinutes;
+    }
+    if (patch.allowlistOnly !== undefined) {
+      updateData.allowlistOnly = patch.allowlistOnly;
+    }
+    if (patch.maxFailedAttempts !== undefined) {
+      updateData.maxFailedAttempts = patch.maxFailedAttempts;
+    }
+    if (patch.failureWindowMinutes !== undefined) {
+      updateData.failureWindowMinutes = patch.failureWindowMinutes;
+    }
+
     const setting = await this.prisma.ipSecuritySettings.upsert({
       where: { id: 'default' },
       create: {
         id: 'default',
-        autoUnblockMinutes,
-        allowlistOnly: requestedAllowlistOnly ?? false,
+        ...next,
       },
-      update: {
-        autoUnblockMinutes,
-        ...(requestedAllowlistOnly !== undefined
-          ? { allowlistOnly: requestedAllowlistOnly }
-          : {}),
+      update: updateData,
+      select: {
+        autoUnblockMinutes: true,
+        allowlistOnly: true,
+        maxFailedAttempts: true,
+        failureWindowMinutes: true,
       },
-      select: { autoUnblockMinutes: true, allowlistOnly: true },
     });
+
+    const after = {
+      autoUnblockMinutes: this.normalizePositiveInt(
+        setting?.autoUnblockMinutes,
+        next.autoUnblockMinutes,
+        5,
+        10080,
+      ),
+      allowlistOnly:
+        typeof setting?.allowlistOnly === 'boolean'
+          ? setting.allowlistOnly
+          : next.allowlistOnly,
+      maxFailedAttempts: this.normalizePositiveInt(
+        setting?.maxFailedAttempts,
+        next.maxFailedAttempts,
+        3,
+        50,
+      ),
+      failureWindowMinutes: this.normalizePositiveInt(
+        setting?.failureWindowMinutes,
+        next.failureWindowMinutes,
+        5,
+        1440,
+      ),
+    };
+
     await this.audit.record({
       action: 'UPDATE',
       entity: 'IpSecuritySettings',
       entityId: 'default',
-      after: setting,
+      before,
+      after,
       ctx: { actorId, ip: actorIp },
     });
-    return setting;
+
+    return {
+      ...after,
+      geoIp: this.getGeoIpStatus(),
+    };
   }
 
-  async disableStrictAllowlist(actorId: string, actorIp?: string) {
+  async disableStrictAllowlist(
+    actorId: string,
+    actorIp?: string,
+  ): Promise<IpSecuritySettingsDto> {
     const setting = await this.prisma.ipSecuritySettings.upsert({
       where: { id: 'default' },
-      create: { id: 'default', autoUnblockMinutes: 60, allowlistOnly: false },
+      create: {
+        id: 'default',
+        autoUnblockMinutes: DEFAULT_AUTO_UNBLOCK_MINUTES,
+        allowlistOnly: false,
+        maxFailedAttempts: DEFAULT_MAX_FAILED_ATTEMPTS,
+        failureWindowMinutes: DEFAULT_FAILURE_WINDOW_MINUTES,
+      },
       update: { allowlistOnly: false },
-      select: { autoUnblockMinutes: true, allowlistOnly: true },
+      select: {
+        autoUnblockMinutes: true,
+        allowlistOnly: true,
+        maxFailedAttempts: true,
+        failureWindowMinutes: true,
+      },
     });
+    const after = {
+      autoUnblockMinutes: this.normalizePositiveInt(
+        setting?.autoUnblockMinutes,
+        DEFAULT_AUTO_UNBLOCK_MINUTES,
+        5,
+        10080,
+      ),
+      allowlistOnly: false,
+      maxFailedAttempts: this.normalizePositiveInt(
+        setting?.maxFailedAttempts,
+        DEFAULT_MAX_FAILED_ATTEMPTS,
+        3,
+        50,
+      ),
+      failureWindowMinutes: this.normalizePositiveInt(
+        setting?.failureWindowMinutes,
+        DEFAULT_FAILURE_WINDOW_MINUTES,
+        5,
+        1440,
+      ),
+    };
     await this.audit.record({
       action: 'UPDATE',
       entity: 'IpSecuritySettings',
       entityId: 'default',
-      after: setting,
+      after,
       ctx: { actorId, ip: actorIp },
     });
-    return setting;
+    return {
+      ...after,
+      geoIp: this.getGeoIpStatus(),
+    };
   }
 
   getCurrentIp(actorIp?: string | null) {
@@ -323,6 +829,7 @@ export class IpSecurityService {
       },
     });
 
+    this.allowlistCache = null;
     await this.audit.record({
       action: 'CREATE',
       entity: 'IpAllowlistEntry',
@@ -356,6 +863,7 @@ export class IpSecurityService {
     }
 
     await this.prisma.ipAllowlistEntry.delete({ where: { id } });
+    this.allowlistCache = null;
     await this.audit.record({
       action: 'DELETE',
       entity: 'IpAllowlistEntry',

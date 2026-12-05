@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { AuthService } from './auth.service';
+import { IpSecurityService } from '../security/ip-security.service';
 
-describe('AuthService.logout', () => {
+describe('AuthService', () => {
   const refreshToken = 'refresh-token-for-session-a';
   const userId = 'authenticated-user';
 
@@ -27,5 +29,99 @@ describe('AuthService.logout', () => {
       },
       data: { revokedAt: expect.any(Date) },
     });
+  });
+
+  it('locks only the failing account on 5 wrong passwords and lets coworkers on the same NAT IP log in', async () => {
+    const controls = new Map<string, Record<string, unknown>>();
+    const prisma = {
+      ipSecuritySettings: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'default',
+          autoUnblockMinutes: 60,
+          allowlistOnly: false,
+          maxFailedAttempts: 5,
+          failureWindowMinutes: 60,
+        }),
+        upsert: jest.fn().mockResolvedValue({
+          id: 'default',
+          autoUnblockMinutes: 60,
+          allowlistOnly: false,
+          maxFailedAttempts: 5,
+          failureWindowMinutes: 60,
+        }),
+      },
+      ipAllowlistEntry: { findMany: jest.fn().mockResolvedValue([]) },
+      loginIpControl: {
+        findUnique: jest.fn(async (args: { where: { ipAddress: string } }) =>
+          controls.get(args.where.ipAddress) ?? null,
+        ),
+        upsert: jest.fn(async (args: { where: { ipAddress: string }; create: Record<string, unknown> }) => {
+          controls.set(args.where.ipAddress, args.create);
+          return args.create;
+        }),
+      },
+      $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          $queryRaw: jest.fn().mockResolvedValue([]),
+          loginIpControl: prisma.loginIpControl,
+        }),
+      ),
+      user: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      refreshToken: { create: jest.fn().mockResolvedValue({ id: 'rt-1' }) },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const ipSecurity = new IpSecurityService(prisma as never, { record: jest.fn() } as never);
+
+    const accounts: Record<string, { id: string; email: string; isActive: boolean; passwordHash: string; roles: string[] }> = {
+      'alice@store.vn': { id: 'u-alice', email: 'alice@store.vn', isActive: true, passwordHash: 'h1', roles: [] },
+      'bob@store.vn': { id: 'u-bob', email: 'bob@store.vn', isActive: true, passwordHash: 'h2', roles: [] },
+    };
+    const users = {
+      findByLoginIdentifier: jest.fn(async (id: string) => accounts[id] ?? null),
+    };
+    const password = {
+      verify: jest.fn(async (_hash: string, plain: string) => plain === 'correct-pass'),
+    };
+    const jwt = {
+      signAsync: jest.fn().mockResolvedValue('signed-token'),
+      decode: jest.fn().mockReturnValue(null),
+    };
+
+    const service = new AuthService(
+      users as never,
+      prisma as never,
+      password as never,
+      jwt as never,
+      ipSecurity,
+    );
+
+    const origEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const storeIp = '203.0.113.50';
+      // Alice fails 4 times -> Unauthorized, 5th fails -> ACCOUNT_TEMPORARILY_LOCKED
+      for (let i = 1; i <= 4; i += 1) {
+        await expect(
+          service.login('alice@store.vn', 'wrong', { ip: storeIp }),
+        ).rejects.toBeInstanceOf(UnauthorizedException);
+      }
+      await expect(
+        service.login('alice@store.vn', 'wrong', { ip: storeIp }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+
+      // Subsequent attempt even with right password still says temporarily locked for Alice
+      await expect(
+        service.login('alice@store.vn', 'correct-pass', { ip: storeIp }),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ message: 'ACCOUNT_TEMPORARILY_LOCKED' }),
+      });
+
+      // Store IP is NOT blocked, and Bob on the exact same NAT IP logs in cleanly
+      expect(controls.has(storeIp)).toBe(false);
+      const bobSession = await service.login('bob@store.vn', 'correct-pass', { ip: storeIp });
+      expect(bobSession.accessToken).toBe('signed-token');
+    } finally {
+      process.env.NODE_ENV = origEnv;
+    }
   });
 });
