@@ -41,6 +41,8 @@ import {
   UpdateAttendanceSessionDto,
   CreateAttendanceSessionDto,
   UpdateAttendanceAdjustmentDto,
+  UpdateWorkApprovalRequestDto,
+  UpdateWorkApprovalRequestResponse,
   WORK_APPROVAL_CATEGORY_VALUES,
   WORK_APPROVAL_REQUEST_TYPE_VALUES,
   WORK_APPROVAL_SOURCE_VALUES,
@@ -1048,6 +1050,135 @@ export class AttendanceController {
         );
       }
       return this.attendance.getUnifiedAttendanceApprovalById(id);
+    }
+
+    throw new BadRequestException(
+      "Nguồn đơn không hợp lệ (chỉ hỗ trợ correction, leave hoặc attendance)",
+    );
+  }
+
+  @Put("work-approval-requests/:source/:id")
+  @ApiOperation({
+    summary:
+      "Unified manager/admin edit endpoint for pending or needs-more-info work approval requests (source: correction | leave | attendance)",
+  })
+  async updateWorkApprovalRequest(
+    @Param("source") source: string,
+    @Param("id") id: string,
+    @Body() dto: UpdateWorkApprovalRequestDto,
+    @CurrentUser() user: RequestUser,
+  ): Promise<UpdateWorkApprovalRequestResponse> {
+    const normalized = source.toUpperCase();
+    if (normalized === "LEAVE") {
+      const scope = permissionScope(user, "leave:update");
+      if (
+        !user.isSuperAdmin &&
+        (!user.permissions.includes("leave:update") ||
+          scope === "NONE" ||
+          scope === "SELF")
+      ) {
+        throw new ForbiddenException(
+          scope === "SELF"
+            ? "Phạm vi quyền không cho phép chỉnh sửa đơn nghỉ phép của nhân viên"
+            : "Không có quyền chỉnh sửa đơn xin nghỉ phép",
+        );
+      }
+      if (!this.leave) {
+        throw new BadRequestException("Dịch vụ xin nghỉ hiện không khả dụng");
+      }
+      const updated = await this.leave.updateByManager(
+        id,
+        {
+          leaveTypeId: dto.leaveTypeId,
+          startDate: dto.startDate,
+          endDate: dto.endDate,
+          reason: dto.reason,
+          editNote: dto.editNote,
+        },
+        { actorId: user.id },
+        scope === "BRANCH"
+          ? {
+              resolveBranchIds: (from, to) =>
+                this.resolveManagerBranchIds(
+                  user,
+                  from.toISOString(),
+                  to.toISOString(),
+                ),
+            }
+          : undefined,
+      );
+      return {
+        ...this.attendance.toUnifiedWorkApprovalFromLeave(updated.request),
+        previousId: null,
+        changes: updated.changes,
+        editNote: updated.editNote,
+      };
+    }
+
+    if (normalized === "CORRECTION") {
+      const scope = permissionScope(user, "attendance-correction:update");
+      if (
+        !user.isSuperAdmin &&
+        (!user.permissions.includes("attendance-correction:update") ||
+          scope === "NONE" ||
+          scope === "SELF")
+      ) {
+        throw new ForbiddenException(
+          scope === "SELF"
+            ? "Phạm vi quyền không cho phép chỉnh sửa đơn duyệt công của nhân viên"
+            : "Không có quyền chỉnh sửa đơn duyệt công",
+        );
+      }
+      const updated = await this.attendance.updateCorrectionRequestByManager(
+        id,
+        dto,
+        { actorId: user.id },
+        scope === "BRANCH"
+          ? {
+              resolveBranchIds: (workDateIso) =>
+                this.resolveManagerBranchIds(user, workDateIso, workDateIso),
+            }
+          : undefined,
+      );
+      return {
+        ...updated.item,
+        previousId: updated.previousId,
+        changes: updated.changes,
+        editNote: updated.editNote,
+      };
+    }
+
+    if (normalized === "ATTENDANCE") {
+      const scope = permissionScope(user, "attendance-correction:update");
+      if (
+        !user.isSuperAdmin &&
+        (!user.permissions.includes("attendance-correction:update") ||
+          scope === "NONE" ||
+          scope === "SELF")
+      ) {
+        throw new ForbiddenException(
+          scope === "SELF"
+            ? "Phạm vi quyền không cho phép chỉnh sửa phiếu chấm công của nhân viên"
+            : "Không có quyền chỉnh sửa phiếu chấm công",
+        );
+      }
+      const updated = await this.attendance.updateAttendanceApprovalByManager(
+        id,
+        dto,
+        { actorId: user.id },
+        scope === "BRANCH"
+          ? {
+              resolveBranchIds: (workDateIso) =>
+                this.resolveManagerBranchIds(user, workDateIso, workDateIso),
+            }
+          : undefined,
+      );
+      return {
+        ...updated.item,
+        previousId: updated.previousId,
+        changes: updated.changes,
+        editNote: updated.editNote,
+      };
     }
 
     throw new BadRequestException(

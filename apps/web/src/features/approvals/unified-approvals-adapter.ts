@@ -283,7 +283,10 @@ export function unifiedItemToCorrectionRequest(
       actorId: entry.actorId,
       actorName: entry.actorName,
       createdAt: entry.createdAt,
-    })),
+      ...(entry.editedByManager ? { editedByManager: true } : {}),
+      ...(entry.editNote !== undefined ? { editNote: entry.editNote } : {}),
+      ...(entry.changes?.length ? { changes: entry.changes } : {}),
+    })) as AttendanceCorrectionRequest["history"],
     employee: item.employee,
   };
 }
@@ -321,7 +324,10 @@ export function unifiedItemToLeaveRequest(
         : null,
       comment: entry.note,
       createdAt: entry.createdAt,
-    })),
+      ...(entry.editedByManager ? { editedByManager: true } : {}),
+      ...(entry.editNote !== undefined ? { editNote: entry.editNote } : {}),
+      ...(entry.changes?.length ? { changes: entry.changes } : {}),
+    })) as LeaveRequest["events"],
   };
 }
 

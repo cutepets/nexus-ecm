@@ -261,8 +261,15 @@ export class EmployeesController {
 
   @Get(':id/assets')
   @RequirePermissions('employee:read')
-  listAssets(@Param('id') id: string) {
-    return this.employees.listAssets(id);
+  listAssets(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    const { from, to } = this.currentMonth();
+    return this.employees.listAssets(id, {
+      scope: permissionScope(user, 'employee:read'),
+      employeeId: user.employeeId,
+      branchIds: branchIdsForPeriod(user, from, to),
+      from,
+      to,
+    });
   }
 
   @Post(':id/assets')

@@ -20,7 +20,7 @@ const MODULE_PERMISSIONS: Record<string, string[]> = {
   attendance: ["create", "read", "update", "delete", "face:enroll", "review", "correction:approve"],
   "attendance-policy": ["create", "read", "update", "delete"],
   "attendance-correction": ["create", "read", "update", "delete"],
-  leave: ["create", "read", "approve"],
+  leave: ["create", "read", "update", "approve"],
   project: ["create", "read", "update", "delete"],
   task: ["create", "read", "update", "delete"],
   document: ["create", "read", "update", "delete"],
@@ -45,6 +45,8 @@ const MODULE_PERMISSIONS: Record<string, string[]> = {
 };
 
 const PERMISSION_DESCRIPTIONS: Record<string, string> = {
+  "attendance-correction:update": "Chỉnh sửa nội dung phiếu duyệt chấm công của nhân viên",
+  "leave:update": "Chỉnh sửa nội dung đơn nghỉ phép của nhân viên",
   "payroll-adjustment:read": "Xem phiếu thưởng phạt",
   "payroll-adjustment:create": "Tạo phiếu thưởng phạt, tải ảnh và gửi kiểm tra",
   "payroll-adjustment:update": "Chỉnh sửa phiếu thưởng phạt ở trạng thái Nháp",
@@ -221,10 +223,11 @@ async function main() {
       scopedGrant: {
         scope: "BRANCH",
         keys: [
-          "employee:read",
           "attendance:read",
           "attendance:review",
+          "attendance-correction:update",
           "leave:read",
+          "leave:update",
           "leave:approve",
           "project:read",
           "task:read",
@@ -252,6 +255,7 @@ async function main() {
         "chat:read",
         "company:read",
         "dashboard:read",
+        "employee:read",
         "integration:read",
         "notification:read",
         "payroll:read",

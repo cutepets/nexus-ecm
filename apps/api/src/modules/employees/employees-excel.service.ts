@@ -2,7 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import ExcelJS from 'exceljs';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { EmployeesService } from './employees.service';
-import { isPrivileged, permissionScope, RequestUser } from '../../common/decorators/current-user.decorator';
+import { branchIdsForPeriod, isPrivileged, permissionScope, RequestUser } from '../../common/decorators/current-user.decorator';
 import { CreateEmployeeDto, normalizeEmployeePhone, UpdateEmployeeDto } from './dto/employee.dto';
 
 const FIELDS = [
@@ -124,8 +124,23 @@ export class EmployeesExcelService {
 
   async export(user: RequestUser) {
     const canReadCompensation = permissionScope(user, 'payroll:read') === 'ALL';
+    const start = new Date();
+    start.setDate(1);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start.getFullYear(), start.getMonth() + 1, 0, 23, 59, 59, 999);
+    const scopeWhere = this.employees.buildEmployeeReadScopeWhere({
+      scope: permissionScope(user, 'employee:read'),
+      employeeId: user.employeeId,
+      branchIds: branchIdsForPeriod(user, start, end),
+      from: start,
+      to: end,
+    });
     const employees = await this.prisma.employee.findMany({
-      where: { deletedAt: null }, orderBy: { employeeNo: 'asc' },
+      where: {
+        deletedAt: null,
+        ...(scopeWhere ? { AND: [scopeWhere] } : {}),
+      },
+      orderBy: { employeeNo: 'asc' },
       include: { user: true, primaryBranch: true, department: true, position: true, workScheduleAssignments: { where: { effectiveTo: null }, include: { workSchedule: true }, orderBy: [{ priority: 'desc' }, { effectiveFrom: 'desc' }] } },
     });
     const workbook = new ExcelJS.Workbook();

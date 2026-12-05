@@ -248,6 +248,13 @@ export interface ManualAttendanceSuggestion {
   secondBranchLocationId: string | null;
 }
 
+export interface WorkApprovalHistoryChange {
+  field: string;
+  label: string;
+  before: string | null;
+  after: string | null;
+}
+
 export interface UnifiedWorkApprovalHistoryItem {
   id: string;
   action: string;
@@ -255,6 +262,9 @@ export interface UnifiedWorkApprovalHistoryItem {
   actorId: string | null;
   actorName: string | null;
   createdAt: string;
+  editedByManager?: boolean;
+  editNote?: string | null;
+  changes?: WorkApprovalHistoryChange[];
 }
 
 export interface UnifiedWorkApprovalItem {
@@ -319,4 +329,39 @@ export interface UnifiedWorkApprovalItem {
   attendanceApproval?: UnifiedAttendanceApprovalMeta | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface UpdateWorkApprovalRequestInput {
+  // Common
+  workDate?: string;
+  reason?: string;
+  editNote?: string | null;
+
+  // Attendance approval specific
+  exceptionType?: string;
+  requestType?: string;
+  workScheduleId?: string | null;
+  workScheduleBranchIds?: string[] | null;
+  branchIds?: string[] | null;
+  branchId?: string | null;
+  branchLocationId?: string | null;
+  secondBranchId?: string | null;
+  secondBranchLocationId?: string | null;
+  targetEmployeeId?: string | null;
+  proposedCheckIn?: string | null;
+  proposedCheckOut?: string | null;
+  proposedCheckIn2?: string | null;
+  proposedCheckOut2?: string | null;
+  overtimeMinutes?: number | null;
+
+  // Leave specific
+  leaveTypeId?: string;
+  startDate?: string;
+  endDate?: string;
+}
+
+export interface UpdateWorkApprovalRequestResponse extends UnifiedWorkApprovalItem {
+  previousId?: string | null;
+  changes: WorkApprovalHistoryChange[];
+  editNote: string | null;
 }

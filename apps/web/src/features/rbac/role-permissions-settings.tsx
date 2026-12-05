@@ -39,7 +39,10 @@ import {
   type RoleAssignmentConditions,
 } from "./role-assignment-rules-settings";
 
-type PermissionRowDefinition = { label: string; matches: (key: string) => boolean };
+type PermissionRowDefinition = {
+  label: string;
+  matches: (key: string) => boolean;
+};
 type PermissionGroupDefinition = { label: string; rows: PermissionRowDefinition[] };
 type PermissionSectionDefinition = { label: string; description: string; groups: PermissionGroupDefinition[] };
 
@@ -54,6 +57,7 @@ const permissionSections: PermissionSectionDefinition[] = [
           { label: "Sửa bản ghi và ca làm trong chấm công", matches: (key) => key === "attendance:update" },
           { label: "Xóa phiếu xin duyệt chấm công", matches: (key) => key === "attendance:delete" },
           { label: "Duyệt phiếu duyệt (chấm công và nghỉ phép)", matches: (key) => ["attendance:review", "leave:approve"].includes(key) },
+          { label: "Sửa nội dung phiếu duyệt (chấm công và nghỉ phép)", matches: (key) => ["attendance-correction:update", "leave:update"].includes(key) },
           { label: "Đăng ký khuôn mặt nhân viên", matches: (key) => key === "attendance:face:enroll" },
         ],
       },
@@ -68,6 +72,7 @@ const permissionSections: PermissionSectionDefinition[] = [
       {
         label: "Nhân sự & tuyển dụng",
         rows: [
+          { label: "Xem danh sách & hồ sơ nhân viên", matches: (key) => key === "employee:read" },
           { label: "Tạo hồ sơ nhân viên", matches: (key) => key === "employee:create" },
           { label: "Sửa hồ sơ nhân viên", matches: (key) => key === "employee:manage:update" },
           { label: "Xóa hồ sơ nhân viên", matches: (key) => key === "employee:delete" },
@@ -144,6 +149,9 @@ const allOrNone = scopeOptions.filter(
 );
 
 function optionsForPermission(key: string) {
+  if (key === "attendance-correction:update" || key === "leave:update") {
+    return scopeOptions.filter((option) => option.value !== "SELF");
+  }
   if (
     key.startsWith("dashboard:") ||
     key.startsWith("candidate:") ||
@@ -315,7 +323,10 @@ export function RolePermissionsSettings({
   }, [assignmentRules, isCreatingRole, selected?.id]);
 
   const grouped = useMemo(() => {
-    type GroupedRow = { label: string; keys: string[] };
+    type GroupedRow = {
+      label: string;
+      keys: string[];
+    };
     type GroupedGroup = { label: string; rows: GroupedRow[] };
     type GroupedSection = {
       label: string;
@@ -393,6 +404,7 @@ export function RolePermissionsSettings({
     if (!canEditSelectedPermissions || !currentRole || savePermissions.isPending) {
       return;
     }
+
     const nextScopes = Object.fromEntries(
       (currentPerms ?? []).map(({ key }) => [
         key,

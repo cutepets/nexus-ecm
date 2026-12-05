@@ -12,7 +12,16 @@ import {
 import {
   ATTENDANCE_CORRECTION_TYPES,
   type AttendanceCorrectionType,
+  type UpdateWorkApprovalRequestInput,
+  type UpdateWorkApprovalRequestResponse,
 } from "@nexus/shared";
+import { unifiedItemToCorrectionRequest } from "@/features/approvals/unified-approvals-adapter";
+import {
+  canManagerEditWorkApproval,
+  formatHistoryChangeLine,
+  useUpdateWorkApprovalRequest,
+  type WorkApprovalEditHistoryMeta,
+} from "@/features/approvals/work-approval-edit-api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -82,10 +91,12 @@ export function CorrectionRequestDialog({
   open,
   onOpenChange,
   request,
+  onUpdated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   request: AttendanceCorrectionRequest | null;
+  onUpdated?: (updated: UpdateWorkApprovalRequestResponse) => void;
 }) {
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const user = useAuthStore((s) => s.user);
@@ -101,7 +112,25 @@ export function CorrectionRequestDialog({
     request?.id ?? "",
     Boolean(open && request?.id),
   );
-  const detailed = detailQuery.data ?? request;
+  const [liveCorrection, setLiveCorrection] = useState<{
+    record: AttendanceCorrectionRequest;
+    updatedAt: number;
+  } | null>(null);
+  const [managerEditing, setManagerEditing] = useState(false);
+  const [editWorkDate, setEditWorkDate] = useState("");
+  const [editNote, setEditNote] = useState("");
+
+  const detailFresh = Boolean(
+    liveCorrection &&
+      detailQuery.data &&
+      detailQuery.data.id === liveCorrection.record.id &&
+      detailQuery.dataUpdatedAt >= liveCorrection.updatedAt,
+  );
+  const detailed = liveCorrection
+    ? detailFresh
+      ? detailQuery.data!
+      : liveCorrection.record
+    : (detailQuery.data ?? request);
 
   const ownerEmployeeId = detailed?.employee?.id ?? detailed?.employeeId;
   const isOwner = Boolean(
@@ -110,7 +139,13 @@ export function CorrectionRequestDialog({
   const isEditableStatus = Boolean(
     detailed && ["PENDING", "NEEDS_MORE_INFO"].includes(detailed.status),
   );
-  const canEdit = Boolean(isOwner && canCreate && isEditableStatus);
+  const canManagerEdit = Boolean(
+    detailed &&
+      canManagerEditWorkApproval(user, "CORRECTION", detailed.status),
+  );
+  const canEdit = Boolean(
+    isOwner && canCreate && isEditableStatus && !canManagerEdit,
+  );
   const canDeleteAny = Boolean(
     user?.isSuperAdmin ||
       user?.roles.includes("admin") ||
@@ -147,10 +182,15 @@ export function CorrectionRequestDialog({
   const [reviewNote, setReviewNote] = useState("");
   const [approvedOvertimeMinutes, setApprovedOvertimeMinutes] = useState("");
 
-  const { data: schedules } = useManualAttendanceWorkSchedules(open && editing);
-  const { data: branches } = useAttendanceBranchOptions(open && editing);
+  const { data: schedules } = useManualAttendanceWorkSchedules(
+    open && (editing || managerEditing),
+  );
+  const { data: branches } = useAttendanceBranchOptions(
+    open && (editing || managerEditing),
+  );
 
   const updateCorrection = useUpdateAttendanceCorrection();
+  const updateWorkApproval = useUpdateWorkApprovalRequest();
   const deleteCorrection = useDeleteAttendanceCorrection();
   const reviewCorrection = useReviewAttendanceCorrection();
   const submittingRef = useRef(false);
@@ -172,6 +212,20 @@ export function CorrectionRequestDialog({
   const totalEditPhotoCount = keptExistingPhotos.length + newPhotos.length;
 
   useEffect(() => {
+    if (!open) {
+      setLiveCorrection(null);
+      setManagerEditing(false);
+      setEditNote("");
+      return;
+    }
+    setLiveCorrection((current) => {
+      if (!current) return null;
+      if (request && request.id === current.record.id) return current;
+      return null;
+    });
+  }, [open, request]);
+
+  useEffect(() => {
     if (!open || !detailed) {
       submittingRef.current = false;
       setConfirmWithdrawOpen(false);
@@ -179,7 +233,10 @@ export function CorrectionRequestDialog({
     }
     submittingRef.current = false;
     setEditing(false);
+    setManagerEditing(false);
+    setEditNote("");
     setConfirmWithdrawOpen(false);
+    setEditWorkDate(detailed.workDate.slice(0, 10));
     setWorkScheduleId(detailed.workScheduleId ?? detailed.workSchedule?.id ?? "");
     setBranchId(detailed.branchId ?? detailed.branch?.id ?? "");
     setSecondBranchId(
@@ -213,7 +270,7 @@ export function CorrectionRequestDialog({
   }, [detailed, open]);
 
   const editTimeError = useMemo(() => {
-    if (!editing) return "";
+    if (!editing && !managerEditing) return "";
     const fields = [
       checkIn1,
       checkOut1,
@@ -239,7 +296,7 @@ export function CorrectionRequestDialog({
       return "Giờ ra ca 2 phải sau giờ vào ca 2.";
     }
     return "";
-  }, [checkIn1, checkIn2, checkOut1, checkOut2, editing, showShift2]);
+  }, [checkIn1, checkIn2, checkOut1, checkOut2, editing, managerEditing, showShift2]);
 
   if (!detailed) return null;
 
@@ -318,6 +375,105 @@ export function CorrectionRequestDialog({
           setEditing(false);
           setRemovedPhotoIndexes([]);
           setNewPhotos([]);
+        },
+        onSettled: () => {
+          submittingRef.current = false;
+        },
+      },
+    );
+  };
+
+  const canSaveManagerEdit =
+    Boolean(editWorkDate) &&
+    !editTimeError &&
+    !updateWorkApproval.isPending &&
+    reason.trim().length >= 5 &&
+    reason.trim().length <= 1000 &&
+    (requestType !== "OVERTIME" ||
+      overtimeMinutes.trim() === "" ||
+      (Number.isInteger(Number(overtimeMinutes)) &&
+        Number(overtimeMinutes) >= 0 &&
+        Number(overtimeMinutes) <= 1440));
+
+  const openManagerEdit = () => {
+    setEditNote("");
+    setEditWorkDate(detailed.workDate.slice(0, 10));
+    setWorkScheduleId(detailed.workScheduleId ?? detailed.workSchedule?.id ?? "");
+    setBranchId(detailed.branchId ?? detailed.branch?.id ?? "");
+    setSecondBranchId(detailed.secondBranchId ?? detailed.secondBranch?.id ?? "");
+    setShowShift2(
+      Boolean(
+        detailed.proposedCheckIn2 ||
+          detailed.proposedCheckOut2 ||
+          detailed.secondBranchId ||
+          detailed.secondBranch?.id ||
+          (detailed.workSchedule?.secondStartTime &&
+            detailed.workSchedule?.secondEndTime),
+      ),
+    );
+    setCheckIn1(formatVnTime(detailed.proposedCheckIn, { seconds: false }));
+    setCheckOut1(formatVnTime(detailed.proposedCheckOut, { seconds: false }));
+    setCheckIn2(formatVnTime(detailed.proposedCheckIn2, { seconds: false }));
+    setCheckOut2(formatVnTime(detailed.proposedCheckOut2, { seconds: false }));
+    setOvertimeMinutes(
+      detailed.overtimeMinutes !== null && detailed.overtimeMinutes !== undefined
+        ? String(detailed.overtimeMinutes)
+        : "",
+    );
+    setReason(detailed.reason ?? "");
+    setManagerEditing(true);
+  };
+
+  const saveManagerEdit = () => {
+    if (!canSaveManagerEdit || submittingRef.current) return;
+    const nextIn1 = isCompleteTime(checkIn1) ? checkIn1.trim() : "";
+    const nextOut1 = isCompleteTime(checkOut1) ? checkOut1.trim() : "";
+    const nextIn2 = showShift2 && isCompleteTime(checkIn2) ? checkIn2.trim() : "";
+    const nextOut2 = showShift2 && isCompleteTime(checkOut2) ? checkOut2.trim() : "";
+    const nextOt =
+      overtimeMinutes.trim() !== "" && !Number.isNaN(Number(overtimeMinutes))
+        ? Number(overtimeMinutes)
+        : null;
+
+    const payload: UpdateWorkApprovalRequestInput = {
+      requestType,
+      workDate: editWorkDate,
+      workScheduleId: workScheduleId || null,
+      branchId: branchId || null,
+      secondBranchId: showShift2 && secondBranchId ? secondBranchId : null,
+      proposedCheckIn: nextIn1
+        ? (vnIsoFromWorkDateAndTime(editWorkDate, nextIn1) ?? null)
+        : null,
+      proposedCheckOut: nextOut1
+        ? (vnIsoFromWorkDateAndTime(editWorkDate, nextOut1) ?? null)
+        : null,
+      proposedCheckIn2: nextIn2
+        ? (vnIsoFromWorkDateAndTime(editWorkDate, nextIn2) ?? null)
+        : null,
+      proposedCheckOut2: nextOut2
+        ? (vnIsoFromWorkDateAndTime(editWorkDate, nextOut2) ?? null)
+        : null,
+      overtimeMinutes: nextOt,
+      reason: reason.trim(),
+      editNote: editNote.trim() || null,
+    };
+
+    submittingRef.current = true;
+    updateWorkApproval.mutate(
+      {
+        source: "CORRECTION",
+        id: detailed.id,
+        payload,
+      },
+      {
+        onSuccess: (updated) => {
+          setLiveCorrection({
+            record: unifiedItemToCorrectionRequest(updated),
+            updatedAt: Date.now(),
+          });
+          onUpdated?.(updated);
+          setManagerEditing(false);
+          setEditNote("");
         },
         onSettled: () => {
           submittingRef.current = false;
@@ -450,6 +606,291 @@ export function CorrectionRequestDialog({
               </div>
 
               <section className="space-y-3 rounded-xl border border-border p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-semibold">
+                    Nội dung đơn {CORRECTION_REQUEST_TYPE_LABEL[requestType]?.toLocaleLowerCase("vi-VN") ?? "duyệt công"}
+                  </h3>
+                  {canManagerEdit && !managerEditing ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={openManagerEdit}
+                    >
+                      <Pencil className="size-3.5" /> Sửa đơn
+                    </Button>
+                  ) : null}
+                </div>
+
+                {managerEditing ? (
+                  <div className="space-y-3 border-t border-border pt-3">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <Label htmlFor="cr-mgr-date">Ngày làm việc</Label>
+                        <Input
+                          id="cr-mgr-date"
+                          type="date"
+                          className="mt-1 min-h-11"
+                          value={editWorkDate}
+                          onChange={(event) => setEditWorkDate(event.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="cr-mgr-schedule">Ca làm</Label>
+                        <Select
+                          id="cr-mgr-schedule"
+                          className="mt-1 min-h-11"
+                          value={workScheduleId}
+                          onChange={(event) => {
+                            const nextId = event.target.value;
+                            setWorkScheduleId(nextId);
+                            const matched = schedules?.find(
+                              (item) => item.id === nextId,
+                            );
+                            if (
+                              matched?.secondStartTime &&
+                              matched?.secondEndTime
+                            ) {
+                              setShowShift2(true);
+                            }
+                          }}
+                        >
+                          <option value="">— Không chọn —</option>
+                          {detailed.workSchedule &&
+                          !(schedules ?? []).some(
+                            (s) => s.id === detailed.workSchedule!.id,
+                          ) ? (
+                            <option value={detailed.workSchedule.id}>
+                              {detailed.workSchedule.name} ·{" "}
+                              {detailed.workSchedule.startTime}–
+                              {detailed.workSchedule.endTime}
+                            </option>
+                          ) : null}
+                          {(schedules ?? []).map((schedule) => (
+                            <option key={schedule.id} value={schedule.id}>
+                              {schedule.name} · {schedule.startTime}–
+                              {schedule.endTime}
+                              {schedule.secondStartTime &&
+                              schedule.secondEndTime
+                                ? ` · ${schedule.secondStartTime}–${schedule.secondEndTime}`
+                                : ""}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <Label htmlFor="cr-mgr-branch1">
+                        {showShift2 ? "Chi nhánh ca 1" : "Chi nhánh"}
+                      </Label>
+                      <Select
+                        id="cr-mgr-branch1"
+                        className="mt-1 min-h-11"
+                        value={branchId}
+                        onChange={(event) => setBranchId(event.target.value)}
+                      >
+                        <option value="">— Không chọn —</option>
+                        {detailed.branch &&
+                        !(branches ?? []).some(
+                          (b) => b.id === detailed.branch!.id,
+                        ) ? (
+                          <option value={detailed.branch.id}>
+                            {detailed.branch.name}
+                          </option>
+                        ) : null}
+                        {(branches ?? []).map((branch) => (
+                          <option key={branch.id} value={branch.id}>
+                            {branch.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+
+                    <div className="space-y-2.5 rounded-xl border border-border bg-canvas/30 p-3">
+                      <p className="text-xs font-medium text-ink-muted">
+                        Giờ vào / ra Ca 1
+                      </p>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div>
+                          <Label htmlFor="cr-mgr-in1">Giờ vào 1</Label>
+                          <TimeInput
+                            id="cr-mgr-in1"
+                            aria-label="Giờ vào 1"
+                            showSeconds={false}
+                            className="mt-1 h-11"
+                            value={checkIn1}
+                            onChange={setCheckIn1}
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="cr-mgr-out1">Giờ ra 1</Label>
+                          <TimeInput
+                            id="cr-mgr-out1"
+                            aria-label="Giờ ra 1"
+                            showSeconds={false}
+                            className="mt-1 h-11"
+                            value={checkOut1}
+                            onChange={setCheckOut1}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {showShift2 ? (
+                      <div className="space-y-2.5 rounded-xl border border-dashed border-border bg-canvas/20 p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-medium text-ink-muted">
+                            Ca 2 (tùy chọn)
+                          </p>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                            onClick={() => {
+                              setShowShift2(false);
+                              setSecondBranchId("");
+                              setCheckIn2("");
+                              setCheckOut2("");
+                            }}
+                          >
+                            <Trash2 className="size-3.5" /> Xóa ca 2
+                          </Button>
+                        </div>
+                        <div>
+                          <Label htmlFor="cr-mgr-branch2">Chi nhánh ca 2</Label>
+                          <Select
+                            id="cr-mgr-branch2"
+                            className="mt-1 min-h-11"
+                            value={secondBranchId}
+                            onChange={(event) =>
+                              setSecondBranchId(event.target.value)
+                            }
+                          >
+                            <option value="">Cùng chi nhánh ca 1</option>
+                            {detailed.secondBranch &&
+                            !(branches ?? []).some(
+                              (b) => b.id === detailed.secondBranch!.id,
+                            ) ? (
+                              <option value={detailed.secondBranch.id}>
+                                {detailed.secondBranch.name}
+                              </option>
+                            ) : null}
+                            {(branches ?? []).map((branch) => (
+                              <option key={branch.id} value={branch.id}>
+                                {branch.name}
+                              </option>
+                            ))}
+                          </Select>
+                        </div>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div>
+                            <Label htmlFor="cr-mgr-in2">Giờ vào 2</Label>
+                            <TimeInput
+                              id="cr-mgr-in2"
+                              aria-label="Giờ vào 2"
+                              showSeconds={false}
+                              className="mt-1 h-11"
+                              value={checkIn2}
+                              onChange={setCheckIn2}
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="cr-mgr-out2">Giờ ra 2</Label>
+                            <TimeInput
+                              id="cr-mgr-out2"
+                              aria-label="Giờ ra 2"
+                              showSeconds={false}
+                              className="mt-1 h-11"
+                              value={checkOut2}
+                              onChange={setCheckOut2}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => setShowShift2(true)}
+                        >
+                          <Plus className="size-3.5" /> Thêm ca 2
+                        </Button>
+                      </div>
+                    )}
+
+                    {requestType === "OVERTIME" || overtimeMinutes !== "" ? (
+                      <div>
+                        <Label htmlFor="cr-mgr-ot">Số phút tăng ca</Label>
+                        <Input
+                          id="cr-mgr-ot"
+                          className="mt-1 min-h-11"
+                          type="number"
+                          min={0}
+                          max={1440}
+                          value={overtimeMinutes}
+                          onChange={(event) =>
+                            setOvertimeMinutes(event.target.value)
+                          }
+                        />
+                      </div>
+                    ) : null}
+
+                    {editTimeError ? (
+                      <p className="text-xs text-rose-600">{editTimeError}</p>
+                    ) : null}
+
+                    <div>
+                      <Label htmlFor="cr-mgr-reason">Lý do</Label>
+                      <Textarea
+                        id="cr-mgr-reason"
+                        className="mt-1 min-h-20"
+                        minLength={5}
+                        maxLength={1000}
+                        value={reason}
+                        onChange={(event) => setReason(event.target.value)}
+                      />
+                    </div>
+
+                    <div>
+                      <Label htmlFor="cr-mgr-edit-note">
+                        Ghi chú chỉnh sửa (tùy chọn)
+                      </Label>
+                      <Input
+                        id="cr-mgr-edit-note"
+                        className="mt-1"
+                        maxLength={300}
+                        placeholder="Ví dụ: Điều chỉnh lại giờ chấm theo camera chi nhánh"
+                        value={editNote}
+                        onChange={(event) => setEditNote(event.target.value)}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap justify-end gap-2 pt-1">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={updateWorkApproval.isPending}
+                        onClick={() => setManagerEditing(false)}
+                      >
+                        Hủy
+                      </Button>
+                      <Button
+                        type="button"
+                        disabled={!canSaveManagerEdit}
+                        onClick={saveManagerEdit}
+                      >
+                        {updateWorkApproval.isPending
+                          ? "Đang lưu…"
+                          : "Lưu thay đổi"}
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
                 <div className="grid gap-3 text-sm sm:grid-cols-2">
                   <div>
                     <p className="text-xs text-ink-muted">Ca làm</p>
@@ -556,6 +997,8 @@ export function CorrectionRequestDialog({
                     )}
                   </div>
                 ) : null}
+                  </>
+                )}
               </section>
 
               {canEdit || canWithdraw ? (
@@ -921,25 +1364,55 @@ export function CorrectionRequestDialog({
               <h3 className="mb-3 font-medium">Lịch sử thao tác</h3>
               {history.length ? (
                 <ol className="space-y-3">
-                  {history.map((entry) => (
-                    <li
-                      key={entry.id}
-                      className="border-l-2 border-border pl-3"
+                  {(
+                    history as Array<
+                      NonNullable<AttendanceCorrectionRequest["history"]>[number] &
+                        WorkApprovalEditHistoryMeta
                     >
-                      <p className="text-sm font-medium">
-                        {CORRECTION_HISTORY_LABEL[entry.action] ?? entry.action}
-                      </p>
-                      <p className="mt-0.5 text-xs text-ink-muted">
-                        {entry.actorName || "Hệ thống"} ·{" "}
-                        {formatVnDateTime(entry.createdAt, "medium")}
-                      </p>
-                      {entry.note ? (
-                        <p className="mt-0.5 text-xs text-ink-muted">
-                          {entry.note}
+                  ).map((entry) => {
+                    const isManagerEdit = Boolean(entry.editedByManager);
+                    return (
+                      <li
+                        key={entry.id}
+                        className={
+                          isManagerEdit
+                            ? "border-l-2 border-sky-500 pl-3"
+                            : "border-l-2 border-border pl-3"
+                        }
+                      >
+                        <p className="text-sm font-medium">
+                          {isManagerEdit
+                            ? "Chỉnh sửa phiếu"
+                            : (CORRECTION_HISTORY_LABEL[entry.action] ??
+                              entry.action)}
                         </p>
-                      ) : null}
-                    </li>
-                  ))}
+                        <p className="mt-0.5 text-xs text-ink-muted">
+                          {entry.actorName || "Hệ thống"} ·{" "}
+                          {formatVnDateTime(entry.createdAt, "medium")}
+                        </p>
+                        {isManagerEdit && entry.changes?.length ? (
+                          <ul className="mt-1.5 space-y-0.5 text-xs text-ink-muted">
+                            {entry.changes.map((change, idx) => (
+                              <li key={`${change.field}-${idx}`}>
+                                • {formatHistoryChangeLine(change)}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        {isManagerEdit ? (
+                          entry.editNote ? (
+                            <p className="mt-1 text-xs italic text-ink-muted">
+                              Ghi chú: {entry.editNote}
+                            </p>
+                          ) : null
+                        ) : entry.note ? (
+                          <p className="mt-0.5 text-xs text-ink-muted">
+                            {entry.note}
+                          </p>
+                        ) : null}
+                      </li>
+                    );
+                  })}
                 </ol>
               ) : (
                 <p className="text-sm text-ink-muted">

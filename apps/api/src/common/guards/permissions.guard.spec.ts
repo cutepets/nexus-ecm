@@ -120,11 +120,17 @@ class TestController {
   @RequirePermissions('attendance:review')
   reviewAttendance() {}
 
+  @RequirePermissions('attendance-correction:update')
+  updateAttendanceCorrection() {}
+
   @RequirePermissions('leave:read')
   readLeave() {}
 
   @RequirePermissions('leave:create')
   createLeave() {}
+
+  @RequirePermissions('leave:update')
+  updateLeave() {}
 
   @RequirePermissions('leave:approve')
   approveLeave() {}
@@ -581,6 +587,77 @@ describe('PermissionsGuard', () => {
       expect(migrationKeys.every((key) => key.endsWith(':read'))).toBe(true);
       expect(migrationSql).toContain("'ALL'::\"PermissionScope\"");
       expect(migrationSql).toContain('ON CONFLICT ("roleId", "permissionId") DO NOTHING');
+    });
+  });
+
+  describe('Item 160 — allowlist for attendance-correction:update and leave:update', () => {
+    it('allows ALL and BRANCH scopes for attendance-correction:update and leave:update', () => {
+      for (const scope of ['ALL', 'BRANCH'] as const) {
+        const user: RequestUser = {
+          id: `user-${scope.toLowerCase()}`,
+          email: `${scope.toLowerCase()}@demo.local`,
+          roles: ['manager'],
+          permissions: ['attendance-correction:update', 'leave:update'],
+          permissionScopes: {
+            'attendance-correction:update': scope,
+            'leave:update': scope,
+          },
+        };
+        expect(
+          guard.canActivate(
+            makeContext(TestController.prototype.updateAttendanceCorrection, TestController, user),
+          ),
+        ).toBe(true);
+        expect(
+          guard.canActivate(
+            makeContext(TestController.prototype.updateLeave, TestController, user),
+          ),
+        ).toBe(true);
+      }
+    });
+
+    it('rejects users without attendance-correction:update or leave:update (NONE)', () => {
+      const user: RequestUser = {
+        id: 'user-no-edit',
+        email: 'employee@demo.local',
+        roles: ['employee'],
+        permissions: ['attendance:read', 'leave:read'],
+        permissionScopes: { 'attendance:read': 'SELF', 'leave:read': 'SELF' },
+      };
+      expect(() =>
+        guard.canActivate(
+          makeContext(TestController.prototype.updateAttendanceCorrection, TestController, user),
+        ),
+      ).toThrow(ForbiddenException);
+      expect(() =>
+        guard.canActivate(
+          makeContext(TestController.prototype.updateLeave, TestController, user),
+        ),
+      ).toThrow(ForbiddenException);
+    });
+
+    it('keeps seed.ts and Item 160 migration aligned on leave:update and manager defaults', () => {
+      const repoRoot = path.resolve(__dirname, '../../../../..');
+      const seedSource = fs.readFileSync(
+        path.join(repoRoot, 'packages/database/seed.ts'),
+        'utf8',
+      );
+      const migrationSql = fs.readFileSync(
+        path.join(
+          repoRoot,
+          'packages/database/migrations/20261205180000_item160_leave_update_and_manager_defaults/migration.sql',
+        ),
+        'utf8',
+      );
+
+      expect(seedSource).toContain('leave: ["create", "read", "update", "approve"]');
+      expect(seedSource).toContain('"attendance-correction:update"');
+      expect(seedSource).toContain('"leave:update"');
+      expect(migrationSql).toContain("'leave:update'");
+      expect(migrationSql).toContain("'employee:read'");
+      expect(migrationSql).toContain("'attendance-correction:update'");
+      expect(migrationSql).toContain("'ALL'::\"PermissionScope\"");
+      expect(migrationSql).toContain("'BRANCH'::\"PermissionScope\"");
     });
   });
 });

@@ -720,6 +720,13 @@ export interface ManualAttendanceSuggestion {
   secondBranchLocationId: string | null;
 }
 
+export interface WorkApprovalHistoryChange {
+  field: string;
+  label: string;
+  before: string | null;
+  after: string | null;
+}
+
 export interface UnifiedWorkApprovalHistoryItem {
   id: string;
   action: string;
@@ -727,6 +734,9 @@ export interface UnifiedWorkApprovalHistoryItem {
   actorId: string | null;
   actorName: string | null;
   createdAt: string;
+  editedByManager?: boolean;
+  editNote?: string | null;
+  changes?: WorkApprovalHistoryChange[];
 }
 
 export interface UnifiedWorkApprovalItem {
@@ -1307,6 +1317,157 @@ export class ReviewWorkApprovalRequestDto {
   @Min(0)
   @Max(1440)
   overtimeApprovedMinutes?: number;
+}
+
+export const MANAGER_EDIT_ATTENDANCE_EXCEPTION_TYPE_VALUES = [
+  "WRONG_SCHEDULE",
+  "MISSED_PUNCH",
+  "LATE_ARRIVAL",
+  "OVERTIME",
+  "OUTSIDE_GEOFENCE",
+  "GPS_UNAVAILABLE",
+  "GPS_PERMISSION_DENIED",
+  "CAMERA_PERMISSION_DENIED",
+  "FACE_UNRECOGNIZED",
+  "MANUAL_ATTENDANCE",
+  "OTHER",
+] as const;
+
+export type ManagerEditAttendanceExceptionTypeValue =
+  (typeof MANAGER_EDIT_ATTENDANCE_EXCEPTION_TYPE_VALUES)[number];
+
+export class UpdateWorkApprovalRequestDto {
+  @ApiPropertyOptional({
+    enum: MANAGER_EDIT_ATTENDANCE_EXCEPTION_TYPE_VALUES,
+    description: "Exception type for ATTENDANCE source",
+  })
+  @IsOptional()
+  @IsIn(MANAGER_EDIT_ATTENDANCE_EXCEPTION_TYPE_VALUES)
+  exceptionType?: ManagerEditAttendanceExceptionTypeValue;
+
+  @ApiPropertyOptional({
+    description:
+      "Request type for CORRECTION source (or alias for exceptionType on ATTENDANCE source)",
+  })
+  @IsOptional()
+  @IsString()
+  requestType?: string;
+
+  @ApiPropertyOptional({ example: "2026-12-06" })
+  @IsOptional()
+  @IsDateString()
+  workDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  workScheduleId?: string | null;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(2)
+  @IsString({ each: true })
+  workScheduleBranchIds?: string[] | null;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(2)
+  @IsString({ each: true })
+  branchIds?: string[] | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  branchId?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  branchLocationId?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  secondBranchId?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  secondBranchLocationId?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  targetEmployeeId?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  proposedCheckIn?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  proposedCheckOut?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  proposedCheckIn2?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  proposedCheckOut2?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1440)
+  overtimeMinutes?: number | null;
+
+  // ---- Leave specific ----
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  leaveTypeId?: string;
+
+  @ApiPropertyOptional({ example: "2026-12-10" })
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
+
+  @ApiPropertyOptional({ example: "2026-12-11" })
+  @IsOptional()
+  @IsDateString()
+  endDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
+
+  @ApiPropertyOptional({ description: "Alias for reason on ATTENDANCE source" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  note?: string;
+
+  @ApiPropertyOptional({ description: "Optional manager edit note recorded in timeline" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  editNote?: string | null;
+}
+
+export interface UpdateWorkApprovalRequestResponse extends UnifiedWorkApprovalItem {
+  previousId?: string | null;
+  changes: WorkApprovalHistoryChange[];
+  editNote: string | null;
 }
 
 export class AttendanceQueryDto {

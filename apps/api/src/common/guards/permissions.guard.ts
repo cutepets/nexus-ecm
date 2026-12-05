@@ -38,6 +38,8 @@ export class PermissionsGuard implements CanActivate {
         "employee-assets:delete",
         "attendance:review",
         "attendance:update",
+        "attendance-correction:update",
+        "leave:update",
         "leave:approve",
         "payroll-adjustment:create",
         "payroll-adjustment:update",

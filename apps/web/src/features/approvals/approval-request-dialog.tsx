@@ -1,7 +1,11 @@
 "use client";
 
 import { Clock3, ExternalLink, Paperclip, Pencil, Plus, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type {
+  UpdateWorkApprovalRequestInput,
+  UpdateWorkApprovalRequestResponse,
+} from "@nexus/shared";
 import {
   EvidencePhotoAddButton,
   EvidencePhotoGrid,
@@ -10,10 +14,12 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { TimeInput } from "@/components/ui/time-input";
 import {
+  type AttendanceApprovalHistoryEntry,
   type AttendanceRecord,
   type ApprovalRequestPayload,
   useAttendanceBranchOptions,
@@ -27,15 +33,26 @@ import {
   useWithdrawAttendanceApprovalRequest,
 } from "@/features/attendance/api";
 import { useEmployees } from "@/features/employees/api";
-import type { LeaveRequest } from "@/features/leave/api";
+import type { LeaveRequest, LeaveRequestEvent } from "@/features/leave/api";
 import {
   formatLeaveTypeName,
   useDecideLeave,
   useDeleteLeaveAsManager,
   useLeaveRequest,
+  useLeaveTypes,
   useUpdateLeave,
   useWithdrawLeave,
 } from "@/features/leave/api";
+import {
+  unifiedItemToAttendanceRecord,
+  unifiedItemToLeaveRequest,
+} from "@/features/approvals/unified-approvals-adapter";
+import {
+  canManagerEditWorkApproval,
+  formatHistoryChangeLine,
+  useUpdateWorkApprovalRequest,
+  type WorkApprovalEditHistoryMeta,
+} from "@/features/approvals/work-approval-edit-api";
 import { useAuthStore } from "@/stores/auth-store";
 import { resolveClientUrl } from "@/lib/api-client";
 import { formatVnDate, formatVnDateTime, formatVnTime } from "@/lib/vn-time";
@@ -68,6 +85,11 @@ function isCompleteTime(value: string) {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(value.trim());
 }
 
+function timeToMinutes(value: string) {
+  const [hours, minutes] = value.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
 function requestedDateTime(workDate: string, time: string) {
   return time ? new Date(`${workDate.slice(0, 10)}T${time}:00+07:00`).toISOString() : undefined;
 }
@@ -75,10 +97,20 @@ function requestedDateTime(workDate: string, time: string) {
 function attendanceItemDetail(
   item: NonNullable<AttendanceRecord["approvalItems"]>[number],
 ) {
-  if (item.type === "WRONG_SCHEDULE")
-    return item.workScheduleName
+  if (item.type === "WRONG_SCHEDULE") {
+    const times = [
+      item.proposedCheckIn && `Vào 1: ${requestedTime(item.proposedCheckIn)}`,
+      item.proposedCheckOut && `Ra 1: ${requestedTime(item.proposedCheckOut)}`,
+      item.proposedCheckIn2 && `Vào 2: ${requestedTime(item.proposedCheckIn2)}`,
+      item.proposedCheckOut2 && `Ra 2: ${requestedTime(item.proposedCheckOut2)}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const base = item.workScheduleName
       ? `Ca mới: ${item.workScheduleName}`
       : "Thay đổi ca làm";
+    return times ? `${base} · ${times}` : base;
+  }
   if (item.type === "OVERTIME")
     return `Xin ${item.overtimeMinutes ?? 0} phút${item.decision === "APPROVED" ? ` · Duyệt ${item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 0} phút` : ""}`;
   if (item.type === "MISSED_PUNCH")
@@ -94,7 +126,15 @@ function attendanceItemDetail(
     return item.proposedCheckIn
       ? `Giờ xin: ${requestedTime(item.proposedCheckIn)}`
       : "Xin miễn phạt đi muộn";
-  return "";
+  const fallbackTimes = [
+    item.proposedCheckIn && `Vào 1: ${requestedTime(item.proposedCheckIn)}`,
+    item.proposedCheckOut && `Ra 1: ${requestedTime(item.proposedCheckOut)}`,
+    item.proposedCheckIn2 && `Vào 2: ${requestedTime(item.proposedCheckIn2)}`,
+    item.proposedCheckOut2 && `Ra 2: ${requestedTime(item.proposedCheckOut2)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return fallbackTimes;
 }
 
 const HISTORY_LABEL: Record<string, string> = {
@@ -123,22 +163,23 @@ export function ApprovalRequestDialog({
   open,
   onOpenChange,
   value,
+  onUpdated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   value: ApprovalRequest | null;
+  onUpdated?: (updated: UpdateWorkApprovalRequestResponse) => void;
 }) {
   const attendance = value?.kind === "ATTENDANCE" ? value.request : null;
   const leave = value?.kind === "LEAVE" ? value.request : null;
+  const currentUser = useAuthStore((state) => state.user);
   const hasPermission = useAuthStore((state) => state.hasPermission);
-  const employeeId = useAuthStore((state) => state.user?.employeeId);
-  const permissionScopes = useAuthStore((state) => state.user?.permissionScopes);
-  const isAdmin = useAuthStore((state) =>
-    Boolean(
-      state.user?.isSuperAdmin ||
-        state.user?.roles.includes("admin") ||
-        state.user?.roles.includes("ADMIN"),
-    ),
+  const employeeId = currentUser?.employeeId;
+  const permissionScopes = currentUser?.permissionScopes;
+  const isAdmin = Boolean(
+    currentUser?.isSuperAdmin ||
+      currentUser?.roles.includes("admin") ||
+      currentUser?.roles.includes("ADMIN"),
   );
   const canReadAttendance = hasPermission("attendance:read");
   const canReviewAttendance = hasPermission("attendance:review");
@@ -152,45 +193,119 @@ export function ApprovalRequestDialog({
         attendanceReadScope === "BRANCH" ||
         (attendance && employeeId === attendance.employee.id)),
   );
-  const leaveDetailQuery = useLeaveRequest(open && leave ? leave.id : "");
-  const leaveData = leaveDetailQuery.data ?? leave;
-  const attendanceDetailQuery = useAttendanceDetail(
-    open && attendance && canReadAttendanceDetail ? attendance.id : "",
+
+  const [liveAttendance, setLiveAttendance] = useState<{
+    record: AttendanceRecord;
+    previousId?: string | null;
+    updatedAt: number;
+  } | null>(null);
+  const [liveLeave, setLiveLeave] = useState<{
+    record: LeaveRequest;
+    updatedAt: number;
+  } | null>(null);
+  const [managerEditing, setManagerEditing] = useState(false);
+  const [editNote, setEditNote] = useState("");
+  const [attWorkDate, setAttWorkDate] = useState("");
+  const [attShowShift2, setAttShowShift2] = useState(false);
+  const [leaveTypeId, setLeaveTypeId] = useState("");
+
+  const activeAttendanceId = liveAttendance?.record.id ?? attendance?.id ?? "";
+  const activeLeaveId = liveLeave?.record.id ?? leave?.id ?? "";
+
+  const leaveDetailQuery = useLeaveRequest(
+    open && activeLeaveId ? activeLeaveId : "",
   );
-  const attendanceDetail = attendanceDetailQuery.data ?? attendance;
-  const status = attendance
-    ? (attendance.approvalDisplayStatus ?? attendance.approvalStatus)
+  const baseLeaveData = leaveDetailQuery.data ?? leave;
+  const attendanceDetailQuery = useAttendanceDetail(
+    open && activeAttendanceId && canReadAttendanceDetail
+      ? activeAttendanceId
+      : "",
+  );
+  const baseAttendanceDetail = attendanceDetailQuery.data ?? attendance;
+
+  const attendanceDetailFresh = Boolean(
+    liveAttendance &&
+      attendanceDetailQuery.data &&
+      attendanceDetailQuery.data.id === liveAttendance.record.id &&
+      attendanceDetailQuery.dataUpdatedAt >= liveAttendance.updatedAt,
+  );
+  const displayAttendance = liveAttendance
+    ? attendanceDetailFresh
+      ? attendanceDetailQuery.data!
+      : liveAttendance.record
+    : attendance;
+  const attendanceDetail = liveAttendance
+    ? attendanceDetailFresh
+      ? attendanceDetailQuery.data!
+      : {
+          ...(attendanceDetailQuery.data?.id === liveAttendance.record.id
+            ? attendanceDetailQuery.data
+            : liveAttendance.record),
+          ...liveAttendance.record,
+        }
+    : baseAttendanceDetail;
+
+  const leaveDetailFresh = Boolean(
+    liveLeave &&
+      leaveDetailQuery.data &&
+      leaveDetailQuery.data.id === liveLeave.record.id &&
+      leaveDetailQuery.dataUpdatedAt >= liveLeave.updatedAt,
+  );
+  const leaveData = liveLeave
+    ? leaveDetailFresh
+      ? leaveDetailQuery.data!
+      : liveLeave.record
+    : baseLeaveData;
+
+  const status = displayAttendance
+    ? (displayAttendance.approvalDisplayStatus ??
+      displayAttendance.approvalStatus)
     : leaveData?.status;
-  const isOwner = Boolean(attendance && employeeId === attendance.employee.id);
+  const isOwner = Boolean(
+    displayAttendance && employeeId === displayAttendance.employee.id,
+  );
   const isEditableStatus = status === "PENDING" || status === "NEEDS_MORE_INFO";
-  const canEditAttendance = Boolean(isOwner && isEditableStatus);
+  const canManagerEditAttendance = Boolean(
+    displayAttendance &&
+      canManagerEditWorkApproval(currentUser, "ATTENDANCE", status),
+  );
+  const canManagerEditLeave = Boolean(
+    leaveData &&
+      canManagerEditWorkApproval(currentUser, "LEAVE", leaveData.status),
+  );
+  const canEditAttendance = Boolean(
+    isOwner && isEditableStatus && !canManagerEditAttendance,
+  );
   const canEditLeave = Boolean(
     leaveData &&
-    employeeId === leaveData.employee.id &&
-    hasPermission("leave:create") &&
-    ["PENDING", "NEEDS_MORE_INFO", "REJECTED"].includes(leaveData.status),
+      employeeId === leaveData.employee.id &&
+      hasPermission("leave:create") &&
+      ["PENDING", "NEEDS_MORE_INFO", "REJECTED"].includes(leaveData.status) &&
+      !canManagerEditLeave,
   );
   const canProcessAttendance = Boolean(
-    attendance && canReviewAttendance && (isEditableStatus || status === "APPROVED"),
+    displayAttendance &&
+      canReviewAttendance &&
+      (isEditableStatus || status === "APPROVED"),
   );
   const canProcessLeave = Boolean(
     leaveData &&
-    hasPermission("leave:approve") &&
-    (isEditableStatus || leaveData.status === "APPROVED"),
+      hasPermission("leave:approve") &&
+      (isEditableStatus || leaveData.status === "APPROVED"),
   );
   const canDeleteLeave = Boolean(
     leaveData &&
-    hasPermission("leave:approve") &&
-    ["PENDING", "NEEDS_MORE_INFO"].includes(leaveData.status),
+      hasPermission("leave:approve") &&
+      ["PENDING", "NEEDS_MORE_INFO"].includes(leaveData.status),
   );
   const canWithdrawAttendance = Boolean(
-    attendance &&
+    displayAttendance &&
       isOwner &&
       hasPermission("attendance:create") &&
       ["PENDING", "NEEDS_MORE_INFO"].includes(status ?? ""),
   );
   const canDeleteAttendance = Boolean(
-    attendance &&
+    displayAttendance &&
       (canWithdrawAttendance || isAdmin) &&
       ["PENDING", "NEEDS_MORE_INFO"].includes(status ?? ""),
   );
@@ -218,10 +333,32 @@ export function ApprovalRequestDialog({
   const [leavePhotos, setLeavePhotos] = useState<string[]>([]);
   const [reviewNote, setReviewNote] = useState("");
   const historyQuery = useAttendanceApprovalHistory(
-    attendance?.id,
-    Boolean(open && attendance && canReadAttendance),
+    activeAttendanceId || undefined,
+    Boolean(open && activeAttendanceId && canReadAttendance),
   );
+  const { data: apiLeaveTypes } = useLeaveTypes(
+    Boolean(open && managerEditing && leave),
+  );
+  const leaveTypeOptions = useMemo(() => {
+    const base = apiLeaveTypes ?? [];
+    if (
+      leaveData?.leaveType?.id &&
+      !base.some((item) => item.id === leaveData.leaveType.id)
+    ) {
+      return [
+        {
+          id: leaveData.leaveType.id,
+          name: leaveData.leaveType.name,
+          defaultQuota: 0,
+          requiresDoc: leaveData.leaveType.requiresDoc,
+        },
+        ...base,
+      ];
+    }
+    return base;
+  }, [apiLeaveTypes, leaveData?.leaveType]);
   const updateRequest = useCreateAttendanceApprovalRequest();
+  const updateWorkApproval = useUpdateWorkApprovalRequest();
   const reviewRequest = useReviewAttendanceApproval();
   const updateLeave = useUpdateLeave(leaveData?.id ?? "");
   const decideLeave = useDecideLeave(leaveData?.id ?? "");
@@ -232,26 +369,31 @@ export function ApprovalRequestDialog({
   const isRemovingAttendance =
     withdrawAttendance.isPending || deleteAttendance.isPending;
   const submittingRef = useRef(false);
-  const firstItem = attendanceDetail?.approvalItems?.[0] ?? attendance?.approvalItems?.[0];
+  const firstItem =
+    attendanceDetail?.approvalItems?.[0] ?? displayAttendance?.approvalItems?.[0];
   const { data: schedules } = useManualAttendanceWorkSchedules(
-    Boolean(open && editing && attendance),
+    Boolean(open && (editing || managerEditing) && displayAttendance),
   );
   const { data: branches } = useAttendanceBranchOptions(
-    Boolean(open && editing && attendance && requestType === "WRONG_SCHEDULE"),
+    Boolean(
+      open &&
+        displayAttendance &&
+        (managerEditing || (editing && requestType === "WRONG_SCHEDULE")),
+    ),
   );
   const { data: locations } = useEligibleLocations(
     open &&
-      editing &&
-      attendance &&
+      (editing || managerEditing) &&
+      displayAttendance &&
       ["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(
         requestType,
       )
-      ? attendance.employee.id
+      ? displayAttendance.employee.id
       : "",
   );
   const { data: employees } = useEmployees(
     { pageSize: 100, sortBy: "fullName", sortOrder: "asc" },
-    Boolean(open && editing && requestType === "FACE_UNRECOGNIZED"),
+    Boolean(open && (editing || managerEditing) && requestType === "FACE_UNRECOGNIZED"),
   );
   const selectedSchedule = schedules?.find((schedule) => schedule.id === workScheduleId);
   const scheduleSegmentCount = selectedSchedule?.secondStartTime && selectedSchedule.secondEndTime ? 2 : 1;
@@ -265,6 +407,80 @@ export function ApprovalRequestDialog({
     (["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(requestType) && !branchLocationId) ||
     (requestType === "FACE_UNRECOGNIZED" && !targetEmployeeId) ||
     (requestType === "OVERTIME" && (Number(overtimeMinutes) < 1 || Number(overtimeMinutes) > 1440));
+  const managerAttendanceTimeError = useMemo(() => {
+    if (!managerEditing || !displayAttendance) return "";
+    const fields = [
+      checkIn,
+      checkOut,
+      ...(attShowShift2 ? [checkIn2, checkOut2] : []),
+    ].filter((v) => v.trim().length > 0);
+    if (fields.some((v) => !isCompleteTime(v))) {
+      return "Vui lòng nhập đủ giờ và phút (HH:mm).";
+    }
+    if (
+      isCompleteTime(checkIn) &&
+      isCompleteTime(checkOut) &&
+      timeToMinutes(checkOut) <= timeToMinutes(checkIn)
+    ) {
+      return "Giờ ra ca 1 phải sau giờ vào ca 1.";
+    }
+    if (
+      attShowShift2 &&
+      isCompleteTime(checkIn2) &&
+      isCompleteTime(checkOut2) &&
+      timeToMinutes(checkOut2) <= timeToMinutes(checkIn2)
+    ) {
+      return "Giờ ra ca 2 phải sau giờ vào ca 2.";
+    }
+    return "";
+  }, [attShowShift2, checkIn, checkIn2, checkOut, checkOut2, displayAttendance, managerEditing]);
+  const managerAttendanceInvalid =
+    !attWorkDate ||
+    note.trim().length < 5 ||
+    Boolean(managerAttendanceTimeError) ||
+    (requestType === "OVERTIME" &&
+      overtimeMinutes.trim() !== "" &&
+      (Number(overtimeMinutes) < 1 || Number(overtimeMinutes) > 1440));
+  const managerLeaveDateError =
+    managerEditing &&
+    leaveData &&
+    leaveStartDate &&
+    leaveEndDate &&
+    leaveEndDate < leaveStartDate
+      ? "Đến ngày phải bằng hoặc sau Từ ngày."
+      : "";
+  const managerLeaveInvalid =
+    !leaveStartDate ||
+    !leaveEndDate ||
+    Boolean(managerLeaveDateError) ||
+    leaveReason.trim().length < 3;
+  useEffect(() => {
+    if (!open) {
+      setLiveAttendance(null);
+      setLiveLeave(null);
+      setManagerEditing(false);
+      setEditNote("");
+      return;
+    }
+    setLiveAttendance((current) => {
+      if (!current) return null;
+      if (
+        attendance &&
+        (attendance.id === current.record.id ||
+          attendance.id === current.previousId)
+      ) {
+        return current;
+      }
+      return null;
+    });
+    setLiveLeave((current) => {
+      if (!current) return null;
+      if (leave && leave.id === current.record.id) {
+        return current;
+      }
+      return null;
+    });
+  }, [open, attendance, leave]);
   useEffect(() => {
     if (requestType !== "WRONG_SCHEDULE" || !selectedSchedule || !branches?.length) return;
     const count = selectedSchedule.secondStartTime && selectedSchedule.secondEndTime ? 2 : 1;
@@ -273,13 +489,20 @@ export function ApprovalRequestDialog({
     );
   }, [branches, requestType, selectedSchedule]);
   useEffect(() => {
-    setNote(attendance?.approvalRequestNote ?? "");
-    const item = attendanceDetail?.approvalItems?.[0] ?? attendance?.approvalItems?.[0];
-    setRequestType(item?.type ?? attendance?.exceptionType ?? "OTHER");
+    const activeAttendance = displayAttendance;
+    const activeLeave = leaveData;
+    setNote(activeAttendance?.approvalRequestNote ?? "");
+    const item =
+      attendanceDetail?.approvalItems?.[0] ?? activeAttendance?.approvalItems?.[0];
+    setRequestType(item?.type ?? activeAttendance?.exceptionType ?? "OTHER");
+    setAttWorkDate(activeAttendance ? activeAttendance.workDate.slice(0, 10) : "");
     setCheckIn(requestedTime(item?.proposedCheckIn));
     setCheckOut(requestedTime(item?.proposedCheckOut));
     setCheckIn2(requestedTime(item?.proposedCheckIn2));
     setCheckOut2(requestedTime(item?.proposedCheckOut2));
+    setAttShowShift2(
+      Boolean(item?.proposedCheckIn2 || item?.proposedCheckOut2),
+    );
     setOvertimeMinutes(item?.overtimeMinutes ? String(item.overtimeMinutes) : "");
     setOvertimeApprovedMinutes(
       String(item?.overtimeApprovedMinutes ?? item?.overtimeMinutes ?? ""),
@@ -291,25 +514,206 @@ export function ApprovalRequestDialog({
     setEvidencePhotos([]);
     setRemovedEvidencePhotoIndexes([]);
     setCompressingPhotos(false);
-    setLeaveReason(leaveData?.reason ?? "");
-    setLeaveStartDate(leaveData ? new Date(leaveData.startDate).toISOString().slice(0, 10) : "");
-    setLeaveEndDate(leaveData ? new Date(leaveData.endDate).toISOString().slice(0, 10) : "");
+    setLeaveTypeId(activeLeave?.leaveType?.id ?? "");
+    setLeaveReason(activeLeave?.reason ?? "");
+    setLeaveStartDate(
+      activeLeave ? new Date(activeLeave.startDate).toISOString().slice(0, 10) : "",
+    );
+    setLeaveEndDate(
+      activeLeave ? new Date(activeLeave.endDate).toISOString().slice(0, 10) : "",
+    );
     setLeavePhotos([]);
     setReviewNote("");
     setEditing(false);
+    setManagerEditing(false);
+    setEditNote("");
     setConfirmDeleteAttendanceOpen(false);
     setAttendanceDetailOpen(false);
     submittingRef.current = false;
   }, [
     open,
-    attendance?.id,
-    attendance?.approvalRequestNote,
-    attendance?.workDate,
-    attendance?.exceptionType,
-    attendance?.approvalItems,
+    displayAttendance,
     attendanceDetail?.approvalItems,
     leaveData,
   ]);
+  const openManagerEdit = () => {
+    setEditNote("");
+    if (displayAttendance) {
+      const item = firstItem;
+      setRequestType(item?.type ?? displayAttendance.exceptionType ?? "OTHER");
+      setAttWorkDate(displayAttendance.workDate.slice(0, 10));
+      setCheckIn(requestedTime(item?.proposedCheckIn));
+      setCheckOut(requestedTime(item?.proposedCheckOut));
+      setCheckIn2(requestedTime(item?.proposedCheckIn2));
+      setCheckOut2(requestedTime(item?.proposedCheckOut2));
+      setAttShowShift2(
+        Boolean(item?.proposedCheckIn2 || item?.proposedCheckOut2),
+      );
+      setOvertimeMinutes(
+        item?.overtimeMinutes !== undefined && item?.overtimeMinutes !== null
+          ? String(item.overtimeMinutes)
+          : "",
+      );
+      setWorkScheduleId(item?.workScheduleId ?? "");
+      setWorkScheduleBranchIds(item?.workScheduleBranchIds ?? []);
+      setBranchLocationId(item?.branchLocationId ?? "");
+      setTargetEmployeeId(item?.targetEmployeeId ?? "");
+      setNote(displayAttendance.approvalRequestNote ?? "");
+    } else if (leaveData) {
+      setLeaveTypeId(leaveData.leaveType.id);
+      setLeaveStartDate(new Date(leaveData.startDate).toISOString().slice(0, 10));
+      setLeaveEndDate(new Date(leaveData.endDate).toISOString().slice(0, 10));
+      setLeaveReason(leaveData.reason ?? "");
+    }
+    setManagerEditing(true);
+  };
+  const saveManagerAttendance = () => {
+    if (
+      !displayAttendance ||
+      managerAttendanceInvalid ||
+      submittingRef.current ||
+      updateWorkApproval.isPending
+    ) {
+      return;
+    }
+    const prevItem = firstItem;
+    const isLocationIncident = [
+      "GPS_UNAVAILABLE",
+      "GPS_PERMISSION_DENIED",
+      "OUTSIDE_GEOFENCE",
+    ].includes(requestType);
+    const cleanedBranchIds = workScheduleBranchIds.filter(Boolean);
+    const nextOt =
+      overtimeMinutes.trim() !== "" && !Number.isNaN(Number(overtimeMinutes))
+        ? Number(overtimeMinutes)
+        : null;
+
+    const payload: UpdateWorkApprovalRequestInput = {
+      exceptionType: requestType,
+      workDate: attWorkDate,
+      reason: note.trim(),
+      editNote: editNote.trim() || null,
+    };
+
+    if (workScheduleId) {
+      payload.workScheduleId = workScheduleId;
+    } else if (prevItem?.workScheduleId) {
+      payload.workScheduleId = null;
+    }
+
+    if (isLocationIncident && (locations?.length ?? 0) > 0) {
+      if (branchLocationId) {
+        payload.branchLocationId = branchLocationId;
+      } else if (prevItem?.branchLocationId) {
+        payload.branchLocationId = null;
+      }
+    } else if (cleanedBranchIds.length > 0) {
+      payload.workScheduleBranchIds = cleanedBranchIds;
+    } else if (prevItem?.workScheduleBranchIds?.length) {
+      payload.workScheduleBranchIds = [];
+    }
+
+    if (requestType === "FACE_UNRECOGNIZED") {
+      payload.targetEmployeeId = targetEmployeeId || null;
+    } else if (prevItem?.targetEmployeeId) {
+      payload.targetEmployeeId = null;
+    }
+
+    if (requestType === "LATE_ARRIVAL") {
+      payload.proposedCheckIn = isCompleteTime(checkIn)
+        ? (requestedDateTime(attWorkDate, checkIn) ?? null)
+        : null;
+      payload.proposedCheckOut = null;
+      payload.proposedCheckIn2 = null;
+      payload.proposedCheckOut2 = null;
+    } else {
+      payload.proposedCheckIn = isCompleteTime(checkIn)
+        ? (requestedDateTime(attWorkDate, checkIn) ?? null)
+        : null;
+      payload.proposedCheckOut = isCompleteTime(checkOut)
+        ? (requestedDateTime(attWorkDate, checkOut) ?? null)
+        : null;
+      payload.proposedCheckIn2 =
+        attShowShift2 && isCompleteTime(checkIn2)
+          ? (requestedDateTime(attWorkDate, checkIn2) ?? null)
+          : null;
+      payload.proposedCheckOut2 =
+        attShowShift2 && isCompleteTime(checkOut2)
+          ? (requestedDateTime(attWorkDate, checkOut2) ?? null)
+          : null;
+    }
+
+    if (nextOt !== null) {
+      payload.overtimeMinutes = nextOt;
+    } else if (prevItem?.overtimeMinutes != null) {
+      payload.overtimeMinutes = null;
+    }
+
+    const currentId = displayAttendance.id;
+    submittingRef.current = true;
+    updateWorkApproval.mutate(
+      {
+        source: "ATTENDANCE",
+        id: currentId,
+        payload,
+      },
+      {
+        onSuccess: (updated) => {
+          const nextRecord = unifiedItemToAttendanceRecord(updated);
+          setLiveAttendance({
+            record: nextRecord,
+            previousId: updated.previousId ?? currentId,
+            updatedAt: Date.now(),
+          });
+          onUpdated?.(updated);
+          setManagerEditing(false);
+          setEditNote("");
+        },
+        onSettled: () => {
+          submittingRef.current = false;
+        },
+      },
+    );
+  };
+  const saveManagerLeave = () => {
+    if (
+      !leaveData ||
+      managerLeaveInvalid ||
+      submittingRef.current ||
+      updateWorkApproval.isPending
+    ) {
+      return;
+    }
+    const payload: UpdateWorkApprovalRequestInput = {
+      leaveTypeId: leaveTypeId || leaveData.leaveType.id,
+      startDate: leaveStartDate,
+      endDate: leaveEndDate,
+      reason: leaveReason.trim(),
+      editNote: editNote.trim() || null,
+    };
+    submittingRef.current = true;
+    updateWorkApproval.mutate(
+      {
+        source: "LEAVE",
+        id: leaveData.id,
+        payload,
+      },
+      {
+        onSuccess: (updated) => {
+          setLiveLeave({
+            record: unifiedItemToLeaveRequest(updated),
+            updatedAt: Date.now(),
+          });
+          onUpdated?.(updated);
+          setManagerEditing(false);
+          setEditNote("");
+        },
+        onSettled: () => {
+          submittingRef.current = false;
+        },
+      },
+    );
+  };
   const saveEdit = () => {
     if (submittingRef.current || updateRequest.isPending) return;
     if (!attendance || note.trim().length < 5) return;
@@ -361,11 +765,11 @@ export function ApprovalRequestDialog({
     );
   };
   const decide = (decision: "APPROVED" | "REJECTED" | "NEEDS_MORE_INFO" | "CANCEL_APPROVAL") => {
-    if (!attendance || submittingRef.current || reviewRequest.isPending) return;
+    if (!displayAttendance || submittingRef.current || reviewRequest.isPending) return;
     submittingRef.current = true;
     reviewRequest.mutate(
       {
-        id: attendance.id,
+        id: displayAttendance.id,
         ...(decision === "CANCEL_APPROVAL" ? { cancelApproval: true } : { decision }),
         note: reviewNote.trim() || undefined,
         ...(decision === "APPROVED" && firstItem?.type === "MISSED_PUNCH"
@@ -375,7 +779,7 @@ export function ApprovalRequestDialog({
             proposedCheckIn2: firstItem.proposedCheckIn2,
             proposedCheckOut2: firstItem.proposedCheckOut2,
             missingPunchPenalty:
-              firstItem.missingPunchPenalty ?? attendance.missingPunchPenalty ?? 0,
+              firstItem.missingPunchPenalty ?? displayAttendance.missingPunchPenalty ?? 0,
           }
           : {}),
         ...(decision === "APPROVED" && firstItem?.type === "WRONG_SCHEDULE"
@@ -417,6 +821,9 @@ export function ApprovalRequestDialog({
       },
     );
   };
+  const notedApprovalItems = (displayAttendance?.approvalItems ?? []).filter(
+    (item) => Boolean(item.note?.trim()),
+  );
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90dvh] max-w-5xl overflow-y-auto p-6">
@@ -442,18 +849,34 @@ export function ApprovalRequestDialog({
                 {canWithdrawAttendance ? "Rút đơn" : "Xóa"}
               </Button>
             ) : null}
-            {canDeleteLeave ? <Button type="button" variant="danger" size="sm" disabled={deleteLeave.isPending} onClick={() => window.confirm("Xóa phiếu này? Lịch sử thao tác sẽ được giữ lại.") && deleteLeave.mutate(leaveData!.id, { onSuccess: () => onOpenChange(false) })}><Trash2 /></Button> : null}
+            {canDeleteLeave ? (
+              <Button
+                type="button"
+                variant="danger"
+                size="sm"
+                disabled={deleteLeave.isPending}
+                onClick={() => {
+                  if (window.confirm("Xóa phiếu này? Lịch sử thao tác sẽ được giữ lại.")) {
+                    deleteLeave.mutate(leaveData!.id, {
+                      onSuccess: () => onOpenChange(false),
+                    });
+                  }
+                }}
+              >
+                <Trash2 />
+              </Button>
+            ) : null}
             <Button type="button" variant="ghost" size="icon" aria-label="Đóng chi tiết phiếu duyệt" title="Đóng" onClick={() => onOpenChange(false)}><X /></Button>
           </div>
         </div>
-        {attendance ? (
+        {displayAttendance ? (
           <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)]">
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-canvas/50 p-4">
                 <div>
-                  <p className="font-semibold">{attendance.employee.fullName}</p>
+                  <p className="font-semibold">{displayAttendance.employee.fullName}</p>
                   <p className="text-sm text-ink-muted">
-                    Chấm công ngày {formatVnDate(attendance.workDate)}
+                    Chấm công ngày {formatVnDate(displayAttendance.workDate)}
                   </p>
                 </div>
                 {status ? <StatusBadge status={status} /> : null}
@@ -462,54 +885,443 @@ export function ApprovalRequestDialog({
                 <Clock3 /> Xem chấm công
               </Button>
               <section className="space-y-3 rounded-xl border border-border p-4">
-                <h3 className="font-semibold">
-                  {attendance.approvalItems?.length
-                    ? `Đơn xin ${ATTENDANCE_REASON[attendance.approvalItems[0].type]?.toLocaleLowerCase("vi-VN") ?? "chấm công"}`
-                    : "Đơn xin chấm công"}
-                </h3>
-                <div className="text-sm">
-                  <p className="text-xs text-ink-muted">Thời gian xin</p>
-                  <p>{formatVnDate(attendance.workDate)}</p>
-                  {attendance.approvalItems?.map((item, index) => attendanceItemDetail(item) ? (
-                    <p key={`${item.type}-time-${index}`} className="mt-1 text-ink-muted">{attendanceItemDetail(item)}</p>
-                  ) : null)}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-semibold">
+                    {displayAttendance.approvalItems?.length
+                      ? `Đơn xin ${ATTENDANCE_REASON[displayAttendance.approvalItems[0].type]?.toLocaleLowerCase("vi-VN") ?? "chấm công"}`
+                      : "Đơn xin chấm công"}
+                  </h3>
+                  {canManagerEditAttendance && !managerEditing ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={openManagerEdit}
+                    >
+                      <Pencil className="size-3.5" /> Sửa đơn
+                    </Button>
+                  ) : null}
                 </div>
-                <div>
-                  <p className="text-sm font-medium">Nội dung</p>
-                  <p className="mt-1 whitespace-pre-wrap text-sm text-ink-muted">{attendance.approvalRequestNote || "—"}</p>
-                </div>
-                {!editing && (attendanceDetail?.approvalEvidencePhotos?.length ?? 0) > 0 ? (
-                  <div>
-                    <p className="mb-2 text-sm font-medium">
-                      Ảnh minh chứng ({attendanceDetail?.approvalEvidencePhotos?.length})
-                    </p>
-                    {canReadAttendanceDetail && attendanceDetailQuery.isLoading ? (
-                      <p className="text-xs text-ink-muted">Đang tải ảnh minh chứng…</p>
+                {managerEditing ? (
+                  <div className="space-y-3 border-t border-border pt-3">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <Label htmlFor="att-mgr-type">Loại đơn</Label>
+                        <Select
+                          id="att-mgr-type"
+                          className="mt-1"
+                          value={requestType}
+                          onChange={(event) => setRequestType(event.target.value)}
+                        >
+                          <option value="WRONG_SCHEDULE">Đổi / bổ sung ca</option>
+                          <option value="MISSED_PUNCH">Quên chấm công</option>
+                          <option value="LATE_ARRIVAL">Xin đi muộn</option>
+                          <option value="OVERTIME">Làm thêm giờ</option>
+                          <option value="OUTSIDE_GEOFENCE">Ngoài điểm chấm công</option>
+                          <option value="GPS_UNAVAILABLE">Lỗi GPS</option>
+                          <option value="GPS_PERMISSION_DENIED">Chưa cấp quyền GPS</option>
+                          <option value="CAMERA_PERMISSION_DENIED">Không cấp quyền camera</option>
+                          <option value="FACE_UNRECOGNIZED">Lỗi nhận diện</option>
+                          <option value="MANUAL_ATTENDANCE">Chấm công thủ công</option>
+                          <option value="OTHER">Lý do khác</option>
+                        </Select>
+                      </div>
+                      <div>
+                        <Label htmlFor="att-mgr-date">Ngày áp dụng</Label>
+                        <Input
+                          id="att-mgr-date"
+                          type="date"
+                          className="mt-1"
+                          value={attWorkDate}
+                          onChange={(event) => setAttWorkDate(event.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <Label htmlFor="att-mgr-schedule">Ca làm</Label>
+                        <Select
+                          id="att-mgr-schedule"
+                          className="mt-1"
+                          value={workScheduleId}
+                          onChange={(event) => {
+                            const nextId = event.target.value;
+                            setWorkScheduleId(nextId);
+                            const matched = schedules?.find((s) => s.id === nextId);
+                            if (matched?.secondStartTime && matched?.secondEndTime) {
+                              setAttShowShift2(true);
+                            }
+                          }}
+                        >
+                          <option value="">
+                            {displayAttendance.manualWorkScheduleName ||
+                              displayAttendance.workScheduleName ||
+                              "— Giữ nguyên / chọn ca —"}
+                          </option>
+                          {firstItem?.workScheduleId &&
+                          !(schedules ?? []).some(
+                            (s) => s.id === firstItem.workScheduleId,
+                          ) ? (
+                            <option value={firstItem.workScheduleId}>
+                              {firstItem.workScheduleName ??
+                                displayAttendance.manualWorkScheduleName ??
+                                displayAttendance.workScheduleName ??
+                                firstItem.workScheduleId}
+                            </option>
+                          ) : null}
+                          {(schedules ?? []).map((schedule) => (
+                            <option key={schedule.id} value={schedule.id}>
+                              {schedule.name} · {schedule.startTime}–{schedule.endTime}
+                              {schedule.secondStartTime && schedule.secondEndTime
+                                ? ` · ${schedule.secondStartTime}–${schedule.secondEndTime}`
+                                : ""}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                      <div>
+                        <Label htmlFor="att-mgr-branch1">
+                          {scheduleSegmentCount === 2 ? "Chi nhánh ca 1" : "Chi nhánh"}
+                        </Label>
+                        {["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(requestType) &&
+                        (locations?.length ?? 0) > 0 ? (
+                          <Select
+                            id="att-mgr-branch1"
+                            className="mt-1"
+                            value={branchLocationId}
+                            onChange={(event) => setBranchLocationId(event.target.value)}
+                          >
+                            <option value="">
+                              {displayAttendance.attendanceBranchName || "— Chọn địa điểm —"}
+                            </option>
+                            {(locations ?? []).map((location) => (
+                              <option key={location.id} value={location.id}>
+                                {location.branchName}
+                              </option>
+                            ))}
+                          </Select>
+                        ) : (
+                          <Select
+                            id="att-mgr-branch1"
+                            className="mt-1"
+                            value={workScheduleBranchIds[0] ?? ""}
+                            onChange={(event) => {
+                              const nextBranch = event.target.value;
+                              setWorkScheduleBranchIds((current) => [
+                                nextBranch,
+                                ...(current.slice(1)),
+                              ]);
+                            }}
+                          >
+                            <option value="">
+                              {displayAttendance.attendanceBranchName || "— Giữ nguyên / chọn —"}
+                            </option>
+                            {(branches ?? []).map((branch) => (
+                              <option key={branch.id} value={branch.id}>
+                                {branch.name}
+                              </option>
+                            ))}
+                          </Select>
+                        )}
+                      </div>
+                    </div>
+
+                    {scheduleSegmentCount === 2 ? (
+                      <div>
+                        <Label htmlFor="att-mgr-branch2">Chi nhánh ca 2</Label>
+                        <Select
+                          id="att-mgr-branch2"
+                          className="mt-1"
+                          value={workScheduleBranchIds[1] ?? ""}
+                          onChange={(event) => {
+                            const nextBranch2 = event.target.value;
+                            setWorkScheduleBranchIds((current) => [
+                              current[0] ?? "",
+                              nextBranch2,
+                            ]);
+                          }}
+                        >
+                          <option value="">Cùng chi nhánh ca 1</option>
+                          {(branches ?? []).map((branch) => (
+                            <option key={branch.id} value={branch.id}>
+                              {branch.name}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                    ) : null}
+
+                    {requestType === "FACE_UNRECOGNIZED" ? (
+                      <div>
+                        <Label htmlFor="att-mgr-target-emp">Nhân viên cần gắn lượt chấm</Label>
+                        <Select
+                          id="att-mgr-target-emp"
+                          className="mt-1"
+                          value={targetEmployeeId}
+                          onChange={(event) => setTargetEmployeeId(event.target.value)}
+                        >
+                          <option value="">— Chọn nhân viên —</option>
+                          {(employees?.items ?? []).map((employee) => (
+                            <option key={employee.id} value={employee.id}>
+                              {employee.fullName} · {employee.employeeNo}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                    ) : null}
+
+                    {requestType === "LATE_ARRIVAL" ? (
+                      <div className="text-sm">
+                        <Label htmlFor="att-mgr-late-in">Giờ vào dự kiến</Label>
+                        <TimeInput
+                          id="att-mgr-late-in"
+                          className="mt-1"
+                          aria-label="Giờ vào dự kiến"
+                          showSeconds={false}
+                          value={checkIn}
+                          onChange={setCheckIn}
+                        />
+                      </div>
                     ) : (
-                      <EvidencePhotoGrid
-                        photos={attendanceDetail?.approvalEvidencePhotos ?? []}
-                      />
+                      <div className="space-y-2.5">
+                        <div className="rounded-xl border border-border bg-canvas/30 p-3">
+                          <p className="mb-2 text-xs font-medium text-ink-muted">
+                            Giờ vào / ra Ca 1
+                          </p>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <div className="text-sm">
+                              <Label htmlFor="att-mgr-in1">Giờ vào 1</Label>
+                              <TimeInput
+                                id="att-mgr-in1"
+                                className="mt-1"
+                                aria-label="Giờ vào 1"
+                                showSeconds={false}
+                                value={checkIn}
+                                onChange={setCheckIn}
+                              />
+                            </div>
+                            <div className="text-sm">
+                              <Label htmlFor="att-mgr-out1">Giờ ra 1</Label>
+                              <TimeInput
+                                id="att-mgr-out1"
+                                className="mt-1"
+                                aria-label="Giờ ra 1"
+                                showSeconds={false}
+                                value={checkOut}
+                                onChange={setCheckOut}
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {attShowShift2 ? (
+                          <div className="rounded-xl border border-dashed border-border bg-canvas/20 p-3">
+                            <div className="mb-2 flex items-center justify-between gap-2">
+                              <p className="text-xs font-medium text-ink-muted">
+                                Giờ vào / ra Ca 2
+                              </p>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                                onClick={() => {
+                                  setAttShowShift2(false);
+                                  setCheckIn2("");
+                                  setCheckOut2("");
+                                }}
+                              >
+                                <Trash2 className="size-3.5" /> Xóa ca 2
+                              </Button>
+                            </div>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <div className="text-sm">
+                                <Label htmlFor="att-mgr-in2">Giờ vào 2</Label>
+                                <TimeInput
+                                  id="att-mgr-in2"
+                                  className="mt-1"
+                                  aria-label="Giờ vào 2"
+                                  showSeconds={false}
+                                  value={checkIn2}
+                                  onChange={setCheckIn2}
+                                />
+                              </div>
+                              <div className="text-sm">
+                                <Label htmlFor="att-mgr-out2">Giờ ra 2</Label>
+                                <TimeInput
+                                  id="att-mgr-out2"
+                                  className="mt-1"
+                                  aria-label="Giờ ra 2"
+                                  showSeconds={false}
+                                  value={checkOut2}
+                                  onChange={setCheckOut2}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => setAttShowShift2(true)}
+                            >
+                              <Plus className="size-3.5" /> Thêm ca 2
+                            </Button>
+                          </div>
+                        )}
+                      </div>
                     )}
-                  </div>
-                ) : null}
-              </section>
-              <div className="space-y-2">
-                {(attendance.approvalItems ?? []).map((item, index) => (
-                  <div
-                    key={`${item.type}-${index}`}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4"
-                  >
+
+                    {requestType === "OVERTIME" || overtimeMinutes !== "" ? (
+                      <div>
+                        <Label htmlFor="att-mgr-ot">Số phút tăng ca</Label>
+                        <Input
+                          id="att-mgr-ot"
+                          className="mt-1"
+                          type="number"
+                          min="0"
+                          max="1440"
+                          value={overtimeMinutes}
+                          onChange={(event) => setOvertimeMinutes(event.target.value)}
+                        />
+                      </div>
+                    ) : null}
+
+                    {managerAttendanceTimeError ? (
+                      <p className="text-xs text-rose-600">{managerAttendanceTimeError}</p>
+                    ) : null}
+
                     <div>
-                      {item.note ? (
-                        <p className="mt-1 text-sm text-ink-muted">{item.note}</p>
-                      ) : null}
+                      <Label htmlFor="att-mgr-note">Nội dung / Lý do</Label>
+                      <Textarea
+                        id="att-mgr-note"
+                        value={note}
+                        onChange={(event) => setNote(event.target.value)}
+                        className="mt-1 min-h-20"
+                        maxLength={1000}
+                      />
+                    </div>
+
+                    <div>
+                      <Label htmlFor="att-mgr-edit-note">
+                        Ghi chú chỉnh sửa (tùy chọn)
+                      </Label>
+                      <Input
+                        id="att-mgr-edit-note"
+                        className="mt-1"
+                        maxLength={300}
+                        placeholder="Ví dụ: Sửa lại ngày và ca theo lịch phân ca thực tế"
+                        value={editNote}
+                        onChange={(event) => setEditNote(event.target.value)}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap justify-end gap-2 pt-1">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={updateWorkApproval.isPending}
+                        onClick={() => setManagerEditing(false)}
+                      >
+                        Hủy
+                      </Button>
+                      <Button
+                        type="button"
+                        disabled={
+                          managerAttendanceInvalid || updateWorkApproval.isPending
+                        }
+                        onClick={saveManagerAttendance}
+                      >
+                        {updateWorkApproval.isPending ? "Đang lưu…" : "Lưu thay đổi"}
+                      </Button>
                     </div>
                   </div>
-                ))}
-              </div>
-              {attendance.approvalReviewNote ? (
+                ) : (
+                  <>
+                    <div className="grid gap-3 text-sm sm:grid-cols-2">
+                      <div>
+                        <p className="text-xs text-ink-muted">Thời gian xin</p>
+                        <p className="font-medium">
+                          {formatVnDate(displayAttendance.workDate)}
+                        </p>
+                        {displayAttendance.approvalItems?.map((item, index) =>
+                          attendanceItemDetail(item) ? (
+                            <p
+                              key={`${item.type}-time-${index}`}
+                              className="mt-1 text-ink-muted"
+                            >
+                              {attendanceItemDetail(item)}
+                            </p>
+                          ) : null,
+                        )}
+                      </div>
+                      {displayAttendance.attendanceBranchName ||
+                      displayAttendance.manualWorkScheduleName ||
+                      displayAttendance.workScheduleName ? (
+                        <div className="space-y-1">
+                          {displayAttendance.attendanceBranchName ? (
+                            <div>
+                              <p className="text-xs text-ink-muted">Chi nhánh</p>
+                              <p className="font-medium">
+                                {displayAttendance.attendanceBranchName}
+                              </p>
+                            </div>
+                          ) : null}
+                          {displayAttendance.manualWorkScheduleName ||
+                          displayAttendance.workScheduleName ? (
+                            <div>
+                              <p className="text-xs text-ink-muted">Ca làm</p>
+                              <p className="font-medium">
+                                {displayAttendance.manualWorkScheduleName ??
+                                  displayAttendance.workScheduleName}
+                              </p>
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium">Nội dung</p>
+                      <p className="mt-1 whitespace-pre-wrap text-sm text-ink-muted">
+                        {displayAttendance.approvalRequestNote || "—"}
+                      </p>
+                    </div>
+                    {!editing &&
+                    (attendanceDetail?.approvalEvidencePhotos?.length ?? 0) > 0 ? (
+                      <div>
+                        <p className="mb-2 text-sm font-medium">
+                          Ảnh minh chứng ({attendanceDetail?.approvalEvidencePhotos?.length})
+                        </p>
+                        {canReadAttendanceDetail && attendanceDetailQuery.isLoading ? (
+                          <p className="text-xs text-ink-muted">Đang tải ảnh minh chứng…</p>
+                        ) : (
+                          <EvidencePhotoGrid
+                            photos={attendanceDetail?.approvalEvidencePhotos ?? []}
+                          />
+                        )}
+                      </div>
+                    ) : null}
+                  </>
+                )}
+              </section>
+              {notedApprovalItems.length > 0 ? (
+                <div className="space-y-2">
+                  {notedApprovalItems.map((item, index) => (
+                    <div
+                      key={`${item.type}-${index}`}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4"
+                    >
+                      <p className="text-sm text-ink-muted">{item.note}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              {displayAttendance.approvalReviewNote ? (
                 <p className="text-sm text-ink-muted">
-                  Phản hồi: {attendance.approvalReviewNote}
+                  Phản hồi: {displayAttendance.approvalReviewNote}
                 </p>
               ) : null}
               {canEditAttendance ? (
@@ -745,14 +1557,53 @@ export function ApprovalRequestDialog({
               <h3 className="mb-3 font-medium">Lịch sử thao tác</h3>
               {historyQuery.data?.length ? (
                 <ol className="space-y-3">
-                  {historyQuery.data.map((entry) => (
-                    <li key={entry.id} className="border-l-2 border-border pl-3">
-                      <p className="text-sm font-medium">{HISTORY_LABEL[entry.detailAction ?? entry.action] ?? entry.detailAction ?? entry.action}</p>
-                      <p className="mt-0.5 text-xs text-ink-muted">{entry.actor?.fullName ?? "Hệ thống"} · {formatVnDateTime(entry.createdAt, "medium")}</p>
-                    </li>
-                  ))}
+                  {(
+                    historyQuery.data as Array<
+                      AttendanceApprovalHistoryEntry & WorkApprovalEditHistoryMeta
+                    >
+                  ).map((entry) => {
+                    const isManagerEdit = Boolean(entry.editedByManager);
+                    return (
+                      <li
+                        key={entry.id}
+                        className={
+                          isManagerEdit
+                            ? "border-l-2 border-sky-500 pl-3"
+                            : "border-l-2 border-border pl-3"
+                        }
+                      >
+                        <p className="text-sm font-medium">
+                          {isManagerEdit
+                            ? "Chỉnh sửa phiếu"
+                            : (HISTORY_LABEL[entry.detailAction ?? entry.action] ??
+                              entry.detailAction ??
+                              entry.action)}
+                        </p>
+                        <p className="mt-0.5 text-xs text-ink-muted">
+                          {entry.actor?.fullName ?? "Hệ thống"} ·{" "}
+                          {formatVnDateTime(entry.createdAt, "medium")}
+                        </p>
+                        {isManagerEdit && entry.changes?.length ? (
+                          <ul className="mt-1.5 space-y-0.5 text-xs text-ink-muted">
+                            {entry.changes.map((change, idx) => (
+                              <li key={`${change.field}-${idx}`}>
+                                • {formatHistoryChangeLine(change)}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        {isManagerEdit && entry.editNote ? (
+                          <p className="mt-1 text-xs italic text-ink-muted">
+                            Ghi chú: {entry.editNote}
+                          </p>
+                        ) : null}
+                      </li>
+                    );
+                  })}
                 </ol>
-              ) : <p className="text-sm text-ink-muted">Chưa có thao tác.</p>}
+              ) : (
+                <p className="text-sm text-ink-muted">Chưa có thao tác.</p>
+              )}
             </section>
           </div>
         ) : leaveData ? (
@@ -768,8 +1619,107 @@ export function ApprovalRequestDialog({
                 <StatusBadge status={leaveData.status} />
               </div>
               <section className="rounded-xl border border-border p-4">
-                <h3 className="font-semibold">{formatLeaveTypeName(leaveData.leaveType.name)}</h3>
-                {editing && canEditLeave ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-semibold">
+                    {formatLeaveTypeName(leaveData.leaveType.name)}
+                  </h3>
+                  {canManagerEditLeave && !managerEditing ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={openManagerEdit}
+                    >
+                      <Pencil className="size-3.5" /> Sửa đơn
+                    </Button>
+                  ) : null}
+                </div>
+                {managerEditing ? (
+                  <div className="mt-3 space-y-3 border-t border-border pt-3">
+                    <div>
+                      <Label htmlFor="leave-mgr-type">Loại phép</Label>
+                      <Select
+                        id="leave-mgr-type"
+                        className="mt-1"
+                        value={leaveTypeId}
+                        onChange={(event) => setLeaveTypeId(event.target.value)}
+                      >
+                        {leaveTypeOptions.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {formatLeaveTypeName(item.name)}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <Label htmlFor="leave-mgr-start">Từ ngày</Label>
+                        <Input
+                          id="leave-mgr-start"
+                          type="date"
+                          className="mt-1"
+                          value={leaveStartDate}
+                          onChange={(event) => setLeaveStartDate(event.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="leave-mgr-end">Đến ngày</Label>
+                        <Input
+                          id="leave-mgr-end"
+                          type="date"
+                          className="mt-1"
+                          value={leaveEndDate}
+                          onChange={(event) => setLeaveEndDate(event.target.value)}
+                        />
+                      </div>
+                    </div>
+                    {managerLeaveDateError ? (
+                      <p className="text-xs text-rose-600">{managerLeaveDateError}</p>
+                    ) : null}
+                    <div>
+                      <Label htmlFor="leave-mgr-reason">Nội dung / Lý do</Label>
+                      <Textarea
+                        id="leave-mgr-reason"
+                        value={leaveReason}
+                        onChange={(event) => setLeaveReason(event.target.value)}
+                        className="mt-1 min-h-20"
+                        maxLength={1000}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="leave-mgr-edit-note">
+                        Ghi chú chỉnh sửa (tùy chọn)
+                      </Label>
+                      <Input
+                        id="leave-mgr-edit-note"
+                        className="mt-1"
+                        maxLength={300}
+                        placeholder="Ví dụ: Điều chỉnh lại ngày nghỉ theo xác nhận của nhân viên"
+                        value={editNote}
+                        onChange={(event) => setEditNote(event.target.value)}
+                      />
+                    </div>
+                    <div className="flex flex-wrap justify-end gap-2 pt-1">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={updateWorkApproval.isPending}
+                        onClick={() => setManagerEditing(false)}
+                      >
+                        Hủy
+                      </Button>
+                      <Button
+                        type="button"
+                        disabled={
+                          managerLeaveInvalid || updateWorkApproval.isPending
+                        }
+                        onClick={saveManagerLeave}
+                      >
+                        {updateWorkApproval.isPending ? "Đang lưu…" : "Lưu thay đổi"}
+                      </Button>
+                    </div>
+                  </div>
+                ) : editing && canEditLeave ? (
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     <label className="space-y-1 text-sm">Từ ngày<Input type="date" value={leaveStartDate} onChange={(event) => setLeaveStartDate(event.target.value)} /></label>
                     <label className="space-y-1 text-sm">Đến ngày<Input type="date" value={leaveEndDate} onChange={(event) => setLeaveEndDate(event.target.value)} /></label>
@@ -780,17 +1730,19 @@ export function ApprovalRequestDialog({
                     <div><p className="text-xs text-ink-muted">Kết thúc</p><p>{formatVnDate(leaveData.endDate)}</p></div>
                   </div>
                 )}
-                <label className="mt-3 block text-sm font-medium">Nội dung
-                  {canEditLeave && editing ? (
-                    <Textarea
-                      value={leaveReason}
-                      onChange={(event) => setLeaveReason(event.target.value)}
-                      className="mt-1 min-h-24"
-                    />
-                  ) : (
-                    <span className="mt-1 block whitespace-pre-wrap font-normal text-ink-muted">{leaveData.reason}</span>
-                  )}
-                </label>
+                {!managerEditing ? (
+                  <label className="mt-3 block text-sm font-medium">Nội dung
+                    {canEditLeave && editing ? (
+                      <Textarea
+                        value={leaveReason}
+                        onChange={(event) => setLeaveReason(event.target.value)}
+                        className="mt-1 min-h-24"
+                      />
+                    ) : (
+                      <span className="mt-1 block whitespace-pre-wrap font-normal text-ink-muted">{leaveData.reason}</span>
+                    )}
+                  </label>
+                ) : null}
                 {editing && canEditLeave ? (
                   <div className="mt-3 space-y-2">
                     <p className="text-sm font-medium">
@@ -960,7 +1912,59 @@ export function ApprovalRequestDialog({
             </div>
             <section className="rounded-xl border border-border p-4">
               <h3 className="mb-3 font-medium">Lịch sử thao tác</h3>
-              {leaveData.events?.length ? <ol className="space-y-3">{leaveData.events.map((event) => <li key={event.id} className="border-l-2 border-border pl-3"><p className="text-sm font-medium">{LEAVE_ACTION_LABEL[event.action] ?? event.action}</p><p className="mt-0.5 text-xs text-ink-muted">{event.actor?.fullName ?? "Hệ thống"} · {formatVnDateTime(event.createdAt, "medium")}</p>{event.comment ? <p className="mt-1 text-sm text-ink-muted">{event.comment}</p> : null}</li>)}</ol> : <p className="text-sm text-ink-muted">Chưa có thao tác.</p>}
+              {leaveData.events?.length ? (
+                <ol className="space-y-3">
+                  {(
+                    leaveData.events as Array<
+                      LeaveRequestEvent & WorkApprovalEditHistoryMeta
+                    >
+                  ).map((event) => {
+                    const isManagerEdit = Boolean(event.editedByManager);
+                    return (
+                      <li
+                        key={event.id}
+                        className={
+                          isManagerEdit
+                            ? "border-l-2 border-sky-500 pl-3"
+                            : "border-l-2 border-border pl-3"
+                        }
+                      >
+                        <p className="text-sm font-medium">
+                          {isManagerEdit
+                            ? "Chỉnh sửa phiếu"
+                            : (LEAVE_ACTION_LABEL[event.action] ?? event.action)}
+                        </p>
+                        <p className="mt-0.5 text-xs text-ink-muted">
+                          {event.actor?.fullName ?? "Hệ thống"} ·{" "}
+                          {formatVnDateTime(event.createdAt, "medium")}
+                        </p>
+                        {isManagerEdit && event.changes?.length ? (
+                          <ul className="mt-1.5 space-y-0.5 text-xs text-ink-muted">
+                            {event.changes.map((change, idx) => (
+                              <li key={`${change.field}-${idx}`}>
+                                • {formatHistoryChangeLine(change)}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        {isManagerEdit ? (
+                          event.editNote ? (
+                            <p className="mt-1 text-xs italic text-ink-muted">
+                              Ghi chú: {event.editNote}
+                            </p>
+                          ) : null
+                        ) : event.comment ? (
+                          <p className="mt-1 text-sm text-ink-muted">
+                            {event.comment}
+                          </p>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ol>
+              ) : (
+                <p className="text-sm text-ink-muted">Chưa có thao tác.</p>
+              )}
             </section>
           </div>
         ) : null}
@@ -989,7 +1993,7 @@ export function ApprovalRequestDialog({
               variant="danger"
               disabled={isRemovingAttendance}
               onClick={() => {
-                if (!attendance || submittingRef.current || isRemovingAttendance) return;
+                if (!displayAttendance || submittingRef.current || isRemovingAttendance) return;
                 submittingRef.current = true;
                 const callbacks = {
                   onSuccess: () => {
@@ -1001,9 +2005,9 @@ export function ApprovalRequestDialog({
                   },
                 };
                 if (canWithdrawAttendance) {
-                  withdrawAttendance.mutate(attendance.id, callbacks);
+                  withdrawAttendance.mutate(displayAttendance.id, callbacks);
                 } else {
-                  deleteAttendance.mutate(attendance.id, callbacks);
+                  deleteAttendance.mutate(displayAttendance.id, callbacks);
                 }
               }}
             >
@@ -1059,16 +2063,19 @@ export function LeaveRequestDialog({
   open,
   onOpenChange,
   request,
+  onUpdated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   request: LeaveRequest | null;
+  onUpdated?: (updated: UpdateWorkApprovalRequestResponse) => void;
 }) {
   return (
     <ApprovalRequestDialog
       open={open}
       onOpenChange={onOpenChange}
       value={request ? { kind: "LEAVE", request } : null}
+      onUpdated={onUpdated}
     />
   );
 }

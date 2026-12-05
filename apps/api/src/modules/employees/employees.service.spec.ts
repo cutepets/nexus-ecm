@@ -1,9 +1,15 @@
 import { BadRequestException } from '@nestjs/common';
+import * as argon2 from 'argon2';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { EmployeesService } from './employees.service';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { CreateEmployeeDto, UpdateEmployeeDto } from './dto/employee.dto';
+import {
+  DEFAULT_PASSWORD_POLICY,
+  PasswordPolicyConfig,
+  validatePasswordAgainstPolicy,
+} from '../security/password-policy.validator';
 
 const historyDelegates = [
   'attendance', 'leaveRequest', 'jobHistory', 'salaryHistory', 'employmentHistory', 'employeeDocument',
@@ -37,15 +43,18 @@ describe('EmployeesService.getDeletionEligibility', () => {
 });
 
 describe('EmployeesService officialDate lifecycle', () => {
-  function makeLifecycleHarness(existingEmployee?: {
-    id: string;
-    employeeNo: string;
-    userId: string | null;
-    workStatus: 'PROBATION' | 'PERMANENT';
-    joinDate: Date;
-    probationDays: number;
-    officialDate: Date | null;
-  }) {
+  function makeLifecycleHarness(
+    existingEmployee?: {
+      id: string;
+      employeeNo: string;
+      userId: string | null;
+      workStatus: 'PROBATION' | 'PERMANENT';
+      joinDate: Date;
+      probationDays: number;
+      officialDate: Date | null;
+    },
+    passwordPolicy?: PasswordPolicyConfig,
+  ) {
     const current = existingEmployee ?? {
       id: 'emp-1',
       employeeNo: 'NV0001',
@@ -120,11 +129,17 @@ describe('EmployeesService officialDate lifecycle', () => {
 
     const audit = { record: jest.fn().mockResolvedValue(undefined) };
     const roleAssignments = { syncEmployee: jest.fn().mockResolvedValue(undefined) };
+    const securityPolicy = passwordPolicy
+      ? { getPasswordPolicyRaw: jest.fn().mockResolvedValue(passwordPolicy) }
+      : undefined;
     const service = new EmployeesService(
       prisma as unknown as PrismaService,
       {} as never,
       audit as never,
       roleAssignments as never,
+      undefined,
+      undefined,
+      securityPolicy as never,
     );
 
     return { service, prisma, tx, audit };
@@ -289,5 +304,83 @@ describe('EmployeesService officialDate lifecycle', () => {
         }),
       }),
     );
+  });
+
+  it('never sets officialDate or Chuyển chính thức history when creating a PROBATION employee', async () => {
+    const baseDto: CreateEmployeeDto = {
+      fullName: 'Vu Phuong Mai',
+      email: 'mai@example.com',
+      username: 'vpmai',
+      primaryBranchId: 'branch-1',
+      joinDate: '2026-12-05',
+      probationDays: 20,
+      workStatus: 'PROBATION',
+    };
+
+    const h1 = makeLifecycleHarness();
+    await h1.service.create(baseDto, { actorId: 'admin-1' });
+    expect(h1.tx.employee.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ workStatus: 'PROBATION', officialDate: null }),
+      }),
+    );
+    expect(h1.tx.employmentHistory.create).toHaveBeenCalledTimes(1);
+    expect(h1.tx.employmentHistory.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ changeType: 'INITIAL_HIRE' }),
+      }),
+    );
+
+    // Even if an explicit officialDate is passed alongside PROBATION, create() keeps officialDate null
+    const h2 = makeLifecycleHarness();
+    await h2.service.create(
+      { ...baseDto, officialDate: '2026-12-05' },
+      { actorId: 'admin-1' },
+    );
+    expect(h2.tx.employee.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ workStatus: 'PROBATION', officialDate: null }),
+      }),
+    );
+    expect(h2.tx.employmentHistory.create).toHaveBeenCalledTimes(1);
+    expect(h2.tx.employmentHistory.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ changeType: 'INITIAL_HIRE' }),
+      }),
+    );
+  });
+
+  it('generates a policy-compliant fallback initial password when dto.password is omitted', async () => {
+    const strictPolicy: PasswordPolicyConfig = {
+      ...DEFAULT_PASSWORD_POLICY,
+      minLength: 10,
+      requireUppercase: true,
+      requireLowercase: true,
+      requireNumbers: true,
+      requireSpecialChars: true,
+      forceChangeOnFirstLogin: false,
+    };
+    const h = makeLifecycleHarness(undefined, strictPolicy);
+    await h.service.create(
+      {
+        fullName: 'Excel Imported',
+        email: 'excel@example.com',
+        username: 'exceluser',
+        primaryBranchId: 'branch-1',
+        joinDate: '2026-12-05',
+        workStatus: 'PROBATION',
+      },
+      { actorId: 'admin-1' },
+    );
+
+    expect(h.tx.user.create).toHaveBeenCalledTimes(1);
+    const createdUserData = h.tx.user.create.mock.calls[0][0].data as {
+      passwordHash: string;
+      mustChangePassword: boolean;
+    };
+    expect(createdUserData.mustChangePassword).toBe(true);
+    const expectedFallback = 'Nv@1234567';
+    expect(validatePasswordAgainstPolicy(expectedFallback, strictPolicy)).toEqual([]);
+    await expect(argon2.verify(createdUserData.passwordHash, expectedFallback)).resolves.toBe(true);
   });
 });

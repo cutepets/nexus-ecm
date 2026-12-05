@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { AuditService, AuditContext } from '../../core/audit/audit.service';
@@ -13,6 +13,51 @@ import { PayslipSyncService } from '../payroll/payslips/payslip-sync.service';
 import { CreateLeaveRequestDto, DecisionDto, LeaveQueryDto, UpdateLeaveRequestDto } from './dto/leave.dto';
 
 type DbClient = PrismaService | Prisma.TransactionClient;
+
+export interface LeaveHistoryChange {
+  field: string;
+  label: string;
+  before: string | null;
+  after: string | null;
+}
+
+export interface LeaveManagerUpdateInput {
+  leaveTypeId?: string;
+  startDate?: string;
+  endDate?: string;
+  reason?: string;
+  editNote?: string | null;
+}
+
+function formatIsoToVnDate(isoDate: string): string {
+  const [y, m, d] = isoDate.slice(0, 10).split('-');
+  return y && m && d ? `${d}/${m}/${y}` : isoDate;
+}
+
+function parseLeaveEventChanges(details: unknown): {
+  editedByManager: boolean;
+  editNote: string | null;
+  changes: LeaveHistoryChange[];
+} {
+  if (!details || typeof details !== 'object' || Array.isArray(details)) {
+    return { editedByManager: false, editNote: null, changes: [] };
+  }
+  const obj = details as Record<string, unknown>;
+  const editedByManager = obj.editedByManager === true;
+  const editNote = typeof obj.editNote === 'string' && obj.editNote.trim() ? obj.editNote.trim() : null;
+  const changes = Array.isArray(obj.changes)
+    ? obj.changes
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+        .map((item) => ({
+          field: String(item.field ?? ''),
+          label: String(item.label ?? item.field ?? ''),
+          before: item.before === null || item.before === undefined ? null : String(item.before),
+          after: item.after === null || item.after === undefined ? null : String(item.after),
+        }))
+        .filter((item) => item.field.length > 0)
+    : [];
+  return { editedByManager, editNote, changes };
+}
 
 const REQUEST_INCLUDE = {
   employee: {
@@ -316,6 +361,218 @@ export class LeaveService {
     return this.getById(id);
   }
 
+  /** Manager/Admin edits a pending or needs-more-info leave request while preserving its status. */
+  async updateByManager(
+    id: string,
+    dto: LeaveManagerUpdateInput,
+    ctx: AuditContext,
+    branchScope?: { resolveBranchIds: (from: Date, to: Date) => Promise<string[]> },
+  ) {
+    const request = await this.prisma.leaveRequest.findUnique({
+      where: { id },
+      include: REQUEST_INCLUDE,
+    });
+    if (!request) throw new NotFoundException('Không tìm thấy đơn xin nghỉ phép');
+    if (!['PENDING', 'NEEDS_MORE_INFO'].includes(request.status)) {
+      throw new ConflictException(
+        'Chỉ có thể chỉnh sửa đơn nghỉ phép đang ở trạng thái chờ duyệt hoặc cần bổ sung',
+      );
+    }
+
+    const nextLeaveTypeId = dto.leaveTypeId ?? request.leaveTypeId;
+    const leaveType = await this.prisma.leaveType.findUnique({
+      where: { id: nextLeaveTypeId },
+    });
+    if (!leaveType) throw new BadRequestException('Loại nghỉ phép không tồn tại');
+    if (nextLeaveTypeId !== request.leaveTypeId && leaveType.isActive === false) {
+      throw new BadRequestException('Loại nghỉ phép này đã ngừng áp dụng');
+    }
+
+    const oldStartStr = request.startDate.toISOString().slice(0, 10);
+    const oldEndStr = request.endDate.toISOString().slice(0, 10);
+    const nextStart = dto.startDate ? workDateFromIsoDate(dto.startDate) : request.startDate;
+    const nextEnd = dto.endDate ? workDateFromIsoDate(dto.endDate) : request.endDate;
+    const nextStartStr = nextStart.toISOString().slice(0, 10);
+    const nextEndStr = nextEnd.toISOString().slice(0, 10);
+
+    if (nextEnd < nextStart) {
+      throw new BadRequestException('Đến ngày phải bằng hoặc sau Từ ngày');
+    }
+
+    const nextReason = dto.reason !== undefined ? dto.reason.trim() : request.reason;
+    if (nextReason.length < 3 || nextReason.length > 1000) {
+      throw new BadRequestException('Lý do nghỉ phép cần từ 3 đến 1000 ký tự');
+    }
+
+    if (branchScope) {
+      const assertEmployeeInRange = async (from: Date, to: Date) => {
+        const allowedBranchIds = await branchScope.resolveBranchIds(from, to);
+        if (!allowedBranchIds.length) {
+          throw new ForbiddenException(
+            'Không có quyền chỉnh sửa đơn nghỉ phép ngoài chi nhánh được phân quyền',
+          );
+        }
+        const matched = await this.prisma.employee.findFirst({
+          where: {
+            id: request.employeeId,
+            deletedAt: null,
+            OR: [
+              { primaryBranchId: { in: allowedBranchIds } },
+              {
+                branchAssignments: {
+                  some: {
+                    branchId: { in: allowedBranchIds },
+                    effectiveFrom: { lte: to },
+                    OR: [{ effectiveTo: null }, { effectiveTo: { gte: from } }],
+                  },
+                },
+              },
+            ],
+          },
+          select: { id: true },
+        });
+        if (!matched) {
+          throw new ForbiddenException(
+            'Không có quyền chỉnh sửa đơn nghỉ phép ngoài chi nhánh được phân quyền',
+          );
+        }
+      };
+
+      await assertEmployeeInRange(request.startDate, request.endDate);
+      if (nextStartStr !== oldStartStr || nextEndStr !== oldEndStr) {
+        await assertEmployeeInRange(nextStart, nextEnd);
+      }
+    }
+
+    await this.assertLeaveRangeEditable(request.employeeId, request.startDate, request.endDate);
+    if (nextStartStr !== oldStartStr || nextEndStr !== oldEndStr) {
+      await this.assertLeaveRangeEditable(request.employeeId, nextStart, nextEnd);
+    }
+
+    await this.assertNoOverlappingActiveLeave(request.employeeId, nextStart, nextEnd, id);
+    await this.assertAvailableQuota(
+      request.employeeId,
+      leaveType.id,
+      leaveType.defaultQuota,
+      nextStart,
+      nextEnd,
+    );
+
+    const changes: LeaveHistoryChange[] = [];
+    if (nextLeaveTypeId !== request.leaveTypeId) {
+      changes.push({
+        field: 'leaveTypeId',
+        label: 'Loại phép',
+        before: request.leaveType?.name ?? request.leaveTypeId,
+        after: leaveType.name,
+      });
+    }
+    if (nextStartStr !== oldStartStr) {
+      changes.push({
+        field: 'startDate',
+        label: 'Từ ngày',
+        before: formatIsoToVnDate(oldStartStr),
+        after: formatIsoToVnDate(nextStartStr),
+      });
+    }
+    if (nextEndStr !== oldEndStr) {
+      changes.push({
+        field: 'endDate',
+        label: 'Đến ngày',
+        before: formatIsoToVnDate(oldEndStr),
+        after: formatIsoToVnDate(nextEndStr),
+      });
+    }
+    if (nextReason !== request.reason) {
+      changes.push({
+        field: 'reason',
+        label: 'Nội dung / Lý do',
+        before: request.reason || null,
+        after: nextReason || null,
+      });
+    }
+
+    const editNote = dto.editNote?.trim() || null;
+    if (changes.length === 0 && !editNote) {
+      throw new BadRequestException('Chưa có thông tin nào thay đổi');
+    }
+
+    await this.prisma.$transaction(
+      async (tx) => {
+        await this.assertNoOverlappingActiveLeave(request.employeeId, nextStart, nextEnd, id, tx);
+        await this.assertAvailableQuota(
+          request.employeeId,
+          leaveType.id,
+          leaveType.defaultQuota,
+          nextStart,
+          nextEnd,
+          tx,
+        );
+        const result = await tx.leaveRequest.updateMany({
+          where: { id, status: { in: ['PENDING', 'NEEDS_MORE_INFO'] } },
+          data: {
+            leaveTypeId: nextLeaveTypeId,
+            startDate: nextStart,
+            endDate: nextEnd,
+            reason: nextReason,
+          },
+        });
+        if (!result.count) {
+          throw new ConflictException(
+            'Trạng thái đơn nghỉ phép đã thay đổi; vui lòng tải lại và thử lại',
+          );
+        }
+        await tx.leaveRequestEvent.create({
+          data: {
+            leaveRequestId: id,
+            actorUserId: ctx.actorId,
+            action: 'UPDATED',
+            comment: editNote,
+            details: {
+              editedByManager: true,
+              editNote,
+              changes,
+              previousStatus: request.status,
+              status: request.status,
+              leaveTypeId: nextLeaveTypeId,
+              leaveType: leaveType.name,
+              startDate: nextStartStr,
+              endDate: nextEndStr,
+            } as unknown as Prisma.InputJsonValue,
+          },
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'LeaveRequest',
+      entityId: id,
+      before: {
+        leaveTypeId: request.leaveTypeId,
+        startDate: oldStartStr,
+        endDate: oldEndStr,
+        reason: request.reason,
+        status: request.status,
+      },
+      after: {
+        leaveTypeId: nextLeaveTypeId,
+        startDate: nextStartStr,
+        endDate: nextEndStr,
+        reason: nextReason,
+        status: request.status,
+        editedByManager: true,
+        editNote,
+        changes,
+      },
+      ctx,
+    });
+
+    const updated = await this.getById(id);
+    return { request: updated, changes, editNote };
+  }
+
   async decide(id: string, dto: DecisionDto, actorUserId: string, ctx: AuditContext) {
     const request = await this.prisma.leaveRequest.findUnique({ where: { id }, include: REQUEST_INCLUDE });
     if (!request) throw new NotFoundException('Leave request not found');
@@ -478,6 +735,30 @@ export class LeaveService {
     if (duplicate) throw new BadRequestException('Đã có đơn cùng loại xin phép trùng với ngày đã chọn');
   }
 
+  private async assertNoOverlappingActiveLeave(
+    employeeId: string,
+    start: Date,
+    end: Date,
+    excludeId?: string,
+    db: DbClient = this.prisma,
+  ) {
+    const overlap = await db.leaveRequest.findFirst({
+      where: {
+        employeeId,
+        status: { in: ['PENDING', 'NEEDS_MORE_INFO', 'APPROVED'] },
+        startDate: { lte: end },
+        endDate: { gte: start },
+        ...(excludeId ? { id: { not: excludeId } } : {}),
+      },
+      select: { id: true },
+    });
+    if (overlap) {
+      throw new ConflictException(
+        'Nhân viên đã có đơn nghỉ phép khác trùng với khoảng ngày đã chọn',
+      );
+    }
+  }
+
   private async ensureBalance(employeeId: string, leaveTypeId: string, allocated: number, year: number, db: DbClient = this.prisma) {
     return db.leaveBalance.upsert({
       where: { employeeId_leaveTypeId_year: { employeeId, leaveTypeId, year } },
@@ -496,15 +777,27 @@ export class LeaveService {
     }
   }
 
-  private async withEvidencePhotos<T extends { evidencePhotoUrls: string[]; documentUrl?: string | null }>(request: T) {
+  private async withEvidencePhotos<T extends { evidencePhotoUrls: string[]; documentUrl?: string | null; events?: Array<{ details?: unknown; comment?: string | null } & Record<string, unknown>> }>(request: T) {
     const { evidencePhotoUrls, ...safeRequest } = request;
     const documentDownloadUrl = safeRequest.documentUrl
       ? /^https?:\/\//i.test(safeRequest.documentUrl)
         ? safeRequest.documentUrl
         : await this.storage.presignedDownload(safeRequest.documentUrl)
       : null;
+    const hydratedEvents = Array.isArray(safeRequest.events)
+      ? safeRequest.events.map((event) => {
+          const meta = parseLeaveEventChanges(event.details);
+          return {
+            ...event,
+            ...(meta.editedByManager ? { editedByManager: true } : {}),
+            ...(meta.editNote !== null ? { editNote: meta.editNote } : {}),
+            ...(meta.changes.length ? { changes: meta.changes } : {}),
+          };
+        })
+      : safeRequest.events;
     return {
       ...safeRequest,
+      ...(hydratedEvents !== undefined ? { events: hydratedEvents } : {}),
       documentDownloadUrl,
       evidencePhotos: await Promise.all(
         evidencePhotoUrls.map((key) => this.storage.presignedDownload(key)),

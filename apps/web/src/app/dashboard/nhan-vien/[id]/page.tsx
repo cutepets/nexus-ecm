@@ -21,6 +21,7 @@ import { formatCurrency, formatDate } from '@/lib/utils';
 import { formatVnDate, vnTodayIso } from '@/lib/vn-time';
 import { useAuthStore } from '@/stores/auth-store';
 import {
+  isIdentityCardDocument,
   useEmployee,
   useUpdateEmployee,
   useDeleteEmployee,
@@ -425,14 +426,19 @@ function EmployeeDetailPageContent() {
     });
   }
 
-  if (
-    data.officialDate &&
-    !employmentHistory.some((entry) =>
-      entry.changes.some(
-        (change) => change.field === 'officialDate' && Boolean(change.after),
-      ),
-    )
-  ) {
+  const isProbation = data.workStatus?.toUpperCase() === 'PROBATION';
+  const hasOfficialPromotionHistory = employmentHistory.some((entry) =>
+    entry.changes.some((change) => {
+      if (change.field === 'officialDate' && Boolean(change.after)) return true;
+      if (entry.changeType !== 'INITIAL_HIRE' && change.field === 'workStatus') {
+        const after = String(change.after ?? '').trim().toLowerCase();
+        return after === 'permanent' || after === 'chính thức';
+      }
+      return false;
+    }),
+  );
+
+  if (data.officialDate && !isProbation && !hasOfficialPromotionHistory) {
     workTimelineRows.push({
       id: 'milestone-official',
       date: data.officialDate,
@@ -474,12 +480,8 @@ function EmployeeDetailPageContent() {
       right.sortTs - left.sortTs || right.sortOrder - left.sortOrder,
   );
   const portraitUrl = isOwnProfile ? selfProfile?.avatarUrl ?? data.photoUrl : data.photoUrl;
-  const idCardDocuments = data.documents.map((document) => ({
-    ...document,
-    normalizedName: document.fileName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(),
-  }));
-  const idCardFront = idCardDocuments.find(({ normalizedName }) => normalizedName.includes('mat truoc') || normalizedName.includes('mat-truoc'));
-  const idCardBack = idCardDocuments.find(({ normalizedName }) => normalizedName.includes('mat sau') || normalizedName.includes('mat-sau'));
+  const idCardFront = data.documents.find((document) => isIdentityCardDocument(document.fileName, 'front'));
+  const idCardBack = data.documents.find((document) => isIdentityCardDocument(document.fileName, 'back'));
 
   const defaultTab =
     requestedTab === 'salary' && canShowSalaryTab
@@ -540,10 +542,30 @@ function EmployeeDetailPageContent() {
               {[
                 { label: 'Mặt trước', document: idCardFront },
                 { label: 'Mặt sau', document: idCardBack },
-              ].map(({ label, document }) => <button key={label} type="button" disabled={!document} onClick={() => document && setFullImageUrl(document.fileUrl)} className="overflow-hidden rounded-xl border border-border bg-card text-left disabled:cursor-default">
-                {document ? <img src={document.fileUrl} alt={label} className="h-24 w-full object-cover" /> : <div className="flex h-24 items-center justify-center bg-canvas text-xs text-ink-muted">Chưa có ảnh</div>}
-                <span className="block px-2 py-1.5 text-center text-xs text-ink-muted">{label}</span>
-              </button>)}
+              ].map(({ label, document }) => (
+                <button
+                  key={label}
+                  type="button"
+                  disabled={!document}
+                  onClick={() => document && setFullImageUrl(document.fileUrl)}
+                  className="overflow-hidden rounded-xl border border-border bg-card text-left disabled:cursor-default"
+                >
+                  <div className="aspect-[85.6/53.98] w-full overflow-hidden bg-canvas">
+                    {document ? (
+                      <img
+                        src={document.fileUrl}
+                        alt={label}
+                        className="h-full w-full object-contain"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-xs text-ink-muted">
+                        Chưa có ảnh
+                      </div>
+                    )}
+                  </div>
+                  <span className="block px-2 py-1.5 text-center text-xs text-ink-muted">{label}</span>
+                </button>
+              ))}
             </div>
           </aside>
           <div className="space-y-5">
@@ -708,7 +730,7 @@ function EmployeeDetailPageContent() {
         </TabsContent>}
 
         <TabsContent value="docs" className="pb-6 pt-6">
-          <DocsTab employeeId={id} documents={data.documents} />
+          <DocsTab employeeId={id} documents={data.documents} onPreviewImage={setFullImageUrl} />
         </TabsContent>
 
         <TabsContent value="assets" className="space-y-5 pb-6 pt-6">
@@ -791,8 +813,16 @@ function EmployeeDetailPageContent() {
 
       <Dialog open={!!fullImageUrl} onOpenChange={(open) => { if (!open) setFullImageUrl(null); }}>
         <DialogContent className="max-h-[95dvh] max-w-4xl overflow-hidden bg-ink p-2 sm:p-3">
-          <DialogTitle className="sr-only">Ảnh căn cước</DialogTitle>
-          {fullImageUrl && <img src={fullImageUrl} alt="Ảnh căn cước nhân viên" className="mx-auto max-h-[88dvh] max-w-full rounded-lg object-contain" />}
+          <DialogTitle className="sr-only">Xem ảnh tài liệu</DialogTitle>
+          {fullImageUrl && (
+            <div className="flex max-h-[88dvh] w-full items-center justify-center">
+              <img
+                src={fullImageUrl}
+                alt="Ảnh tài liệu nhân viên"
+                className="max-h-[88dvh] max-w-full rounded-lg object-contain"
+              />
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
@@ -912,12 +942,22 @@ function tenure(joinDate: string, exitDate?: string | null) {
     .join(" ");
 }
 
+function isImageDocument(fileName: string, fileUrl: string): boolean {
+  if (isIdentityCardDocument(fileName, 'front') || isIdentityCardDocument(fileName, 'back')) {
+    return true;
+  }
+  const cleanUrlPath = fileUrl.split('?')[0]?.toLowerCase() ?? '';
+  return /\.(?:jpe?g|png|webp|gif|bmp|avif)$/i.test(fileName) || /\.(?:jpe?g|png|webp|gif|bmp|avif)$/i.test(cleanUrlPath);
+}
+
 function DocsTab({
   employeeId,
   documents,
+  onPreviewImage,
 }: {
   employeeId: string;
   documents: { id: string; docType: string; fileUrl: string; fileName: string; status: string }[];
+  onPreviewImage: (url: string) => void;
 }) {
   const upload = useUploadDocument(employeeId);
   const del = useDeleteDocument(employeeId);
@@ -951,29 +991,43 @@ function DocsTab({
 
       {documents.length ? (
         <div className="overflow-hidden rounded-card border border-border bg-card shadow-card">
-          {documents.map((d) => (
-            <div key={d.id} className="flex items-center justify-between border-b border-border px-4 py-3 last:border-0">
-              <div className="flex items-center gap-3">
-                <FileText className="size-4 text-ink-subtle" />
-                <div>
-                  <div className="text-sm font-medium">{d.fileName}</div>
-                  <div className="text-xs text-ink-subtle">
-                    <StatusBadge status={d.docType} /> <StatusBadge status={d.status} />
+          {documents.map((d) => {
+            const previewable = isImageDocument(d.fileName, d.fileUrl);
+            return (
+              <div key={d.id} className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 last:border-0">
+                <div className="flex min-w-0 items-center gap-3">
+                  {previewable ? (
+                    <button
+                      type="button"
+                      onClick={() => onPreviewImage(d.fileUrl)}
+                      aria-label={`Xem ảnh ${d.fileName}`}
+                      className="aspect-[85.6/53.98] w-24 shrink-0 overflow-hidden rounded-lg border border-border bg-canvas focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-700"
+                    >
+                      <img src={d.fileUrl} alt={d.fileName} className="h-full w-full object-contain" />
+                    </button>
+                  ) : (
+                    <FileText className="size-4 shrink-0 text-ink-subtle" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium">{d.fileName}</div>
+                    <div className="mt-0.5 text-xs text-ink-subtle">
+                      <StatusBadge status={d.docType} /> <StatusBadge status={d.status} />
+                    </div>
                   </div>
                 </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Button asChild variant="ghost" size="icon">
+                    <a href={d.fileUrl} target="_blank" rel="noreferrer" aria-label="Mở tệp">
+                      <ExternalLink />
+                    </a>
+                  </Button>
+                  <Button variant="ghost" size="icon" onClick={() => del.mutate(d.id)} aria-label="Xóa tài liệu">
+                    <Trash2 />
+                  </Button>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <Button asChild variant="ghost" size="icon">
-                  <a href={d.fileUrl} target="_blank" rel="noreferrer" aria-label="Mở tệp">
-                    <ExternalLink />
-                  </a>
-                </Button>
-                <Button variant="ghost" size="icon" onClick={() => del.mutate(d.id)} aria-label="Xóa tài liệu">
-                  <Trash2 />
-                </Button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       ) : (
         <EmptyState title="Chưa có tài liệu" description="Tải lên CCCD, mã số thuế, CV hoặc hợp đồng." />

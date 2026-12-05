@@ -13,6 +13,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import type { UpdateWorkApprovalRequestResponse } from "@nexus/shared";
 import { DataTable } from "@/components/shared/data-table";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Badge } from "@/components/ui/badge";
@@ -604,6 +605,22 @@ export function UnifiedApprovalsView({
     items,
     selectedRaw,
   ]);
+
+  const handleRequestUpdated = (updated: UpdateWorkApprovalRequestResponse) => {
+    const mapped = mapUnifiedWorkApprovalItem(updated, employeeBranchMap);
+    setSelectedRaw(mapped.raw);
+    if (
+      updated.source === "ATTENDANCE" &&
+      updated.previousId &&
+      updated.previousId !== updated.id &&
+      requestedAttendanceId === updated.previousId
+    ) {
+      router.replace(
+        `/dashboard/phe-duyet?attendanceId=${encodeURIComponent(updated.id)}`,
+        { scroll: false },
+      );
+    }
+  };
 
   const handleCloseDetail = (nextOpen: boolean) => {
     if (nextOpen) return;
@@ -1354,12 +1371,14 @@ export function UnifiedApprovalsView({
           open
           onOpenChange={handleCloseDetail}
           request={activeSelectedRaw.request}
+          onUpdated={handleRequestUpdated}
         />
       ) : activeSelectedRaw?.kind === "CORRECTION" ? (
         <CorrectionRequestDialog
           open
           onOpenChange={handleCloseDetail}
           request={activeSelectedRaw.request}
+          onUpdated={handleRequestUpdated}
         />
       ) : (
         <ApprovalRequestDialog
@@ -1368,6 +1387,7 @@ export function UnifiedApprovalsView({
           value={
             activeSelectedRaw?.kind === "ATTENDANCE" ? activeSelectedRaw : null
           }
+          onUpdated={handleRequestUpdated}
         />
       )}
 

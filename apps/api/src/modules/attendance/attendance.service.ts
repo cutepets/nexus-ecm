@@ -44,6 +44,7 @@ import {
   CreateAttendanceCorrectionDto,
   CreateManualAttendanceRequestDto,
   isAttendanceIncidentTypeValue,
+  MANAGER_EDIT_ATTENDANCE_EXCEPTION_TYPE_VALUES,
   ManualAttendanceSuggestion,
   RecordAttendanceIncidentDto,
   ReviewAttendanceCorrectionDto,
@@ -55,12 +56,14 @@ import {
   UpdateAttendanceCorrectionDto,
   UpdateAttendanceAdjustmentDto,
   UpdateAttendanceSessionDto,
+  UpdateWorkApprovalRequestDto,
   WORK_APPROVAL_CATEGORY_VALUES,
   WORK_APPROVAL_REQUEST_TYPE_VALUES,
   WORK_APPROVAL_SOURCE_VALUES,
   WORK_APPROVAL_STATUS_VALUES,
   WorkApprovalCategoryDtoValue,
   WorkApprovalCountsByStatus,
+  WorkApprovalHistoryChange,
   WorkApprovalListResponse,
   WorkApprovalQueryDto,
   WorkApprovalRequestTypeDtoValue,
@@ -76,6 +79,7 @@ import {
   workDateFromIsoDate,
   workDateInTimeZone,
   zonedDateParts,
+  zonedDateTimeToUtc,
 } from "../../common/utils/company-time";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
@@ -246,9 +250,107 @@ type CorrectionRequestRaw = {
     actorId?: string | null;
     actorName?: string | null;
     note?: string | null;
+    snapshot?: unknown;
     createdAt: Date;
   }>;
 };
+
+const CORRECTION_TYPE_VI_LABEL: Record<string, string> = {
+  MISSED_PUNCH: "Bù công",
+  LATE_ARRIVAL: "Xin đi muộn",
+  EARLY_LEAVE: "Xin về sớm",
+  OVERTIME: "Làm thêm giờ",
+  SCHEDULE_CHANGE: "Đổi / bổ sung ca",
+};
+
+const ATTENDANCE_EXCEPTION_VI_LABEL: Record<string, string> = {
+  WRONG_SCHEDULE: "Đổi / bổ sung ca",
+  MISSED_PUNCH: "Quên chấm công",
+  LATE_ARRIVAL: "Xin đi muộn",
+  OVERTIME: "Làm thêm giờ",
+  OUTSIDE_GEOFENCE: "Ngoài điểm chấm công",
+  GPS_UNAVAILABLE: "Lỗi GPS",
+  GPS_PERMISSION_DENIED: "Chưa cấp quyền GPS",
+  CAMERA_PERMISSION_DENIED: "Không cấp quyền camera",
+  FACE_UNRECOGNIZED: "Lỗi nhận diện",
+  MANUAL_ATTENDANCE: "Chấm công thủ công",
+  OTHER: "Lý do khác",
+};
+
+function formatVnDateIso(isoDate: string): string {
+  const [y, m, d] = isoDate.slice(0, 10).split("-");
+  return y && m && d ? `${d}/${m}/${y}` : isoDate;
+}
+
+function formatTimeInTz(
+  value: Date | string | null | undefined,
+  timeZone: string,
+): string {
+  if (!value) return "";
+  const dt = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(dt.getTime())) return "";
+  const { hour, minute } = zonedDateParts(dt, timeZone);
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+function formatShiftRangeText(inTime: string, outTime: string): string | null {
+  if (!inTime && !outTime) return null;
+  return `${inTime || "—"} – ${outTime || "—"}`;
+}
+
+function rebaseDateTimeToWorkDate(
+  at: Date,
+  nextIsoDate: string,
+  timeZone: string,
+): Date {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(nextIsoDate.slice(0, 10));
+  if (!match) return at;
+  const { hour, minute } = zonedDateParts(at, timeZone);
+  return zonedDateTimeToUtc(
+    Number(match[1]),
+    Number(match[2]),
+    Number(match[3]),
+    hour,
+    minute,
+    timeZone,
+  );
+}
+
+function parseHistoryChangeMeta(raw: unknown): {
+  editedByManager: boolean;
+  editNote: string | null;
+  changes: WorkApprovalHistoryChange[];
+} {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { editedByManager: false, editNote: null, changes: [] };
+  }
+  const obj = raw as Record<string, unknown>;
+  const editedByManager = obj.editedByManager === true;
+  const editNote =
+    typeof obj.editNote === "string" && obj.editNote.trim()
+      ? obj.editNote.trim()
+      : null;
+  const changes: WorkApprovalHistoryChange[] = Array.isArray(obj.changes)
+    ? obj.changes
+        .filter((item): item is Record<string, unknown> =>
+          Boolean(item && typeof item === "object"),
+        )
+        .map((item) => ({
+          field: String(item.field ?? ""),
+          label: String(item.label ?? item.field ?? ""),
+          before:
+            item.before === null || item.before === undefined
+              ? null
+              : String(item.before),
+          after:
+            item.after === null || item.after === undefined
+              ? null
+              : String(item.after),
+        }))
+        .filter((item) => item.field.length > 0)
+    : [];
+  return { editedByManager, editNote, changes };
+}
 
 export function parseWorkApprovalCsv<T extends string>(
   raw: string | undefined,
@@ -2704,7 +2806,19 @@ export class AttendanceService {
                           : status === "REJECTED"
                             ? "REJECT"
                             : "UPDATE");
-          return { ...entry, detailAction };
+          const meta = parseHistoryChangeMeta(after);
+          const editNote =
+            meta.editNote ??
+            (typeof after.note === "string" && after.note.trim()
+              ? after.note.trim()
+              : null);
+          return {
+            ...entry,
+            detailAction,
+            ...(meta.editedByManager ? { editedByManager: true } : {}),
+            ...(editNote !== null ? { editNote } : {}),
+            ...(meta.changes.length ? { changes: meta.changes } : {}),
+          };
         }),
       );
   }
@@ -3235,12 +3349,18 @@ export class AttendanceService {
       (await this.resolveActorNames(
         (safe.history ?? []).map((entry) => entry.actorId),
       ));
-    const history = (safe.history ?? []).map((entry) => ({
-      ...entry,
-      actorName:
-        entry.actorName ??
-        (entry.actorId ? (resolvedActors.get(entry.actorId) ?? null) : null),
-    }));
+    const history = (safe.history ?? []).map((entry) => {
+      const meta = parseHistoryChangeMeta(entry.snapshot);
+      return {
+        ...entry,
+        actorName:
+          entry.actorName ??
+          (entry.actorId ? (resolvedActors.get(entry.actorId) ?? null) : null),
+        ...(meta.editedByManager ? { editedByManager: true } : {}),
+        ...(meta.editNote !== null ? { editNote: meta.editNote } : {}),
+        ...(meta.changes.length ? { changes: meta.changes } : {}),
+      };
+    });
     return {
       ...safe,
       history,
@@ -4560,14 +4680,20 @@ export class AttendanceService {
       evidencePhotos: item.evidencePhotos ?? [],
       hasEvidencePhoto: Boolean(item.hasEvidencePhoto),
       documentUrl: null,
-      history: (item.history ?? []).map((entry) => ({
-        id: entry.id,
-        action: entry.action,
-        note: entry.note ?? null,
-        actorId: entry.actorId ?? null,
-        actorName: entry.actorName ?? null,
-        createdAt: new Date(entry.createdAt).toISOString(),
-      })),
+      history: (item.history ?? []).map((entry) => {
+        const meta = parseHistoryChangeMeta(entry.snapshot);
+        return {
+          id: entry.id,
+          action: entry.action,
+          note: entry.note ?? null,
+          actorId: entry.actorId ?? null,
+          actorName: entry.actorName ?? null,
+          createdAt: new Date(entry.createdAt).toISOString(),
+          ...(meta.editedByManager ? { editedByManager: true } : {}),
+          ...(meta.editNote !== null ? { editNote: meta.editNote } : {}),
+          ...(meta.changes.length ? { changes: meta.changes } : {}),
+        };
+      }),
       createdAt: new Date(item.createdAt).toISOString(),
       updatedAt: new Date(item.updatedAt).toISOString(),
     };
@@ -4598,6 +4724,10 @@ export class AttendanceService {
       id: string;
       action: string;
       comment?: string | null;
+      details?: unknown;
+      editedByManager?: boolean;
+      editNote?: string | null;
+      changes?: WorkApprovalHistoryChange[];
       actorUserId?: string | null;
       actor?: { id: string; fullName: string } | null;
       createdAt: Date | string;
@@ -4684,14 +4814,26 @@ export class AttendanceService {
       ...(leave.documentDownloadUrl !== undefined
         ? { documentDownloadUrl: leave.documentDownloadUrl }
         : {}),
-      history: events.map((event) => ({
-        id: event.id,
-        action: event.action,
-        note: event.comment ?? null,
-        actorId: event.actor?.id ?? event.actorUserId ?? null,
-        actorName: event.actor?.fullName ?? null,
-        createdAt: new Date(event.createdAt).toISOString(),
-      })),
+      history: events.map((event) => {
+        const meta = parseHistoryChangeMeta(event.details);
+        const editedByManager = Boolean(
+          event.editedByManager || meta.editedByManager,
+        );
+        const editNote = event.editNote ?? meta.editNote;
+        const changes =
+          event.changes?.length ? event.changes : meta.changes;
+        return {
+          id: event.id,
+          action: event.action,
+          note: event.comment ?? null,
+          actorId: event.actor?.id ?? event.actorUserId ?? null,
+          actorName: event.actor?.fullName ?? null,
+          createdAt: new Date(event.createdAt).toISOString(),
+          ...(editedByManager ? { editedByManager: true } : {}),
+          ...(editNote !== null && editNote !== undefined ? { editNote } : {}),
+          ...(changes.length ? { changes } : {}),
+        };
+      }),
       createdAt: new Date(leave.createdAt).toISOString(),
       updatedAt: new Date(leave.updatedAt).toISOString(),
     };
@@ -4980,6 +5122,8 @@ export class AttendanceService {
               ? "REJECTED"
               : log.action);
       const note = typeof after.note === "string" ? after.note : null;
+      const meta = parseHistoryChangeMeta(after);
+      const editNote = meta.editNote ?? (meta.editedByManager ? note : null);
       const list = map.get(log.entityId) ?? [];
       list.push({
         id: log.id,
@@ -4988,6 +5132,9 @@ export class AttendanceService {
         actorId: log.actor?.id ?? log.actorId ?? null,
         actorName: log.actor?.fullName ?? null,
         createdAt: new Date(log.createdAt).toISOString(),
+        ...(meta.editedByManager ? { editedByManager: true } : {}),
+        ...(editNote !== null ? { editNote } : {}),
+        ...(meta.changes.length ? { changes: meta.changes } : {}),
       });
       map.set(log.entityId, list);
     }
@@ -5145,14 +5292,20 @@ export class AttendanceService {
           evidencePhotos: [],
           hasEvidencePhoto: rawPhotoKeys.length > 0,
           documentUrl: null,
-          history: (request.history ?? []).map((entry) => ({
-            id: entry.id,
-            action: entry.action,
-            note: entry.note ?? null,
-            actorId: entry.actorId ?? null,
-            actorName: entry.actorName ?? null,
-            createdAt: new Date(entry.createdAt).toISOString(),
-          })),
+          history: (request.history ?? []).map((entry) => {
+            const meta = parseHistoryChangeMeta(entry.snapshot);
+            return {
+              id: entry.id,
+              action: entry.action,
+              note: entry.note ?? null,
+              actorId: entry.actorId ?? null,
+              actorName: entry.actorName ?? null,
+              createdAt: new Date(entry.createdAt).toISOString(),
+              ...(meta.editedByManager ? { editedByManager: true } : {}),
+              ...(meta.editNote !== null ? { editNote: meta.editNote } : {}),
+              ...(meta.changes.length ? { changes: meta.changes } : {}),
+            };
+          }),
           createdAt: new Date(request.createdAt).toISOString(),
           updatedAt: new Date(request.updatedAt).toISOString(),
         };
@@ -6072,6 +6225,1325 @@ export class AttendanceService {
     }
     item.history = historyMap.get(record.id) ?? [];
     return item;
+  }
+
+  /** Manager/Admin edits a pending or needs-more-info correction request while preserving its status. */
+  async updateCorrectionRequestByManager(
+    id: string,
+    dto: UpdateWorkApprovalRequestDto,
+    ctx: AuditContext,
+    branchScope?: { resolveBranchIds: (workDateIso: string) => Promise<string[]> },
+  ) {
+    const before = (await this.prisma.attendanceCorrectionRequest.findUnique({
+      where: { id },
+      include: CORRECTION_REQUEST_INCLUDE,
+    })) as CorrectionRequestRaw | null;
+    if (!before) {
+      throw new NotFoundException("Không tìm thấy đơn xin duyệt công");
+    }
+    if (!["PENDING", "NEEDS_MORE_INFO"].includes(before.status)) {
+      throw new ConflictException(
+        "Chỉ có thể chỉnh sửa đơn duyệt công đang ở trạng thái chờ duyệt hoặc cần bổ sung",
+      );
+    }
+
+    const beforeRequestType: AttendanceCorrectionTypeDtoValue =
+      (before.requestType as AttendanceCorrectionTypeDtoValue | undefined) ??
+      "MISSED_PUNCH";
+    let nextRequestType: AttendanceCorrectionTypeDtoValue = beforeRequestType;
+    if (dto.requestType !== undefined) {
+      if (
+        !(ATTENDANCE_CORRECTION_TYPE_VALUES as readonly string[]).includes(
+          dto.requestType,
+        )
+      ) {
+        throw new BadRequestException("Loại đơn duyệt công không hợp lệ");
+      }
+      nextRequestType = dto.requestType as AttendanceCorrectionTypeDtoValue;
+    }
+
+    const timezone = await this.companyTimezone();
+    const beforeWorkDateStr = before.workDate.toISOString().slice(0, 10);
+    const nextWorkDate = dto.workDate
+      ? workDateFromIsoDate(dto.workDate.slice(0, 10))
+      : before.workDate;
+    const nextWorkDateStr = nextWorkDate.toISOString().slice(0, 10);
+    const workDateChanged = nextWorkDateStr !== beforeWorkDateStr;
+
+    const nextWorkScheduleId =
+      dto.workScheduleId !== undefined
+        ? dto.workScheduleId || null
+        : (before.workScheduleId ?? null);
+
+    const nextBranchIdInput =
+      dto.branchId !== undefined
+        ? dto.branchId || null
+        : (before.branchId ?? null);
+    const nextBranchLocationIdInput =
+      dto.branchLocationId !== undefined
+        ? dto.branchLocationId || null
+        : dto.branchId !== undefined &&
+            (dto.branchId || null) !== (before.branchId ?? null)
+          ? null
+          : (before.branchLocationId ?? null);
+
+    const nextSecondBranchIdInput =
+      dto.secondBranchId !== undefined
+        ? dto.secondBranchId || null
+        : (before.secondBranchId ?? null);
+    const nextSecondBranchLocationIdInput =
+      dto.secondBranchLocationId !== undefined
+        ? dto.secondBranchLocationId || null
+        : dto.secondBranchId !== undefined &&
+            (dto.secondBranchId || null) !== (before.secondBranchId ?? null)
+          ? null
+          : (before.secondBranchLocationId ?? null);
+
+    const resolveCorrectionDateTime = (
+      input: string | null | undefined,
+      existing: Date | null | undefined,
+    ): Date | null => {
+      if (input !== undefined) {
+        if (!input) return null;
+        const parsed = new Date(input);
+        if (Number.isNaN(parsed.getTime())) {
+          throw new BadRequestException("Định dạng thời gian không hợp lệ");
+        }
+        return parsed;
+      }
+      if (!existing) return null;
+      return workDateChanged
+        ? rebaseDateTimeToWorkDate(existing, nextWorkDateStr, timezone)
+        : existing;
+    };
+
+    const nextProposedCheckIn = resolveCorrectionDateTime(
+      dto.proposedCheckIn,
+      before.proposedCheckIn,
+    );
+    const nextProposedCheckOut = resolveCorrectionDateTime(
+      dto.proposedCheckOut,
+      before.proposedCheckOut,
+    );
+    const nextProposedCheckIn2 = resolveCorrectionDateTime(
+      dto.proposedCheckIn2,
+      before.proposedCheckIn2,
+    );
+    const nextProposedCheckOut2 = resolveCorrectionDateTime(
+      dto.proposedCheckOut2,
+      before.proposedCheckOut2,
+    );
+
+    if (
+      nextProposedCheckIn &&
+      nextProposedCheckOut &&
+      nextProposedCheckOut <= nextProposedCheckIn
+    ) {
+      throw new BadRequestException("Giờ ra ca 1 phải sau giờ vào ca 1");
+    }
+    if (
+      nextProposedCheckIn2 &&
+      nextProposedCheckOut2 &&
+      nextProposedCheckOut2 <= nextProposedCheckIn2
+    ) {
+      throw new BadRequestException("Giờ ra ca 2 phải sau giờ vào ca 2");
+    }
+
+    const nextOvertimeMinutes =
+      dto.overtimeMinutes !== undefined
+        ? dto.overtimeMinutes
+        : (before.overtimeMinutes ?? null);
+    if (
+      nextOvertimeMinutes !== null &&
+      (!Number.isInteger(nextOvertimeMinutes) ||
+        nextOvertimeMinutes < 0 ||
+        nextOvertimeMinutes > 1440)
+    ) {
+      throw new BadRequestException("Số phút tăng ca không hợp lệ (0–1440)");
+    }
+
+    const nextReason =
+      dto.reason !== undefined ? dto.reason.trim() : before.reason;
+    if (nextReason.length < 5 || nextReason.length > 1000) {
+      throw new BadRequestException("Lý do cần từ 5 đến 1000 ký tự");
+    }
+
+    const nextAttendanceId = workDateChanged
+      ? ((
+          await this.prisma.attendance.findUnique({
+            where: {
+              employeeId_workDate: {
+                employeeId: before.employeeId,
+                workDate: nextWorkDate,
+              },
+            },
+            select: { id: true },
+          })
+        )?.id ?? null)
+      : (before.attendanceId ?? null);
+
+    const resolvedBranches = await this.validateCorrectionPayload({
+      employeeId: before.employeeId,
+      workDate: nextWorkDate,
+      requestType: nextRequestType,
+      workScheduleId: nextWorkScheduleId,
+      branchId: nextBranchIdInput,
+      branchLocationId: nextBranchLocationIdInput,
+      secondBranchId: nextSecondBranchIdInput,
+      secondBranchLocationId: nextSecondBranchLocationIdInput,
+      proposedCheckIn: nextProposedCheckIn,
+      proposedCheckOut: nextProposedCheckOut,
+      proposedCheckIn2: nextProposedCheckIn2,
+      proposedCheckOut2: nextProposedCheckOut2,
+      overtimeMinutes: nextOvertimeMinutes,
+      existingAttendanceId: nextAttendanceId,
+    });
+
+    if (branchScope) {
+      const branchIdsOld = await branchScope.resolveBranchIds(beforeWorkDateStr);
+      const matchesOldBranch = Boolean(
+        (before.branchId && branchIdsOld.includes(before.branchId)) ||
+          (before.secondBranchId && branchIdsOld.includes(before.secondBranchId)),
+      );
+      if (!matchesOldBranch) {
+        await this.assertEmployeeInBranches(before.employeeId, branchIdsOld);
+      }
+
+      const branchIdsNew = workDateChanged
+        ? await branchScope.resolveBranchIds(nextWorkDateStr)
+        : branchIdsOld;
+      if (workDateChanged) {
+        const matchesNewTarget = Boolean(
+          (resolvedBranches.branchId &&
+            branchIdsNew.includes(resolvedBranches.branchId)) ||
+            (resolvedBranches.secondBranchId &&
+              branchIdsNew.includes(resolvedBranches.secondBranchId)),
+        );
+        if (!matchesNewTarget) {
+          await this.assertEmployeeInBranches(before.employeeId, branchIdsNew);
+        }
+      }
+
+      if (
+        (dto.branchId !== undefined || dto.branchLocationId !== undefined) &&
+        resolvedBranches.branchId &&
+        !branchIdsNew.includes(resolvedBranches.branchId)
+      ) {
+        throw new ForbiddenException(
+          "Không được chuyển đơn sang chi nhánh ngoài phạm vi quản lý",
+        );
+      }
+      if (
+        (dto.secondBranchId !== undefined ||
+          dto.secondBranchLocationId !== undefined) &&
+        resolvedBranches.secondBranchId &&
+        !branchIdsNew.includes(resolvedBranches.secondBranchId)
+      ) {
+        throw new ForbiddenException(
+          "Không được chuyển đơn sang chi nhánh ngoài phạm vi quản lý",
+        );
+      }
+    }
+
+    await this.assertWorkDateIsEditable(before.workDate);
+    await this.assertPayslipEditableForDate(
+      before.workDate,
+      [before.employeeId],
+      timezone,
+    );
+    if (workDateChanged) {
+      await this.assertWorkDateIsEditable(nextWorkDate);
+      await this.assertPayslipEditableForDate(
+        nextWorkDate,
+        [before.employeeId],
+        timezone,
+      );
+    }
+
+    if (workDateChanged || nextRequestType !== beforeRequestType) {
+      const duplicate =
+        await this.prisma.attendanceCorrectionRequest.findFirst({
+          where: {
+            employeeId: before.employeeId,
+            workDate: nextWorkDate,
+            requestType: nextRequestType,
+            status: { in: ["PENDING", "NEEDS_MORE_INFO"] },
+            id: { not: id },
+          },
+          select: { id: true },
+        });
+      if (duplicate) {
+        throw new ConflictException(
+          "Nhân viên đã có đơn duyệt công cùng loại đang chờ duyệt cho ngày này",
+        );
+      }
+    }
+
+    const [nextSchedule, nextBranches] = await Promise.all([
+      nextWorkScheduleId
+        ? this.prisma.workSchedule.findUnique({
+            where: { id: nextWorkScheduleId },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve(null),
+      [resolvedBranches.branchId, resolvedBranches.secondBranchId].filter(
+        Boolean,
+      ).length
+        ? this.prisma.branch.findMany({
+            where: {
+              id: {
+                in: [
+                  resolvedBranches.branchId,
+                  resolvedBranches.secondBranchId,
+                ].filter((v): v is string => Boolean(v)),
+              },
+            },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve<Array<{ id: string; name: string }>>([]),
+    ]);
+    const branchNameMap = new Map<string, string>(
+      nextBranches.map((b) => [b.id, b.name] as const),
+    );
+
+    const changes: WorkApprovalHistoryChange[] = [];
+    if (nextRequestType !== beforeRequestType) {
+      changes.push({
+        field: "requestType",
+        label: "Loại đơn",
+        before: CORRECTION_TYPE_VI_LABEL[beforeRequestType] ?? beforeRequestType,
+        after: CORRECTION_TYPE_VI_LABEL[nextRequestType] ?? nextRequestType,
+      });
+    }
+    if (workDateChanged) {
+      changes.push({
+        field: "workDate",
+        label: "Ngày làm việc",
+        before: formatVnDateIso(beforeWorkDateStr),
+        after: formatVnDateIso(nextWorkDateStr),
+      });
+    }
+    const prevScheduleId = before.workScheduleId ?? null;
+    if (nextWorkScheduleId !== prevScheduleId) {
+      changes.push({
+        field: "workScheduleId",
+        label: "Ca làm",
+        before: before.workSchedule?.name ?? null,
+        after: nextSchedule?.name ?? null,
+      });
+    }
+    if ((resolvedBranches.branchId ?? null) !== (before.branchId ?? null)) {
+      changes.push({
+        field: "branchId",
+        label:
+          resolvedBranches.secondBranchId || before.secondBranchId
+            ? "Chi nhánh ca 1"
+            : "Chi nhánh",
+        before: before.branch?.name ?? null,
+        after: resolvedBranches.branchId
+          ? (branchNameMap.get(resolvedBranches.branchId) ??
+            resolvedBranches.branchId)
+          : null,
+      });
+    }
+    if (
+      (resolvedBranches.secondBranchId ?? null) !==
+      (before.secondBranchId ?? null)
+    ) {
+      changes.push({
+        field: "secondBranchId",
+        label: "Chi nhánh ca 2",
+        before: before.secondBranch?.name ?? null,
+        after: resolvedBranches.secondBranchId
+          ? (branchNameMap.get(resolvedBranches.secondBranchId) ??
+            resolvedBranches.secondBranchId)
+          : null,
+      });
+    }
+
+    const prevIn1 = formatTimeInTz(before.proposedCheckIn, timezone);
+    const prevOut1 = formatTimeInTz(before.proposedCheckOut, timezone);
+    const nextIn1 = formatTimeInTz(nextProposedCheckIn, timezone);
+    const nextOut1 = formatTimeInTz(nextProposedCheckOut, timezone);
+    if (prevIn1 !== nextIn1 || prevOut1 !== nextOut1) {
+      changes.push({
+        field: "shift1",
+        label: "Ca 1",
+        before: formatShiftRangeText(prevIn1, prevOut1),
+        after: formatShiftRangeText(nextIn1, nextOut1),
+      });
+    }
+
+    const prevIn2 = formatTimeInTz(before.proposedCheckIn2, timezone);
+    const prevOut2 = formatTimeInTz(before.proposedCheckOut2, timezone);
+    const nextIn2 = formatTimeInTz(nextProposedCheckIn2, timezone);
+    const nextOut2 = formatTimeInTz(nextProposedCheckOut2, timezone);
+    if (prevIn2 !== nextIn2 || prevOut2 !== nextOut2) {
+      changes.push({
+        field: "shift2",
+        label: "Ca 2",
+        before: formatShiftRangeText(prevIn2, prevOut2),
+        after: formatShiftRangeText(nextIn2, nextOut2),
+      });
+    }
+
+    const prevOt = before.overtimeMinutes ?? null;
+    if (nextOvertimeMinutes !== prevOt) {
+      changes.push({
+        field: "overtimeMinutes",
+        label: "Tăng ca",
+        before: prevOt !== null ? `${prevOt} phút` : null,
+        after: nextOvertimeMinutes !== null ? `${nextOvertimeMinutes} phút` : null,
+      });
+    }
+    if (nextReason !== before.reason) {
+      changes.push({
+        field: "reason",
+        label: "Lý do",
+        before: before.reason || null,
+        after: nextReason || null,
+      });
+    }
+
+    const editNote = dto.editNote?.trim() || null;
+    if (changes.length === 0 && !editNote) {
+      throw new BadRequestException("Chưa có thông tin nào thay đổi");
+    }
+
+    const updatedRaw = await this.prisma.$transaction(
+      async (tx) => {
+        const current = await tx.attendanceCorrectionRequest.findUnique({
+          where: { id },
+          select: { status: true },
+        });
+        if (!current || !["PENDING", "NEEDS_MORE_INFO"].includes(current.status)) {
+          throw new ConflictException(
+            "Trạng thái đơn duyệt công đã thay đổi; vui lòng tải lại",
+          );
+        }
+        await tx.attendanceCorrectionRequest.update({
+          where: { id },
+          data: {
+            requestType: nextRequestType,
+            workDate: nextWorkDate,
+            attendanceId: nextAttendanceId,
+            workScheduleId: nextWorkScheduleId,
+            branchId: resolvedBranches.branchId,
+            branchLocationId: resolvedBranches.branchLocationId,
+            secondBranchId: resolvedBranches.secondBranchId,
+            secondBranchLocationId: resolvedBranches.secondBranchLocationId,
+            proposedCheckIn: nextProposedCheckIn,
+            proposedCheckOut: nextProposedCheckOut,
+            proposedCheckIn2: nextProposedCheckIn2,
+            proposedCheckOut2: nextProposedCheckOut2,
+            overtimeMinutes: nextOvertimeMinutes,
+            reason: nextReason,
+          },
+        });
+        await tx.attendanceCorrectionHistory.create({
+          data: {
+            requestId: id,
+            action: "UPDATED",
+            actorId: ctx.actorId,
+            note: editNote,
+            snapshot: {
+              editedByManager: true,
+              editNote,
+              changes,
+              previousStatus: before.status,
+              status: before.status,
+              requestType: nextRequestType,
+              workDate: nextWorkDateStr,
+              attendanceId: nextAttendanceId,
+              workScheduleId: nextWorkScheduleId,
+              branchId: resolvedBranches.branchId,
+              secondBranchId: resolvedBranches.secondBranchId,
+              proposedCheckIn: nextProposedCheckIn?.toISOString() ?? null,
+              proposedCheckOut: nextProposedCheckOut?.toISOString() ?? null,
+              proposedCheckIn2: nextProposedCheckIn2?.toISOString() ?? null,
+              proposedCheckOut2: nextProposedCheckOut2?.toISOString() ?? null,
+              overtimeMinutes: nextOvertimeMinutes,
+            } as unknown as Prisma.InputJsonValue,
+          },
+        });
+        return tx.attendanceCorrectionRequest.findUniqueOrThrow({
+          where: { id },
+          include: CORRECTION_REQUEST_INCLUDE,
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+
+    await this.audit.record({
+      action: "UPDATE",
+      entity: "AttendanceCorrectionRequest",
+      entityId: id,
+      before: {
+        status: before.status,
+        workDate: beforeWorkDateStr,
+        requestType: beforeRequestType,
+      },
+      after: {
+        status: before.status,
+        workDate: nextWorkDateStr,
+        requestType: nextRequestType,
+        editedByManager: true,
+        editNote,
+        changes,
+      },
+      ctx,
+    });
+
+    const hydrated = await this.hydrateCorrectionRequest(
+      updatedRaw as CorrectionRequestRaw,
+    );
+    return {
+      item: this.toUnifiedWorkApprovalFromCorrection(hydrated),
+      previousId: null as string | null,
+      changes,
+      editNote,
+    };
+  }
+
+  /** Manager/Admin edits a pending or needs-more-info attendance approval request (including moving workDate safely). */
+  async updateAttendanceApprovalByManager(
+    id: string,
+    dto: UpdateWorkApprovalRequestDto,
+    ctx: AuditContext,
+    branchScope?: { resolveBranchIds: (workDateIso: string) => Promise<string[]> },
+  ) {
+    const before = await this.prisma.attendance.findUnique({
+      where: { id },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            fullName: true,
+            employeeNo: true,
+            primaryBranchId: true,
+            primaryBranch: { select: { id: true, name: true } },
+            branchAssignments: { select: { branchId: true } },
+          },
+        },
+        sessions: { orderBy: { sequence: "asc" } },
+      },
+    });
+    if (!before) {
+      throw new NotFoundException("Không tìm thấy phiếu chấm công");
+    }
+
+    const beforeApprovalUpdate = (
+      before.approvalUpdate &&
+      typeof before.approvalUpdate === "object" &&
+      !Array.isArray(before.approvalUpdate)
+        ? before.approvalUpdate
+        : {}
+    ) as unknown as AttendanceApprovalUpdate;
+    const rawItems = Array.isArray(beforeApprovalUpdate.items)
+      ? beforeApprovalUpdate.items
+      : [];
+    const shadowItems = rawItems.filter((it) =>
+      Boolean(it.fromCorrectionId || it.source === "CORRECTION"),
+    );
+    const independentItems = rawItems.filter(
+      (it) => !it.fromCorrectionId && it.source !== "CORRECTION",
+    );
+    const deviceInfo =
+      before.deviceInfo &&
+      typeof before.deviceInfo === "object" &&
+      !Array.isArray(before.deviceInfo)
+        ? (before.deviceInfo as Record<string, unknown>)
+        : {};
+    const isManualAttendance = deviceInfo.manualAttendance === true;
+
+    const hasIndependentApproval = Boolean(
+      before.exceptionType ||
+        before.approvalRequestNote?.trim() ||
+        before.approvalStatus !== "APPROVED" ||
+        beforeApprovalUpdate.reviewState === "NEEDS_MORE_INFO" ||
+        independentItems.length > 0,
+    );
+    if (!hasIndependentApproval) {
+      throw new BadRequestException("Bản ghi chấm công này không có phiếu xin duyệt");
+    }
+    if (before.approvalStatus !== "PENDING") {
+      throw new ConflictException(
+        "Chỉ có thể chỉnh sửa phiếu chấm công đang ở trạng thái chờ duyệt hoặc cần bổ sung",
+      );
+    }
+
+    const timezone = await this.companyTimezone();
+    const beforeWorkDateStr = before.workDate.toISOString().slice(0, 10);
+    const nextWorkDate = dto.workDate
+      ? workDateFromIsoDate(dto.workDate.slice(0, 10))
+      : before.workDate;
+    const nextWorkDateStr = nextWorkDate.toISOString().slice(0, 10);
+    const workDateChanged = nextWorkDateStr !== beforeWorkDateStr;
+
+    const prevItem = independentItems[0];
+    const prevType =
+      prevItem?.type ??
+      before.exceptionType ??
+      (isManualAttendance ? "MANUAL_ATTENDANCE" : "OTHER");
+    const requestedType = dto.exceptionType ?? dto.requestType;
+    const nextType = requestedType ?? prevType;
+    if (
+      !(
+        MANAGER_EDIT_ATTENDANCE_EXCEPTION_TYPE_VALUES as readonly string[]
+      ).includes(nextType)
+    ) {
+      throw new BadRequestException("Loại phiếu chấm công không hợp lệ");
+    }
+
+    const prevWorkScheduleId =
+      prevItem?.workScheduleId ??
+      beforeApprovalUpdate.workScheduleId ??
+      before.manualWorkScheduleId ??
+      null;
+    const nextWorkScheduleId =
+      dto.workScheduleId !== undefined
+        ? dto.workScheduleId || null
+        : prevWorkScheduleId;
+
+    let nextSchedule: { id: string; name: string } | null = null;
+    if (nextWorkScheduleId) {
+      nextSchedule = await this.prisma.workSchedule.findUnique({
+        where: { id: nextWorkScheduleId },
+        select: { id: true, name: true },
+      });
+      if (!nextSchedule) {
+        throw new NotFoundException("Không tìm thấy ca làm việc đã chọn");
+      }
+    }
+    const prevSchedule =
+      prevWorkScheduleId && prevWorkScheduleId !== nextWorkScheduleId
+        ? await this.prisma.workSchedule.findUnique({
+            where: { id: prevWorkScheduleId },
+            select: { id: true, name: true },
+          })
+        : null;
+    const prevScheduleName =
+      prevItem?.workScheduleName ??
+      prevSchedule?.name ??
+      before.manualWorkScheduleName ??
+      null;
+
+    const prevBranchIds = (
+      prevItem?.workScheduleBranchIds ??
+      beforeApprovalUpdate.workScheduleBranchIds ??
+      []
+    ).filter(Boolean);
+    const explicitBranchesProvided =
+      dto.workScheduleBranchIds !== undefined ||
+      dto.branchIds !== undefined ||
+      dto.branchId !== undefined ||
+      dto.secondBranchId !== undefined;
+    let nextWorkScheduleBranchIds: string[];
+    if (dto.workScheduleBranchIds !== undefined) {
+      nextWorkScheduleBranchIds = (dto.workScheduleBranchIds ?? []).filter(
+        Boolean,
+      );
+    } else if (dto.branchIds !== undefined) {
+      nextWorkScheduleBranchIds = (dto.branchIds ?? []).filter(Boolean);
+    } else if (dto.branchId !== undefined || dto.secondBranchId !== undefined) {
+      const b1 =
+        dto.branchId !== undefined
+          ? dto.branchId || null
+          : (prevBranchIds[0] ?? null);
+      const b2 =
+        dto.secondBranchId !== undefined
+          ? dto.secondBranchId || null
+          : (prevBranchIds[1] ?? null);
+      nextWorkScheduleBranchIds = [b1, b2].filter((v): v is string =>
+        Boolean(v),
+      );
+    } else {
+      nextWorkScheduleBranchIds = prevBranchIds;
+    }
+
+    const prevBranchLocationId =
+      prevItem?.branchLocationId ?? beforeApprovalUpdate.branchLocationId ?? null;
+    const nextBranchLocationId =
+      dto.branchLocationId !== undefined
+        ? dto.branchLocationId || null
+        : prevBranchLocationId;
+
+    let nextBranchLocation: {
+      id: string;
+      branchId: string;
+      branch: { id: string; name: string };
+    } | null = null;
+    if (nextBranchLocationId) {
+      nextBranchLocation = await this.prisma.branchLocation.findFirst({
+        where: {
+          id: nextBranchLocationId,
+          isActive: true,
+          branch: { isActive: true },
+        },
+        select: {
+          id: true,
+          branchId: true,
+          branch: { select: { id: true, name: true } },
+        },
+      });
+      if (!nextBranchLocation) {
+        throw new BadRequestException(
+          "Điểm chấm công không tồn tại hoặc đã ngừng hoạt động",
+        );
+      }
+    }
+    const prevBranchLocation =
+      prevBranchLocationId && prevBranchLocationId !== nextBranchLocationId
+        ? await this.prisma.branchLocation.findUnique({
+            where: { id: prevBranchLocationId },
+            select: {
+              id: true,
+              branchId: true,
+              branch: { select: { id: true, name: true } },
+            },
+          })
+        : prevBranchLocationId === nextBranchLocationId
+          ? nextBranchLocation
+          : null;
+
+    if (nextWorkScheduleBranchIds.length) {
+      const uniqueBranchIds = [...new Set(nextWorkScheduleBranchIds)];
+      const activeBranches = await this.prisma.branch.findMany({
+        where: { id: { in: uniqueBranchIds }, isActive: true },
+        select: { id: true, name: true },
+      });
+      if (activeBranches.length !== uniqueBranchIds.length) {
+        throw new BadRequestException(
+          "Chi nhánh đã chọn không tồn tại hoặc đã ngừng hoạt động",
+        );
+      }
+    }
+
+    const prevTargetEmployeeId =
+      prevItem?.targetEmployeeId ?? beforeApprovalUpdate.targetEmployeeId ?? null;
+    const nextTargetEmployeeId =
+      dto.targetEmployeeId !== undefined
+        ? dto.targetEmployeeId || null
+        : prevTargetEmployeeId;
+    let nextTargetEmployeeName: string | null = null;
+    if (nextTargetEmployeeId) {
+      const targetEmp = await this.prisma.employee.findFirst({
+        where: { id: nextTargetEmployeeId, deletedAt: null },
+        select: { id: true, fullName: true },
+      });
+      if (!targetEmp) {
+        throw new BadRequestException("Không tìm thấy nhân viên được gắn lượt chấm");
+      }
+      nextTargetEmployeeName = targetEmp.fullName;
+    }
+
+    const resolveAttDateTime = (
+      input: string | null | undefined,
+      existingIso: string | null | undefined,
+    ): Date | null => {
+      if (input !== undefined) {
+        if (!input) return null;
+        const parsed = new Date(input);
+        if (Number.isNaN(parsed.getTime())) {
+          throw new BadRequestException("Định dạng thời gian không hợp lệ");
+        }
+        return parsed;
+      }
+      if (!existingIso) return null;
+      const existingDate = new Date(existingIso);
+      if (Number.isNaN(existingDate.getTime())) return null;
+      return workDateChanged
+        ? rebaseDateTimeToWorkDate(existingDate, nextWorkDateStr, timezone)
+        : existingDate;
+    };
+
+    const prevIn1Raw =
+      prevItem?.proposedCheckIn ?? beforeApprovalUpdate.proposedCheckIn ?? null;
+    const prevOut1Raw =
+      prevItem?.proposedCheckOut ?? beforeApprovalUpdate.proposedCheckOut ?? null;
+    const prevIn2Raw =
+      prevItem?.proposedCheckIn2 ?? beforeApprovalUpdate.proposedCheckIn2 ?? null;
+    const prevOut2Raw =
+      prevItem?.proposedCheckOut2 ?? beforeApprovalUpdate.proposedCheckOut2 ?? null;
+
+    const nextProposedCheckIn = resolveAttDateTime(dto.proposedCheckIn, prevIn1Raw);
+    const nextProposedCheckOut = resolveAttDateTime(dto.proposedCheckOut, prevOut1Raw);
+    const nextProposedCheckIn2 = resolveAttDateTime(dto.proposedCheckIn2, prevIn2Raw);
+    const nextProposedCheckOut2 = resolveAttDateTime(dto.proposedCheckOut2, prevOut2Raw);
+
+    if (
+      nextProposedCheckIn &&
+      nextProposedCheckOut &&
+      nextProposedCheckOut <= nextProposedCheckIn
+    ) {
+      throw new BadRequestException("Giờ ra ca 1 phải sau giờ vào ca 1");
+    }
+    if (
+      nextProposedCheckIn2 &&
+      nextProposedCheckOut2 &&
+      nextProposedCheckOut2 <= nextProposedCheckIn2
+    ) {
+      throw new BadRequestException("Giờ ra ca 2 phải sau giờ vào ca 2");
+    }
+
+    const prevOvertimeMinutes =
+      prevItem?.overtimeMinutes ?? beforeApprovalUpdate.overtimeMinutes ?? null;
+    const nextOvertimeMinutes =
+      dto.overtimeMinutes !== undefined
+        ? dto.overtimeMinutes
+        : prevOvertimeMinutes;
+    if (
+      nextOvertimeMinutes !== null &&
+      (!Number.isInteger(nextOvertimeMinutes) ||
+        nextOvertimeMinutes < (nextType === "OVERTIME" ? 1 : 0) ||
+        nextOvertimeMinutes > 1440)
+    ) {
+      throw new BadRequestException("Số phút tăng ca không hợp lệ");
+    }
+
+    const rawReason = dto.reason !== undefined ? dto.reason : dto.note;
+    const nextReason =
+      rawReason !== undefined
+        ? rawReason.trim()
+        : (before.approvalRequestNote ?? "");
+    if (nextReason.length < 5 || nextReason.length > 1000) {
+      throw new BadRequestException("Nội dung giải trình cần từ 5 đến 1000 ký tự");
+    }
+
+    if (branchScope) {
+      const branchIdsOld = await branchScope.resolveBranchIds(beforeWorkDateStr);
+      const oldAssociated = new Set<string>([
+        ...prevBranchIds,
+        ...(prevBranchLocation?.branchId ? [prevBranchLocation.branchId] : []),
+      ]);
+      const matchesOldBranch = [...oldAssociated].some((bid) =>
+        branchIdsOld.includes(bid),
+      );
+      if (!matchesOldBranch) {
+        await this.assertEmployeeInBranches(before.employeeId, branchIdsOld);
+      }
+
+      const branchIdsNew = workDateChanged
+        ? await branchScope.resolveBranchIds(nextWorkDateStr)
+        : branchIdsOld;
+      if (workDateChanged) {
+        const newAssociated = new Set<string>([
+          ...nextWorkScheduleBranchIds,
+          ...(nextBranchLocation?.branchId ? [nextBranchLocation.branchId] : []),
+        ]);
+        const matchesNewTarget = [...newAssociated].some((bid) =>
+          branchIdsNew.includes(bid),
+        );
+        if (!matchesNewTarget) {
+          await this.assertEmployeeInBranches(before.employeeId, branchIdsNew);
+        }
+      }
+
+      if (
+        explicitBranchesProvided &&
+        nextWorkScheduleBranchIds.some((bid) => !branchIdsNew.includes(bid))
+      ) {
+        throw new ForbiddenException(
+          "Không được chuyển phiếu sang chi nhánh ngoài phạm vi quản lý",
+        );
+      }
+      if (
+        dto.branchLocationId !== undefined &&
+        nextBranchLocation &&
+        !branchIdsNew.includes(nextBranchLocation.branchId)
+      ) {
+        throw new ForbiddenException(
+          "Không được chuyển phiếu sang điểm chấm công ngoài chi nhánh được phân quyền",
+        );
+      }
+      if (dto.targetEmployeeId !== undefined && nextTargetEmployeeId) {
+        await this.assertEmployeeInBranches(nextTargetEmployeeId, branchIdsNew);
+      }
+    }
+
+    await this.assertWorkDateIsEditable(before.workDate);
+    await this.assertPayslipEditableForDate(
+      before.workDate,
+      [before.employeeId],
+      timezone,
+    );
+    if (workDateChanged) {
+      await this.assertWorkDateIsEditable(nextWorkDate);
+      await this.assertPayslipEditableForDate(
+        nextWorkDate,
+        [before.employeeId],
+        timezone,
+      );
+    }
+
+    // Resolve branch names for clean diff labels
+    const allBranchIdsForLabel = [
+      ...new Set([...prevBranchIds, ...nextWorkScheduleBranchIds]),
+    ];
+    const branchLabelRows = allBranchIdsForLabel.length
+      ? await this.prisma.branch.findMany({
+          where: { id: { in: allBranchIdsForLabel } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const branchNameById = new Map(branchLabelRows.map((b) => [b.id, b.name]));
+    const formatBranchSummary = (
+      branchIds: string[],
+      locBranchName?: string | null,
+    ): string | null => {
+      const names = [
+        ...new Set(
+          branchIds
+            .map((bid) => branchNameById.get(bid) ?? bid)
+            .filter(Boolean),
+        ),
+      ];
+      if (names.length) return names.join(" / ");
+      return locBranchName ?? null;
+    };
+
+    const changes: WorkApprovalHistoryChange[] = [];
+    if (nextType !== prevType) {
+      changes.push({
+        field: "exceptionType",
+        label: "Loại đơn",
+        before: ATTENDANCE_EXCEPTION_VI_LABEL[prevType] ?? prevType,
+        after: ATTENDANCE_EXCEPTION_VI_LABEL[nextType] ?? nextType,
+      });
+    }
+    if (workDateChanged) {
+      changes.push({
+        field: "workDate",
+        label: "Ngày áp dụng",
+        before: formatVnDateIso(beforeWorkDateStr),
+        after: formatVnDateIso(nextWorkDateStr),
+      });
+    }
+    if (nextWorkScheduleId !== prevWorkScheduleId) {
+      changes.push({
+        field: "workScheduleId",
+        label: "Ca làm",
+        before: prevScheduleName,
+        after: nextSchedule?.name ?? null,
+      });
+    }
+    const prevBranchSummary = formatBranchSummary(
+      prevBranchIds,
+      prevBranchLocation?.branch?.name ?? null,
+    );
+    const nextBranchSummary = formatBranchSummary(
+      nextWorkScheduleBranchIds,
+      nextBranchLocation?.branch?.name ?? null,
+    );
+    if (
+      prevBranchIds.join(",") !== nextWorkScheduleBranchIds.join(",") ||
+      prevBranchLocationId !== nextBranchLocationId
+    ) {
+      if (prevBranchSummary !== nextBranchSummary) {
+        changes.push({
+          field: "branch",
+          label: "Chi nhánh",
+          before: prevBranchSummary,
+          after: nextBranchSummary,
+        });
+      }
+    }
+
+    const prevIn1 = formatTimeInTz(prevIn1Raw, timezone);
+    const prevOut1 = formatTimeInTz(prevOut1Raw, timezone);
+    const nextIn1 = formatTimeInTz(nextProposedCheckIn, timezone);
+    const nextOut1 = formatTimeInTz(nextProposedCheckOut, timezone);
+    if (prevIn1 !== nextIn1 || prevOut1 !== nextOut1) {
+      changes.push({
+        field: "shift1",
+        label: "Ca 1",
+        before: formatShiftRangeText(prevIn1, prevOut1),
+        after: formatShiftRangeText(nextIn1, nextOut1),
+      });
+    }
+
+    const prevIn2 = formatTimeInTz(prevIn2Raw, timezone);
+    const prevOut2 = formatTimeInTz(prevOut2Raw, timezone);
+    const nextIn2 = formatTimeInTz(nextProposedCheckIn2, timezone);
+    const nextOut2 = formatTimeInTz(nextProposedCheckOut2, timezone);
+    if (prevIn2 !== nextIn2 || prevOut2 !== nextOut2) {
+      changes.push({
+        field: "shift2",
+        label: "Ca 2",
+        before: formatShiftRangeText(prevIn2, prevOut2),
+        after: formatShiftRangeText(nextIn2, nextOut2),
+      });
+    }
+
+    if (nextOvertimeMinutes !== prevOvertimeMinutes) {
+      changes.push({
+        field: "overtimeMinutes",
+        label: "Tăng ca",
+        before:
+          prevOvertimeMinutes !== null ? `${prevOvertimeMinutes} phút` : null,
+        after:
+          nextOvertimeMinutes !== null ? `${nextOvertimeMinutes} phút` : null,
+      });
+    }
+    if (nextTargetEmployeeId !== prevTargetEmployeeId) {
+      const prevTargetEmp = prevTargetEmployeeId
+        ? await this.prisma.employee.findUnique({
+            where: { id: prevTargetEmployeeId },
+            select: { fullName: true },
+          })
+        : null;
+      changes.push({
+        field: "targetEmployeeId",
+        label: "Nhân viên gắn lượt chấm",
+        before: prevTargetEmp?.fullName ?? prevTargetEmployeeId,
+        after: nextTargetEmployeeName ?? nextTargetEmployeeId,
+      });
+    }
+    const prevReason = before.approvalRequestNote ?? "";
+    if (nextReason !== prevReason) {
+      changes.push({
+        field: "reason",
+        label: "Nội dung / Lý do",
+        before: prevReason || null,
+        after: nextReason || null,
+      });
+    }
+
+    const editNote = dto.editNote?.trim() || null;
+    if (changes.length === 0 && !editNote) {
+      throw new BadRequestException("Chưa có thông tin nào thay đổi");
+    }
+
+    // Build clean single approval item (replaces previous independent items cleanly)
+    const nextItem: NonNullable<AttendanceApprovalUpdate["items"]>[number] = {
+      type: nextType,
+      decision: "PENDING",
+      ...(prevItem?.note ? { note: prevItem.note } : {}),
+      ...(nextProposedCheckIn
+        ? { proposedCheckIn: nextProposedCheckIn.toISOString() }
+        : {}),
+      ...(nextProposedCheckOut
+        ? { proposedCheckOut: nextProposedCheckOut.toISOString() }
+        : {}),
+      ...(nextProposedCheckIn2
+        ? { proposedCheckIn2: nextProposedCheckIn2.toISOString() }
+        : {}),
+      ...(nextProposedCheckOut2
+        ? { proposedCheckOut2: nextProposedCheckOut2.toISOString() }
+        : {}),
+      ...(nextWorkScheduleId
+        ? {
+            workScheduleId: nextWorkScheduleId,
+            ...(nextSchedule?.name ? { workScheduleName: nextSchedule.name } : {}),
+          }
+        : {}),
+      ...(nextWorkScheduleBranchIds.length
+        ? { workScheduleBranchIds: nextWorkScheduleBranchIds }
+        : {}),
+      ...(nextBranchLocationId ? { branchLocationId: nextBranchLocationId } : {}),
+      ...(nextTargetEmployeeId ? { targetEmployeeId: nextTargetEmployeeId } : {}),
+      ...(nextOvertimeMinutes !== null
+        ? { overtimeMinutes: nextOvertimeMinutes }
+        : {}),
+      ...(prevItem?.missingPunchPenalty !== undefined
+        ? { missingPunchPenalty: prevItem.missingPunchPenalty }
+        : {}),
+    };
+
+    const buildApprovalUpdateJson = (
+      preservedShadows: NonNullable<AttendanceApprovalUpdate["items"]>,
+    ): Prisma.InputJsonValue => {
+      const payload: AttendanceApprovalUpdate = {
+        items: [...preservedShadows, nextItem],
+        ...(beforeApprovalUpdate.reviewState
+          ? { reviewState: beforeApprovalUpdate.reviewState }
+          : {}),
+        ...(beforeApprovalUpdate.appliesTo
+          ? { appliesTo: beforeApprovalUpdate.appliesTo }
+          : {}),
+        ...(nextWorkScheduleId ? { workScheduleId: nextWorkScheduleId } : {}),
+        ...(nextWorkScheduleBranchIds.length
+          ? { workScheduleBranchIds: nextWorkScheduleBranchIds }
+          : {}),
+        ...(nextBranchLocationId ? { branchLocationId: nextBranchLocationId } : {}),
+        ...(nextTargetEmployeeId ? { targetEmployeeId: nextTargetEmployeeId } : {}),
+        ...(nextProposedCheckIn
+          ? { proposedCheckIn: nextProposedCheckIn.toISOString() }
+          : {}),
+        ...(nextProposedCheckOut
+          ? { proposedCheckOut: nextProposedCheckOut.toISOString() }
+          : {}),
+        ...(nextProposedCheckIn2
+          ? { proposedCheckIn2: nextProposedCheckIn2.toISOString() }
+          : {}),
+        ...(nextProposedCheckOut2
+          ? { proposedCheckOut2: nextProposedCheckOut2.toISOString() }
+          : {}),
+        ...(nextOvertimeMinutes !== null
+          ? { overtimeMinutes: nextOvertimeMinutes }
+          : {}),
+      };
+      return payload as unknown as Prisma.InputJsonValue;
+    };
+
+    const nextExceptionTypeColumn = (
+      nextType === "OVERTIME" || nextType === "MANUAL_ATTENDANCE"
+        ? "OTHER"
+        : nextType
+    ) as never;
+
+    const { targetId, previousId } = await this.prisma.$transaction(
+      async (tx) => {
+        const fresh = await tx.attendance.findUnique({
+          where: { id: before.id },
+          include: { sessions: { select: { id: true } } },
+        });
+        if (!fresh || fresh.approvalStatus !== "PENDING") {
+          throw new ConflictException(
+            "Trạng thái phiếu chấm công đã thay đổi; vui lòng tải lại",
+          );
+        }
+
+        if (!workDateChanged) {
+          await tx.attendance.update({
+            where: { id: before.id },
+            data: {
+              exceptionType: nextExceptionTypeColumn,
+              approvalRequestNote: nextReason,
+              approvalUpdate: buildApprovalUpdateJson(shadowItems),
+              ...(nextWorkScheduleId
+                ? {
+                    manualWorkScheduleId: nextWorkScheduleId,
+                    manualWorkScheduleName: nextSchedule?.name ?? null,
+                  }
+                : dto.workScheduleId === null
+                  ? {
+                      manualWorkScheduleId: null,
+                      manualWorkScheduleName: null,
+                    }
+                  : {}),
+            },
+          });
+          await tx.auditLog.create({
+            data: {
+              actorId: ctx.actorId ?? null,
+              action: "UPDATE",
+              entity: "AttendanceApprovalRequest",
+              entityId: before.id,
+              before: {
+                workDate: beforeWorkDateStr,
+                exceptionType: prevType,
+                approvalRequestNote: prevReason,
+              } as unknown as Prisma.InputJsonValue,
+              after: {
+                operation: "UPDATE",
+                editedByManager: true,
+                editNote,
+                note: editNote,
+                changes,
+                workDate: nextWorkDateStr,
+                exceptionType: nextType,
+                approvalStatus: "PENDING",
+              } as unknown as Prisma.InputJsonValue,
+            },
+          });
+          return { targetId: before.id, previousId: null as string | null };
+        }
+
+        // workDateChanged === true
+        const target = await tx.attendance.findUnique({
+          where: {
+            employeeId_workDate: {
+              employeeId: before.employeeId,
+              workDate: nextWorkDate,
+            },
+          },
+          include: { sessions: { select: { id: true } } },
+        });
+
+        let targetShadowItems: NonNullable<AttendanceApprovalUpdate["items"]> =
+          [];
+        if (target) {
+          const targetUpdate = (
+            target.approvalUpdate &&
+            typeof target.approvalUpdate === "object" &&
+            !Array.isArray(target.approvalUpdate)
+              ? target.approvalUpdate
+              : {}
+          ) as unknown as AttendanceApprovalUpdate;
+          const targetRawItems = Array.isArray(targetUpdate.items)
+            ? targetUpdate.items
+            : [];
+          targetShadowItems = targetRawItems.filter((it) =>
+            Boolean(it.fromCorrectionId || it.source === "CORRECTION"),
+          );
+          const targetIndependentItems = targetRawItems.filter(
+            (it) => !it.fromCorrectionId && it.source !== "CORRECTION",
+          );
+          const targetHasApproval = Boolean(
+            target.approvalStatus !== "APPROVED" ||
+              targetUpdate.reviewState === "NEEDS_MORE_INFO" ||
+              target.exceptionType ||
+              target.approvalRequestNote?.trim() ||
+              targetIndependentItems.length > 0,
+          );
+          if (targetHasApproval) {
+            throw new ConflictException(
+              "Ngày mới đã có phiếu xin duyệt chấm công khác của nhân viên này",
+            );
+          }
+        }
+
+        const hasRealAttendanceOnOldRow = Boolean(
+          fresh.sessions.length > 0 ||
+            fresh.checkInAt ||
+            fresh.checkOutAt ||
+            fresh.checkInPhotoUrl ||
+            fresh.checkOutPhotoUrl ||
+            shadowItems.length > 0,
+        );
+
+        let nextTargetId: string;
+        if (!hasRealAttendanceOnOldRow && !target) {
+          // Pure shell row and target date has no Attendance row: update workDate in place.
+          await tx.attendance.update({
+            where: { id: before.id },
+            data: {
+              workDate: nextWorkDate,
+              exceptionType: nextExceptionTypeColumn,
+              approvalRequestNote: nextReason,
+              approvalUpdate: buildApprovalUpdateJson([]),
+              manualWorkScheduleId: nextWorkScheduleId,
+              manualWorkScheduleName: nextSchedule?.name ?? null,
+            },
+          });
+          nextTargetId = before.id;
+        } else {
+          if (hasRealAttendanceOnOldRow) {
+            // Preserve real attendance punches & sessions on the old date; clear only approval fields.
+            await tx.attendance.update({
+              where: { id: before.id },
+              data: {
+                approvalStatus: "APPROVED",
+                exceptionType: null,
+                approvalRequestNote: null,
+                approvalUpdate: shadowItems.length
+                  ? ({ items: shadowItems } as unknown as Prisma.InputJsonValue)
+                  : Prisma.JsonNull,
+                approvalEvidencePhotoUrls: [],
+                approvalReviewedAt: null,
+                approvalReviewedById: null,
+                approvalReviewNote: null,
+              },
+            });
+          }
+
+          if (target) {
+            await tx.attendance.update({
+              where: { id: target.id },
+              data: {
+                approvalStatus: "PENDING",
+                exceptionType: nextExceptionTypeColumn,
+                approvalRequestNote: nextReason,
+                approvalEvidencePhotoUrls: fresh.approvalEvidencePhotoUrls,
+                approvalReviewedAt: fresh.approvalReviewedAt,
+                approvalReviewedById: fresh.approvalReviewedById,
+                approvalReviewNote: fresh.approvalReviewNote,
+                approvalUpdate: buildApprovalUpdateJson(targetShadowItems),
+                ...(nextWorkScheduleId
+                  ? {
+                      manualWorkScheduleId: nextWorkScheduleId,
+                      manualWorkScheduleName: nextSchedule?.name ?? null,
+                    }
+                  : {}),
+              },
+            });
+            nextTargetId = target.id;
+          } else {
+            const created = await tx.attendance.create({
+              data: {
+                employeeId: before.employeeId,
+                workDate: nextWorkDate,
+                status: "ABSENT",
+                approvalStatus: "PENDING",
+                exceptionType: nextExceptionTypeColumn,
+                approvalRequestNote: nextReason,
+                approvalEvidencePhotoUrls: fresh.approvalEvidencePhotoUrls,
+                approvalReviewedAt: fresh.approvalReviewedAt,
+                approvalReviewedById: fresh.approvalReviewedById,
+                approvalReviewNote: fresh.approvalReviewNote,
+                approvalUpdate: buildApprovalUpdateJson([]),
+                manualWorkScheduleId: nextWorkScheduleId,
+                manualWorkScheduleName: nextSchedule?.name ?? null,
+                ...(fresh.deviceInfo
+                  ? { deviceInfo: fresh.deviceInfo as Prisma.InputJsonValue }
+                  : {}),
+              },
+              select: { id: true },
+            });
+            nextTargetId = created.id;
+          }
+
+          // Re-link approval audit trail to the target Attendance ID so full history is preserved.
+          await tx.auditLog.updateMany({
+            where: {
+              entity: "AttendanceApprovalRequest",
+              entityId: before.id,
+            },
+            data: { entityId: nextTargetId },
+          });
+
+          if (!hasRealAttendanceOnOldRow) {
+            if (typeof tx.attendanceCorrectionRequest?.updateMany === "function") {
+              await tx.attendanceCorrectionRequest.updateMany({
+                where: { attendanceId: before.id },
+                data: { attendanceId: null },
+              });
+            }
+            await tx.attendance.delete({ where: { id: before.id } });
+          }
+        }
+
+        const movedFromId = nextTargetId !== before.id ? before.id : null;
+        await tx.auditLog.create({
+          data: {
+            actorId: ctx.actorId ?? null,
+            action: "UPDATE",
+            entity: "AttendanceApprovalRequest",
+            entityId: nextTargetId,
+            before: {
+              attendanceId: before.id,
+              workDate: beforeWorkDateStr,
+              exceptionType: prevType,
+              approvalRequestNote: prevReason,
+            } as unknown as Prisma.InputJsonValue,
+            after: {
+              operation: "UPDATE",
+              editedByManager: true,
+              editNote,
+              note: editNote,
+              changes,
+              previousAttendanceId: movedFromId,
+              previousWorkDate: beforeWorkDateStr,
+              workDate: nextWorkDateStr,
+              exceptionType: nextType,
+              approvalStatus: "PENDING",
+            } as unknown as Prisma.InputJsonValue,
+          },
+        });
+
+        return { targetId: nextTargetId, previousId: movedFromId };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+
+    const item = await this.getUnifiedAttendanceApprovalById(targetId);
+    return {
+      item,
+      previousId,
+      changes,
+      editNote,
+    };
   }
 
   async checkPolicy() {

@@ -89,6 +89,40 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     return { ...DEFAULT_PASSWORD_POLICY };
   }
 
+  private buildFallbackInitialPassword(policy: PasswordPolicyConfig): string {
+    const minLength = Math.max(
+      Number.isFinite(policy.minLength) ? Math.trunc(policy.minLength) : DEFAULT_PASSWORD_POLICY.minLength,
+      8,
+    );
+    const hasComplexity = Boolean(
+      policy.requireUppercase ||
+        policy.requireLowercase ||
+        policy.requireNumbers ||
+        policy.requireSpecialChars,
+    );
+    if (!hasComplexity) {
+      const digits = '1234567890';
+      let result = '12345678';
+      while (result.length < minLength) {
+        result += digits[result.length % digits.length];
+      }
+      return result.slice(0, minLength);
+    }
+    const chunks: string[] = [];
+    if (policy.requireUppercase) chunks.push('N');
+    if (policy.requireLowercase) chunks.push('v');
+    if (policy.requireSpecialChars) chunks.push('@');
+    if (policy.requireNumbers) chunks.push('1');
+    let result = chunks.join('');
+    const filler = '2345678901';
+    let index = 0;
+    while (result.length < minLength) {
+      result += filler[index % filler.length];
+      index += 1;
+    }
+    return result;
+  }
+
   private async resolveDefaultProbationDays(
     db: Prisma.TransactionClient | PrismaService = this.prisma,
   ): Promise<number> {
@@ -396,14 +430,18 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     this.assertIdentityCardKeys(dto);
     const workStatus = dto.workStatus ?? 'PROBATION';
     const joinDate = new Date(dto.joinDate);
+    const parsedOfficialDate =
+      dto.officialDate !== undefined && dto.officialDate
+        ? this.parseDateOnlyInput(dto.officialDate, 'officialDate')
+        : null;
     const officialDate =
-      dto.officialDate !== undefined
-        ? dto.officialDate
-          ? this.parseDateOnlyInput(dto.officialDate, 'officialDate')
-          : null
-        : workStatus === 'PERMANENT'
-          ? this.dateOnly(joinDate)
-          : null;
+      workStatus === 'PROBATION'
+        ? null
+        : dto.officialDate !== undefined
+          ? parsedOfficialDate
+          : workStatus === 'PERMANENT'
+            ? this.dateOnly(joinDate)
+            : null;
     const employeeNo = dto.employeeNo ?? (await this.nextEmployeeNo());
     const employee = await this.prisma.$transaction(async (tx) => {
       const clash = await tx.employee.findUnique({ where: { employeeNo } });
@@ -412,7 +450,9 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       if (dto.password !== undefined) {
         assertValidPassword(dto.password, passwordPolicy);
       }
-      const initialPassword = dto.password ?? '123456';
+      const usedFallbackPassword = dto.password === undefined;
+      const initialPassword =
+        dto.password ?? this.buildFallbackInitialPassword(passwordPolicy);
       const userId = await this.createLoginAccount(
         tx,
         dto.username,
@@ -420,7 +460,11 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         dto.phone,
         initialPassword,
         dto.fullName,
-        Boolean(passwordPolicy.forceChangeOnFirstLogin || initialPassword === '123456'),
+        Boolean(
+          passwordPolicy.forceChangeOnFirstLogin ||
+            usedFallbackPassword ||
+            initialPassword === '123456',
+        ),
       );
       await this.assertPrimaryBranch(tx, dto.primaryBranchId);
       const resolvedProbationDays =
@@ -524,7 +568,9 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           : null
         : before.workStatus === 'PROBATION' && dto.workStatus === 'PERMANENT'
           ? changeDate
-          : undefined;
+          : dto.workStatus === 'PROBATION' && before.workStatus !== 'PROBATION'
+            ? null
+            : undefined;
     const employee = await this.prisma.$transaction(async (tx) => {
       const [previousBranches, previousSchedules] = await Promise.all([
         tx.employeeBranchAssignment.findMany({ where: { employeeId: id, effectiveTo: null }, select: { branchId: true } }),
@@ -721,6 +767,10 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     if (field === 'employmentType') return value === 'FULL_TIME' ? 'Toàn thời gian' : 'Bán thời gian';
     if (field === 'workStatus') return ({ PROBATION: 'Thử việc', PERMANENT: 'Chính thức', CONTRACT: 'Hợp đồng', ON_LEAVE: 'Tạm nghỉ', INACTIVE: 'Thôi việc', ABANDONED: 'Bỏ việc' } as Record<string, string>)[String(value)] ?? String(value);
     return String(value);
+  }
+
+  buildEmployeeReadScopeWhere(access?: EmployeeReadScope): Prisma.EmployeeWhereInput | null {
+    return this.employeeReadScopeWhere(access);
   }
 
   private employeeReadScopeWhere(access?: EmployeeReadScope): Prisma.EmployeeWhereInput | null {
@@ -1037,8 +1087,13 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     return entry;
   }
 
-  async listAssets(employeeId: string) {
-    await this.ensureExists(employeeId);
+  async listAssets(employeeId: string, access?: EmployeeReadScope) {
+    const scopeWhere = this.employeeReadScopeWhere(access);
+    const employee = await this.prisma.employee.findFirst({
+      where: { AND: [{ id: employeeId, deletedAt: null }, ...(scopeWhere ? [scopeWhere] : [])] },
+      select: { id: true },
+    });
+    if (!employee) throw new NotFoundException('Không tìm thấy nhân viên');
     const rows = await this.prisma.employeeAsset.findMany({ where: { employeeId }, orderBy: { issuedAt: 'desc' } });
     const actorIds = [...new Set(rows.flatMap((row) => [row.issuedByUserId, row.returnedByUserId]).filter((value): value is string => !!value))];
     const actors = actorIds.length

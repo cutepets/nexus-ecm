@@ -174,6 +174,45 @@ export async function uploadNewEmployeeIdentityCards(files: { front?: File; back
   };
 }
 
+export const IDENTITY_CARD_DOCUMENT_NAMES = {
+  front: 'CCCD mặt trước',
+  back: 'CCCD mặt sau',
+} as const;
+
+function normalizeDocumentName(fileName: string): string {
+  return fileName
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase()
+    .trim();
+}
+
+export function isIdentityCardDocument(fileName: string, side: 'front' | 'back'): boolean {
+  const normalized = normalizeDocumentName(fileName);
+  if (side === 'front') {
+    return (
+      normalized === 'can-cuoc-mat-truoc' ||
+      normalized === 'cccd mat truoc' ||
+      normalized.includes('mat truoc') ||
+      normalized.includes('mat-truoc')
+    );
+  }
+  return (
+    normalized === 'can-cuoc-mat-sau' ||
+    normalized === 'cccd mat sau' ||
+    normalized.includes('mat sau') ||
+    normalized.includes('mat-sau')
+  );
+}
+
+export function findIdentityCardImageUrl(
+  documents: ReadonlyArray<{ fileName: string; fileUrl: string }> | undefined,
+  side: 'front' | 'back',
+): string | undefined {
+  return documents?.find((document) => isIdentityCardDocument(document.fileName, side))?.fileUrl;
+}
+
 export async function uploadEmployeeIdentityCards(employeeId: string, files: { front?: File; back?: File }) {
   const upload = async (file: File, label: string) => {
     const { data: presign } = await api.post<{ url: string; key: string }>(
@@ -187,8 +226,8 @@ export async function uploadEmployeeIdentityCards(employeeId: string, files: { f
     });
   };
   await Promise.all([
-    files.front ? upload(files.front, 'CCCD mặt trước') : Promise.resolve(),
-    files.back ? upload(files.back, 'CCCD mặt sau') : Promise.resolve(),
+    files.front ? upload(files.front, IDENTITY_CARD_DOCUMENT_NAMES.front) : Promise.resolve(),
+    files.back ? upload(files.back, IDENTITY_CARD_DOCUMENT_NAMES.back) : Promise.resolve(),
   ]);
 }
 
