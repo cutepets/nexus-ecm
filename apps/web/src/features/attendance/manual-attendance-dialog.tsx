@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
@@ -92,6 +93,7 @@ export function ManualAttendanceDialog({
 
     let cancelled = false;
     let stream: MediaStream | null = null;
+    const videoElement = videoRef.current;
     const startCamera = async () => {
       try {
         if (!navigator.mediaDevices?.getUserMedia) {
@@ -105,7 +107,7 @@ export function ManualAttendanceDialog({
           stream.getTracks().forEach((track) => track.stop());
           return;
         }
-        const video = videoRef.current;
+        const video = videoElement ?? videoRef.current;
         if (!video) throw new Error("Không tìm thấy khung camera.");
         video.srcObject = stream;
         await video.play();
@@ -124,7 +126,7 @@ export function ManualAttendanceDialog({
     return () => {
       cancelled = true;
       stream?.getTracks().forEach((track) => track.stop());
-      if (videoRef.current) videoRef.current.srcObject = null;
+      if (videoElement) videoElement.srcObject = null;
     };
   }, [cameraActive, open]);
 
@@ -224,7 +226,12 @@ export function ManualAttendanceDialog({
     >
       <DialogContent className="left-0 top-0 flex h-[100dvh] max-h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 flex-col overflow-y-auto rounded-none border-0 p-5 sm:p-6 md:left-1/2 md:top-1/2 md:h-auto md:max-h-[88dvh] md:w-[min(92vw,36rem)] md:max-w-[36rem] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl md:border">
         <div className="flex items-center justify-between gap-4">
-          <DialogTitle>Chấm công thủ công</DialogTitle>
+          <div>
+            <DialogTitle>Chấm công thủ công</DialogTitle>
+            <DialogDescription className="sr-only">
+              Biểu mẫu gửi ảnh và thông tin chấm công thủ công chờ quản lý duyệt.
+            </DialogDescription>
+          </div>
           <Button
             type="button"
             variant="ghost"

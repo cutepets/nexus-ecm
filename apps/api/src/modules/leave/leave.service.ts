@@ -1,15 +1,24 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { AuditService, AuditContext } from '../../core/audit/audit.service';
 import { NotificationService } from '../../core/notification/notification.service';
 import { Prisma } from '@nexus/database';
+import { PayslipSyncService } from '../payroll/payslips/payslip-sync.service';
 import { CreateLeaveRequestDto, DecisionDto, LeaveQueryDto, UpdateLeaveRequestDto } from './dto/leave.dto';
 
 type DbClient = PrismaService | Prisma.TransactionClient;
 
 const REQUEST_INCLUDE = {
-  employee: { select: { id: true, fullName: true, employeeNo: true } },
+  employee: {
+    select: {
+      id: true,
+      fullName: true,
+      employeeNo: true,
+      primaryBranchId: true,
+      primaryBranch: { select: { id: true, name: true } },
+    },
+  },
   leaveType: { select: { id: true, name: true, requiresDoc: true } },
   events: {
     orderBy: { createdAt: 'asc' as const },
@@ -19,11 +28,14 @@ const REQUEST_INCLUDE = {
 
 @Injectable()
 export class LeaveService {
+  private readonly logger = new Logger(LeaveService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly audit: AuditService,
     private readonly notify: NotificationService,
+    @Optional() private readonly payslipSync?: PayslipSyncService,
   ) {}
 
   listTypes() {
@@ -109,6 +121,7 @@ export class LeaveService {
     const start = new Date(dto.startDate);
     const end = new Date(dto.endDate);
     if (end < start) throw new BadRequestException('endDate must be on or after startDate');
+    await this.assertLeaveRangeEditable(employee.id, start, end);
     await this.assertNoDuplicateLeaveType(employee.id, leaveType.id, start, end);
 
     if (leaveType.requiresDoc && !dto.documentUrl && !dto.evidencePhotos?.length) {
@@ -154,15 +167,22 @@ export class LeaveService {
 
     await this.notify.notifyEmployee(employee.id, {
       type: 'LEAVE_SUBMITTED',
-      title: 'Pengajuan cuti terkirim',
-      body: `Pengajuan ${leaveType.name} Anda sedang diproses`,
-      data: { requestId: request.id },
+      title: 'Đã gửi đơn xin phép',
+      body: `Đơn ${leaveType.name} của bạn đang được xử lý`,
+      data: {
+        requestId: request.id,
+        actionUrl: `/dashboard/phe-duyet?leaveId=${request.id}`,
+      },
     });
     await this.notify.notifyPermission('leave:approve', {
       type: 'LEAVE_SUBMITTED',
       title: 'Có đơn xin phép mới',
       body: `${employee.fullName} gửi đơn ${leaveType.name} cần phê duyệt`,
-      data: { requestId: request.id, employeeId: employee.id },
+      data: {
+        requestId: request.id,
+        employeeId: employee.id,
+        actionUrl: `/dashboard/phe-duyet?leaveId=${request.id}`,
+      },
     }, ctx.actorId);
 
     return this.getById(request.id);
@@ -181,6 +201,8 @@ export class LeaveService {
     const start = dto.startDate ? new Date(dto.startDate) : request.startDate;
     const end = dto.endDate ? new Date(dto.endDate) : request.endDate;
     if (end < start) throw new BadRequestException('endDate must be on or after startDate');
+    await this.assertLeaveRangeEditable(employeeId, request.startDate, request.endDate);
+    await this.assertLeaveRangeEditable(employeeId, start, end);
     await this.assertNoDuplicateLeaveType(employeeId, leaveType.id, start, end, id);
     const addedPhotos = await Promise.all(
       (dto.evidencePhotos ?? []).map((photo) => this.storage.putBase64Image(`leave/${employeeId}/evidence`, photo)),
@@ -224,7 +246,11 @@ export class LeaveService {
       type: 'LEAVE_UPDATED',
       title: 'Đơn xin phép vừa được cập nhật',
       body: `${request.employee.fullName} đã cập nhật đơn ${leaveType.name}`,
-      data: { requestId: id, employeeId },
+      data: {
+        requestId: id,
+        employeeId,
+        actionUrl: `/dashboard/phe-duyet?leaveId=${id}`,
+      },
     }, ctx.actorId);
     return this.getById(id);
   }
@@ -240,6 +266,12 @@ export class LeaveService {
     if (cancelApproval ? request.status !== 'APPROVED' : !reviewableStatuses.includes(request.status as (typeof reviewableStatuses)[number])) {
       throw new BadRequestException(cancelApproval ? 'Only approved requests can be returned to pending' : 'Request is not awaiting a decision');
     }
+    await this.assertLeaveRangeEditable(request.employeeId, request.startDate, request.endDate);
+    const affectsPayroll = dto.decision === 'APPROVED' || cancelApproval;
+    const affectedMonths =
+      affectsPayroll && this.payslipSync
+        ? this.payslipSync.payrollMonthsInRange(request.startDate, request.endDate)
+        : [];
     const nextStatus = dto.decision === 'CANCEL_APPROVAL' ? 'PENDING' : dto.decision;
     await this.prisma.$transaction(async (tx) => {
       const result = await tx.leaveRequest.updateMany({
@@ -266,6 +298,19 @@ export class LeaveService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     await this.audit.record({ action: dto.decision === 'APPROVED' ? 'APPROVE' : dto.decision === 'REJECTED' ? 'REJECT' : 'UPDATE', entity: 'LeaveRequest', entityId: id, before: { status: request.status }, after: { status: nextStatus }, ctx });
+    if (affectsPayroll && this.payslipSync && affectedMonths.length > 0) {
+      try {
+        await this.payslipSync.markNeedsRecalc(
+          [request.employeeId],
+          affectedMonths,
+          `leave:${dto.decision.toLowerCase()}`,
+        );
+      } catch (error) {
+        this.logger.warn(
+          `LeaveService payslip sync failed (${dto.decision}): ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
     await this.notify.notifyEmployee(request.employeeId, {
       type: dto.decision === 'APPROVED' ? 'LEAVE_APPROVED' : dto.decision === 'REJECTED' ? 'LEAVE_REJECTED' : dto.decision === 'NEEDS_MORE_INFO' ? 'LEAVE_NEEDS_MORE_INFO' : 'LEAVE_APPROVAL_CANCELLED',
       title: dto.decision === 'APPROVED' ? 'Đơn xin phép đã được duyệt' : dto.decision === 'REJECTED' ? 'Đơn xin phép bị từ chối' : dto.decision === 'NEEDS_MORE_INFO' ? 'Đơn xin phép cần bổ sung' : 'Đơn xin phép đã được hủy duyệt',
@@ -276,7 +321,10 @@ export class LeaveService {
           : dto.decision === 'NEEDS_MORE_INFO'
             ? `Vui lòng bổ sung thông tin cho đơn ${request.leaveType.name}${dto.comment ? `: ${dto.comment}` : ''}`
             : `Đơn ${request.leaveType.name} được chuyển lại trạng thái chờ xử lý${dto.comment ? `: ${dto.comment}` : ''}`,
-      data: { requestId: id },
+      data: {
+        requestId: id,
+        actionUrl: `/dashboard/phe-duyet?leaveId=${id}`,
+      },
     });
     return this.getById(id);
   }
@@ -288,6 +336,7 @@ export class LeaveService {
     if (!['PENDING', 'NEEDS_MORE_INFO'].includes(request.status)) {
       throw new BadRequestException('Only pending or requests needing more information can be deleted');
     }
+    await this.assertLeaveRangeEditable(request.employeeId, request.startDate, request.endDate);
     await this.prisma.$transaction(async (tx) => {
       const deleted = await tx.leaveRequest.updateMany({
         where: { id, status: { in: ['PENDING', 'NEEDS_MORE_INFO'] } },
@@ -306,11 +355,12 @@ export class LeaveService {
   async remove(id: string, employeeId: string, ctx: AuditContext) {
     const request = await this.prisma.leaveRequest.findFirst({ where: { id, employeeId } });
     if (!request) throw new NotFoundException('Leave request not found');
-    if (!['PENDING', 'NEEDS_MORE_INFO'].includes(request.status)) throw new ForbiddenException('Only pending or requests needing more information can be withdrawn');
+    if (!['PENDING', 'NEEDS_MORE_INFO'].includes(request.status)) throw new ConflictException('Only pending or requests needing more information can be withdrawn');
+    await this.assertLeaveRangeEditable(employeeId, request.startDate, request.endDate);
 
     await this.prisma.$transaction(async (tx) => {
       const result = await tx.leaveRequest.updateMany({ where: { id, employeeId, status: { in: ['PENDING', 'NEEDS_MORE_INFO'] } }, data: { status: 'WITHDRAWN' } });
-      if (!result.count) throw new ForbiddenException('Only pending or requests needing more information can be withdrawn');
+      if (!result.count) throw new ConflictException('Only pending or requests needing more information can be withdrawn');
       await tx.leaveRequestEvent.create({
         data: { leaveRequestId: id, actorUserId: ctx.actorId, action: 'WITHDRAWN', details: { previousStatus: request.status } },
       });
@@ -320,6 +370,30 @@ export class LeaveService {
   }
 
   // ---- helpers ----
+
+  private async assertLeaveRangeEditable(employeeId: string, startDate: Date, endDate: Date) {
+    if (typeof this.prisma.timesheetPeriod?.findMany === 'function') {
+      const lockedPeriods = await this.prisma.timesheetPeriod.findMany({
+        where: { status: 'LOCKED' },
+        select: { startDate: true, endDate: true },
+      });
+      if (
+        lockedPeriods.some(
+          (period) => period.startDate <= endDate && period.endDate >= startDate,
+        )
+      ) {
+        throw new ConflictException(
+          'Kỳ công đã khóa; không thể thao tác đơn xin nghỉ trong kỳ này',
+        );
+      }
+    }
+    if (this.payslipSync) {
+      const months = this.payslipSync.payrollMonthsInRange(startDate, endDate);
+      if (months.length > 0) {
+        await this.payslipSync.assertPayrollMonthsEditableForEmployees(months, [employeeId]);
+      }
+    }
+  }
 
   private async assertNoDuplicateLeaveType(
     employeeId: string,

@@ -119,7 +119,10 @@ export function WorkPermissionDialog({
   const canRequestLateArrival = workDate >= todayInVietnam();
   const attendance = useAttendanceList(workDate, open);
   const record = attendance.data?.find(
-    (item) => item.employee.id === employeeId,
+    (item) =>
+      item.employee.id === employeeId &&
+      !item.isScheduledPlaceholder &&
+      !item.id.startsWith("scheduled:"),
   );
   const schedules = useManualAttendanceWorkSchedules(open);
   const branches = useAttendanceBranchOptions(open);

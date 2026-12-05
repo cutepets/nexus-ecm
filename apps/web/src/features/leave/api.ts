@@ -11,6 +11,10 @@ export interface LeaveType {
   requiresDoc: boolean;
 }
 
+export function formatLeaveTypeName(name?: string | null): string {
+  return name?.trim() ?? '';
+}
+
 export interface LeaveBalance {
   id: string;
   year: number;
@@ -63,10 +67,11 @@ const keys = {
   detail: (id: string) => ['leave', 'detail', id] as const,
 };
 
-export function useLeaveTypes() {
+export function useLeaveTypes(enabled = true) {
   return useQuery({
     queryKey: keys.types,
     queryFn: async () => (await api.get<LeaveType[]>('/leave/types')).data,
+    enabled,
   });
 }
 
@@ -109,6 +114,7 @@ export function useCreateLeave() {
       (await api.post<LeaveRequest>('/leave/requests', payload)).data,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['leave'] });
+      qc.invalidateQueries({ queryKey: ['attendance', 'work-approval-requests'] });
       toast.success('Đã gửi đơn nghỉ phép');
     },
     onError: (e) => toast.error(errMsg(e, 'Không thể gửi đơn nghỉ phép')),
@@ -123,6 +129,7 @@ export function useDecideLeave(id: string) {
     onSuccess: (_d, v) => {
       qc.invalidateQueries({ queryKey: ['leave'] });
       qc.invalidateQueries({ queryKey: ['attendance', 'roster'] });
+      qc.invalidateQueries({ queryKey: ['attendance', 'work-approval-requests'] });
       toast.success(v.decision === 'APPROVED' ? 'Đã duyệt đơn' : v.decision === 'REJECTED' ? 'Đã từ chối đơn' : v.decision === 'NEEDS_MORE_INFO' ? 'Đã yêu cầu nhân viên bổ sung' : 'Đã hủy duyệt đơn');
     },
     onError: (e) => toast.error(errMsg(e, 'Không thể xử lý quyết định')),
@@ -136,6 +143,7 @@ export function useDeleteLeaveAsManager() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['leave'] });
       qc.invalidateQueries({ queryKey: ['attendance', 'roster'] });
+      qc.invalidateQueries({ queryKey: ['attendance', 'work-approval-requests'] });
       toast.success('Đã xóa phiếu chờ xử lý');
     },
     onError: (e) => toast.error(errMsg(e, 'Không thể xóa phiếu')),
@@ -149,6 +157,7 @@ export function useUpdateLeave(id: string) {
       (await api.patch<LeaveRequest>(`/leave/requests/${id}`, payload)).data,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['leave'] });
+      qc.invalidateQueries({ queryKey: ['attendance', 'work-approval-requests'] });
       toast.success('Đã cập nhật đơn xin phép');
     },
     onError: (e) => toast.error(errMsg(e, 'Không thể cập nhật đơn xin phép')),
@@ -163,7 +172,8 @@ export function useWithdrawLeave() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['leave'] });
-      toast.success('Pengajuan ditarik');
+      qc.invalidateQueries({ queryKey: ['attendance', 'work-approval-requests'] });
+      toast.success('Đã rút đơn');
     },
     onError: (e) => toast.error(errMsg(e, 'Không thể rút đơn')),
   });

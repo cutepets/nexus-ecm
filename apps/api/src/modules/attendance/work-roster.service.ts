@@ -1,19 +1,23 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { Prisma } from '@nexus/database';
 import { workDateInTimeZone } from '../../common/utils/company-time';
 import { AuditContext, AuditService } from '../../core/audit/audit.service';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
+import { PayslipSyncService } from '../payroll/payslips/payslip-sync.service';
 import { ApplyWorkScheduleRangeDto, BulkDeleteWorkRosterDto, CopyWorkRosterDayDto, UpdateDailyScheduleDto } from './dto/work-roster.dto';
 
 type DbClient = PrismaService | Prisma.TransactionClient;
 
 @Injectable()
 export class WorkRosterService {
+  private readonly logger = new Logger(WorkRosterService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly storage: StorageService,
+    @Optional() private readonly payslipSync?: PayslipSyncService,
   ) {}
 
   async generate(month: string, ctx: AuditContext) {
@@ -48,6 +52,7 @@ export class WorkRosterService {
 
     const existing = new Set((await this.prisma.employeeDailySchedule.findMany({ where: { rosterMonthId: roster.id }, select: { employeeId: true, workDate: true } })).map((entry) => `${entry.employeeId}:${this.dateKey(entry.workDate)}`));
     let created = 0;
+    const affectedEmployeeIds = new Set<string>();
     for (const assignment of assignments) {
       const branchIds = [...new Set([
         assignment.employee.primaryBranchId,
@@ -70,10 +75,14 @@ export class WorkRosterService {
           source: 'GENERATED',
         });
         existing.add(key);
+        affectedEmployeeIds.add(assignment.employeeId);
         created += 1;
       }
     }
     await this.audit.record({ action: 'CREATE', entity: 'WorkRosterMonth', entityId: roster.id, after: { month: this.dateKey(monthStart), generated: created }, ctx });
+    if (affectedEmployeeIds.size > 0) {
+      await this.safeMarkPayslipNeedsRecalc([...affectedEmployeeIds], [month], 'work-roster:generate');
+    }
     return { ...roster, generated: created };
   }
 
@@ -178,6 +187,7 @@ export class WorkRosterService {
     const workDate = this.workDate(dto.workDate);
     const record = await this.prisma.$transaction((tx) => this.upsertDay(tx, dto.employeeId, workDate, dto.workScheduleId, dto.branchIds, dto.note, 'MANAGER_EDITED', ctx.actorId));
     await this.audit.record({ action: 'UPDATE', entity: 'EmployeeDailySchedule', entityId: record.id, after: { workDate: dto.workDate, workScheduleId: dto.workScheduleId, branchIds: dto.branchIds }, ctx });
+    await this.safeMarkPayslipNeedsRecalc([dto.employeeId], [dto.workDate.slice(0, 7)], 'work-roster:update-day');
     return record;
   }
 
@@ -221,22 +231,40 @@ export class WorkRosterService {
       after: { fromDate: dto.fromDate, toDate: dto.toDate, workScheduleId: dto.workScheduleId, branchIds: dto.branchIds, ...result },
       ctx,
     });
+    if ((result.created > 0 || result.replaced > 0) && this.payslipSync) {
+      await this.safeMarkPayslipNeedsRecalc(
+        [dto.employeeId],
+        this.payslipSync.payrollMonthsInRange(fromDate, toDate),
+        'work-roster:apply-range',
+      );
+    }
     return { fromDate: dto.fromDate, toDate: dto.toDate, ...result };
   }
 
   async bulkDelete(dto: BulkDeleteWorkRosterDto, ctx: AuditContext) {
     const dates = this.uniqueDates(dto.workDates);
     this.assertDateLimit(dates);
-    const result = await this.prisma.$transaction(async (tx) => {
-      const deleted = await tx.employeeDailySchedule.deleteMany({
-        where: {
-          workDate: { in: dates },
-          ...(dto.employeeId ? { employeeId: dto.employeeId } : {}),
-          segments: { some: { branchId: dto.branchId } },
-        },
-      });
-      return { deleted: deleted.count, days: dates.length };
+    const txResult = await this.prisma.$transaction(async (tx) => {
+      const where: Prisma.EmployeeDailyScheduleWhereInput = {
+        workDate: { in: dates },
+        ...(dto.employeeId ? { employeeId: dto.employeeId } : {}),
+        segments: { some: { branchId: dto.branchId } },
+      };
+      const affected = this.payslipSync
+        ? await tx.employeeDailySchedule.findMany({
+            where,
+            select: { employeeId: true, workDate: true },
+          })
+        : [];
+      const deleted = await tx.employeeDailySchedule.deleteMany({ where });
+      return {
+        deleted: deleted.count,
+        days: dates.length,
+        affectedEmployeeIds: [...new Set(affected.map((item) => item.employeeId))],
+        affectedMonths: [...new Set(affected.map((item) => this.dateKey(item.workDate).slice(0, 7)))],
+      };
     });
+    const result = { deleted: txResult.deleted, days: txResult.days };
     await this.audit.record({
       action: 'DELETE',
       entity: 'EmployeeDailyScheduleBulk',
@@ -244,6 +272,13 @@ export class WorkRosterService {
       after: { ...result, employeeId: dto.employeeId ?? null },
       ctx,
     });
+    if (txResult.affectedEmployeeIds.length > 0 && txResult.affectedMonths.length > 0) {
+      await this.safeMarkPayslipNeedsRecalc(
+        txResult.affectedEmployeeIds,
+        txResult.affectedMonths,
+        'work-roster:bulk-delete',
+      );
+    }
     return result;
   }
 
@@ -251,7 +286,7 @@ export class WorkRosterService {
     const sourceDate = this.workDate(dto.sourceDate);
     const targetDates = this.uniqueDates(dto.targetDates).filter((date) => date.getTime() !== sourceDate.getTime());
     this.assertDateLimit(targetDates);
-    const result = await this.prisma.$transaction(async (tx) => {
+    const txResult = await this.prisma.$transaction(async (tx) => {
       const source = await tx.employeeDailySchedule.findMany({
         where: { workDate: sourceDate, segments: { some: { branchId: dto.branchId } } },
         include: { segments: { orderBy: { sequence: 'asc' } } },
@@ -278,10 +313,25 @@ export class WorkRosterService {
           else created += 1;
         }
       }
-      return { sourceDate: dto.sourceDate, sourceEntries: source.length, targetDays: targetDates.length, created, replaced };
+      return {
+        result: { sourceDate: dto.sourceDate, sourceEntries: source.length, targetDays: targetDates.length, created, replaced },
+        affectedEmployeeIds: [...new Set(source.map((entry) => entry.employeeId))],
+        affectedMonths: [...new Set(targetDates.map((date) => this.dateKey(date).slice(0, 7)))],
+      };
     });
-    await this.audit.record({ action: 'UPDATE', entity: 'EmployeeDailyScheduleCopy', entityId: dto.sourceDate, after: result, ctx });
-    return result;
+    await this.audit.record({ action: 'UPDATE', entity: 'EmployeeDailyScheduleCopy', entityId: dto.sourceDate, after: txResult.result, ctx });
+    if (
+      (txResult.result.created > 0 || txResult.result.replaced > 0) &&
+      txResult.affectedEmployeeIds.length > 0 &&
+      txResult.affectedMonths.length > 0
+    ) {
+      await this.safeMarkPayslipNeedsRecalc(
+        txResult.affectedEmployeeIds,
+        txResult.affectedMonths,
+        'work-roster:copy-day',
+      );
+    }
+    return txResult.result;
   }
 
   private uniqueDates(values: string[]) {
@@ -351,4 +401,19 @@ export class WorkRosterService {
   private monthEnd(monthStart: Date) { return new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 0)); }
   private firstOfMonth(date: Date) { return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)); }
   private dateKey(date: Date) { return date.toISOString().slice(0, 10); }
+
+  private async safeMarkPayslipNeedsRecalc(
+    employeeIds: string[],
+    payrollMonths: string[],
+    reason: string,
+  ): Promise<void> {
+    if (!this.payslipSync || employeeIds.length === 0 || payrollMonths.length === 0) return;
+    try {
+      await this.payslipSync.markNeedsRecalc(employeeIds, payrollMonths, reason);
+    } catch (error) {
+      this.logger.warn(
+        `WorkRosterService payslip sync failed (${reason}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
 }

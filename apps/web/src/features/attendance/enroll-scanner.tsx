@@ -71,7 +71,7 @@ export function EnrollScanner({ employeeId, onComplete, onExit }: { employeeId: 
 
   useEffect(() => () => { stopLoop(); stopCamera(); }, [stopCamera]);
 
-  const handleExit = () => { stopLoop(); stopCamera(); if (onExit) onExit(); else router.push('/dashboard/absensi'); };
+  const handleExit = () => { stopLoop(); stopCamera(); if (onExit) onExit(); else router.push('/dashboard/cham-cong'); };
   const handleRetry = () => { stopLoop(); setCount(0); setPhase('idle'); setHint('Hãy nhìn thẳng vào camera để bắt đầu đăng ký'); retry(); };
 
   return <FaceEnrollmentCameraView
@@ -87,6 +87,6 @@ export function EnrollScanner({ employeeId, onComplete, onExit }: { employeeId: 
     onStart={start}
     onRetry={handleRetry}
     onSwitchCamera={() => { stopLoop(); setPhase('idle'); switchCamera(); }}
-    onDone={() => (onComplete ? onComplete() : router.push('/dashboard/absensi'))}
+    onDone={() => (onComplete ? onComplete() : router.push('/dashboard/cham-cong'))}
   />;
 }

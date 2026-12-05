@@ -1,15 +1,19 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { AuditService, AuditContext } from '../../core/audit/audit.service';
+import { PayslipSyncService } from '../payroll/payslips/payslip-sync.service';
 import { AssignEmployeeScheduleDto, ReorderSchedulesDto, UpsertEmployeeScheduleOverrideDto, UpsertScheduleDto } from './dto/schedule.dto';
 import { ScheduleResolverService } from './schedule-resolver.service';
 
 @Injectable()
 export class SchedulesService {
+  private readonly logger = new Logger(SchedulesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly resolver: ScheduleResolverService,
+    @Optional() private readonly payslipSync?: PayslipSyncService,
   ) {}
 
   list() {
@@ -48,6 +52,10 @@ export class SchedulesService {
       after: schedule,
       ctx,
     });
+    const affectedEmployeeIds = await this.findEmployeeIdsUsingSchedule(id);
+    if (affectedEmployeeIds.length > 0) {
+      await this.safeMarkDraftsForEmployees(affectedEmployeeIds, 'schedules:update');
+    }
     return schedule;
   }
 
@@ -56,11 +64,25 @@ export class SchedulesService {
       where: { id },
     });
     if (!schedule) throw new NotFoundException('Không tìm thấy ca làm');
-    await this.prisma.$transaction(async (tx) => {
+    const affectedEmployeeIds = await this.prisma.$transaction(async (tx) => {
+      const [overrides, assignments, dailySchedules, manualAttendances] = await Promise.all([
+        tx.employeeScheduleOverride.findMany({ where: { workScheduleId: id }, select: { employeeId: true }, distinct: ['employeeId'] }),
+        tx.employeeWorkScheduleAssignment.findMany({ where: { workScheduleId: id }, select: { employeeId: true }, distinct: ['employeeId'] }),
+        tx.employeeDailySchedule.findMany({ where: { workScheduleId: id }, select: { employeeId: true }, distinct: ['employeeId'] }),
+        tx.attendance.findMany({ where: { manualWorkScheduleId: id }, select: { employeeId: true }, distinct: ['employeeId'] }),
+      ]);
       await tx.employeeScheduleOverride.deleteMany({ where: { workScheduleId: id } });
       await tx.employeeWorkScheduleAssignment.deleteMany({ where: { workScheduleId: id } });
       await tx.employeeDailySchedule.deleteMany({ where: { workScheduleId: id } });
       await tx.workSchedule.delete({ where: { id } });
+      return [
+        ...new Set([
+          ...overrides.map((item) => item.employeeId),
+          ...assignments.map((item) => item.employeeId),
+          ...dailySchedules.map((item) => item.employeeId),
+          ...manualAttendances.map((item) => item.employeeId),
+        ]),
+      ];
     });
     await this.audit.record({
       action: 'DELETE',
@@ -69,6 +91,9 @@ export class SchedulesService {
       before: schedule,
       ctx,
     });
+    if (affectedEmployeeIds.length > 0) {
+      await this.safeMarkDraftsForEmployees(affectedEmployeeIds, 'schedules:remove');
+    }
     return { success: true };
   }
 
@@ -154,6 +179,12 @@ export class SchedulesService {
       after: assignment,
       ctx,
     });
+    await this.safeMarkAssignmentRange(
+      dto.employeeId,
+      effectiveFrom,
+      effectiveTo,
+      'schedules:assign-employee',
+    );
     return assignment;
   }
 
@@ -174,6 +205,12 @@ export class SchedulesService {
       before: assignment,
       ctx,
     });
+    await this.safeMarkAssignmentRange(
+      assignment.employeeId,
+      assignment.effectiveFrom,
+      assignment.effectiveTo,
+      'schedules:remove-assignment',
+    );
     return { success: true };
   }
 
@@ -222,6 +259,11 @@ export class SchedulesService {
       after: override,
       ctx,
     });
+    await this.safeMarkNeedsRecalc(
+      [dto.employeeId],
+      [dto.workDate.slice(0, 7)],
+      'schedules:set-override',
+    );
     return override;
   }
 
@@ -230,6 +272,13 @@ export class SchedulesService {
     if (!override) throw new NotFoundException('Không tìm thấy lịch ghi đè theo ngày');
     await this.prisma.employeeScheduleOverride.delete({ where: { id } });
     await this.audit.record({ action: 'DELETE', entity: 'EmployeeScheduleOverride', entityId: id, before: override, ctx });
+    if (this.payslipSync) {
+      await this.safeMarkNeedsRecalc(
+        [override.employeeId],
+        [this.payslipSync.payrollMonthFromDate(override.workDate)],
+        'schedules:remove-override',
+      );
+    }
     return { success: true };
   }
 
@@ -253,5 +302,87 @@ export class SchedulesService {
   private weekdaysOverlap(left: number[], right: number[]) {
     if (left.length === 0 || right.length === 0) return true;
     return left.some((day) => right.includes(day));
+  }
+
+  private async findEmployeeIdsUsingSchedule(workScheduleId: string): Promise<string[]> {
+    if (!this.payslipSync) return [];
+    try {
+      const [overrides, assignments, dailySchedules, manualAttendances] = await Promise.all([
+        this.prisma.employeeScheduleOverride.findMany({ where: { workScheduleId }, select: { employeeId: true }, distinct: ['employeeId'] }),
+        this.prisma.employeeWorkScheduleAssignment.findMany({ where: { workScheduleId }, select: { employeeId: true }, distinct: ['employeeId'] }),
+        this.prisma.employeeDailySchedule.findMany({ where: { workScheduleId }, select: { employeeId: true }, distinct: ['employeeId'] }),
+        this.prisma.attendance.findMany({ where: { manualWorkScheduleId: workScheduleId }, select: { employeeId: true }, distinct: ['employeeId'] }),
+      ]);
+      return [
+        ...new Set([
+          ...overrides.map((item) => item.employeeId),
+          ...assignments.map((item) => item.employeeId),
+          ...dailySchedules.map((item) => item.employeeId),
+          ...manualAttendances.map((item) => item.employeeId),
+        ]),
+      ];
+    } catch (error) {
+      this.logger.warn(
+        `SchedulesService failed to look up employees for schedule "${workScheduleId}": ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return [];
+    }
+  }
+
+  private async safeMarkNeedsRecalc(
+    employeeIds: string[],
+    payrollMonths: string[],
+    reason: string,
+  ): Promise<void> {
+    if (!this.payslipSync || employeeIds.length === 0 || payrollMonths.length === 0) return;
+    try {
+      await this.payslipSync.markNeedsRecalc(employeeIds, payrollMonths, reason);
+    } catch (error) {
+      this.logger.warn(
+        `SchedulesService payslip sync failed (${reason}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  private async safeMarkDraftsForEmployees(
+    employeeIds: string[],
+    reason: string,
+  ): Promise<void> {
+    if (!this.payslipSync || employeeIds.length === 0) return;
+    try {
+      await this.payslipSync.markDraftsForEmployees(employeeIds, reason);
+    } catch (error) {
+      this.logger.warn(
+        `SchedulesService payslip sync failed (${reason}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  private async safeMarkAssignmentRange(
+    employeeId: string,
+    effectiveFrom: Date,
+    effectiveTo: Date | null,
+    reason: string,
+  ): Promise<void> {
+    if (!this.payslipSync) return;
+    try {
+      if (effectiveTo) {
+        await this.payslipSync.markNeedsRecalc(
+          [employeeId],
+          this.payslipSync.payrollMonthsInRange(effectiveFrom, effectiveTo),
+          reason,
+        );
+      } else {
+        await this.payslipSync.markDraftsFromMonth(
+          [employeeId],
+          this.payslipSync.payrollMonthFromDate(effectiveFrom),
+          reason,
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        `SchedulesService payslip sync failed (${reason}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 }

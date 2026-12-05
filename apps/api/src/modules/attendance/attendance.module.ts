@@ -8,9 +8,10 @@ import { ScheduleResolverService } from './schedule-resolver.service';
 import { WorkRosterService } from './work-roster.service';
 import { WorkRosterAutomationService } from './work-roster-automation.service';
 import { NotificationModule } from '../../core/notification/notification.module';
+import { LeaveModule } from '../leave/leave.module';
 
 @Module({
-  imports: [NotificationModule],
+  imports: [NotificationModule, LeaveModule],
   controllers: [AttendanceController, FaceController],
   providers: [AttendanceService, FaceService, SchedulesService, ScheduleResolverService, WorkRosterService, WorkRosterAutomationService],
 })

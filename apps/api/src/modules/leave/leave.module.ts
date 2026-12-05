@@ -5,5 +5,6 @@ import { LeaveService } from './leave.service';
 @Module({
   controllers: [LeaveController],
   providers: [LeaveService],
+  exports: [LeaveService],
 })
 export class LeaveModule {}

@@ -5,8 +5,59 @@ import { createElement } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  ATTENDANCE_CORRECTION_TYPES,
+  ATTENDANCE_EXCEPTION_APPROVAL_TYPES,
+  WORK_APPROVAL_CATEGORIES,
+  WORK_APPROVAL_REQUEST_TYPES,
+  WORK_APPROVAL_SOURCES,
+  WORK_APPROVAL_STATUSES,
+  type AttendanceCorrectionType,
+  type AttendanceExceptionApprovalType,
+  type ManualAttendanceSuggestion,
+  type UnifiedAttendanceApprovalDetailItem,
+  type UnifiedAttendanceApprovalMeta,
+  type UnifiedWorkApprovalHistoryItem,
+  type UnifiedWorkApprovalItem,
+  type UnifiedWorkApprovalStatus,
+  type WorkApprovalCategory,
+  type WorkApprovalCountsByStatus,
+  type WorkApprovalListResponse,
+  type WorkApprovalRequestType,
+  type WorkApprovalSource,
+  type WorkApprovalViewMode,
+} from "@nexus/shared";
 import { api } from "@/lib/api-client";
 import type { AttendanceLocationCandidate } from "./attendance-location";
+import type {
+  AttendanceIncidentAppliesTo,
+  AttendanceIncidentType,
+  BackendAttendanceIncidentState,
+  BackendAttendanceIncidentStatusResponse,
+} from "./incident-suggestion";
+
+export {
+  ATTENDANCE_CORRECTION_TYPES,
+  ATTENDANCE_EXCEPTION_APPROVAL_TYPES,
+  WORK_APPROVAL_CATEGORIES,
+  WORK_APPROVAL_REQUEST_TYPES,
+  WORK_APPROVAL_SOURCES,
+  WORK_APPROVAL_STATUSES,
+  type AttendanceCorrectionType,
+  type AttendanceExceptionApprovalType,
+  type ManualAttendanceSuggestion,
+  type UnifiedAttendanceApprovalDetailItem,
+  type UnifiedAttendanceApprovalMeta,
+  type UnifiedWorkApprovalHistoryItem,
+  type UnifiedWorkApprovalItem,
+  type UnifiedWorkApprovalStatus,
+  type WorkApprovalCategory,
+  type WorkApprovalCountsByStatus,
+  type WorkApprovalListResponse,
+  type WorkApprovalRequestType,
+  type WorkApprovalSource,
+  type WorkApprovalViewMode,
+};
 
 export interface AttendanceRecord {
   id: string;
@@ -107,15 +158,41 @@ export interface AttendanceCheckResult extends AttendanceRecord {
 
 export interface AttendanceCorrectionRequest {
   id: string;
+  requestType?: AttendanceCorrectionType;
   employeeId?: string;
   attendanceId?: string | null;
   workDate: string;
+  workScheduleId?: string | null;
+  workSchedule?: {
+    id: string;
+    name: string;
+    startTime: string;
+    endTime: string;
+    secondStartTime?: string | null;
+    secondEndTime?: string | null;
+  } | null;
+  branchId?: string | null;
+  branch?: { id: string; name: string } | null;
+  branchLocationId?: string | null;
+  branchLocation?: { id: string; name: string; branchId: string } | null;
+  secondBranchId?: string | null;
+  secondBranch?: { id: string; name: string } | null;
+  secondBranchLocationId?: string | null;
+  secondBranchLocation?: { id: string; name: string; branchId: string } | null;
   proposedCheckIn?: string | null;
   proposedCheckOut?: string | null;
+  proposedCheckIn2?: string | null;
+  proposedCheckOut2?: string | null;
+  overtimeMinutes?: number | null;
+  overtimeApprovedMinutes?: number | null;
   reason: string;
   status: "PENDING" | "NEEDS_MORE_INFO" | "APPROVED" | "REJECTED";
   reviewNote?: string | null;
+  reviewedById?: string | null;
+  reviewedBy?: { id: string; fullName: string } | null;
+  reviewedAt?: string | null;
   evidencePhoto?: string | null;
+  evidencePhotos?: string[];
   hasEvidencePhoto?: boolean;
   createdAt: string;
   updatedAt: string;
@@ -123,9 +200,84 @@ export interface AttendanceCorrectionRequest {
     id: string;
     action: string;
     note?: string | null;
+    actorId?: string | null;
+    actorName?: string | null;
     createdAt: string;
   }[];
-  employee?: { id: string; fullName: string; employeeNo: string };
+  employee?: {
+    id: string;
+    fullName: string;
+    employeeNo: string;
+    primaryBranchId?: string | null;
+  };
+}
+
+export interface CreateAttendanceCorrectionPayload {
+  requestType?: AttendanceCorrectionType;
+  employeeId?: string;
+  attendanceId?: string;
+  workDate: string;
+  workScheduleId?: string;
+  branchId?: string;
+  branchLocationId?: string;
+  secondBranchId?: string;
+  secondBranchLocationId?: string;
+  proposedCheckIn?: string;
+  proposedCheckOut?: string;
+  proposedCheckIn2?: string;
+  proposedCheckOut2?: string;
+  lateArrivalTime?: string;
+  overtimeMinutes?: number;
+  reason: string;
+  evidencePhoto?: string;
+  evidencePhotos?: string[];
+}
+
+export interface UpdateAttendanceCorrectionPayload {
+  id: string;
+  requestType?: AttendanceCorrectionType;
+  workScheduleId?: string | null;
+  branchId?: string | null;
+  branchLocationId?: string | null;
+  secondBranchId?: string | null;
+  secondBranchLocationId?: string | null;
+  proposedCheckIn?: string | null;
+  proposedCheckOut?: string | null;
+  proposedCheckIn2?: string | null;
+  proposedCheckOut2?: string | null;
+  lateArrivalTime?: string | null;
+  overtimeMinutes?: number | null;
+  reason: string;
+  evidencePhoto?: string;
+  evidencePhotos?: string[];
+  removeEvidencePhotoIndexes?: number[];
+}
+
+export interface AttendanceCorrectionListFilters {
+  status?: "PENDING" | "NEEDS_MORE_INFO" | "APPROVED" | "REJECTED";
+  requestType?: AttendanceCorrectionType;
+  employeeId?: string;
+  branchId?: string;
+  from?: string;
+  to?: string;
+  search?: string;
+}
+
+export interface WorkApprovalListFilters {
+  source?: string;
+  status?: string;
+  requestType?: string;
+  category?: string;
+  employeeId?: string;
+  branchId?: string;
+  from?: string;
+  to?: string;
+  search?: string;
+  view?: WorkApprovalViewMode;
+  mine?: "true" | "false" | "1" | "0";
+  includeMeta?: "true" | "false" | "1" | "0";
+  page?: number;
+  pageSize?: number;
 }
 
 export interface AttendanceDetail extends AttendanceRecord {
@@ -184,6 +336,7 @@ interface CheckPayload {
   accuracyMeters?: number;
   photo?: string;
   deviceInfo?: Record<string, unknown>;
+  attemptKey?: string;
 }
 
 const keys = {
@@ -223,13 +376,25 @@ export function useManualAttendanceLocations(employeeId: string, enabled = true)
   });
 }
 
-export function useManualAttendanceSuggestions(employeeId: string, enabled = true) {
+export function useManualAttendanceSuggestions(
+  employeeId: string,
+  enabled = true,
+  workDate?: string,
+) {
   return useQuery({
-    queryKey: ["attendance", "manual-request-suggestions", employeeId],
+    queryKey: [
+      "attendance",
+      "manual-request-suggestions",
+      employeeId,
+      workDate ?? "today",
+    ],
     queryFn: async () =>
-      (await api.get<{ workDate: string; workScheduleId: string | null; branchLocationId: string | null }>(
-        `/attendance/employees/${employeeId}/manual-suggestions`,
-      )).data,
+      (
+        await api.get<ManualAttendanceSuggestion>(
+          `/attendance/employees/${employeeId}/manual-suggestions`,
+          { params: workDate ? { workDate } : undefined },
+        )
+      ).data,
     enabled: enabled && Boolean(employeeId),
   });
 }
@@ -307,7 +472,7 @@ export function useAttendanceSummary(date?: string) {
   });
 }
 
-export function useFaceStatus(employeeId: string) {
+export function useFaceStatus(employeeId: string, enabled = true) {
   return useQuery({
     queryKey: keys.faceStatus(employeeId),
     queryFn: async () => {
@@ -316,7 +481,7 @@ export function useFaceStatus(employeeId: string) {
       );
       return data;
     },
-    enabled: !!employeeId,
+    enabled: enabled && !!employeeId,
   });
 }
 
@@ -363,6 +528,56 @@ export function useAttendanceLivenessChallenge() {
           "/attendance/liveness-challenge",
         )
       ).data,
+  });
+}
+
+export interface RecordAttendanceIncidentPayload {
+  incidentType: AttendanceIncidentType;
+  appliesTo?: AttendanceIncidentAppliesTo;
+  attemptKey?: string;
+  branchId?: string;
+  branchLocationId?: string;
+  workScheduleId?: string;
+  distanceMeters?: number;
+  radiusMeters?: number;
+  errorMessage?: string;
+}
+
+export async function recordAttendanceIncidentApi(
+  payload: RecordAttendanceIncidentPayload,
+): Promise<BackendAttendanceIncidentState> {
+  const { data } = await api.post<BackendAttendanceIncidentState>(
+    "/attendance/incidents/record",
+    payload,
+  );
+  return data;
+}
+
+export function useRecordAttendanceIncident() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: recordAttendanceIncidentApi,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["attendance", "incidents"] });
+    },
+  });
+}
+
+export function useAttendanceIncidentStatus(
+  workDate?: string,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ["attendance", "incidents", "status", workDate ?? "today"],
+    queryFn: async () =>
+      (
+        await api.get<BackendAttendanceIncidentStatusResponse>(
+          "/attendance/incidents/status",
+          { params: workDate ? { workDate } : undefined },
+        )
+      ).data,
+    enabled,
+    retry: false,
   });
 }
 
@@ -557,10 +772,39 @@ export function useDeleteAttendanceApprovalRequest() {
       (await api.delete<AttendanceRecord | { success: true; removedAttendance: true }>(`/attendance/${id}/approval-request`))
         .data,
     onSuccess: (result) => {
-      qc.invalidateQueries({ queryKey: ["attendance"] });
+      void qc.invalidateQueries({ queryKey: ["attendance"] });
+      void qc.invalidateQueries({
+        queryKey: ["attendance", "work-approval-requests"],
+      });
+      void qc.invalidateQueries({
+        queryKey: ["attendance", "pending-approvals"],
+      });
       toast.success("removedAttendance" in result ? "Đã xóa bản ghi chấm công thủ công" : "Đã xóa phiếu xin duyệt");
     },
     onError: (e) => toast.error(errMsg(e, "Không thể xóa phiếu xin duyệt")),
+  });
+}
+
+export function useWithdrawAttendanceApprovalRequest() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) =>
+      (
+        await api.delete<{ success: true; id: string; source: "ATTENDANCE" }>(
+          `/attendance/work-approval-requests/attendance/${encodeURIComponent(id)}`,
+        )
+      ).data,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["attendance"] });
+      void qc.invalidateQueries({
+        queryKey: ["attendance", "work-approval-requests"],
+      });
+      void qc.invalidateQueries({
+        queryKey: ["attendance", "pending-approvals"],
+      });
+      toast.success("Đã rút đơn xin duyệt");
+    },
+    onError: (e) => toast.error(errMsg(e, "Không thể rút đơn xin duyệt")),
   });
 }
 
@@ -785,18 +1029,13 @@ export function useCheck(kind: "check-in" | "check-out") {
 export function useCreateAttendanceCorrection() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: {
-      workDate: string;
-      proposedCheckIn?: string;
-      proposedCheckOut?: string;
-      reason: string;
-      evidencePhoto?: string;
-    }) => (await api.post("/attendance/correction-requests", payload)).data,
+    mutationFn: async (payload: CreateAttendanceCorrectionPayload) =>
+      (await api.post("/attendance/correction-requests", payload)).data,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["attendance"] });
-      toast.success("Đã gửi yêu cầu bổ sung chấm công, chờ quản lý duyệt");
+      toast.success("Đã gửi yêu cầu duyệt công, chờ quản lý duyệt");
     },
-    onError: (e) => toast.error(errMsg(e, "Không thể gửi yêu cầu bổ sung")),
+    onError: (e) => toast.error(errMsg(e, "Không thể gửi yêu cầu duyệt công")),
   });
 }
 
@@ -810,6 +1049,107 @@ export function useAttendanceCorrectionRequests(attendanceId: string) {
         )
       ).data,
     enabled: Boolean(attendanceId),
+  });
+}
+
+export function useAttendanceCorrectionsList(
+  filters: AttendanceCorrectionListFilters,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ["attendance", "correction-requests-list", filters],
+    queryFn: async () =>
+      (
+        await api.get<AttendanceCorrectionRequest[]>(
+          "/attendance/correction-requests",
+          { params: filters },
+        )
+      ).data,
+    enabled,
+  });
+}
+
+function cleanWorkApprovalParams(
+  filters: WorkApprovalListFilters,
+): Record<string, string | number> {
+  const params: Record<string, string | number> = {};
+  for (const [key, value] of Object.entries(filters)) {
+    if (value === undefined || value === null || value === "") continue;
+    params[key] = value;
+  }
+  return params;
+}
+
+export function useAttendanceCorrectionDetail(id: string, enabled = true) {
+  return useQuery({
+    queryKey: ["attendance", "correction-requests", "detail", id],
+    queryFn: async () =>
+      (
+        await api.get<AttendanceCorrectionRequest>(
+          `/attendance/correction-requests/${encodeURIComponent(id)}`,
+        )
+      ).data,
+    enabled: enabled && Boolean(id),
+  });
+}
+
+export function useWorkApprovalRequests(
+  filters: WorkApprovalListFilters,
+  enabled = true,
+) {
+  const params = cleanWorkApprovalParams(filters);
+  return useQuery({
+    queryKey: ["attendance", "work-approval-requests", "list", params],
+    queryFn: async () =>
+      (
+        await api.get<UnifiedWorkApprovalItem[]>(
+          "/attendance/work-approval-requests",
+          { params },
+        )
+      ).data,
+    enabled,
+  });
+}
+
+export function useWorkApprovalRequestsSummary(
+  filters: WorkApprovalListFilters,
+  enabled = true,
+) {
+  const params = cleanWorkApprovalParams(filters);
+  return useQuery({
+    queryKey: ["attendance", "work-approval-requests", "summary", params],
+    queryFn: async () =>
+      (
+        await api.get<WorkApprovalListResponse>(
+          "/attendance/work-approval-requests/summary",
+          { params },
+        )
+      ).data,
+    enabled,
+  });
+}
+
+export function useWorkApprovalDetail(
+  source: WorkApprovalSource | Lowercase<WorkApprovalSource> | "",
+  id: string,
+  enabled = true,
+) {
+  const normalizedSource = source.toLowerCase();
+  return useQuery({
+    queryKey: [
+      "attendance",
+      "work-approval-requests",
+      "detail",
+      normalizedSource,
+      id,
+    ],
+    queryFn: async () =>
+      (
+        await api.get<UnifiedWorkApprovalItem>(
+          `/attendance/work-approval-requests/${encodeURIComponent(normalizedSource)}/${encodeURIComponent(id)}`,
+        )
+      ).data,
+    enabled: enabled && Boolean(normalizedSource) && Boolean(id),
   });
 }
 
@@ -829,16 +1169,7 @@ export function usePendingAttendanceCorrections(enabled = true) {
 export function useUpdateAttendanceCorrection() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({
-      id,
-      ...payload
-    }: {
-      id: string;
-      proposedCheckIn?: string;
-      proposedCheckOut?: string;
-      reason: string;
-      evidencePhoto?: string;
-    }) =>
+    mutationFn: async ({ id, ...payload }: UpdateAttendanceCorrectionPayload) =>
       (
         await api.put<AttendanceCorrectionRequest>(
           `/attendance/correction-requests/${id}`,
@@ -853,6 +1184,23 @@ export function useUpdateAttendanceCorrection() {
   });
 }
 
+export function useDeleteAttendanceCorrection() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) =>
+      (
+        await api.delete<{ success: true; id: string }>(
+          `/attendance/correction-requests/${id}`,
+        )
+      ).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["attendance"] });
+      toast.success("Đã rút đơn xin duyệt công");
+    },
+    onError: (e) => toast.error(errMsg(e, "Không thể rút đơn")),
+  });
+}
+
 export function useReviewAttendanceCorrection() {
   const qc = useQueryClient();
   return useMutation({
@@ -860,15 +1208,17 @@ export function useReviewAttendanceCorrection() {
       id,
       decision,
       note,
+      overtimeApprovedMinutes,
     }: {
       id: string;
       decision: "APPROVED" | "REJECTED" | "NEEDS_MORE_INFO";
       note?: string;
+      overtimeApprovedMinutes?: number;
     }) =>
       (
         await api.put<AttendanceCorrectionRequest>(
           `/attendance/correction-requests/${id}/review`,
-          { decision, note },
+          { decision, note, overtimeApprovedMinutes },
         )
       ).data,
     onSuccess: (_data, variables) => {

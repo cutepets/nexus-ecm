@@ -3,7 +3,11 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
+  HttpCode,
+  HttpStatus,
+  Optional,
   Post,
   Put,
   Param,
@@ -12,21 +16,36 @@ import {
 } from "@nestjs/common";
 import type { Response } from "express";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
-import { AttendanceService } from "./attendance.service";
+import {
+  AttendanceService,
+  parseWorkApprovalCsv,
+} from "./attendance.service";
 import { SchedulesService } from "./schedules.service";
 import { WorkRosterService } from "./work-roster.service";
+import { LeaveService } from "../leave/leave.service";
 import {
+  AttendanceCorrectionQueryDto,
+  AttendanceIncidentStatusQueryDto,
   CheckDto,
   AttendanceQueryDto,
   CreateAttendanceApprovalRequestDto,
   CreateManualAttendanceRequestDto,
   CreateAttendanceCorrectionDto,
+  CreateWorkApprovalRequestDto,
+  isAttendanceIncidentTypeValue,
+  RecordAttendanceIncidentDto,
   ReviewAttendanceDto,
   ReviewAttendanceCorrectionDto,
+  ReviewWorkApprovalRequestDto,
   UpdateAttendanceCorrectionDto,
   UpdateAttendanceSessionDto,
   CreateAttendanceSessionDto,
   UpdateAttendanceAdjustmentDto,
+  WORK_APPROVAL_CATEGORY_VALUES,
+  WORK_APPROVAL_REQUEST_TYPE_VALUES,
+  WORK_APPROVAL_SOURCE_VALUES,
+  WorkApprovalListResponse,
+  WorkApprovalQueryDto,
 } from "./dto/attendance.dto";
 import {
   AssignEmployeeScheduleDto,
@@ -43,7 +62,6 @@ import {
   isPrivileged,
   permissionScope,
 } from "../../common/decorators/current-user.decorator";
-import { ForbiddenException } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 
 @ApiTags("attendance")
@@ -54,7 +72,296 @@ export class AttendanceController {
     private readonly attendance: AttendanceService,
     private readonly schedules: SchedulesService,
     private readonly rosters: WorkRosterService,
+    @Optional() private readonly leave?: LeaveService,
   ) {}
+
+  private currentMonthRange(): { from: Date; to: Date } {
+    const now = new Date();
+    return {
+      from: new Date(now.getFullYear(), now.getMonth(), 1),
+      to: new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999),
+    };
+  }
+
+  private effectiveScope(
+    user: RequestUser,
+    permissions: string[],
+  ): "ALL" | "BRANCH" | "SELF" | "NONE" {
+    if (user.isSuperAdmin) return "ALL";
+    const rank = { NONE: 0, SELF: 1, BRANCH: 2, ALL: 3 } as const;
+    let best: "ALL" | "BRANCH" | "SELF" | "NONE" = "NONE";
+    for (const permission of permissions) {
+      const current = permissionScope(user, permission);
+      if (rank[current] > rank[best]) best = current;
+    }
+    return best;
+  }
+
+  private canDeleteAnyCorrection(user: RequestUser): boolean {
+    return Boolean(
+      user.isSuperAdmin ||
+        user.roles.includes("admin") ||
+        permissionScope(user, "attendance:delete") === "ALL" ||
+        permissionScope(user, "attendance:review") === "ALL" ||
+        (user.roles.includes("hr") &&
+          permissionScope(user, "attendance:read") === "ALL"),
+    );
+  }
+
+  private async resolveManagerBranchIds(
+    user: RequestUser,
+    fromStr?: string,
+    toStr?: string,
+  ): Promise<string[]> {
+    const assignments = user.branchAssignments ?? [];
+    const parsedFrom = fromStr ? new Date(fromStr) : undefined;
+    const parsedTo = toStr ? new Date(toStr) : undefined;
+    const validFrom =
+      parsedFrom && !Number.isNaN(parsedFrom.getTime())
+        ? parsedFrom
+        : undefined;
+    const validTo =
+      parsedTo && !Number.isNaN(parsedTo.getTime()) ? parsedTo : undefined;
+
+    let ids: string[];
+    if (validFrom && validTo) {
+      ids = branchIdsForPeriod(user, validFrom, validTo);
+    } else if (validFrom) {
+      ids = [
+        ...new Set(
+          assignments
+            .filter(
+              (item) => !item.effectiveTo || item.effectiveTo >= validFrom,
+            )
+            .map((item) => item.branchId),
+        ),
+      ];
+    } else if (validTo) {
+      ids = [
+        ...new Set(
+          assignments
+            .filter((item) => item.effectiveFrom <= validTo)
+            .map((item) => item.branchId),
+        ),
+      ];
+    } else {
+      // No date range specified: include all branches managed by the user across periods
+      ids = [...new Set(assignments.map((item) => item.branchId))];
+    }
+
+    const directBranchId = (
+      user as RequestUser & { branchId?: string | null }
+    ).branchId;
+    if (directBranchId && !ids.includes(directBranchId)) {
+      ids.push(directBranchId);
+    }
+
+    if (ids.length === 0 && user.employeeId) {
+      const primaryBranchId =
+        await this.attendance.getEmployeePrimaryBranchId(user.employeeId);
+      if (primaryBranchId) {
+        ids.push(primaryBranchId);
+      }
+    }
+
+    return ids;
+  }
+
+  private emptyWorkApprovalResponse(
+    query: WorkApprovalQueryDto,
+    wantMeta: boolean,
+  ): WorkApprovalListResponse | [] {
+    if (!wantMeta) return [];
+    const page = Math.max(1, query.page ?? 1);
+    const pageSize = Math.min(200, Math.max(1, query.pageSize ?? 50));
+    return {
+      items: [],
+      total: 0,
+      page,
+      pageSize,
+      totalPages: 0,
+      countsByStatus: {
+        ALL: 0,
+        PENDING: 0,
+        NEEDS_MORE_INFO: 0,
+        APPROVED: 0,
+        REJECTED: 0,
+        WITHDRAWN: 0,
+      },
+    };
+  }
+
+  private async resolveWorkApprovalFeed(
+    query: WorkApprovalQueryDto,
+    user: RequestUser,
+    forceMeta = false,
+  ) {
+    const attReadScope = this.effectiveScope(user, [
+      "attendance:read",
+      "attendance:review",
+    ]);
+    const attReviewScope = this.effectiveScope(user, ["attendance:review"]);
+    const leaveReadScope = this.effectiveScope(user, [
+      "leave:read",
+      "leave:approve",
+    ]);
+    const leaveApproveScope = this.effectiveScope(user, ["leave:approve"]);
+
+    const hasAttendanceRead = attReadScope !== "NONE";
+    const hasLeaveRead = leaveReadScope !== "NONE";
+
+    if (!hasAttendanceRead && !hasLeaveRead) {
+      throw new ForbiddenException("Không có quyền xem phiếu duyệt");
+    }
+
+    const sources = parseWorkApprovalCsv(
+      query.source,
+      WORK_APPROVAL_SOURCE_VALUES,
+      "source",
+    );
+    const requestTypes = parseWorkApprovalCsv(
+      query.requestType,
+      WORK_APPROVAL_REQUEST_TYPE_VALUES,
+      "requestType",
+    );
+    const categories = parseWorkApprovalCsv(
+      query.category,
+      WORK_APPROVAL_CATEGORY_VALUES,
+      "category",
+    );
+
+    if (
+      !hasAttendanceRead &&
+      (sources.includes("CORRECTION") ||
+        sources.includes("ATTENDANCE") ||
+        requestTypes.some((t) => t !== "LEAVE") ||
+        categories.some((c) => c !== "LEAVE"))
+    ) {
+      throw new ForbiddenException("Không có quyền xem đơn chấm công");
+    }
+    if (
+      !hasLeaveRead &&
+      (sources.includes("LEAVE") ||
+        requestTypes.includes("LEAVE") ||
+        categories.includes("LEAVE"))
+    ) {
+      throw new ForbiddenException("Không có quyền xem đơn xin nghỉ");
+    }
+
+    const isMine =
+      query.mine === "true" || query.mine === "1" || query.view === "mine";
+    const viewMode = isMine ? "mine" : (query.view ?? "all");
+    const wantMeta = Boolean(
+      forceMeta ||
+        query.includeMeta === "true" ||
+        query.includeMeta === "1" ||
+        query.page !== undefined ||
+        query.pageSize !== undefined,
+    );
+
+    if (viewMode === "mine") {
+      if (!user.employeeId) {
+        return this.emptyWorkApprovalResponse(query, wantMeta);
+      }
+      return this.attendance.listWorkApprovalRequests(query, {
+        includeAttendance: hasAttendanceRead,
+        correctionEmployeeId: user.employeeId,
+        attendanceEmployeeId: user.employeeId,
+        includeLeave: hasLeaveRead,
+        leaveEmployeeId: user.employeeId,
+        forceMeta,
+      });
+    }
+
+    if (viewMode === "actionable") {
+      const canReviewAttendance =
+        attReviewScope === "ALL" || attReviewScope === "BRANCH";
+      const canApproveLeave =
+        leaveApproveScope === "ALL" || leaveApproveScope === "BRANCH";
+      if (!canReviewAttendance && !canApproveLeave) {
+        return this.emptyWorkApprovalResponse(query, wantMeta);
+      }
+      const needsBranch =
+        (canReviewAttendance && attReviewScope === "BRANCH") ||
+        (canApproveLeave && leaveApproveScope === "BRANCH");
+      const branchIds = needsBranch
+        ? await this.resolveManagerBranchIds(user, query.from, query.to)
+        : undefined;
+      return this.attendance.listWorkApprovalRequests(query, {
+        includeAttendance: canReviewAttendance,
+        correctionEmployeeId: null,
+        correctionBranchIds:
+          attReviewScope === "BRANCH" ? branchIds : undefined,
+        attendanceEmployeeId: null,
+        attendanceBranchIds:
+          attReviewScope === "BRANCH" ? branchIds : undefined,
+        includeLeave: canApproveLeave,
+        leaveEmployeeId: null,
+        leaveBranchIds:
+          leaveApproveScope === "BRANCH" ? branchIds : undefined,
+        forceMeta,
+      });
+    }
+
+    // viewMode === "all"
+    const needsBranch =
+      attReadScope === "BRANCH" || leaveReadScope === "BRANCH";
+    const branchIds = needsBranch
+      ? await this.resolveManagerBranchIds(user, query.from, query.to)
+      : undefined;
+
+    const correctionEmployeeId =
+      attReadScope === "SELF" ? (user.employeeId ?? "__none__") : null;
+    const correctionBranchIds =
+      attReadScope === "BRANCH" ? branchIds : undefined;
+    const leaveEmployeeId =
+      leaveReadScope === "SELF" ? (user.employeeId ?? "__none__") : null;
+    const leaveBranchIds =
+      leaveReadScope === "BRANCH" ? branchIds : undefined;
+
+    return this.attendance.listWorkApprovalRequests(query, {
+      includeAttendance: hasAttendanceRead,
+      correctionEmployeeId,
+      correctionBranchIds,
+      attendanceEmployeeId: correctionEmployeeId,
+      attendanceBranchIds: correctionBranchIds,
+      includeLeave: hasLeaveRead,
+      leaveEmployeeId,
+      leaveBranchIds,
+      forceMeta,
+    });
+  }
+
+  private async resolveCorrectionSubmitEmployeeId(
+    requestedEmployeeId: string | undefined,
+    user: RequestUser,
+  ): Promise<string> {
+    if (requestedEmployeeId && requestedEmployeeId !== user.employeeId) {
+      if (
+        isPrivileged(user, "attendance:update") ||
+        isPrivileged(user, "attendance:review")
+      ) {
+        return requestedEmployeeId;
+      }
+      if (
+        permissionScope(user, "attendance:update") === "BRANCH" ||
+        permissionScope(user, "attendance:review") === "BRANCH"
+      ) {
+        const { from, to } = this.currentMonthRange();
+        await this.attendance.assertEmployeeInBranches(
+          requestedEmployeeId,
+          branchIdsForPeriod(user, from, to),
+        );
+        return requestedEmployeeId;
+      }
+      throw new ForbiddenException("Chỉ được gửi đơn xin duyệt công cho chính mình");
+    }
+    if (!user.employeeId)
+      throw new ForbiddenException(
+        "Tài khoản chưa được liên kết với hồ sơ nhân viên",
+      );
+    return user.employeeId;
+  }
 
   /** Automatic face attendance always belongs to the authenticated employee. */
   private resolveSelf(dto: CheckDto, user: RequestUser): CheckDto {
@@ -109,17 +416,62 @@ export class AttendanceController {
     return this.attendance.issueLivenessChallenge(user.id);
   }
 
-  @Get("manual-work-schedules")
+  @Post("incidents/record")
+  @HttpCode(HttpStatus.OK)
   @RequirePermissions("attendance:create")
   @ApiOperation({
-    summary: "List work schedules available for manual attendance",
+    summary:
+      "Record a client/device attendance incident attempt and return prefill suggestion after 3 failures",
+  })
+  recordAttendanceIncident(
+    @Body() dto: RecordAttendanceIncidentDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    if (!user.employeeId) {
+      throw new ForbiddenException(
+        "Tài khoản chưa được liên kết với hồ sơ nhân viên",
+      );
+    }
+    return this.attendance.recordAttendanceIncident(user.employeeId, dto);
+  }
+
+  @Get("incidents/status")
+  @ApiOperation({
+    summary:
+      "Read current employee daily attendance incident counters and eligible approval prefill suggestions",
+  })
+  attendanceIncidentStatus(
+    @Query() query: AttendanceIncidentStatusQueryDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    if (
+      !user.isSuperAdmin &&
+      !user.permissions.includes("attendance:read") &&
+      !user.permissions.includes("attendance:create")
+    ) {
+      throw new ForbiddenException(
+        "Không có quyền xem trạng thái sự cố chấm công",
+      );
+    }
+    if (!user.employeeId) {
+      throw new ForbiddenException(
+        "Tài khoản chưa được liên kết với hồ sơ nhân viên",
+      );
+    }
+    return this.attendance.getAttendanceIncidentStatus(user.employeeId, query);
+  }
+
+  @Get("manual-work-schedules")
+  @RequirePermissions("attendance:read")
+  @ApiOperation({
+    summary: "List work schedules available for attendance requests",
   })
   manualWorkSchedules() {
     return this.schedules.list();
   }
 
   @Get("request-branches")
-  @RequirePermissions("attendance:create")
+  @RequirePermissions("attendance:read")
   @ApiOperation({ summary: "List active branches available for attendance requests" })
   requestBranches() {
     return this.attendance.listRequestBranches();
@@ -209,9 +561,11 @@ export class AttendanceController {
   @Get("pending-approvals")
   @RequirePermissions("attendance:review")
   @ApiOperation({ summary: "List attendance requests awaiting review" })
-  pendingApprovals(@CurrentUser() user: RequestUser) {
+  async pendingApprovals(@CurrentUser() user: RequestUser) {
     const scope = permissionScope(user, "attendance:review");
-    return this.attendance.pendingApprovals(scope === "BRANCH" ? branchIdsForPeriod(user, new Date(new Date().getFullYear(), new Date().getMonth(), 1), new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0)) : undefined);
+    const branchIds =
+      scope === "BRANCH" ? await this.resolveManagerBranchIds(user) : undefined;
+    return this.attendance.pendingApprovals(branchIds);
   }
 
   @Get(":id/approval-history")
@@ -226,13 +580,14 @@ export class AttendanceController {
   @Put(":id/review")
   @RequirePermissions("attendance:review")
   @ApiOperation({ summary: "Approve or reject a pending attendance request" })
-  reviewApproval(
+  async reviewApproval(
     @Param("id") id: string,
     @Body() dto: ReviewAttendanceDto,
     @CurrentUser() user: RequestUser,
   ) {
     const scope = permissionScope(user, "attendance:review");
-    const branchIds = scope === "BRANCH" ? branchIdsForPeriod(user, new Date(new Date().getFullYear(), new Date().getMonth(), 1), new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0)) : undefined;
+    const branchIds =
+      scope === "BRANCH" ? await this.resolveManagerBranchIds(user) : undefined;
     return this.attendance.reviewApproval(id, dto, { actorId: user.id }, branchIds);
   }
 
@@ -308,31 +663,514 @@ export class AttendanceController {
     });
   }
 
+  @Get("work-approval-requests/summary")
+  @ApiOperation({
+    summary:
+      "Unified list with metadata, pagination, and countsByStatus across CORRECTION + LEAVE + ATTENDANCE",
+  })
+  workApprovalRequestsSummary(
+    @Query() query: WorkApprovalQueryDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.resolveWorkApprovalFeed(query, user, true);
+  }
+
+  @Get("work-approval-requests")
+  @ApiOperation({
+    summary:
+      "Unified list of work approval requests across CORRECTION, LEAVE, and ATTENDANCE (pass includeMeta=true or page/pageSize for countsByStatus & pagination)",
+  })
+  listWorkApprovalRequests(
+    @Query() query: WorkApprovalQueryDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.resolveWorkApprovalFeed(query, user, false);
+  }
+
+  @Get("work-approval-requests/:source/:id")
+  @ApiOperation({
+    summary:
+      "Read a single unified work approval item by source (correction | leave | attendance) and ID",
+  })
+  async getWorkApprovalRequestById(
+    @Param("source") source: string,
+    @Param("id") id: string,
+    @CurrentUser() user: RequestUser,
+  ) {
+    const normalized = source.toUpperCase();
+    if (normalized === "CORRECTION") {
+      const readScope = this.effectiveScope(user, [
+        "attendance:read",
+        "attendance:review",
+      ]);
+      if (readScope === "NONE") {
+        throw new ForbiddenException("Không có quyền xem đơn xin duyệt công");
+      }
+      const scopeEmployeeId =
+        readScope === "SELF" ? (user.employeeId ?? "__none__") : null;
+      const branchIds =
+        readScope === "BRANCH"
+          ? await this.resolveManagerBranchIds(user)
+          : undefined;
+      const item = await this.attendance.getCorrectionRequestById(id, {
+        scopeEmployeeId,
+        branchIds,
+      });
+      return this.attendance.toUnifiedWorkApprovalFromCorrection(item);
+    }
+
+    if (normalized === "LEAVE") {
+      const readScope = this.effectiveScope(user, [
+        "leave:read",
+        "leave:approve",
+      ]);
+      if (readScope === "NONE") {
+        throw new ForbiddenException("Không có quyền xem đơn xin nghỉ");
+      }
+      if (!this.leave) {
+        throw new BadRequestException("Dịch vụ xin nghỉ hiện không khả dụng");
+      }
+      if (readScope === "SELF") {
+        const leave = await this.leave.getById(id, {
+          employeeId: user.employeeId ?? "__none__",
+        });
+        return this.attendance.toUnifiedWorkApprovalFromLeave(leave);
+      }
+      if (readScope === "BRANCH") {
+        const branchIds = await this.resolveManagerBranchIds(user);
+        const raw = await this.leave.getById(id);
+        const scoped = await this.leave.getById(id, {
+          branchIds,
+          from: raw.startDate,
+          to: raw.endDate,
+        });
+        return this.attendance.toUnifiedWorkApprovalFromLeave(scoped);
+      }
+      const leave = await this.leave.getById(id);
+      return this.attendance.toUnifiedWorkApprovalFromLeave(leave);
+    }
+
+    if (normalized === "ATTENDANCE") {
+      const readScope = this.effectiveScope(user, [
+        "attendance:read",
+        "attendance:review",
+      ]);
+      if (readScope === "NONE") {
+        throw new ForbiddenException("Không có quyền xem phiếu chấm công");
+      }
+      const scopeEmployeeId =
+        readScope === "SELF" ? (user.employeeId ?? "__none__") : null;
+      const branchIds =
+        readScope === "BRANCH"
+          ? await this.resolveManagerBranchIds(user)
+          : undefined;
+      return this.attendance.getUnifiedAttendanceApprovalById(id, {
+        scopeEmployeeId,
+        branchIds,
+      });
+    }
+
+    throw new BadRequestException(
+      "Nguồn đơn không hợp lệ (chỉ hỗ trợ correction, leave hoặc attendance)",
+    );
+  }
+
+  @Post("work-approval-requests")
+  @ApiOperation({
+    summary:
+      "Unified create endpoint for work approval requests (delegates LEAVE to LeaveService and attendance types to AttendanceService)",
+  })
+  async createWorkApprovalRequest(
+    @Body() dto: CreateWorkApprovalRequestDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    if (dto.requestType === "LEAVE") {
+      if (!user.isSuperAdmin && !user.permissions.includes("leave:create")) {
+        throw new ForbiddenException("Không có quyền tạo đơn xin nghỉ");
+      }
+      if (!this.leave) {
+        throw new BadRequestException("Dịch vụ xin nghỉ hiện không khả dụng");
+      }
+      if (!dto.leaveTypeId) {
+        throw new BadRequestException("Vui lòng chọn loại nghỉ phép");
+      }
+      const startDate = dto.startDate ?? dto.workDate;
+      const endDate = dto.endDate ?? startDate;
+      if (!startDate || !endDate) {
+        throw new BadRequestException("Vui lòng chọn ngày nghỉ phép");
+      }
+      let targetEmployeeId = dto.employeeId;
+      if (!isPrivileged(user, "leave:approve")) {
+        if (!user.employeeId)
+          throw new ForbiddenException(
+            "Tài khoản chưa được liên kết với hồ sơ nhân viên",
+          );
+        targetEmployeeId = user.employeeId;
+      } else if (!targetEmployeeId) {
+        if (!user.employeeId)
+          throw new BadRequestException("Vui lòng chọn nhân viên");
+        targetEmployeeId = user.employeeId;
+      }
+      const incomingPhotos: string[] = [];
+      if (dto.evidencePhoto) incomingPhotos.push(dto.evidencePhoto);
+      if (dto.evidencePhotos?.length) {
+        for (const photo of dto.evidencePhotos) {
+          if (!incomingPhotos.includes(photo)) incomingPhotos.push(photo);
+        }
+      }
+      const created = await this.leave.create(
+        {
+          employeeId: targetEmployeeId,
+          leaveTypeId: dto.leaveTypeId,
+          startDate,
+          endDate,
+          reason: dto.reason,
+          documentUrl: dto.documentUrl,
+          evidencePhotos: incomingPhotos.length ? incomingPhotos : undefined,
+        },
+        { actorId: user.id },
+      );
+      return this.attendance.toUnifiedWorkApprovalFromLeave(created);
+    }
+
+    if (!user.isSuperAdmin && !user.permissions.includes("attendance:create")) {
+      throw new ForbiddenException("Không có quyền tạo đơn xin duyệt công");
+    }
+    if (dto.reason.trim().length < 5) {
+      throw new BadRequestException("Lý do phải có ít nhất 5 ký tự");
+    }
+    const targetEmployeeId = await this.resolveCorrectionSubmitEmployeeId(
+      dto.employeeId,
+      user,
+    );
+    if (isAttendanceIncidentTypeValue(dto.requestType)) {
+      const incomingPhotos: string[] = [];
+      if (dto.evidencePhoto) incomingPhotos.push(dto.evidencePhoto);
+      if (dto.evidencePhotos?.length) {
+        for (const photo of dto.evidencePhotos) {
+          if (!incomingPhotos.includes(photo)) incomingPhotos.push(photo);
+        }
+      }
+      const resolvedBranchLocationId =
+        dto.branchLocationId ??
+        (dto.branchId
+          ? await this.attendance.resolveBranchLocationForBranch(dto.branchId)
+          : undefined);
+      const created = await this.attendance.createApprovalRequest(
+        {
+          employeeId: targetEmployeeId,
+          attendanceId: dto.attendanceId,
+          workDate: dto.workDate,
+          action: "REVIEW",
+          exceptionType: dto.requestType,
+          note: dto.reason,
+          appliesTo: dto.appliesTo,
+          workScheduleId: dto.workScheduleId,
+          branchLocationId: resolvedBranchLocationId,
+          targetEmployeeId:
+            dto.requestType === "FACE_UNRECOGNIZED"
+              ? (dto.targetEmployeeId ?? targetEmployeeId)
+              : dto.targetEmployeeId,
+          proposedCheckIn: dto.proposedCheckIn,
+          proposedCheckOut: dto.proposedCheckOut,
+          proposedCheckIn2: dto.proposedCheckIn2,
+          proposedCheckOut2: dto.proposedCheckOut2,
+          evidencePhotos: incomingPhotos.length ? incomingPhotos : undefined,
+        },
+        { actorId: user.id },
+      );
+      return this.attendance.getUnifiedAttendanceApprovalById(created.id);
+    }
+    const created = await this.attendance.createCorrectionRequest(
+      targetEmployeeId,
+      {
+        requestType: dto.requestType,
+        employeeId: targetEmployeeId,
+        attendanceId: dto.attendanceId,
+        workDate: dto.workDate,
+        workScheduleId: dto.workScheduleId,
+        branchId: dto.branchId,
+        branchLocationId: dto.branchLocationId,
+        secondBranchId: dto.secondBranchId,
+        secondBranchLocationId: dto.secondBranchLocationId,
+        proposedCheckIn: dto.proposedCheckIn,
+        proposedCheckOut: dto.proposedCheckOut,
+        proposedCheckIn2: dto.proposedCheckIn2,
+        proposedCheckOut2: dto.proposedCheckOut2,
+        lateArrivalTime: dto.lateArrivalTime,
+        overtimeMinutes: dto.overtimeMinutes,
+        reason: dto.reason,
+        evidencePhoto: dto.evidencePhoto,
+        evidencePhotos: dto.evidencePhotos,
+      },
+      { actorId: user.id },
+    );
+    return this.attendance.toUnifiedWorkApprovalFromCorrection(created);
+  }
+
+  @Put("work-approval-requests/:source/:id/review")
+  @ApiOperation({
+    summary:
+      "Unified review endpoint for work approval requests (source: correction | leave | attendance)",
+  })
+  async reviewWorkApprovalRequest(
+    @Param("source") source: string,
+    @Param("id") id: string,
+    @Body() dto: ReviewWorkApprovalRequestDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    const normalized = source.toUpperCase();
+    if (normalized === "LEAVE") {
+      if (!user.isSuperAdmin && !user.permissions.includes("leave:approve")) {
+        throw new ForbiddenException("Không có quyền duyệt đơn xin nghỉ");
+      }
+      if (!this.leave) {
+        throw new BadRequestException("Dịch vụ xin nghỉ hiện không khả dụng");
+      }
+      const scope = permissionScope(user, "leave:approve");
+      if (scope === "SELF") {
+        await this.leave.getById(id, {
+          employeeId: user.employeeId ?? "__none__",
+        });
+      } else if (scope === "BRANCH") {
+        const request = await this.leave.getById(id);
+        await this.leave.getById(id, {
+          branchIds: await this.resolveManagerBranchIds(
+            user,
+            request.startDate.toISOString(),
+            request.endDate.toISOString(),
+          ),
+          from: request.startDate,
+          to: request.endDate,
+        });
+      }
+      const decided = await this.leave.decide(
+        id,
+        { decision: dto.decision, comment: dto.note },
+        user.id,
+        { actorId: user.id },
+      );
+      return this.attendance.toUnifiedWorkApprovalFromLeave(decided);
+    }
+
+    if (normalized === "CORRECTION") {
+      if (!user.isSuperAdmin && !user.permissions.includes("attendance:review")) {
+        throw new ForbiddenException("Không có quyền duyệt đơn chấm công");
+      }
+      if (dto.decision === "CANCEL_APPROVAL") {
+        throw new BadRequestException(
+          "Đơn duyệt công không hỗ trợ thao tác hủy duyệt qua luồng này",
+        );
+      }
+      const scope = permissionScope(user, "attendance:review");
+      const branchIds =
+        scope === "BRANCH"
+          ? await this.resolveManagerBranchIds(user)
+          : undefined;
+      const reviewed = await this.attendance.reviewCorrectionRequest(
+        id,
+        {
+          decision: dto.decision,
+          note: dto.note,
+          overtimeApprovedMinutes: dto.overtimeApprovedMinutes,
+        },
+        { actorId: user.id },
+        branchIds,
+      );
+      return this.attendance.toUnifiedWorkApprovalFromCorrection(reviewed);
+    }
+
+    if (normalized === "ATTENDANCE") {
+      if (!user.isSuperAdmin && !user.permissions.includes("attendance:review")) {
+        throw new ForbiddenException("Không có quyền duyệt phiếu chấm công");
+      }
+      const scope = permissionScope(user, "attendance:review");
+      const branchIds =
+        scope === "BRANCH"
+          ? await this.resolveManagerBranchIds(user)
+          : undefined;
+      if (dto.decision === "CANCEL_APPROVAL") {
+        await this.attendance.reviewApproval(
+          id,
+          { cancelApproval: true, note: dto.note },
+          { actorId: user.id },
+          branchIds,
+        );
+      } else {
+        await this.attendance.reviewApproval(
+          id,
+          {
+            decision: dto.decision,
+            note: dto.note,
+            overtimeApprovedMinutes: dto.overtimeApprovedMinutes,
+          },
+          { actorId: user.id },
+          branchIds,
+        );
+      }
+      return this.attendance.getUnifiedAttendanceApprovalById(id);
+    }
+
+    throw new BadRequestException(
+      "Nguồn đơn không hợp lệ (chỉ hỗ trợ correction, leave hoặc attendance)",
+    );
+  }
+
+  @Delete("work-approval-requests/:source/:id")
+  @ApiOperation({
+    summary:
+      "Unified withdraw/delete endpoint for pending work approval requests (source: correction | leave | attendance)",
+  })
+  async deleteWorkApprovalRequest(
+    @Param("source") source: string,
+    @Param("id") id: string,
+    @CurrentUser() user: RequestUser,
+  ) {
+    const normalized = source.toUpperCase();
+    if (normalized === "LEAVE") {
+      if (!this.leave) {
+        throw new BadRequestException("Dịch vụ xin nghỉ hiện không khả dụng");
+      }
+      const canApproveAll =
+        Boolean(user.isSuperAdmin) ||
+        permissionScope(user, "leave:approve") === "ALL";
+      if (canApproveAll) {
+        await this.leave.deletePending(id, { actorId: user.id });
+        return { success: true, id, source: "LEAVE" as const };
+      }
+      if (!user.permissions.includes("leave:create") || !user.employeeId) {
+        throw new ForbiddenException("Không có quyền rút đơn xin nghỉ");
+      }
+      await this.leave.remove(id, user.employeeId, { actorId: user.id });
+      return { success: true, id, source: "LEAVE" as const };
+    }
+
+    if (normalized === "CORRECTION") {
+      const canDeleteAny = this.canDeleteAnyCorrection(user);
+      if (!canDeleteAny && !user.permissions.includes("attendance:create")) {
+        throw new ForbiddenException("Không có quyền rút hoặc xóa đơn xin duyệt công");
+      }
+      await this.attendance.deleteCorrectionRequest(
+        id,
+        { employeeId: user.employeeId, canDeleteAny },
+        { actorId: user.id },
+      );
+      return { success: true, id, source: "CORRECTION" as const };
+    }
+
+    if (normalized === "ATTENDANCE") {
+      const canDeleteAny = this.canDeleteAnyCorrection(user);
+      if (!canDeleteAny && !user.permissions.includes("attendance:create")) {
+        throw new ForbiddenException("Không có quyền rút hoặc xóa phiếu chấm công");
+      }
+      await this.attendance.withdrawOrRemoveAttendanceApproval(
+        id,
+        { employeeId: user.employeeId, canDeleteAny },
+        { actorId: user.id },
+      );
+      return { success: true, id, source: "ATTENDANCE" as const };
+    }
+
+    throw new BadRequestException(
+      "Nguồn đơn không hợp lệ (chỉ hỗ trợ correction, leave hoặc attendance)",
+    );
+  }
+
+  @Get("correction-requests")
+  @RequirePermissions("attendance:read")
+  @ApiOperation({
+    summary:
+      "List attendance correction / work approval requests across all statuses with filters",
+  })
+  async listCorrectionRequests(
+    @Query() query: AttendanceCorrectionQueryDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    if (query.includeLeave === "true" || query.includeLeave === "1") {
+      return this.listWorkApprovalRequests(
+        {
+          status: query.status,
+          requestType: query.requestType,
+          employeeId: query.employeeId,
+          branchId: query.branchId,
+          from: query.from,
+          to: query.to,
+          search: query.search,
+        },
+        user,
+      );
+    }
+    const readScope = this.effectiveScope(user, [
+      "attendance:read",
+      "attendance:review",
+    ]);
+    const scopeEmployeeId =
+      readScope === "SELF" ? (user.employeeId ?? "__none__") : null;
+    const branchIds =
+      readScope === "BRANCH"
+        ? await this.resolveManagerBranchIds(user, query.from, query.to)
+        : undefined;
+    return this.attendance.listCorrectionRequests(
+      query,
+      scopeEmployeeId,
+      branchIds,
+    );
+  }
+
   @Post("correction-requests")
   @RequirePermissions("attendance:create")
   @ApiOperation({
     summary:
-      "Submit a missing-punch correction request for the authenticated employee",
+      "Submit an attendance work-approval request (MISSED_PUNCH, LATE_ARRIVAL, EARLY_LEAVE, OVERTIME, SCHEDULE_CHANGE)",
   })
-  createCorrectionRequest(
+  async createCorrectionRequest(
     @Body() dto: CreateAttendanceCorrectionDto,
     @CurrentUser() user: RequestUser,
   ) {
-    if (!user.employeeId)
-      throw new ForbiddenException(
-        "Tài khoản chưa được liên kết với hồ sơ nhân viên",
-      );
-    return this.attendance.createCorrectionRequest(user.employeeId, dto, {
+    const employeeId = await this.resolveCorrectionSubmitEmployeeId(
+      dto.employeeId,
+      user,
+    );
+    return this.attendance.createCorrectionRequest(employeeId, dto, {
       actorId: user.id,
     });
   }
 
   @Get("correction-requests/pending")
   @RequirePermissions("attendance:review")
-  pendingCorrectionRequests(@CurrentUser() user: RequestUser) {
+  async pendingCorrectionRequests(@CurrentUser() user: RequestUser) {
     const scope = permissionScope(user, "attendance:review");
-    const branchIds = scope === "BRANCH" ? branchIdsForPeriod(user, new Date(new Date().getFullYear(), new Date().getMonth(), 1), new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0)) : undefined;
+    const branchIds =
+      scope === "BRANCH" ? await this.resolveManagerBranchIds(user) : undefined;
     return this.attendance.pendingCorrectionRequests(branchIds);
+  }
+
+  @Get("correction-requests/:id")
+  @ApiOperation({
+    summary:
+      "Read one attendance correction request by ID with strict SELF/BRANCH/ALL scope enforcement",
+  })
+  async getCorrectionRequestById(
+    @Param("id") id: string,
+    @CurrentUser() user: RequestUser,
+  ) {
+    const readScope = this.effectiveScope(user, [
+      "attendance:read",
+      "attendance:review",
+    ]);
+    if (readScope === "NONE") {
+      throw new ForbiddenException("Không có quyền xem đơn xin duyệt công");
+    }
+    const scopeEmployeeId =
+      readScope === "SELF" ? (user.employeeId ?? "__none__") : null;
+    const branchIds =
+      readScope === "BRANCH"
+        ? await this.resolveManagerBranchIds(user)
+        : undefined;
+    return this.attendance.getCorrectionRequestById(id, {
+      scopeEmployeeId,
+      branchIds,
+    });
   }
 
   @Put("correction-requests/:id")
@@ -353,16 +1191,43 @@ export class AttendanceController {
 
   @Put("correction-requests/:id/review")
   @RequirePermissions("attendance:review")
-  reviewCorrectionRequest(
+  async reviewCorrectionRequest(
     @Param("id") id: string,
     @Body() dto: ReviewAttendanceCorrectionDto,
     @CurrentUser() user: RequestUser,
   ) {
     const scope = permissionScope(user, "attendance:review");
-    const branchIds = scope === "BRANCH" ? branchIdsForPeriod(user, new Date(new Date().getFullYear(), new Date().getMonth(), 1), new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0)) : undefined;
-    return this.attendance.reviewCorrectionRequest(id, dto, {
-      actorId: user.id,
-    }, branchIds);
+    const branchIds =
+      scope === "BRANCH" ? await this.resolveManagerBranchIds(user) : undefined;
+    return this.attendance.reviewCorrectionRequest(
+      id,
+      dto,
+      { actorId: user.id },
+      branchIds,
+    );
+  }
+
+  @Delete("correction-requests/:id")
+  @RequirePermissions("attendance:read")
+  @ApiOperation({
+    summary:
+      "Withdraw own pending/needs-more-info request, or allow admin/HR (ALL) to delete pending request",
+  })
+  deleteCorrectionRequest(
+    @Param("id") id: string,
+    @CurrentUser() user: RequestUser,
+  ) {
+    const canDeleteAny = this.canDeleteAnyCorrection(user);
+    if (!canDeleteAny && !user.permissions.includes("attendance:create")) {
+      throw new ForbiddenException(
+        "Không có quyền rút hoặc xóa đơn xin duyệt công",
+      );
+    }
+    return this.attendance.deleteCorrectionRequest(
+      id,
+      { employeeId: user.employeeId, canDeleteAny },
+      { actorId: user.id },
+    );
   }
 
   @Get(":id/correction-requests")
@@ -422,15 +1287,45 @@ export class AttendanceController {
   }
 
   @Get("employees/:employeeId/manual-suggestions")
-  @RequirePermissions("attendance:create")
-  @ApiOperation({ summary: "Suggested roster shift and branch for manual attendance" })
-  manualAttendanceSuggestions(
+  @RequirePermissions("attendance:read")
+  @ApiOperation({
+    summary:
+      "Suggested roster shift and branch for an employee on a given workDate (defaults to today)",
+  })
+  async manualAttendanceSuggestions(
     @Param("employeeId") employeeId: string,
+    @Query("workDate") workDate: string | undefined,
     @CurrentUser() user: RequestUser,
   ) {
-    if (!isPrivileged(user, "attendance:update") && user.employeeId !== employeeId)
-      throw new ForbiddenException("Không được xem lịch chấm công của nhân viên khác");
-    return this.attendance.manualAttendanceSuggestions(employeeId);
+    if (user.employeeId !== employeeId) {
+      if (
+        isPrivileged(user, "attendance:update") ||
+        isPrivileged(user, "attendance:review")
+      ) {
+        // ALL scope privileged manager/admin may query any employee
+      } else if (
+        permissionScope(user, "attendance:update") === "BRANCH" ||
+        permissionScope(user, "attendance:review") === "BRANCH" ||
+        permissionScope(user, "attendance:read") === "BRANCH"
+      ) {
+        const ref = workDate ? new Date(workDate) : new Date();
+        const from = Number.isNaN(ref.getTime())
+          ? this.currentMonthRange().from
+          : new Date(ref.getFullYear(), ref.getMonth(), 1);
+        const to = Number.isNaN(ref.getTime())
+          ? this.currentMonthRange().to
+          : new Date(ref.getFullYear(), ref.getMonth() + 1, 0, 23, 59, 59, 999);
+        await this.attendance.assertEmployeeInBranches(
+          employeeId,
+          branchIdsForPeriod(user, from, to),
+        );
+      } else {
+        throw new ForbiddenException(
+          "Không được xem lịch chấm công của nhân viên khác",
+        );
+      }
+    }
+    return this.attendance.manualAttendanceSuggestions(employeeId, workDate);
   }
 
   @Get()
@@ -482,7 +1377,7 @@ export class AttendanceController {
     @CurrentUser() user: RequestUser,
   ) {
     if (!isPrivileged(user, "attendance:update"))
-      throw new ForbiddenException("Tidak diizinkan");
+      throw new ForbiddenException("Không được phép");
     return this.attendance.summary(date);
   }
 
@@ -611,10 +1506,23 @@ export class AttendanceController {
   @ApiOperation({
     summary: "Read one attendance record with signed audit photos",
   })
-  getDetail(@Param("id") id: string, @CurrentUser() user: RequestUser) {
-    const scope = isPrivileged(user, "attendance:update")
-      ? null
-      : (user.employeeId ?? "__none__");
-    return this.attendance.getDetail(id, scope, user.roles.includes("admin"));
+  async getDetail(@Param("id") id: string, @CurrentUser() user: RequestUser) {
+    const readScope = this.effectiveScope(user, [
+      "attendance:read",
+      "attendance:review",
+      "attendance:update",
+    ]);
+    const scopeEmployeeId =
+      readScope === "SELF" ? (user.employeeId ?? "__none__") : null;
+    const branchIds =
+      readScope === "BRANCH"
+        ? await this.resolveManagerBranchIds(user)
+        : undefined;
+    return this.attendance.getDetail(
+      id,
+      scopeEmployeeId,
+      user.roles.includes("admin"),
+      branchIds,
+    );
   }
 }

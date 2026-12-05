@@ -15,12 +15,26 @@ export type ResolvedWorkSchedule = {
   assignmentId?: string;
 };
 
+export type ScheduleResolveOptions = {
+  /**
+   * When true, if a WorkRosterMonth has already been generated for `workDate`'s
+   * calendar month, do NOT fall back to `EmployeeWorkScheduleAssignment` when a
+   * day has no `EmployeeDailySchedule` row (e.g. manager deleted a Sat/Sun shift).
+   * Defaults to false to keep 100% backwards compatibility for existing callers.
+   */
+  respectGeneratedRosterMonth?: boolean;
+};
+
 @Injectable()
 export class ScheduleResolverService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Resolve the saved daily roster first, then legacy overrides/assignments. */
-  async resolve(employeeId: string, workDate: Date): Promise<ResolvedWorkSchedule | null> {
+  async resolve(
+    employeeId: string,
+    workDate: Date,
+    options?: ScheduleResolveOptions,
+  ): Promise<ResolvedWorkSchedule | null> {
     const day = this.dateOnly(workDate);
     const roster = await this.prisma.employeeDailySchedule.findUnique({
       where: { employeeId_workDate: { employeeId, workDate: day } },
@@ -52,6 +66,17 @@ export class ScheduleResolverService {
       source: 'OVERRIDE',
       overrideId: override.id,
     };
+
+    if (options?.respectGeneratedRosterMonth) {
+      const monthStart = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), 1));
+      const rosterMonth = await this.prisma.workRosterMonth.findUnique({
+        where: { monthStart },
+        select: { id: true },
+      });
+      if (rosterMonth) {
+        return null;
+      }
+    }
 
     const assignment = await this.prisma.employeeWorkScheduleAssignment.findFirst({
       where: {
