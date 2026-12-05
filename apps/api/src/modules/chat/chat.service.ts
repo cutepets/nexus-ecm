@@ -104,7 +104,7 @@ export class ChatService {
       if (uid !== userId) {
         await this.notify.notifyUser(uid, {
           type: 'MENTION',
-          title: `${message.sender.fullName} menyebut Anda`,
+          title: `${message.sender.fullName} đã nhắc đến bạn`,
           body: dto.body.slice(0, 120),
           data: { conversationId, messageId: message.id },
         });

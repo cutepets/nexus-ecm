@@ -177,7 +177,7 @@ export class DocumentsService {
     });
     await this.notify.notifyUser(dto.userId, {
       type: 'DOCUMENT_SHARED',
-      title: 'Dokumen dibagikan kepada Anda',
+      title: 'Tài liệu đã được chia sẻ với bạn',
       body: doc.title,
       data: { documentId },
     });

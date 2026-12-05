@@ -38,4 +38,49 @@ describe('CalendarService', () => {
       },
     ]);
   });
+
+  it('renders Vietnamese holidays from company_holidays with bonus percent and task deadlines', async () => {
+    const prisma = {
+      task: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 't-1',
+            title: 'Chốt báo cáo tháng',
+            dueDate: new Date('2026-09-01T00:00:00.000Z'),
+            status: 'IN_PROGRESS',
+            project: { name: 'Vận hành' },
+          },
+        ]),
+      },
+      milestone: { findMany: jest.fn().mockResolvedValue([]) },
+      leaveRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      companyHoliday: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            date: new Date('2026-09-02T00:00:00.000Z'),
+            name: 'Ngày Quốc khánh',
+            bonusPercent: 200,
+          },
+        ]),
+      },
+    };
+
+    const service = new CalendarService(prisma as unknown as PrismaService);
+    const events = await service.events('2026-09-01', '2026-09-05');
+
+    expect(events).toEqual([
+      {
+        date: '2026-09-01',
+        type: 'deadline',
+        title: 'Chốt báo cáo tháng',
+        detail: 'Hạn công việc · Vận hành (IN_PROGRESS)',
+      },
+      {
+        date: '2026-09-02',
+        type: 'holiday',
+        title: 'Ngày Quốc khánh',
+        detail: 'Ngày nghỉ lễ · Thưởng +200% lương CB',
+      },
+    ]);
+  });
 });

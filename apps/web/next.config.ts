@@ -72,6 +72,11 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       {
+        source: '/dashboard/cuti/:id',
+        destination: '/dashboard/nghi-phep/:id',
+        permanent: true,
+      },
+      {
         source: '/dashboard/cuti',
         destination: '/dashboard/nghi-phep',
         permanent: true,
