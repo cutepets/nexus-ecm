@@ -308,6 +308,7 @@ export interface UnifiedWorkApprovalItem {
   evidencePhotos: string[];
   hasEvidencePhoto: boolean;
   documentUrl: string | null;
+  documentDownloadUrl?: string | null;
   history: UnifiedWorkApprovalHistoryItem[];
   exceptionType?: string | null;
   appliesTo?: 'CHECK_IN' | 'CHECK_OUT' | null;

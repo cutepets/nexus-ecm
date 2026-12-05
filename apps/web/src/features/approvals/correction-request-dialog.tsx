@@ -4,14 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
-  Camera,
-  ImagePlus,
   Pencil,
   Plus,
   Trash2,
   X,
 } from "lucide-react";
-import { toast } from "sonner";
 import {
   ATTENDANCE_CORRECTION_TYPES,
   type AttendanceCorrectionType,
@@ -29,6 +26,10 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { TimeInput } from "@/components/ui/time-input";
+import {
+  EvidencePhotoAddButton,
+  EvidencePhotoGrid,
+} from "@/components/shared/evidence-photo-grid";
 import { StatusBadge } from "@/components/shared/status-badge";
 import {
   type AttendanceCorrectionRequest,
@@ -75,28 +76,6 @@ function isCompleteTime(value: string): boolean {
 function timeToMinutes(value: string): number {
   const [hours, minutes] = value.split(":").map(Number);
   return hours * 60 + minutes;
-}
-
-async function readSinglePhoto(file: File): Promise<string> {
-  const source = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Không thể đọc ảnh"));
-    reader.onload = () => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error("Ảnh không hợp lệ"));
-      image.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-  const scale = Math.min(1, 1280 / Math.max(source.width, source.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(source.width * scale));
-  canvas.height = Math.max(1, Math.round(source.height * scale));
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Không thể xử lý ảnh");
-  context.drawImage(source, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.75);
 }
 
 export function CorrectionRequestDialog({
@@ -164,6 +143,7 @@ export function CorrectionRequestDialog({
   const [reason, setReason] = useState("");
   const [removedPhotoIndexes, setRemovedPhotoIndexes] = useState<number[]>([]);
   const [newPhotos, setNewPhotos] = useState<string[]>([]);
+  const [compressingPhotos, setCompressingPhotos] = useState(false);
   const [reviewNote, setReviewNote] = useState("");
   const [approvedOvertimeMinutes, setApprovedOvertimeMinutes] = useState("");
 
@@ -225,6 +205,7 @@ export function CorrectionRequestDialog({
     setReason(detailed.reason ?? "");
     setRemovedPhotoIndexes([]);
     setNewPhotos([]);
+    setCompressingPhotos(false);
     setReviewNote("");
     setApprovedOvertimeMinutes(
       detailed.overtimeMinutes ? String(detailed.overtimeMinutes) : "",
@@ -298,21 +279,6 @@ export function CorrectionRequestDialog({
     }
     return hasAnyTime;
   })();
-
-  const addEditPhotos = async (files: FileList | null) => {
-    const remaining = 5 - totalEditPhotoCount;
-    if (remaining <= 0) return;
-    const picked = Array.from(files ?? [])
-      .filter((file) => file.type.startsWith("image/"))
-      .slice(0, remaining);
-    if (!picked.length) return;
-    try {
-      const compressed = await Promise.all(picked.map(readSinglePhoto));
-      setNewPhotos((current) => [...current, ...compressed].slice(0, remaining));
-    } catch {
-      toast.error("Không thể đọc ảnh minh chứng.");
-    }
-  };
 
   const saveEdit = () => {
     if (submittingRef.current || !canSaveEdit) return;
@@ -578,27 +544,16 @@ export function CorrectionRequestDialog({
 
                 {existingPhotos.length > 0 ? (
                   <div>
-                    <p className="text-sm font-medium">
+                    <p className="mb-2 text-sm font-medium">
                       Ảnh minh chứng ({existingPhotos.length})
                     </p>
-                    <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                      {existingPhotos.map((photo, index) => (
-                        <a
-                          key={`${photo.slice(-24)}-${index}`}
-                          href={photo}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="block overflow-hidden rounded-lg border border-border"
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={photo}
-                            alt={`Ảnh minh chứng ${index + 1}`}
-                            className="aspect-square w-full object-cover"
-                          />
-                        </a>
-                      ))}
-                    </div>
+                    {detailQuery.isLoading ? (
+                      <p className="text-xs text-ink-muted">
+                        Đang tải ảnh minh chứng…
+                      </p>
+                    ) : (
+                      <EvidencePhotoGrid photos={existingPhotos} />
+                    )}
                   </div>
                 ) : null}
               </section>
@@ -830,112 +785,45 @@ export function CorrectionRequestDialog({
                         <Label>
                           Ảnh minh chứng ({totalEditPhotoCount}/5)
                         </Label>
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            asChild
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            disabled={totalEditPhotoCount >= 5}
-                          >
-                            <label className="cursor-pointer">
-                              <Camera className="size-4" /> Chụp ảnh
-                              <input
-                                type="file"
-                                accept="image/*"
-                                capture="environment"
-                                className="sr-only"
-                                disabled={totalEditPhotoCount >= 5}
-                                onChange={(event) => {
-                                  const files = event.target.files;
-                                  event.target.value = "";
-                                  void addEditPhotos(files);
-                                }}
-                              />
-                            </label>
-                          </Button>
-                          <Button
-                            asChild
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            disabled={totalEditPhotoCount >= 5}
-                          >
-                            <label className="cursor-pointer">
-                              <ImagePlus className="size-4" /> Chọn ảnh
-                              <input
-                                type="file"
-                                accept="image/*"
-                                multiple
-                                className="sr-only"
-                                disabled={totalEditPhotoCount >= 5}
-                                onChange={(event) => {
-                                  const files = event.target.files;
-                                  event.target.value = "";
-                                  void addEditPhotos(files);
-                                }}
-                              />
-                            </label>
-                          </Button>
-                        </div>
+                        <EvidencePhotoAddButton
+                          remainingSlots={Math.max(0, 5 - totalEditPhotoCount)}
+                          onAddPhotos={(photos) =>
+                            setNewPhotos((current) =>
+                              [...current, ...photos].slice(
+                                0,
+                                Math.max(0, 5 - keptExistingPhotos.length),
+                              ),
+                            )
+                          }
+                          onProcessingChange={setCompressingPhotos}
+                        />
 
-                        {keptExistingPhotos.length > 0 ||
-                        newPhotos.length > 0 ? (
-                          <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                            {keptExistingPhotos.map(({ url, index }) => (
-                              <div
-                                key={`existing-${index}`}
-                                className="relative overflow-hidden rounded-lg border border-border"
-                              >
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                  src={url}
-                                  alt={`Ảnh hiện có ${index + 1}`}
-                                  className="aspect-square w-full object-cover"
-                                />
-                                <button
-                                  type="button"
-                                  aria-label={`Xóa ảnh hiện có ${index + 1}`}
-                                  className="absolute right-1 top-1 rounded bg-ink/75 px-1.5 py-0.5 text-xs text-white"
-                                  onClick={() =>
-                                    setRemovedPhotoIndexes((current) =>
-                                      current.includes(index)
-                                        ? current
-                                        : [...current, index],
-                                    )
-                                  }
-                                >
-                                  ×
-                                </button>
-                              </div>
-                            ))}
-                            {newPhotos.map((photo, index) => (
-                              <div
-                                key={`new-${index}-${photo.slice(-12)}`}
-                                className="relative overflow-hidden rounded-lg border border-accent-purple/40"
-                              >
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                  src={photo}
-                                  alt={`Ảnh mới ${index + 1}`}
-                                  className="aspect-square w-full object-cover"
-                                />
-                                <button
-                                  type="button"
-                                  aria-label={`Xóa ảnh mới ${index + 1}`}
-                                  className="absolute right-1 top-1 rounded bg-ink/75 px-1.5 py-0.5 text-xs text-white"
-                                  onClick={() =>
-                                    setNewPhotos((current) =>
-                                      current.filter((_, i) => i !== index),
-                                    )
-                                  }
-                                >
-                                  ×
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        ) : null}
+                        <EvidencePhotoGrid
+                          columnsClassName="grid-cols-3 gap-2 sm:grid-cols-5"
+                          photos={[
+                            ...keptExistingPhotos.map(({ url, index }) => ({
+                              src: url,
+                              key: `existing-${index}`,
+                              label: `Ảnh hiện có ${index + 1}`,
+                              onRemove: () =>
+                                setRemovedPhotoIndexes((current) =>
+                                  current.includes(index)
+                                    ? current
+                                    : [...current, index],
+                                ),
+                            })),
+                            ...newPhotos.map((photo, index) => ({
+                              src: photo,
+                              key: `new-${index}-${photo.slice(-12)}`,
+                              label: `Ảnh mới ${index + 1}`,
+                              isNew: true,
+                              onRemove: () =>
+                                setNewPhotos((current) =>
+                                  current.filter((_, i) => i !== index),
+                                ),
+                            })),
+                          ]}
+                        />
                       </div>
 
                       <div className="flex justify-end gap-2">
@@ -1108,12 +996,14 @@ export function CreateCorrectionDialog({
   const [checkOut, setCheckOut] = useState("");
   const [reason, setReason] = useState("");
   const [evidencePhotos, setEvidencePhotos] = useState<string[]>([]);
+  const [compressingPhotos, setCompressingPhotos] = useState(false);
   const createCorrection = useCreateAttendanceCorrection();
   const submittingRef = useRef(false);
 
   useEffect(() => {
     if (!open) {
       submittingRef.current = false;
+      setCompressingPhotos(false);
       return;
     }
     submittingRef.current = false;
@@ -1122,10 +1012,12 @@ export function CreateCorrectionDialog({
     setCheckOut("");
     setReason("");
     setEvidencePhotos([]);
+    setCompressingPhotos(false);
   }, [defaultWorkDate, open]);
 
   const invalid =
     createCorrection.isPending ||
+    compressingPhotos ||
     !workDate ||
     (!isCompleteTime(checkIn) && !isCompleteTime(checkOut)) ||
     reason.trim().length < 5;
@@ -1234,72 +1126,26 @@ export function CreateCorrectionDialog({
             />
           </label>
           <div className="space-y-2">
-            <Label>Ảnh minh chứng (tùy chọn, tối đa 5 ảnh)</Label>
-            <Button
-              asChild
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={evidencePhotos.length >= 5}
-            >
-              <label className="cursor-pointer">
-                <ImagePlus className="size-4" /> Chọn ảnh
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  className="sr-only"
-                  disabled={evidencePhotos.length >= 5}
-                  onChange={async (event) => {
-                    const files = Array.from(event.target.files ?? [])
-                      .filter((f) => f.type.startsWith("image/"))
-                      .slice(0, 5 - evidencePhotos.length);
-                    event.target.value = "";
-                    if (!files.length) return;
-                    try {
-                      const compressed = await Promise.all(
-                        files.map(readSinglePhoto),
-                      );
-                      setEvidencePhotos((current) =>
-                        [...current, ...compressed].slice(0, 5),
-                      );
-                    } catch {
-                      toast.error("Không thể đọc ảnh minh chứng.");
-                    }
-                  }}
-                />
-              </label>
-            </Button>
+            <Label>Ảnh minh chứng (tùy chọn, {evidencePhotos.length}/5 ảnh)</Label>
+            <EvidencePhotoAddButton
+              remainingSlots={Math.max(0, 5 - evidencePhotos.length)}
+              onAddPhotos={(photos) =>
+                setEvidencePhotos((current) =>
+                  [...current, ...photos].slice(0, 5),
+                )
+              }
+              onProcessingChange={setCompressingPhotos}
+            />
           </div>
-          {evidencePhotos.length > 0 ? (
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-              {evidencePhotos.map((photo, index) => (
-                <div
-                  key={`${photo.slice(-12)}-${index}`}
-                  className="relative overflow-hidden rounded-lg border border-border"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={photo}
-                    alt={`Ảnh minh chứng ${index + 1}`}
-                    className="aspect-square w-full object-cover"
-                  />
-                  <button
-                    type="button"
-                    aria-label={`Xóa ảnh ${index + 1}`}
-                    className="absolute right-1 top-1 rounded bg-ink/75 px-1.5 py-0.5 text-xs text-white"
-                    onClick={() =>
-                      setEvidencePhotos((current) =>
-                        current.filter((_, i) => i !== index),
-                      )
-                    }
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : null}
+          <EvidencePhotoGrid
+            photos={evidencePhotos}
+            columnsClassName="grid-cols-3 gap-2 sm:grid-cols-5"
+            onRemove={(index) =>
+              setEvidencePhotos((current) =>
+                current.filter((_, i) => i !== index),
+              )
+            }
+          />
           <div className="flex justify-end gap-2">
             <Button
               type="button"

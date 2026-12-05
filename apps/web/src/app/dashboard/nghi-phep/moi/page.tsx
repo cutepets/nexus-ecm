@@ -3,7 +3,11 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Camera, ImagePlus, Upload } from "lucide-react";
+import { Upload } from "lucide-react";
+import {
+  EvidencePhotoAddButton,
+  EvidencePhotoGrid,
+} from "@/components/shared/evidence-photo-grid";
 import { PageHeader } from "@/components/shared/page-header";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -29,28 +33,6 @@ function inclusiveDays(fromDate: string, toDate: string): number {
   return Math.floor((end.getTime() - start.getTime()) / 86_400_000) + 1;
 }
 
-async function compressEvidencePhoto(file: File): Promise<string> {
-  const source = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Không thể đọc ảnh"));
-    reader.onload = () => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error("Ảnh không hợp lệ"));
-      image.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-  const scale = Math.min(1, 1280 / Math.max(source.width, source.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(source.width * scale));
-  canvas.height = Math.max(1, Math.round(source.height * scale));
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Không thể xử lý ảnh");
-  context.drawImage(source, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.75);
-}
-
 export default function NewLeavePage() {
   const router = useRouter();
   const today = vnTodayIso();
@@ -70,6 +52,7 @@ export default function NewLeavePage() {
   const [docKey, setDocKey] = useState<string | null>(null);
   const [docName, setDocName] = useState("");
   const [evidencePhotos, setEvidencePhotos] = useState<string[]>([]);
+  const [compressingPhotos, setCompressingPhotos] = useState(false);
 
   const { data: balances } = useLeaveBalances(employeeId);
   const selectedType = types?.find((t) => t.id === leaveTypeId);
@@ -106,33 +89,20 @@ export default function NewLeavePage() {
   );
 
   const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
+    const file = Array.from(e.currentTarget.files ?? [])[0];
+    e.currentTarget.value = "";
     if (!file) return;
     setUploading(true);
     try {
       setDocKey(await uploadLeaveDoc(file));
       setDocName(file.name);
       toast.success("Đã tải tệp minh chứng");
-    } catch {
-      toast.error("Không thể tải tệp lên");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Không thể tải tệp lên",
+      );
     } finally {
       setUploading(false);
-    }
-  };
-
-  const addPhotos = async (files: FileList | null) => {
-    const remaining = 5 - evidencePhotos.length;
-    if (remaining <= 0) return;
-    const chosen = Array.from(files ?? [])
-      .filter((file) => file.type.startsWith("image/"))
-      .slice(0, remaining);
-    if (!chosen.length) return;
-    try {
-      const encoded = await Promise.all(chosen.map(compressEvidencePhoto));
-      setEvidencePhotos((current) => [...current, ...encoded].slice(0, 5));
-    } catch {
-      toast.error("Không thể đọc ảnh minh chứng");
     }
   };
 
@@ -143,6 +113,7 @@ export default function NewLeavePage() {
   const invalid =
     create.isPending ||
     uploading ||
+    compressingPhotos ||
     !employeeId ||
     !leaveTypeId ||
     !startDate ||
@@ -304,56 +275,19 @@ export default function NewLeavePage() {
             <div className="space-y-2 sm:col-span-2">
               <Label>
                 {selectedType?.requiresDoc
-                  ? "Giấy tờ / Ảnh chứng minh * (tối đa 5 ảnh)"
-                  : "Ảnh minh chứng (tùy chọn, tối đa 5 ảnh)"}
+                  ? `Giấy tờ / Ảnh chứng minh * (${evidencePhotos.length}/5 ảnh)`
+                  : `Ảnh minh chứng (tùy chọn, ${evidencePhotos.length}/5 ảnh)`}
               </Label>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  asChild
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  disabled={evidencePhotos.length >= 5}
-                >
-                  <label className="cursor-pointer">
-                    <Camera className="size-4" /> Chụp ảnh
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      className="sr-only"
-                      disabled={evidencePhotos.length >= 5}
-                      onChange={(e) => {
-                        const files = e.target.files;
-                        e.target.value = "";
-                        void addPhotos(files);
-                      }}
-                    />
-                  </label>
-                </Button>
-                <Button
-                  asChild
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  disabled={evidencePhotos.length >= 5}
-                >
-                  <label className="cursor-pointer">
-                    <ImagePlus className="size-4" /> Chọn ảnh
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      className="sr-only"
-                      disabled={evidencePhotos.length >= 5}
-                      onChange={(e) => {
-                        const files = e.target.files;
-                        e.target.value = "";
-                        void addPhotos(files);
-                      }}
-                    />
-                  </label>
-                </Button>
+              <div className="flex flex-wrap items-start gap-2">
+                <EvidencePhotoAddButton
+                  remainingSlots={Math.max(0, 5 - evidencePhotos.length)}
+                  onAddPhotos={(encoded) =>
+                    setEvidencePhotos((current) =>
+                      [...current, ...encoded].slice(0, 5),
+                    )
+                  }
+                  onProcessingChange={setCompressingPhotos}
+                />
                 {selectedType?.requiresDoc ? (
                   <Button
                     asChild
@@ -399,35 +333,15 @@ export default function NewLeavePage() {
                 </div>
               ) : null}
 
-              {evidencePhotos.length > 0 ? (
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                  {evidencePhotos.map((photo, index) => (
-                    <div
-                      key={`${photo.slice(-16)}-${index}`}
-                      className="relative overflow-hidden rounded-lg border border-border"
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={photo}
-                        alt={`Ảnh minh chứng ${index + 1}`}
-                        className="aspect-square w-full object-cover"
-                      />
-                      <button
-                        type="button"
-                        aria-label={`Xóa ảnh ${index + 1}`}
-                        className="absolute right-1 top-1 rounded bg-ink/75 px-1.5 py-0.5 text-xs text-white"
-                        onClick={() =>
-                          setEvidencePhotos((current) =>
-                            current.filter((_, item) => item !== index),
-                          )
-                        }
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
+              <EvidencePhotoGrid
+                photos={evidencePhotos}
+                columnsClassName="grid-cols-3 gap-2 sm:grid-cols-5"
+                onRemove={(index) =>
+                  setEvidencePhotos((current) =>
+                    current.filter((_, item) => item !== index),
+                  )
+                }
+              />
             </div>
           </div>
         </div>

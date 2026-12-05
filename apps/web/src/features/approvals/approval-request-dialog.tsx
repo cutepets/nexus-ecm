@@ -1,7 +1,11 @@
 "use client";
 
-import { Clock3, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Clock3, ExternalLink, Paperclip, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import {
+  EvidencePhotoAddButton,
+  EvidencePhotoGrid,
+} from "@/components/shared/evidence-photo-grid";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -33,6 +37,7 @@ import {
   useWithdrawLeave,
 } from "@/features/leave/api";
 import { useAuthStore } from "@/stores/auth-store";
+import { resolveClientUrl } from "@/lib/api-client";
 import { formatVnDate, formatVnDateTime, formatVnTime } from "@/lib/vn-time";
 
 export type ApprovalRequest =
@@ -113,26 +118,6 @@ const LEAVE_ACTION_LABEL: Record<string, string> = {
   WITHDRAWN: "Rút đơn",
   DELETED: "Xóa đơn",
 };
-
-async function readEvidencePhoto(file: File): Promise<string> {
-  const source = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Không thể đọc ảnh"));
-    reader.onload = () => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error("Ảnh không hợp lệ"));
-      image.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-  const scale = Math.min(1, 1280 / Math.max(source.width, source.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(source.width * scale);
-  canvas.height = Math.round(source.height * scale);
-  canvas.getContext("2d")?.drawImage(source, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.75);
-}
 
 export function ApprovalRequestDialog({
   open,
@@ -226,6 +211,7 @@ export function ApprovalRequestDialog({
   const [targetEmployeeId, setTargetEmployeeId] = useState("");
   const [evidencePhotos, setEvidencePhotos] = useState<string[]>([]);
   const [removedEvidencePhotoIndexes, setRemovedEvidencePhotoIndexes] = useState<number[]>([]);
+  const [compressingPhotos, setCompressingPhotos] = useState(false);
   const [leaveReason, setLeaveReason] = useState(leaveData?.reason ?? "");
   const [leaveStartDate, setLeaveStartDate] = useState("");
   const [leaveEndDate, setLeaveEndDate] = useState("");
@@ -304,6 +290,7 @@ export function ApprovalRequestDialog({
     setTargetEmployeeId(item?.targetEmployeeId ?? "");
     setEvidencePhotos([]);
     setRemovedEvidencePhotoIndexes([]);
+    setCompressingPhotos(false);
     setLeaveReason(leaveData?.reason ?? "");
     setLeaveStartDate(leaveData ? new Date(leaveData.startDate).toISOString().slice(0, 10) : "");
     setLeaveEndDate(leaveData ? new Date(leaveData.endDate).toISOString().slice(0, 10) : "");
@@ -493,25 +480,16 @@ export function ApprovalRequestDialog({
                 </div>
                 {!editing && (attendanceDetail?.approvalEvidencePhotos?.length ?? 0) > 0 ? (
                   <div>
-                    <p className="text-sm font-medium">Ảnh minh chứng</p>
-                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      {attendanceDetail?.approvalEvidencePhotos?.map((photo, index) => (
-                        <a
-                          key={`${photo.slice(-16)}-${index}`}
-                          href={photo}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="block overflow-hidden rounded-lg border border-border"
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={photo}
-                            alt={`Ảnh minh chứng ${index + 1}`}
-                            className="aspect-square w-full object-cover"
-                          />
-                        </a>
-                      ))}
-                    </div>
+                    <p className="mb-2 text-sm font-medium">
+                      Ảnh minh chứng ({attendanceDetail?.approvalEvidencePhotos?.length})
+                    </p>
+                    {canReadAttendanceDetail && attendanceDetailQuery.isLoading ? (
+                      <p className="text-xs text-ink-muted">Đang tải ảnh minh chứng…</p>
+                    ) : (
+                      <EvidencePhotoGrid
+                        photos={attendanceDetail?.approvalEvidencePhotos ?? []}
+                      />
+                    )}
                   </div>
                 ) : null}
               </section>
@@ -643,29 +621,50 @@ export function ApprovalRequestDialog({
                           maxLength={1000}
                         />
                       </label>
-                      <label className="block text-sm font-medium">
-                        Thêm ảnh chứng minh (tùy chọn, tối đa 5 ảnh)
-                        <Input className="mt-1" type="file" accept="image/*" multiple onChange={async (event) => {
-                          const files = Array.from(event.target.files ?? []).slice(0, Math.max(0, 5 - ((attendanceDetail?.approvalEvidencePhotos?.length ?? 0) - removedEvidencePhotoIndexes.length) - evidencePhotos.length));
-                          const photos = await Promise.all(files.map(readEvidencePhoto));
-                          setEvidencePhotos((current) => [...current, ...photos].slice(0, 5));
-                          event.target.value = "";
-                        }} />
-                      </label>
-                      {(attendanceDetail?.approvalEvidencePhotos?.length ?? 0) > 0 ? (
+                      <div className="space-y-2">
+                        <p className="text-sm font-medium">
+                          Ảnh chứng minh ({remainingEvidenceCount}/5)
+                        </p>
+                        <EvidencePhotoAddButton
+                          remainingSlots={Math.max(0, 5 - remainingEvidenceCount)}
+                          onAddPhotos={(photos) =>
+                            setEvidencePhotos((current) =>
+                              [...current, ...photos].slice(0, 5),
+                            )
+                          }
+                          onProcessingChange={setCompressingPhotos}
+                        />
+                      </div>
+                      {((attendanceDetail?.approvalEvidencePhotos?.length ?? 0) > 0 || evidencePhotos.length > 0) ? (
                         <div>
-                          <p className="text-sm font-medium">Ảnh chứng minh đã gửi</p>
-                          <div className="mt-2 grid grid-cols-3 gap-2">
-                            {attendanceDetail?.approvalEvidencePhotos?.map((photo, index) => removedEvidencePhotoIndexes.includes(index) ? null : (
-                              <div key={`${photo.slice(-16)}-${index}`}>
-                                <a href={photo} target="_blank" rel="noreferrer">
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img src={photo} alt={`Ảnh chứng minh ${index + 1}`} className="aspect-square w-full rounded-lg object-cover" />
-                                </a>
-                                <button type="button" className="mt-1 text-xs text-rose-600" onClick={() => setRemovedEvidencePhotoIndexes((current) => [...current, index])}>Gỡ ảnh</button>
-                              </div>
-                            ))}
-                          </div>
+                          <p className="mb-2 text-sm font-medium">Ảnh chứng minh ({remainingEvidenceCount}/5)</p>
+                          <EvidencePhotoGrid
+                            columnsClassName="grid-cols-3 gap-2"
+                            photos={[
+                              ...(attendanceDetail?.approvalEvidencePhotos ?? [])
+                                .map((photo, index) => ({ photo, index }))
+                                .filter(({ index }) => !removedEvidencePhotoIndexes.includes(index))
+                                .map(({ photo, index }) => ({
+                                  src: photo,
+                                  key: `existing-att-${index}-${photo.slice(-16)}`,
+                                  label: `Ảnh chứng minh ${index + 1}`,
+                                  onRemove: () =>
+                                    setRemovedEvidencePhotoIndexes((current) =>
+                                      current.includes(index) ? current : [...current, index],
+                                    ),
+                                })),
+                              ...evidencePhotos.map((photo, index) => ({
+                                src: photo,
+                                key: `new-att-${index}-${photo.slice(-16)}`,
+                                label: `Ảnh mới ${index + 1}`,
+                                isNew: true,
+                                onRemove: () =>
+                                  setEvidencePhotos((current) =>
+                                    current.filter((_, itemIndex) => itemIndex !== index),
+                                  ),
+                              })),
+                            ]}
+                          />
                         </div>
                       ) : null}
                       <div className="flex justify-end gap-2">
@@ -794,14 +793,39 @@ export function ApprovalRequestDialog({
                 </label>
                 {editing && canEditLeave ? (
                   <div className="mt-3 space-y-2">
-                    <label className="block text-sm font-medium">Ảnh minh chứng<input type="file" accept="image/*" multiple disabled={(leaveData.evidencePhotos?.length ?? 0) + leavePhotos.length >= 5} onChange={async (event) => {
-                      const input = event.currentTarget;
-                      const files = Array.from(input.files ?? []).slice(0, Math.max(0, 5 - (leaveData.evidencePhotos?.length ?? 0) - leavePhotos.length));
-                      const encoded = await Promise.all(files.map(readEvidencePhoto));
-                      setLeavePhotos((current) => [...current, ...encoded].slice(0, 5 - (leaveData.evidencePhotos?.length ?? 0)));
-                      input.value = "";
-                    }} className="mt-1 block w-full rounded-lg border border-border p-2" /></label>
-                    {leavePhotos.length ? <p className="text-xs text-ink-muted">Đã chọn thêm {leavePhotos.length} ảnh.</p> : null}
+                    <p className="text-sm font-medium">
+                      Ảnh minh chứng ({(leaveData.evidencePhotos?.length ?? 0) + leavePhotos.length}/5)
+                    </p>
+                    <EvidencePhotoAddButton
+                      remainingSlots={Math.max(
+                        0,
+                        5 - (leaveData.evidencePhotos?.length ?? 0) - leavePhotos.length,
+                      )}
+                      onAddPhotos={(encoded) =>
+                        setLeavePhotos((current) =>
+                          [...current, ...encoded].slice(
+                            0,
+                            Math.max(0, 5 - (leaveData.evidencePhotos?.length ?? 0)),
+                          ),
+                        )
+                      }
+                      onProcessingChange={setCompressingPhotos}
+                    />
+                    {leavePhotos.length ? (
+                      <EvidencePhotoGrid
+                        photos={leavePhotos.map((photo, index) => ({
+                          src: photo,
+                          isNew: true,
+                          label: `Ảnh mới ${index + 1}`,
+                        }))}
+                        columnsClassName="grid-cols-3 gap-2"
+                        onRemove={(index) =>
+                          setLeavePhotos((current) =>
+                            current.filter((_, itemIndex) => itemIndex !== index),
+                          )
+                        }
+                      />
+                    ) : null}
                   </div>
                 ) : null}
                 {canEditLeave ? (
@@ -818,7 +842,7 @@ export function ApprovalRequestDialog({
                         <Button
                           type="button"
                           disabled={
-                            updateLeave.isPending || leaveReason.trim().length < 3 || !leaveStartDate || !leaveEndDate
+                            compressingPhotos || updateLeave.isPending || leaveReason.trim().length < 3 || !leaveStartDate || !leaveEndDate
                           }
                           onClick={() => {
                             if (submittingRef.current || updateLeave.isPending) return;
@@ -849,15 +873,43 @@ export function ApprovalRequestDialog({
               </section>
               {leaveData.evidencePhotos?.length ? (
                 <section className="rounded-xl border border-border p-4">
-                  <h3 className="mb-3 font-medium">Ảnh chứng minh</h3>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    {leaveData.evidencePhotos.map((photo, index) => (
-                      <a key={`${photo.slice(-12)}-${index}`} href={photo} target="_blank" rel="noreferrer">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={photo} alt={`Ảnh chứng minh ${index + 1}`} className="aspect-square w-full rounded-lg object-cover" />
-                      </a>
-                    ))}
-                  </div>
+                  <h3 className="mb-3 font-medium">
+                    Ảnh chứng minh ({leaveData.evidencePhotos.length})
+                  </h3>
+                  {leaveDetailQuery.isLoading ? (
+                    <p className="text-xs text-ink-muted">Đang tải ảnh minh chứng…</p>
+                  ) : (
+                    <EvidencePhotoGrid
+                      photos={leaveData.evidencePhotos}
+                      altPrefix="Ảnh chứng minh"
+                    />
+                  )}
+                </section>
+              ) : null}
+              {leaveData.documentDownloadUrl ? (
+                <section className="rounded-xl border border-border p-4">
+                  <h3 className="mb-2 flex items-center gap-1.5 font-medium">
+                    <Paperclip className="size-4" aria-hidden="true" />
+                    Tệp minh chứng đính kèm
+                  </h3>
+                  {leaveDetailQuery.isLoading ? (
+                    <p className="text-xs text-ink-muted">Đang tải tệp đính kèm…</p>
+                  ) : /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(leaveData.documentUrl ?? "") ? (
+                    <EvidencePhotoGrid
+                      photos={[leaveData.documentDownloadUrl]}
+                      altPrefix="Tệp minh chứng"
+                    />
+                  ) : (
+                    <a
+                      href={resolveClientUrl(leaveData.documentDownloadUrl)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-canvas px-3 py-2 text-sm font-medium text-ink hover:bg-canvas/70"
+                    >
+                      <ExternalLink className="size-4" aria-hidden="true" />
+                      Mở / Tải tệp đính kèm
+                    </a>
+                  )}
                 </section>
               ) : null}
               {employeeId === leaveData.employee.id && ["PENDING", "NEEDS_MORE_INFO"].includes(leaveData.status) ? (

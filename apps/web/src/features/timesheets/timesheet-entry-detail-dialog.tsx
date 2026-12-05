@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -11,12 +11,15 @@ import {
   Clock,
   ExternalLink,
   FileCheck2,
+  Loader2,
   MapPin,
   MessageSquareText,
   Pencil,
+  RotateCw,
   ShieldCheck,
   ZoomIn,
 } from "lucide-react";
+import { resolveClientUrl } from "@/lib/api-client";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -100,13 +103,41 @@ function PhotoThumbnail({
   caption?: string;
   onPreview: (photo: LightboxPhoto) => void;
 }) {
-  const [failed, setFailed] = useState(false);
+  const resolvedSrc = resolveClientUrl(src);
+  const [status, setStatus] = useState<"loading" | "loaded" | "error">("loading");
+  const [retryCount, setRetryCount] = useState(0);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
-  if (failed) {
+  const effectiveSrc =
+    retryCount > 0 && !resolvedSrc.startsWith("data:")
+      ? `${resolvedSrc}${resolvedSrc.includes("?") ? "&" : "?"}_r=${retryCount}`
+      : resolvedSrc;
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img?.complete) {
+      setStatus(img.naturalWidth > 0 ? "loaded" : "error");
+    } else {
+      setStatus("loading");
+    }
+  }, [effectiveSrc]);
+
+  if (status === "error") {
     return (
-      <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border bg-canvas/70 px-2 text-center text-xs text-ink-subtle">
+      <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-rose-200 bg-rose-50/70 px-2 text-center text-xs text-rose-700">
         <Camera className="size-4" aria-hidden="true" />
-        <span>{label}</span>
+        <span>Không tải được {label.toLowerCase()}</span>
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 rounded border border-rose-200 bg-white px-2 py-0.5 text-[11px] font-medium text-rose-700 hover:bg-rose-50"
+          onClick={() => {
+            setStatus("loading");
+            setRetryCount((c) => c + 1);
+          }}
+        >
+          <RotateCw className="size-3" aria-hidden="true" />
+          Thử lại
+        </button>
       </div>
     );
   }
@@ -114,17 +145,29 @@ function PhotoThumbnail({
   return (
     <button
       type="button"
-      onClick={() => onPreview({ src, label, caption })}
+      onClick={() => onPreview({ src: resolvedSrc, label, caption })}
       className="group relative block w-full overflow-hidden rounded-xl border border-border bg-canvas text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-purple focus-visible:ring-offset-2"
       aria-label={`Phóng to ${label}`}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={src}
+        ref={imgRef}
+        src={effectiveSrc}
         alt={label}
-        onError={() => setFailed(true)}
-        className="aspect-[4/3] w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+        loading="lazy"
+        decoding="async"
+        onLoad={() => setStatus("loaded")}
+        onError={() => setStatus("error")}
+        className={`aspect-[4/3] w-full object-cover transition-all duration-200 group-hover:scale-[1.03] ${
+          status === "loaded" ? "opacity-100" : "opacity-0"
+        }`}
       />
+      {status === "loading" ? (
+        <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-canvas/85 text-xs text-ink-muted">
+          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+          <span>Đang tải…</span>
+        </span>
+      ) : null}
       <span className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-ink/70 px-2.5 py-1.5 text-xs font-medium text-white">
         <span className="truncate">{label}</span>
         <ZoomIn className="size-3.5 shrink-0" aria-hidden="true" />
@@ -961,8 +1004,9 @@ export function TimesheetEntryDetailDialog({
             <div className="mt-3 flex items-center justify-center overflow-hidden rounded-xl bg-black/40">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={lightboxPhoto.src}
+                src={resolveClientUrl(lightboxPhoto.src)}
                 alt={lightboxPhoto.label}
+                decoding="async"
                 className="max-h-[78dvh] w-auto max-w-full object-contain"
               />
             </div>

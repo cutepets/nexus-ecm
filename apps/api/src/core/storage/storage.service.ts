@@ -13,6 +13,7 @@ import { pipeline } from 'node:stream/promises';
 import { Client as MinioClient } from 'minio';
 import { GoogleDriveStorageProvider } from './google-drive-storage.provider';
 import { PrismaService } from '../prisma/prisma.service';
+import { getStorageRequestOrigin, isLoopbackHostname } from './storage-request-context';
 
 export type StorageObjectCategory = 'photos' | 'documents';
 export interface ManagedStorageObject {
@@ -475,8 +476,22 @@ export class StorageService implements OnModuleInit {
     const rawOrigin = process.env.NODE_ENV === 'production'
       ? configuredOrigin
       : configuredOrigin || `http://localhost:${fallbackPort}`;
-    const baseUrl = rawOrigin.replace(/\/+$/, '');
+    let baseUrl = rawOrigin.replace(/\/+$/, '');
     if (!baseUrl) throw new InternalServerErrorException('API_URL is required for storage links');
+
+    if (process.env.NODE_ENV !== 'production') {
+      const requestOrigin = getStorageRequestOrigin();
+      if (requestOrigin) {
+        try {
+          const parsedBase = new URL(baseUrl);
+          if (isLoopbackHostname(parsedBase.hostname) || parsedBase.hostname === 'api') {
+            baseUrl = requestOrigin;
+          }
+        } catch {
+          // Keep baseUrl as configured when parsing fails.
+        }
+      }
+    }
 
     const url = new URL(`/api/v1/storage/${path}`, baseUrl);
     url.searchParams.set('key', key);

@@ -2,7 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { api } from '@/lib/api-client';
+import { api, resolveClientUrl } from '@/lib/api-client';
+import { compressImageToFile } from '@/lib/image-upload';
 
 export interface LeaveType {
   id: string;
@@ -50,6 +51,7 @@ export interface LeaveRequest {
   endDate: string;
   reason: string;
   documentUrl?: string | null;
+  documentDownloadUrl?: string | null;
   evidencePhotos?: string[];
   status: 'PENDING' | 'NEEDS_MORE_INFO' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'DELETED';
   currentStep: number;
@@ -181,10 +183,18 @@ export function useWithdrawLeave() {
 
 /** Upload a supporting document via presign → PUT; returns the object key. */
 export async function uploadLeaveDoc(file: File): Promise<string> {
+  const preparedFile = await compressImageToFile(file);
   const { data } = await api.post<{ url: string; key: string }>('/leave/uploads', {
-    fileName: file.name,
+    fileName: preparedFile.name,
   });
-  const response = await fetch(data.url, { method: 'PUT', body: file });
+  const uploadUrl = resolveClientUrl(data.url);
+  const response = await fetch(uploadUrl, {
+    method: 'PUT',
+    body: preparedFile,
+    headers: {
+      'Content-Type': preparedFile.type || 'application/octet-stream',
+    },
+  });
   if (!response.ok) throw new Error('Tải tệp đính kèm lên không thành công');
   return data.key;
 }

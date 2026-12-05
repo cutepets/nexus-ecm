@@ -3,11 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
-  Camera,
-  ImagePlus,
   Plus,
   Trash2,
-  Upload,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -15,6 +12,10 @@ import {
   ATTENDANCE_CORRECTION_TYPES,
   type AttendanceCorrectionType,
 } from "@nexus/shared";
+import {
+  EvidencePhotoAddButton,
+  EvidencePhotoGrid,
+} from "@/components/shared/evidence-photo-grid";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -117,28 +118,6 @@ function inclusiveDays(fromDate: string, toDate: string): number {
   return Math.floor((end.getTime() - start.getTime()) / 86_400_000) + 1;
 }
 
-async function compressEvidencePhoto(file: File): Promise<string> {
-  const source = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Không thể đọc ảnh"));
-    reader.onload = () => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error("Ảnh không hợp lệ"));
-      image.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-  const scale = Math.min(1, 1280 / Math.max(source.width, source.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(source.width * scale));
-  canvas.height = Math.max(1, Math.round(source.height * scale));
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Không thể xử lý ảnh");
-  context.drawImage(source, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.75);
-}
-
 export function WorkApprovalRequestDialog({
   open,
   onOpenChange,
@@ -171,6 +150,7 @@ export function WorkApprovalRequestDialog({
   const [endDate, setEndDate] = useState<string>(defaultDate ?? today);
   const [reason, setReason] = useState<string>("");
   const [evidencePhotos, setEvidencePhotos] = useState<string[]>([]);
+  const [compressingPhotos, setCompressingPhotos] = useState(false);
   const [docKey, setDocKey] = useState<string | null>(null);
   const [docName, setDocName] = useState<string>("");
   const [uploadingDoc, setUploadingDoc] = useState(false);
@@ -542,22 +522,7 @@ export function WorkApprovalRequestDialog({
     }
   }, [endDate, isLeaveMode, workDate]);
 
-  const addPhotos = async (files: FileList | null) => {
-    const remaining = 5 - evidencePhotos.length;
-    if (remaining <= 0) return;
-    const picked = Array.from(files ?? [])
-      .filter((file) => file.type.startsWith("image/"))
-      .slice(0, remaining);
-    if (!picked.length) return;
-    try {
-      const compressed = await Promise.all(picked.map(compressEvidencePhoto));
-      setEvidencePhotos((current) => [...current, ...compressed].slice(0, 5));
-    } catch {
-      toast.error("Không thể đọc ảnh minh chứng.");
-    }
-  };
-
-  const handleUploadDoc = async (files: FileList | null) => {
+  const handleUploadDoc = async (files: File[] | FileList | null) => {
     const file = files?.[0];
     if (!file) return;
     setUploadingDoc(true);
@@ -566,8 +531,10 @@ export function WorkApprovalRequestDialog({
       setDocKey(key);
       setDocName(file.name);
       toast.success("Đã tải tệp minh chứng");
-    } catch {
-      toast.error("Không thể tải tệp lên");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Không thể tải tệp lên",
+      );
     } finally {
       setUploadingDoc(false);
     }
@@ -655,6 +622,7 @@ export function WorkApprovalRequestDialog({
     createLeave.isPending ||
     createCorrection.isPending ||
     createApproval.isPending ||
+    compressingPhotos ||
     uploadingDoc;
 
   const isInvalid = useMemo(() => {
@@ -889,10 +857,6 @@ export function WorkApprovalRequestDialog({
       submittingRef.current = false;
     }
   };
-
-  const hideCameraCapture =
-    isIncidentMode &&
-    incidentPrefill?.exceptionType === "CAMERA_PERMISSION_DENIED";
 
   const incidentRequiresLocation = Boolean(
     isIncidentMode &&
@@ -1662,58 +1626,17 @@ export function WorkApprovalRequestDialog({
           <div className="space-y-2">
             <Label>
               {isLeaveMode && selectedLeaveType?.requiresDoc
-                ? "Giấy tờ / Ảnh chứng minh * (tối đa 5 ảnh)"
-                : "Ảnh minh chứng (tùy chọn, tối đa 5 ảnh)"}
+                ? `Giấy tờ / Ảnh chứng minh * (${evidencePhotos.length}/5 ảnh)`
+                : `Ảnh minh chứng (tùy chọn, ${evidencePhotos.length}/5 ảnh)`}
             </Label>
-            <div className="flex flex-wrap gap-2">
-              {!hideCameraCapture ? (
-                <Button
-                  asChild
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  disabled={evidencePhotos.length >= 5}
-                >
-                  <label className="cursor-pointer">
-                    <Camera className="size-4" /> Chụp ảnh
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      className="sr-only"
-                      disabled={evidencePhotos.length >= 5}
-                      onChange={(event) => {
-                        const files = event.target.files;
-                        event.target.value = "";
-                        void addPhotos(files);
-                      }}
-                    />
-                  </label>
-                </Button>
-              ) : null}
-              <Button
-                asChild
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={evidencePhotos.length >= 5}
-              >
-                <label className="cursor-pointer">
-                  <ImagePlus className="size-4" /> Chọn ảnh
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    className="sr-only"
-                    disabled={evidencePhotos.length >= 5}
-                    onChange={(event) => {
-                      const files = event.target.files;
-                      event.target.value = "";
-                      void addPhotos(files);
-                    }}
-                  />
-                </label>
-              </Button>
+            <div className="flex flex-wrap items-start gap-2">
+              <EvidencePhotoAddButton
+                remainingSlots={Math.max(0, 5 - evidencePhotos.length)}
+                onAddPhotos={(photos) =>
+                  setEvidencePhotos((current) => [...current, ...photos].slice(0, 5))
+                }
+                onProcessingChange={setCompressingPhotos}
+              />
               {isLeaveMode && selectedLeaveType?.requiresDoc ? (
                 <Button
                   asChild
@@ -1723,7 +1646,6 @@ export function WorkApprovalRequestDialog({
                   disabled={uploadingDoc}
                 >
                   <label className="cursor-pointer">
-                    <Upload className="size-4" />{" "}
                     {uploadingDoc
                       ? "Đang tải…"
                       : docKey
@@ -1735,8 +1657,8 @@ export function WorkApprovalRequestDialog({
                       className="sr-only"
                       disabled={uploadingDoc}
                       onChange={(event) => {
-                        const files = event.target.files;
-                        event.target.value = "";
+                        const files = Array.from(event.currentTarget.files ?? []);
+                        event.currentTarget.value = "";
                         void handleUploadDoc(files);
                       }}
                     />
@@ -1761,35 +1683,15 @@ export function WorkApprovalRequestDialog({
               </div>
             ) : null}
 
-            {evidencePhotos.length > 0 ? (
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                {evidencePhotos.map((photo, index) => (
-                  <div
-                    key={`${photo.slice(-16)}-${index}`}
-                    className="relative overflow-hidden rounded-lg border border-border"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={photo}
-                      alt={`Ảnh minh chứng ${index + 1}`}
-                      className="aspect-square w-full object-cover"
-                    />
-                    <button
-                      type="button"
-                      aria-label={`Xóa ảnh ${index + 1}`}
-                      className="absolute right-1 top-1 rounded bg-ink/75 px-1.5 py-0.5 text-xs text-white"
-                      onClick={() =>
-                        setEvidencePhotos((current) =>
-                          current.filter((_, itemIndex) => itemIndex !== index),
-                        )
-                      }
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : null}
+            <EvidencePhotoGrid
+              photos={evidencePhotos}
+              columnsClassName="grid-cols-3 gap-2 sm:grid-cols-5"
+              onRemove={(index) =>
+                setEvidencePhotos((current) =>
+                  current.filter((_, itemIndex) => itemIndex !== index),
+                )
+              }
+            />
           </div>
 
           <div className="flex justify-end gap-2 border-t border-border pt-4">

@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { toast } from "sonner";
+import {
+  EvidencePhotoAddButton,
+  EvidencePhotoGrid,
+} from "@/components/shared/evidence-photo-grid";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -59,28 +62,6 @@ function dateRange(from: string, to: string, maxDays: number) {
     cursor.setDate(cursor.getDate() + 1);
   }
   return dates;
-}
-
-async function compressEvidencePhoto(file: File): Promise<string> {
-  const source = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Không thể đọc ảnh"));
-    reader.onload = () => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error("Ảnh không hợp lệ"));
-      image.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-  const scale = Math.min(1, 1280 / Math.max(source.width, source.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(source.width * scale));
-  canvas.height = Math.max(1, Math.round(source.height * scale));
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Không thể xử lý ảnh");
-  context.drawImage(source, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.72);
 }
 
 export function WorkPermissionDialog({
@@ -199,18 +180,6 @@ export function WorkPermissionDialog({
       ),
     );
   }, [branches.data, entry?.segments, selectedSchedule]);
-
-  const addPhotos = async (files: FileList | null) => {
-    const selected = Array.from(files ?? [])
-      .filter((file) => file.type.startsWith("image/"))
-      .slice(0, 5 - evidencePhotos.length);
-    try {
-      const photos = await Promise.all(selected.map(compressEvidencePhoto));
-      setEvidencePhotos((current) => [...current, ...photos].slice(0, 5));
-    } catch {
-      toast.error("Không thể đọc ảnh chứng minh.");
-    }
-  };
 
   const pending =
     createApproval.isPending ||
@@ -470,68 +439,26 @@ export function WorkPermissionDialog({
               onChange={(event) => setNote(event.target.value)}
             />
           </label>
-          <div>
-            <span className="text-sm font-medium">
-              Ảnh chứng minh (tùy chọn, tối đa 5 ảnh)
+          <div className="space-y-2">
+            <span className="block text-sm font-medium">
+              Ảnh chứng minh (tùy chọn, {evidencePhotos.length}/5 ảnh)
             </span>
-            <div className="mt-1 grid grid-cols-2 gap-2">
-              <label className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-card px-3 py-2 text-center text-sm text-ink-muted">
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="sr-only"
-                  onChange={(event) => {
-                    const files = event.target.files;
-                    event.target.value = "";
-                    void addPhotos(files);
-                  }}
-                />
-                Chụp ảnh
-              </label>
-              <label className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-card px-3 py-2 text-center text-sm text-ink-muted">
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  className="sr-only"
-                  onChange={(event) => {
-                    const files = event.target.files;
-                    event.target.value = "";
-                    void addPhotos(files);
-                  }}
-                />
-                Chọn ảnh / file
-              </label>
-            </div>
-            {evidencePhotos.length ? (
-              <div className="mt-2 grid grid-cols-3 gap-2">
-                {evidencePhotos.map((photo, index) => (
-                  <div
-                    className="relative"
-                    key={`${photo.slice(-12)}-${index}`}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={photo}
-                      alt={`Ảnh chứng minh ${index + 1}`}
-                      className="aspect-square w-full rounded-lg object-cover"
-                    />
-                    <button
-                      type="button"
-                      className="absolute right-1 top-1 rounded bg-ink/70 px-1.5 text-white"
-                      onClick={() =>
-                        setEvidencePhotos((current) =>
-                          current.filter((_, item) => item !== index),
-                        )
-                      }
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : null}
+            <EvidencePhotoAddButton
+              remainingSlots={Math.max(0, 5 - evidencePhotos.length)}
+              onAddPhotos={(photos) =>
+                setEvidencePhotos((current) => [...current, ...photos].slice(0, 5))
+              }
+            />
+            <EvidencePhotoGrid
+                photos={evidencePhotos}
+                altPrefix="Ảnh chứng minh"
+                columnsClassName="grid-cols-3 gap-2"
+                onRemove={(index) =>
+                  setEvidencePhotos((current) =>
+                    current.filter((_, item) => item !== index),
+                  )
+                }
+              />
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => onOpenChange(false)}>

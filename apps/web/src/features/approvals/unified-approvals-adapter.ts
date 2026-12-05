@@ -297,6 +297,7 @@ export function unifiedItemToLeaveRequest(
     endDate: item.endDate,
     reason: item.reason,
     documentUrl: item.documentUrl,
+    documentDownloadUrl: item.documentDownloadUrl ?? null,
     evidencePhotos: item.evidencePhotos ?? [],
     status: item.status,
     currentStep: 1,

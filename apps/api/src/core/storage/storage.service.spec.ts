@@ -1,5 +1,10 @@
 import { InternalServerErrorException } from '@nestjs/common';
+import type { IncomingMessage } from 'node:http';
 import { GoogleDriveStorageProvider } from './google-drive-storage.provider';
+import {
+  resolveStorageRequestOrigin,
+  runWithStorageRequestOrigin,
+} from './storage-request-context';
 import { StorageService } from './storage.service';
 
 describe('StorageService.signedProxyUrl', () => {
@@ -134,5 +139,51 @@ describe('StorageService.signedProxyUrl', () => {
     const blankPortUrl = await service.presignedDownload('avatars/u1/blank-port.jpg', 300);
     expect(new URL(blankPortUrl).origin).toBe('http://localhost:4100');
     expect(new URL(blankPortUrl).pathname).toBe('/api/v1/storage/download');
+  });
+
+  it('(f) rewrites loopback origin to request host (Tailscale/LAN) in non-production only', async () => {
+    process.env.NODE_ENV = 'development';
+    process.env.PUBLIC_API_URL = 'http://localhost:4100';
+    const service = createService();
+
+    const tailscaleOrigin = resolveStorageRequestOrigin({
+      headers: { host: '100.115.124.62:4100' },
+    } as IncomingMessage);
+    expect(tailscaleOrigin).toBe('http://100.115.124.62:4100');
+
+    const lanOrigin = resolveStorageRequestOrigin({
+      headers: { host: '192.168.1.87:4100' },
+    } as IncomingMessage);
+    expect(lanOrigin).toBe('http://192.168.1.87:4100');
+
+    await new Promise<void>((resolve, reject) => {
+      runWithStorageRequestOrigin(tailscaleOrigin, () => {
+        service
+          .presignedDownload('leave/e1/evidence/p.jpg', 300)
+          .then((downloadUrl) => {
+            expect(new URL(downloadUrl).origin).toBe('http://100.115.124.62:4100');
+            return service.presignedUpload('leave/documents/doc.jpg', 300);
+          })
+          .then((upload) => {
+            expect(new URL(upload.url).origin).toBe('http://100.115.124.62:4100');
+            resolve();
+          })
+          .catch(reject);
+      });
+    });
+
+    process.env.NODE_ENV = 'production';
+    process.env.PUBLIC_API_URL = 'https://cdn.example.com';
+    await new Promise<void>((resolve, reject) => {
+      runWithStorageRequestOrigin(lanOrigin, () => {
+        service
+          .presignedDownload('leave/e1/evidence/p.jpg', 300)
+          .then((downloadUrl) => {
+            expect(new URL(downloadUrl).origin).toBe('https://cdn.example.com');
+            resolve();
+          })
+          .catch(reject);
+      });
+    });
   });
 });

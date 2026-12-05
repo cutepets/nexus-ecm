@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Camera } from "lucide-react";
+import {
+  EvidencePhotoAddButton,
+  EvidencePhotoGrid,
+} from "@/components/shared/evidence-photo-grid";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -86,11 +89,15 @@ export function AttendanceReviewDialog({
   const [reviewEvidencePhotos, setReviewEvidencePhotos] = useState<string[]>(
     [],
   );
+  const [compressingPhotos, setCompressingPhotos] = useState(false);
   const requestApproval = useCreateAttendanceApprovalRequest();
   const createCorrection = useCreateAttendanceCorrection();
   const submittingRef = useRef(false);
   useEffect(() => {
-    if (!open) submittingRef.current = false;
+    if (!open) {
+      submittingRef.current = false;
+      setCompressingPhotos(false);
+    }
   }, [open]);
   const { data: employees } = useEmployees(
     { pageSize: 100, sortBy: "fullName", sortOrder: "asc" },
@@ -229,27 +236,6 @@ export function AttendanceReviewDialog({
           submittingRef.current = false;
         },
       },
-    );
-  };
-
-  const addEvidencePhotos = (files: FileList | null) => {
-    const picked = Array.from(files ?? []).filter((file) =>
-      file.type.startsWith("image/"),
-    );
-    const remaining = 5 - reviewEvidencePhotos.length;
-    if (!picked.length || remaining <= 0) return;
-    void Promise.all(
-      picked.slice(0, remaining).map(
-        (file) =>
-          new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result));
-            reader.onerror = () => reject(reader.error);
-            reader.readAsDataURL(file);
-          }),
-      ),
-    ).then((photos) =>
-      setReviewEvidencePhotos((current) => [...current, ...photos].slice(0, 5)),
     );
   };
 
@@ -406,26 +392,33 @@ export function AttendanceReviewDialog({
             <textarea value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} minLength={5} maxLength={1000} placeholder="Ví dụ: Hôm nay làm thay ca chiều theo phân công của quản lý." className="min-h-24 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm" />
           </div>
           <div className="space-y-2">
-            <Label>Ảnh chứng minh (tùy chọn, tối đa 5 ảnh)</Label>
-            <label className="flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-border bg-canvas px-3 py-4 text-sm font-medium text-ink-muted hover:bg-canvas/70">
-              <Camera className="mr-2 size-4" /> Chọn ảnh
-              <input type="file" accept="image/*" capture="environment" multiple className="sr-only" onChange={(event) => addEvidencePhotos(event.target.files)} />
-            </label>
-            {reviewEvidencePhotos.length ? (
-              <div className="grid grid-cols-3 gap-2">
-                {reviewEvidencePhotos.map((photo, index) => <div key={`${photo.slice(-16)}-${index}`} className="relative overflow-hidden rounded-lg border border-border">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={photo} alt={`Ảnh chứng minh ${index + 1}`} className="aspect-square w-full object-cover" />
-                  <button type="button" className="absolute right-1 top-1 rounded bg-ink/75 px-1.5 py-0.5 text-xs text-white" onClick={() => setReviewEvidencePhotos((photos) => photos.filter((_, itemIndex) => itemIndex !== index))}>×</button>
-                </div>)}
-              </div>
-            ) : null}
+            <Label>Ảnh chứng minh (tùy chọn, {reviewEvidencePhotos.length}/5 ảnh)</Label>
+            <EvidencePhotoAddButton
+              remainingSlots={Math.max(0, 5 - reviewEvidencePhotos.length)}
+              onAddPhotos={(photos) =>
+                setReviewEvidencePhotos((current) =>
+                  [...current, ...photos].slice(0, 5),
+                )
+              }
+              onProcessingChange={setCompressingPhotos}
+            />
+            <EvidencePhotoGrid
+              photos={reviewEvidencePhotos}
+              altPrefix="Ảnh chứng minh"
+              columnsClassName="grid-cols-3 gap-2"
+              onRemove={(index) =>
+                setReviewEvidencePhotos((photos) =>
+                  photos.filter((_, itemIndex) => itemIndex !== index),
+                )
+              }
+            />
           </div>
           <div className="flex justify-end gap-2">
             <DialogClose asChild><Button type="button" variant="secondary">Hủy</Button></DialogClose>
             <Button
               type="button"
               disabled={
+                compressingPhotos ||
                 requestApproval.isPending ||
                 createCorrection.isPending ||
                 !reviewReason ||

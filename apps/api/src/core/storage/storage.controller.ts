@@ -39,11 +39,13 @@ export class StorageController {
     @Res({ passthrough: true }) response: Response,
   ) {
     this.storage.verifySignedRequest('GET', key, expires, signature);
-    response.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+    response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     const cacheableImage = key.startsWith('avatars/')
       || key.startsWith('company/brand/')
-      || /^employees\/[^/]+\/photo\//.test(key);
-    response.setHeader('Cache-Control', cacheableImage ? 'private, max-age=1800' : 'private, no-store');
+      || /^employees\/[^/]+\/photo\//.test(key)
+      || /^leave\/[^/]+\/evidence\//.test(key)
+      || /^attendance\/[^/]+\/(approval-evidence|correction|approval)\//.test(key);
+    response.setHeader('Cache-Control', cacheableImage ? 'private, max-age=300' : 'private, no-store');
     const object = await this.storage.getObjectForDownload(key);
     return new StreamableFile(object.stream, {
       type: object.contentType,
