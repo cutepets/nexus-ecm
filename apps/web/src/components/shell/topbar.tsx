@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { Award, Bell, CalendarDays, CheckCircle2, Clock3, FileText, LogOut, Search, Settings, Store, User, Users } from 'lucide-react';
+import { Award, Bell, CalendarDays, CheckCircle2, Clock3, FileText, LogOut, Search, Settings, Store, User, Users, Volume2 } from 'lucide-react';
 import Image from 'next/image';
 import { toast } from 'sonner';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -24,6 +24,7 @@ import { useMyProfile } from '@/features/users/self-profile';
 import { useCompanyBranding } from '@/features/settings/api';
 import { globalSearch, type SearchHit } from '@/features/dashboard/api';
 import { getAudioContextConstructor, playNotificationAudio, playNotificationTone } from '@/features/notifications/sound';
+import { NotificationSoundDialog } from '@/features/notifications/notification-sound-dialog';
 import { useNotificationPreferences } from '@/stores/notification-preferences';
 
 /** Build initials from a full name, e.g. "Budi Santoso" → "BS". */
@@ -149,6 +150,7 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   const { data: profile } = useMyProfile();
   const { data: branding } = useCompanyBranding();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [soundDialogOpen, setSoundDialogOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -160,6 +162,9 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   const markAll = useMarkAllRead();
   const markOne = useMarkNotificationRead();
   const soundEnabled = useNotificationPreferences((state) => state.soundEnabled);
+  const browserNotificationsEnabled = useNotificationPreferences(
+    (state) => state.browserNotificationsEnabled,
+  );
   const notificationVolume = useNotificationPreferences((state) => state.volume);
   const notificationTone = useNotificationPreferences((state) => state.tone);
   const customSoundDataUrl = useNotificationPreferences((state) => state.customSoundDataUrl);
@@ -212,7 +217,12 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
       if (notificationTone === 'CUSTOM') playNotificationAudio(customSoundDataUrl, notificationVolume);
       else playNotificationTone(audioContext.current, notificationTone, notificationVolume);
     }
-    if (document.hidden && 'Notification' in window && window.Notification.permission === 'granted') {
+    if (
+      browserNotificationsEnabled &&
+      document.hidden &&
+      'Notification' in window &&
+      window.Notification.permission === 'granted'
+    ) {
       const notification = newlyAdded[0];
       const browserNotification = new window.Notification(notification.title, {
         body: notification.body ?? '',
@@ -224,7 +234,16 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
         if (href) router.push(href);
       };
     }
-  }, [customSoundDataUrl, markOne, notificationTone, notificationVolume, notifications, router, soundEnabled]);
+  }, [
+    browserNotificationsEnabled,
+    customSoundDataUrl,
+    markOne,
+    notificationTone,
+    notificationVolume,
+    notifications,
+    router,
+    soundEnabled,
+  ]);
 
   useEffect(() => {
     const auth = useAuthStore.getState();
@@ -441,6 +460,9 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
             <DropdownMenuItem onSelect={() => router.push(profile?.employee?.id ? `/dashboard/nhan-vien/${profile.employee.id}` : '/dashboard')}>
               <User /> Hồ sơ
             </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setSoundDialogOpen(true)}>
+              <Volume2 /> Âm thanh
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
               className="text-red-600 focus:text-red-700"
@@ -453,6 +475,11 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      <NotificationSoundDialog
+        open={soundDialogOpen}
+        onOpenChange={setSoundDialogOpen}
+        onBrowserPermissionChange={setBrowserPermission}
+      />
     </header>
   );
 }

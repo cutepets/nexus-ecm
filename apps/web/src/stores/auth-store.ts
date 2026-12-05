@@ -73,7 +73,13 @@ export const useAuthStore = create<AuthState>()(
         getAuthChannel()?.postMessage({ type: 'tokens', accessToken, refreshToken } satisfies AuthSyncMessage);
       },
       setMustChangePassword: (required) => set((state) => ({
-        user: state.user ? { ...state.user, mustChangePassword: required } : null,
+        user: state.user
+          ? {
+              ...state.user,
+              mustChangePassword: required,
+              ...(required ? {} : { passwordExpired: false }),
+            }
+          : null,
       })),
       clear: () => {
         set({ user: null, accessToken: null, refreshToken: null, rememberMe: false });

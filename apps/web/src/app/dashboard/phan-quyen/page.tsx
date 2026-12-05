@@ -1,7 +1,5 @@
-﻿"use client";
+﻿import { redirect } from "next/navigation";
 
-import { RolePermissionsSettings } from "@/features/rbac/role-permissions-settings";
-
-export default function PhanQuyenPage() {
-  return <RolePermissionsSettings />;
+export default function PhanQuyenRedirectPage() {
+  redirect("/dashboard/cai-dat?section=roles");
 }

@@ -4,8 +4,12 @@ import { useState } from 'react';
 import { BellRing, Volume2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
-import { getAudioContextConstructor, playNotificationAudio, playNotificationTone } from '@/features/notifications/sound';
-import { useNotificationPreferences } from '@/stores/notification-preferences';
+import { MAX_CUSTOM_SOUND_BYTES, previewNotificationSound } from '@/features/notifications/sound';
+import {
+  NOTIFICATION_TONE_OPTIONS,
+  useNotificationPreferences,
+  type NotificationTone,
+} from '@/stores/notification-preferences';
 
 export function NotificationSoundSettings() {
   const [uploadError, setUploadError] = useState('');
@@ -20,16 +24,11 @@ export function NotificationSoundSettings() {
   const setCustomSound = useNotificationPreferences((state) => state.setCustomSound);
 
   const preview = () => {
-    if (tone === 'CUSTOM') {
-      playNotificationAudio(customSoundDataUrl, soundEnabled ? volume : 0);
-      return;
-    }
-    const AudioContext = getAudioContextConstructor();
-    if (!AudioContext) return;
-    const context = new AudioContext();
-    void context.resume();
-    playNotificationTone(context, tone, soundEnabled ? volume : 0);
-    window.setTimeout(() => void context.close(), 1_200);
+    previewNotificationSound({
+      tone,
+      volume: soundEnabled ? volume : 0,
+      customSoundDataUrl,
+    });
   };
 
   return (
@@ -62,10 +61,16 @@ export function NotificationSoundSettings() {
 
         <label className="space-y-1.5">
           <span className="text-sm font-medium text-ink">Kiểu âm báo</span>
-          <Select value={tone} onChange={(event) => setTone(event.target.value as typeof tone)} disabled={!soundEnabled}>
-            <option value="CHIME">Chuông đôi</option>
-            <option value="BELL">Chuông ngân</option>
-            <option value="CUSTOM" disabled={!customSoundDataUrl}>Âm thanh đã tải lên</option>
+          <Select value={tone} onChange={(event) => setTone(event.target.value as NotificationTone)} disabled={!soundEnabled}>
+            {NOTIFICATION_TONE_OPTIONS.map((option) => (
+              <option
+                key={option.value}
+                value={option.value}
+                disabled={option.value === 'CUSTOM' && !customSoundDataUrl}
+              >
+                {option.label}
+              </option>
+            ))}
           </Select>
         </label>
 
@@ -78,7 +83,7 @@ export function NotificationSoundSettings() {
             onChange={(event) => {
               const file = event.target.files?.[0];
               if (!file) return;
-              if (!file.type.startsWith('audio/') || file.size > 2_500_000) {
+              if (!file.type.startsWith('audio/') || file.size > MAX_CUSTOM_SOUND_BYTES) {
                 setUploadError('Chọn tệp âm thanh có dung lượng tối đa 2,5 MB.');
                 event.target.value = '';
                 return;

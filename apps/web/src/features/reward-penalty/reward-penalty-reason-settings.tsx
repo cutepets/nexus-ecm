@@ -64,7 +64,11 @@ const GROUP_TABS: ReadonlyArray<{
   },
 ];
 
-export function RewardPenaltyReasonSettings() {
+export function RewardPenaltyReasonSettings({
+  embedded = false,
+}: {
+  embedded?: boolean;
+}) {
   const user = useAuthStore((state) => state.user);
   const readScope = getPayrollAdjustmentScope(
     user,
@@ -329,25 +333,27 @@ export function RewardPenaltyReasonSettings() {
 
   return (
     <section className="space-y-5 rounded-card border border-border bg-card p-4 shadow-card sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <span className="rounded-xl bg-accent-purple/15 p-2 text-purple-700">
-            <Award className="size-5" aria-hidden="true" />
-          </span>
-          <div>
-            <h2 className="font-semibold text-ink">
-              Danh mục lý do thưởng phạt
-            </h2>
-            <p className="mt-1 text-sm text-ink-muted">
-              Quản lý các lý do mẫu dùng sẵn khi lập phiếu thưởng phạt theo từng
-              loại phiếu. Lý do đã có phiếu sử dụng sẽ tự động chuyển sang trạng
-              thái ẩn thay vì xóa cứng để bảo toàn lịch sử.
-            </p>
+      {!embedded ? (
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="rounded-xl bg-accent-purple/15 p-2 text-purple-700">
+              <Award className="size-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="font-semibold text-ink">
+                Danh mục lý do thưởng phạt
+              </h2>
+              <p className="mt-1 text-sm text-ink-muted">
+                Quản lý các lý do mẫu dùng sẵn khi lập phiếu thưởng phạt theo từng
+                loại phiếu. Lý do đã có phiếu sử dụng sẽ tự động chuyển sang trạng
+                thái ẩn thay vì xóa cứng để bảo toàn lịch sử.
+              </p>
+            </div>
           </div>
         </div>
-      </div>
+      ) : null}
 
-      {!canManage ? (
+      {!canManage && !embedded ? (
         <div className="flex items-start gap-2.5 rounded-xl border border-border bg-canvas/60 px-3.5 py-2.5 text-xs text-ink-muted">
           <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>
@@ -688,7 +694,7 @@ export function RewardPenaltyReasonSettings() {
                         ) : (
                           <Plus className="size-4" />
                         )}
-                        Thêm lý do
+                        Thêm
                       </Button>
                     </div>
                     {addError ? (

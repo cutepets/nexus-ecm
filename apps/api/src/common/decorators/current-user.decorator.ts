@@ -9,6 +9,7 @@ export interface RequestUser {
   branchAssignments?: { branchId: string; effectiveFrom: Date; effectiveTo: Date | null }[];
   employeeId?: string | null;
   isSuperAdmin?: boolean;
+  sessionId?: string | null;
 }
 
 /** True when the user may manage others' data (not a self-service-only employee). */

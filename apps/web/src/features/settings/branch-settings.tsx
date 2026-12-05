@@ -5,7 +5,9 @@ import { ArrowDown, ArrowUp, LocateFixed, MapPin, Pencil, Plus, Trash2 } from "l
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { BRANCH_PERMISSIONS } from "@nexus/shared";
 import { useAuthStore } from "@/stores/auth-store";
+import { hasScopeAll, isAdminUser } from "./permissions";
 import {
   type Branch,
   type CreateBranch,
@@ -55,16 +57,17 @@ function getCurrentLocation(
   );
 }
 
-export function BranchSettings() {
+export function BranchSettings({ embedded = false }: { embedded?: boolean }) {
   const [form, setForm] = useState<CreateBranch>(emptyBranch);
   const [locationError, setLocationError] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const { data: branches, isLoading } = useBranches();
   const create = useCreateBranch();
   const reorder = useReorderBranches();
-  const canCreate = useAuthStore((state) => state.hasPermission("branch:create"));
-  const canUpdate = useAuthStore((state) => state.hasPermission("branch:update"));
-  const canDelete = useAuthStore((state) => state.hasPermission("branch:delete"));
+  const user = useAuthStore((state) => state.user);
+  const canCreate = hasScopeAll(user, BRANCH_PERMISSIONS.CREATE);
+  const canUpdate = hasScopeAll(user, BRANCH_PERMISSIONS.UPDATE);
+  const canDelete = isAdminUser(user) && hasScopeAll(user, BRANCH_PERMISSIONS.DELETE);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     create.mutate(form, {
@@ -79,10 +82,14 @@ export function BranchSettings() {
     <section className="rounded-card border border-border bg-card p-4 shadow-card sm:p-6">
       <div className="mb-4 flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="rounded-xl bg-blue-100 p-2 text-blue-700">
-            <MapPin className="size-5" />
-          </span>
-          <h2 className="font-semibold text-ink">Chi nhánh và điểm chấm</h2>
+          {!embedded ? (
+            <span className="rounded-xl bg-blue-100 p-2 text-blue-700">
+              <MapPin className="size-5" />
+            </span>
+          ) : null}
+          <h2 className="font-semibold text-ink">
+            {embedded ? "Danh sách chi nhánh" : "Chi nhánh và điểm chấm"}
+          </h2>
         </div>
         {canCreate && <Button size="sm" onClick={() => setCreateOpen(true)}><Plus /> Thêm</Button>}
       </div>
@@ -138,7 +145,7 @@ export function BranchSettings() {
           className="sm:col-span-2"
           onClick={() => getCurrentLocation(setForm, setLocationError)}
         >
-          <LocateFixed /> Lấy vị trí hiện tại
+          <LocateFixed /> Lấy tọa độ
         </Button>
         <label className="space-y-1">
           <span className="text-sm font-medium text-ink">
@@ -391,7 +398,7 @@ function BranchCard({ branch, canUpdate, canDelete, canMoveUp, canMoveDown, reor
           </DialogDescription>
           <form onSubmit={confirmDelete} className="mt-4 space-y-3">
             <label className="block space-y-1 text-sm font-medium text-ink">
-              Mật khẩu admin hiện tại
+              Mật khẩu quản trị
               <Input
                 type="password"
                 autoComplete="current-password"

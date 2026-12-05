@@ -9,6 +9,7 @@ import { Sidebar } from '@/components/shell/sidebar';
 import { Topbar } from '@/components/shell/topbar';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api-client';
+import { PasswordExpiredBanner } from '@/features/auth/password-expired-banner';
 import { PasswordOnboardingDialog } from '@/features/auth/password-onboarding-dialog';
 import { getAttendanceLocation } from '@/features/attendance/attendance-location';
 import { canAccessNavItem, findNavItemForPath } from '@/lib/nav';
@@ -17,13 +18,14 @@ import type { AuthUser } from '@nexus/shared';
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  const user = useAuthStore((s) => s.user);
   const accessToken = useAuthStore((s) => s.accessToken);
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const setAuth = useAuthStore((s) => s.setAuth);
   const [hydrated, setHydrated] = useState(() => useAuthStore.persist.hasHydrated());
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const routeItem = findNavItemForPath(pathname);
-  const canViewRoute = !routeItem || canAccessNavItem(routeItem, hasPermission);
+  const canViewRoute = !routeItem || canAccessNavItem(routeItem, hasPermission, user);
   const database = useQuery({
     queryKey: ['system', 'database-health'],
     queryFn: async () => (await api.get<{ db: 'up' | 'down' }>('/health/ready', { timeout: 3000 })).data,
@@ -159,6 +161,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden md:ml-60 print:ml-0 print:block print:h-auto print:overflow-visible">
         <Topbar onMenuClick={() => setMobileNavOpen(true)} />
         <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-6 print:overflow-visible print:p-0">
+          <PasswordExpiredBanner />
           {children}
         </main>
       </div>

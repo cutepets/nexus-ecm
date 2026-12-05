@@ -1,8 +1,23 @@
 import {
-  LayoutDashboard, Users, Fingerprint, ClipboardCheck, CalendarDays, FolderKanban,
-  ListTodo, FileText, MessagesSquare, UserRoundPlus, Calculator, Award, Banknote, type LucideIcon,
+  LayoutDashboard,
+  Users,
+  Fingerprint,
+  ClipboardCheck,
+  CalendarDays,
+  FolderKanban,
+  ListTodo,
+  FileText,
+  MessagesSquare,
+  UserRoundPlus,
+  Calculator,
+  Award,
+  Banknote,
+  Settings,
+  type LucideIcon,
 } from 'lucide-react';
-import { PAYROLL_ADJUSTMENT_PERMISSIONS } from '@nexus/shared';
+import { PAYROLL_ADJUSTMENT_PERMISSIONS, type AuthUser } from '@nexus/shared';
+import { useAuthStore } from '@/stores/auth-store';
+import { canAccessSettings } from '@/features/settings/permissions';
 
 export interface NavItem {
   label: string;
@@ -11,6 +26,7 @@ export interface NavItem {
   permission?: string;
   anyPermissions?: readonly string[];
   permissionGroups?: readonly (readonly string[])[];
+  customCheck?: (user: AuthUser | null) => boolean;
   separatorBefore?: boolean;
 }
 
@@ -31,7 +47,15 @@ export const NAV_ITEMS: NavItem[] = [
   { label: 'Trò chuyện', href: '/dashboard/chat', icon: MessagesSquare, permission: 'chat:read' },
 ];
 
-export function canAccessNavItem(item: NavItem, hasPermission: (permission: string) => boolean) {
+export function canAccessNavItem(
+  item: NavItem,
+  hasPermission: (permission: string) => boolean,
+  userOverride?: AuthUser | null,
+) {
+  if (item.customCheck) {
+    const user = userOverride !== undefined ? userOverride : useAuthStore.getState().user;
+    return item.customCheck(user);
+  }
   if (item.permission && !hasPermission(item.permission)) return false;
   if (item.permissionGroups?.length && !item.permissionGroups.some((group) => group.every(hasPermission))) return false;
   return !item.anyPermissions?.length || item.anyPermissions.some(hasPermission);
@@ -40,10 +64,11 @@ export function canAccessNavItem(item: NavItem, hasPermission: (permission: stri
 export function findNavItemForPath(pathname: string) {
   const routeAccessItems: NavItem[] = [
     {
-      label: 'Cài đặt', href: '/dashboard/cai-dat', icon: CalendarDays,
-      anyPermissions: ['company:read', 'storage:read', 'security:read', 'settings:read', 'audit:read', 'branch:read', 'attendance-policy:read', 'payroll:read', PAYROLL_ADJUSTMENT_PERMISSIONS.UPDATE, 'integration:read', 'rbac:read'],
+      label: 'Cài đặt',
+      href: '/dashboard/cai-dat',
+      icon: Settings,
+      customCheck: (user) => canAccessSettings(user),
     },
-    { label: 'Phân quyền', href: '/dashboard/phan-quyen', icon: CalendarDays, permission: 'rbac:read' },
   ];
   return [...NAV_ITEMS, ...routeAccessItems]
     .filter((item) => pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(`${item.href}/`)))

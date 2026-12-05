@@ -12,6 +12,7 @@ export interface AccessTokenPayload {
   permissionScopes?: Record<string, 'ALL' | 'BRANCH' | 'SELF'>;
   employeeId?: string | null;
   isSuperAdmin?: boolean;
+  sid?: string;
 }
 
 @Injectable()
@@ -40,6 +41,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       branchAssignments: user.branchAssignments,
       employeeId: user.employeeId,
       isSuperAdmin: user.isSuperAdmin,
+      sessionId: payload.sid ?? null,
     };
   }
 }
