@@ -39,6 +39,9 @@ export class PermissionsGuard implements CanActivate {
         "attendance:review",
         "attendance:update",
         "leave:approve",
+        "payroll-adjustment:create",
+        "payroll-adjustment:update",
+        "payslip:update",
       ].includes(permission) &&
       (user.permissionScopes?.[permission] ?? 'ALL') !== 'ALL',
     );

@@ -11,6 +11,7 @@ import { CreateDocumentDto, PresignCreateEmployeeUploadDto, PresignUploadDto } f
 import { CreateEmployeeAssetDto } from './dto/asset.dto';
 import { normalizeVietnamesePhone } from '../../common/utils/login-identifier';
 import { RoleAssignmentService } from '../rbac/role-assignment.service';
+import { PayslipSyncService } from '../payroll/payslips/payslip-sync.service';
 
 const LIST_SELECT = {
   id: true,
@@ -31,6 +32,7 @@ const LIST_SELECT = {
   workStatus: true,
   probationDays: true,
   joinDate: true,
+  officialDate: true,
   department: { select: { id: true, name: true, code: true } },
   position: { select: { id: true, title: true } },
   primaryBranch: { select: { id: true, code: true, name: true, address: true } },
@@ -70,6 +72,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     private readonly audit: AuditService,
     private readonly roleAssignments: RoleAssignmentService,
     @Optional() private readonly storageCleanup?: StorageCleanupService,
+    @Optional() private readonly payslipSync?: PayslipSyncService,
   ) {}
 
   onModuleInit() {
@@ -92,21 +95,22 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       const today = new Date(Date.UTC(part('year'), part('month') - 1, part('day')));
       const probationEmployees = await this.prisma.employee.findMany({
         where: { workStatus: 'PROBATION', deletedAt: null },
-        select: { id: true, joinDate: true, probationDays: true },
+        select: { id: true, joinDate: true, probationDays: true, officialDate: true },
       });
-      let promoted = 0;
+      const promotedEmployeeIds: string[] = [];
       for (const employee of probationEmployees) {
         const joinDate = new Date(Date.UTC(employee.joinDate.getUTCFullYear(), employee.joinDate.getUTCMonth(), employee.joinDate.getUTCDate()));
         const daysWorked = Math.floor((today.getTime() - joinDate.getTime()) / 86_400_000);
         if (daysWorked < Math.max(0, employee.probationDays)) continue;
         const effectiveDate = new Date(joinDate);
         effectiveDate.setUTCDate(effectiveDate.getUTCDate() + Math.max(0, employee.probationDays));
-        await this.prisma.$transaction(async (tx) => {
+        const officialDate = employee.officialDate ? this.dateOnly(employee.officialDate) : effectiveDate;
+        const wasPromoted = await this.prisma.$transaction(async (tx) => {
           const result = await tx.employee.updateMany({
             where: { id: employee.id, workStatus: 'PROBATION', deletedAt: null },
-            data: { workStatus: 'PERMANENT' },
+            data: { workStatus: 'PERMANENT', officialDate },
           });
-          if (!result.count) return;
+          if (!result.count) return false;
           await tx.employmentHistory.create({
             data: {
               employeeId: employee.id,
@@ -116,10 +120,19 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
               changes: [{ field: 'workStatus', before: 'Thử việc', after: 'Chính thức' }],
             },
           });
-          promoted += 1;
+          return true;
         });
+        if (wasPromoted) {
+          promotedEmployeeIds.push(employee.id);
+        }
       }
-      if (promoted) this.logger.log(`Automatically promoted ${promoted} employees after probation.`);
+      if (promotedEmployeeIds.length) {
+        await this.safeMarkPayslipDraftsForEmployees(
+          promotedEmployeeIds,
+          'employees:promote-completed-probation',
+        );
+        this.logger.log(`Automatically promoted ${promotedEmployeeIds.length} employees after probation.`);
+      }
     } catch (error) {
       this.logger.error(`Probation status automation failed: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
@@ -344,6 +357,16 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     this.ensureMayManageCompensation(dto, canManageCompensation);
     this.ensureMayManageAssignments(dto, canManageAssignments);
     this.assertIdentityCardKeys(dto);
+    const workStatus = dto.workStatus ?? 'PROBATION';
+    const joinDate = new Date(dto.joinDate);
+    const officialDate =
+      dto.officialDate !== undefined
+        ? dto.officialDate
+          ? this.parseDateOnlyInput(dto.officialDate, 'officialDate')
+          : null
+        : workStatus === 'PERMANENT'
+          ? this.dateOnly(joinDate)
+          : null;
     const employeeNo = dto.employeeNo ?? (await this.nextEmployeeNo());
     const employee = await this.prisma.$transaction(async (tx) => {
       const clash = await tx.employee.findUnique({ where: { employeeNo } });
@@ -362,9 +385,11 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           basicSalary: dto.basicSalary, spaBonusPercent: dto.spaBonusPercent,
           employmentType: dto.employmentType ?? 'FULL_TIME', primaryBranchId: dto.primaryBranchId,
           departmentId: dto.departmentId, positionId: dto.positionId,
-          workStatus: dto.workStatus ?? 'PROBATION',
+          workStatus,
           probationDays: dto.probationDays ?? 20,
-          joinDate: new Date(dto.joinDate), exitDate: dto.exitDate ? new Date(dto.exitDate) : null,
+          joinDate,
+          officialDate,
+          exitDate: dto.exitDate ? new Date(dto.exitDate) : null,
           photoUrl: dto.photoUrl,
           documents:
             dto.identityCardFrontUrl || dto.identityCardBackUrl
@@ -433,9 +458,19 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     const {
       password, username, branchIds, workScheduleId,
       effectiveDate, changeReason, decisionNumber, historyDocuments,
+      officialDate: officialDateInput,
       identityCardFrontUrl: _identityCardFrontUrl, identityCardBackUrl: _identityCardBackUrl,
       ...employeeData
     } = dto;
+    const changeDate = this.dateOnly(effectiveDate ? new Date(effectiveDate) : new Date());
+    const resolvedOfficialDate =
+      officialDateInput !== undefined
+        ? officialDateInput
+          ? this.parseDateOnlyInput(officialDateInput, 'officialDate')
+          : null
+        : before.workStatus === 'PROBATION' && dto.workStatus === 'PERMANENT'
+          ? changeDate
+          : undefined;
     const employee = await this.prisma.$transaction(async (tx) => {
       const [previousBranches, previousSchedules] = await Promise.all([
         tx.employeeBranchAssignment.findMany({ where: { employeeId: id, effectiveTo: null }, select: { branchId: true } }),
@@ -468,12 +503,12 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           ...employeeData,
           dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : undefined,
           joinDate: dto.joinDate ? new Date(dto.joinDate) : undefined,
+          ...(resolvedOfficialDate !== undefined ? { officialDate: resolvedOfficialDate } : {}),
           exitDate: dto.exitDate ? new Date(dto.exitDate) : undefined,
         },
         select: LIST_SELECT,
       });
       await this.assertPrimaryBranch(tx, dto.primaryBranchId);
-      const changeDate = this.dateOnly(effectiveDate ? new Date(effectiveDate) : new Date());
       await this.reconcileAssignments(tx, id, branchIds, workScheduleId, changeDate);
       if (before.userId) {
         await this.roleAssignments.syncEmployee(tx, {
@@ -563,7 +598,36 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       await this.storageCleanup.enqueue(before.photoUrl, 'EMPLOYEE_PHOTO_REPLACED', ctx.actorId);
     }
     await this.audit.record({ action: 'UPDATE', entity: 'Employee', entityId: id, before: this.auditSnapshot(before), after: employee, ctx });
+    const payrollRelevantChanged =
+      dto.employmentType !== undefined ||
+      dto.joinDate !== undefined ||
+      dto.probationDays !== undefined ||
+      officialDateInput !== undefined ||
+      resolvedOfficialDate !== undefined ||
+      dto.workStatus !== undefined ||
+      dto.primaryBranchId !== undefined ||
+      dto.employeeNo !== undefined ||
+      dto.fullName !== undefined ||
+      dto.exitDate !== undefined ||
+      workScheduleId !== undefined;
+    if (payrollRelevantChanged) {
+      await this.safeMarkPayslipDraftsForEmployees([id], 'employees:update');
+    }
     return employee;
+  }
+
+  private async safeMarkPayslipDraftsForEmployees(
+    employeeIds: string[],
+    reason: string,
+  ): Promise<void> {
+    if (!this.payslipSync || employeeIds.length === 0) return;
+    try {
+      await this.payslipSync.markDraftsForEmployees(employeeIds, reason);
+    } catch (error) {
+      this.logger.warn(
+        `EmployeesService payslip sync failed (${reason}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   private employmentChangeType(fields: string[]) {
@@ -1170,6 +1234,16 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
 
   private dateOnly(value: Date) {
     return new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()));
+  }
+
+  private parseDateOnlyInput(value: string, fieldName: string): Date {
+    const trimmed = value.trim();
+    const isoDay = /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : null;
+    const parsed = isoDay ? new Date(`${isoDay}T00:00:00.000Z`) : new Date(trimmed);
+    if (Number.isNaN(parsed.getTime()) || (isoDay && parsed.toISOString().slice(0, 10) !== isoDay)) {
+      throw new BadRequestException(`${fieldName} không phải ngày hợp lệ`);
+    }
+    return this.dateOnly(parsed);
   }
 
   private async ensureExists(id: string) {

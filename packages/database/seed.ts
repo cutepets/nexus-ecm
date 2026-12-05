@@ -3,7 +3,7 @@
  * Seeds: permissions, the default roles, an ADMIN store owner, and core master data.
  * Run: pnpm db:seed
  */
-import { Prisma, PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient, type RewardPenaltyType } from "@prisma/client";
 import * as argon2 from "argon2";
 
 const prisma = new PrismaClient();
@@ -30,26 +30,65 @@ const MODULE_PERMISSIONS: Record<string, string[]> = {
   settings: ["read", "update"],
   branch: ["create", "read", "update", "delete"],
   payroll: ["read", "create", "update"],
+  "payroll-adjustment": ["read", "create", "update", "review", "approve", "collect"],
+  payslip: ["read", "confirm", "pay", "update", "reopen", "export"],
   integration: ["create", "read", "update", "delete"],
   timesheet: ["create", "read", "update", "delete"],
 };
 
-function buildPermissionKeys(): { key: string; module: string }[] {
+const PERMISSION_DESCRIPTIONS: Record<string, string> = {
+  "payroll-adjustment:read": "Xem phiếu thưởng phạt",
+  "payroll-adjustment:create": "Tạo phiếu thưởng phạt, tải ảnh và gửi kiểm tra",
+  "payroll-adjustment:update": "Chỉnh sửa phiếu thưởng phạt ở trạng thái Nháp",
+  "payroll-adjustment:review": "Kiểm tra và trả lại phiếu thưởng phạt",
+  "payroll-adjustment:approve": "Duyệt phiếu thưởng phạt và hủy phiếu đã duyệt",
+  "payroll-adjustment:collect": "Đánh dấu đã thu/chi tiền mặt cho dòng thưởng phạt",
+  "payslip:read": "Xem bảng lương và chi tiết phiếu lương",
+  "payslip:confirm": "Xác nhận công trên phiếu lương",
+  "payslip:pay": "Ghi nhận đã trả lương trên phiếu lương",
+  "payslip:update": "Chỉnh sửa tay các khoản nhập và tính lại phiếu lương",
+  "payslip:reopen": "Mở lại phiếu lương (mở lại phiếu đã trả chỉ dành cho Admin)",
+  "payslip:export": "Xuất bảng lương Excel/CSV",
+};
+
+function buildPermissionKeys(): { key: string; module: string; description?: string }[] {
   const keys = Object.entries(MODULE_PERMISSIONS).flatMap(([module, actions]) =>
     actions.map((action) => `${module}:${action}`),
   );
-  return [...keys].map((key) => ({ key, module: key.split(":")[0] }));
+  return [...keys].map((key) => ({
+    key,
+    module: key.split(":")[0],
+    description: PERMISSION_DESCRIPTIONS[key],
+  }));
 }
+
+const HR_BASELINE_READ_PERMISSIONS = [
+  "dashboard:read",
+  "employee:read",
+  "branch:read",
+  "notification:read",
+  "attendance:read",
+  "leave:read",
+] as const;
+
+const HR_BASELINE_READ_PERMISSION_SET: ReadonlySet<string> = new Set(
+  HR_BASELINE_READ_PERMISSIONS,
+);
 
 // ---- Role → permission mapping ----
 const ROLE_PERMISSIONS: Record<string, (key: string) => boolean> = {
   ADMIN: () => true, // all permissions
-  // HR manages company-wide timesheets and payroll; destructive deletion remains ADMIN-only.
+  // HR manages company-wide timesheets, payroll, and reward/penalty slips,
+  // plus company-wide read-only baseline access for core navigation & dropdowns;
+  // destructive timesheet deletion and non-payroll writes remain outside HR.
   HR: (key) =>
+    HR_BASELINE_READ_PERMISSION_SET.has(key) ||
     (key.startsWith("timesheet:") && key !== "timesheet:delete") ||
     key === "payroll:read" ||
     key === "payroll:create" ||
-    key === "payroll:update",
+    key === "payroll:update" ||
+    key.startsWith("payroll-adjustment:") ||
+    key.startsWith("payslip:"),
 };
 
 async function main() {
@@ -58,9 +97,19 @@ async function main() {
   // 1. Permissions
   const permissionDefs = buildPermissionKeys();
   await prisma.permission.createMany({
-    data: permissionDefs.map((p) => ({ key: p.key, module: p.module })),
+    data: permissionDefs.map((p) => ({
+      key: p.key,
+      module: p.module,
+      ...(p.description ? { description: p.description } : {}),
+    })),
     skipDuplicates: true,
   });
+  for (const [key, description] of Object.entries(PERMISSION_DESCRIPTIONS)) {
+    await prisma.permission.updateMany({
+      where: { key },
+      data: { description },
+    });
+  }
   // Keep the persisted catalog aligned with the current module/action map.
   // Deleting obsolete permissions also removes their role links by cascade.
   await prisma.permission.deleteMany({
@@ -79,7 +128,18 @@ async function main() {
   await prisma.payrollSettings.upsert({
     where: { id: "default" },
     update: {},
-    create: { id: "default" },
+    create: {
+      id: "default",
+      probationRate: new Prisma.Decimal(80),
+      probationAppliesToAllowances: true,
+      fullTimeAllowedOffDays: 2,
+      fullTimeAttendanceBonus: new Prisma.Decimal(0),
+      fullTimeMinShiftRatioForAttendanceDay: new Prisma.Decimal(0.5),
+      partTimeStandardHoursPerDay: new Prisma.Decimal(4),
+      partTimeAttendanceBonus: new Prisma.Decimal(0),
+      noWeekendOffCondition: true,
+      approvedLeaveOnScheduledWeekendLosesBonus: true,
+    },
   });
   console.log("  ✓ payroll settings");
 
@@ -102,10 +162,144 @@ async function main() {
       ROLE_PERMISSIONS[roleName](p.key),
     );
     await prisma.rolePermission.createMany({
-      data: allowed.map((p) => ({ roleId: role.id, permissionId: p.id })),
+      data: allowed.map((p) => ({
+        roleId: role.id,
+        permissionId: p.id,
+        scope: "ALL",
+      })),
       skipDuplicates: true,
     });
     console.log(`  ✓ role ${roleName} (${allowed.length} permissions)`);
+  }
+
+  // Ensure template manager/employee roles exist and have properly scoped grants.
+  const templateRoleDefinitions: Array<{
+    code: "employee" | "manager";
+    name: string;
+    description: string;
+    scopedGrant: { scope: "SELF" | "BRANCH"; keys: string[] };
+    allKeys: string[];
+  }> = [
+    {
+      code: "employee",
+      name: "Nhân viên",
+      description: "Vai trò mẫu cho nhân viên (chỉ xem dữ liệu cá nhân)",
+      scopedGrant: {
+        scope: "SELF",
+        keys: [
+          "employee:read",
+          "attendance:read",
+          "leave:read",
+          "payroll-adjustment:read",
+          "payslip:read",
+          "task:read",
+          "document:read",
+        ],
+      },
+      allKeys: [
+        "dashboard:read",
+        "notification:read",
+        "chat:read",
+        "chat:create",
+        "attendance:create",
+        "leave:create",
+        "task:update",
+      ],
+    },
+    {
+      code: "manager",
+      name: "Quản lý",
+      description: "Vai trò mẫu cho quản lý chi nhánh",
+      scopedGrant: {
+        scope: "BRANCH",
+        keys: [
+          "employee:read",
+          "attendance:read",
+          "attendance:review",
+          "leave:read",
+          "leave:approve",
+          "project:read",
+          "task:read",
+          "document:read",
+          "payroll-adjustment:read",
+          "payroll-adjustment:create",
+          "payroll-adjustment:update",
+          "payroll-adjustment:review",
+          "payroll-adjustment:approve",
+          "payroll-adjustment:collect",
+          "payslip:read",
+          "payslip:confirm",
+          "payslip:update",
+        ],
+      },
+      allKeys: [
+        "announcement:create",
+        "attendance-correction:read",
+        "attendance-policy:read",
+        "attendance:face:enroll",
+        "audit:read",
+        "branch:read",
+        "candidate:read",
+        "chat:create",
+        "chat:read",
+        "dashboard:read",
+        "integration:read",
+        "notification:read",
+        "payroll:read",
+        "project:create",
+        "project:delete",
+        "project:update",
+        "rbac:read",
+        "settings:read",
+        "task:create",
+        "task:delete",
+        "task:update",
+        "user:read",
+        "user:reset-password",
+      ],
+    },
+  ];
+  for (const template of templateRoleDefinitions) {
+    const role = await prisma.role.upsert({
+      where: { code: template.code },
+      update: {},
+      create: {
+        code: template.code,
+        name: template.name,
+        isSystem: false,
+        description: template.description,
+      },
+    });
+    const scopedPermissions = permissions.filter((p) =>
+      template.scopedGrant.keys.includes(p.key),
+    );
+    for (const permission of scopedPermissions) {
+      await prisma.rolePermission.upsert({
+        where: {
+          roleId_permissionId: { roleId: role.id, permissionId: permission.id },
+        },
+        update: { scope: template.scopedGrant.scope },
+        create: {
+          roleId: role.id,
+          permissionId: permission.id,
+          scope: template.scopedGrant.scope,
+        },
+      });
+    }
+    const allPermissions = permissions.filter((p) =>
+      template.allKeys.includes(p.key),
+    );
+    await prisma.rolePermission.createMany({
+      data: allPermissions.map((p) => ({
+        roleId: role.id,
+        permissionId: p.id,
+        scope: "ALL",
+      })),
+      skipDuplicates: true,
+    });
+    console.log(
+      `  ✓ role ${template.code.toUpperCase()} (${scopedPermissions.length} ${template.scopedGrant.scope}, ${allPermissions.length} ALL)`,
+    );
   }
 
   // 3. Store owner account (also visible in the employee directory)
@@ -139,6 +333,7 @@ async function main() {
     update: {},
     create: { userId: admin.id, roleId: adminRole.id },
   });
+  const adminJoinDate = new Date();
   await prisma.employee.upsert({
     where: { userId: admin.id },
     update: { fullName: "Chủ cửa hàng", email: adminEmail, workStatus: "PERMANENT" },
@@ -147,21 +342,29 @@ async function main() {
       employeeNo: process.env.SEED_ADMIN_EMPLOYEE_NO ?? "ADMIN-001",
       fullName: "Chủ cửa hàng",
       email: adminEmail,
-      joinDate: new Date(),
+      joinDate: adminJoinDate,
+      officialDate: adminJoinDate,
       workStatus: "PERMANENT",
     },
   });
   console.log(`  ✓ store admin employee: ${adminEmail} / ${adminPassword}`);
 
   // 4. Core master data
-  await prisma.leaveType.createMany({
-    data: [
-      { name: "Cuti Tahunan", defaultQuota: 12, requiresDoc: false },
-      { name: "Izin", defaultQuota: 0, requiresDoc: false },
-      { name: "Sakit", defaultQuota: 0, requiresDoc: true },
-    ],
-    skipDuplicates: true,
-  });
+  const defaultLeaveTypes = [
+    { name: "Nghỉ phép năm", defaultQuota: 12, requiresDoc: false },
+    { name: "Nghỉ việc riêng", defaultQuota: 0, requiresDoc: false },
+    { name: "Nghỉ ốm", defaultQuota: 0, requiresDoc: true },
+  ];
+  for (const leaveType of defaultLeaveTypes) {
+    await prisma.leaveType.upsert({
+      where: { name: leaveType.name },
+      update: {
+        defaultQuota: leaveType.defaultQuota,
+        requiresDoc: leaveType.requiresDoc,
+      },
+      create: leaveType,
+    });
+  }
   await prisma.workSchedule.createMany({
     data: [
       {
@@ -172,6 +375,62 @@ async function main() {
     ],
     skipDuplicates: true,
   });
+
+  // Default reward/penalty reason templates (idempotent by (type, lower(btrim(label))); never overwrite user edits)
+  const defaultRewardPenaltyReasons: Array<{
+    type: RewardPenaltyType;
+    label: string;
+    sortOrder: number;
+  }> = [
+    // POINT_BONUS — Thưởng điểm
+    { type: "POINT_BONUS", label: "Đạt mốc KPI doanh số tháng", sortOrder: 0 },
+    { type: "POINT_BONUS", label: "Nhận đánh giá 5 sao từ khách hàng", sortOrder: 1 },
+    { type: "POINT_BONUS", label: "Hoàn thành xuất sắc chiến dịch bán hàng", sortOrder: 2 },
+    { type: "POINT_BONUS", label: "Hỗ trợ nhận ca / tăng ca đột xuất", sortOrder: 3 },
+    // OTHER_BONUS — Thưởng khác
+    { type: "OTHER_BONUS", label: "Thưởng sáng kiến cải tiến quy trình", sortOrder: 0 },
+    { type: "OTHER_BONUS", label: "Thưởng giới thiệu nhân sự thành công", sortOrder: 1 },
+    { type: "OTHER_BONUS", label: "Thưởng hỗ trợ chi nhánh khác", sortOrder: 2 },
+    // WORK_PENALTY — Phạt công việc
+    { type: "WORK_PENALTY", label: "Đi muộn / về sớm quá số lần quy định", sortOrder: 0 },
+    { type: "WORK_PENALTY", label: "Không tuân thủ quy trình đón tiếp và phục vụ khách", sortOrder: 1 },
+    { type: "WORK_PENALTY", label: "Quên chấm công không báo cáo đúng hạn", sortOrder: 2 },
+    { type: "WORK_PENALTY", label: "Sai sót kiểm kê / vệ sinh khu vực làm việc", sortOrder: 3 },
+    // DAMAGE_SHIP_COMPENSATION — Đền hàng/ship
+    { type: "DAMAGE_SHIP_COMPENSATION", label: "Đền bù hàng hỏng / vỡ do thao tác sai", sortOrder: 0 },
+    { type: "DAMAGE_SHIP_COMPENSATION", label: "Đền bù chi phí ship gửi nhầm / thiếu hàng", sortOrder: 1 },
+    { type: "DAMAGE_SHIP_COMPENSATION", label: "Thất thoát hàng hóa khi kiểm kho", sortOrder: 2 },
+    { type: "DAMAGE_SHIP_COMPENSATION", label: "Giao nhầm sản phẩm phát sinh chi phí đổi trả", sortOrder: 3 },
+    // OTHER_DEDUCTION — Trừ khác
+    { type: "OTHER_DEDUCTION", label: "Thu hồi tạm ứng / chi hộ cá nhân", sortOrder: 0 },
+    { type: "OTHER_DEDUCTION", label: "Phí làm mất thẻ nhân viên / đồng phục", sortOrder: 1 },
+    { type: "OTHER_DEDUCTION", label: "Trừ chi phí phát sinh theo thỏa thuận", sortOrder: 2 },
+  ];
+  const existingReasons = await prisma.rewardPenaltyReason.findMany({
+    select: { type: true, label: true },
+  });
+  const existingReasonKeys = new Set(
+    existingReasons.map((item) => `${item.type}:${item.label.trim().toLowerCase()}`),
+  );
+  let insertedReasonCount = 0;
+  for (const reason of defaultRewardPenaltyReasons) {
+    const trimmedLabel = reason.label.trim();
+    const key = `${reason.type}:${trimmedLabel.toLowerCase()}`;
+    if (existingReasonKeys.has(key)) continue;
+    await prisma.rewardPenaltyReason.create({
+      data: {
+        type: reason.type,
+        label: trimmedLabel,
+        isActive: true,
+        sortOrder: reason.sortOrder,
+      },
+    });
+    existingReasonKeys.add(key);
+    insertedReasonCount += 1;
+  }
+  console.log(
+    `  ✓ reward/penalty reasons (${existingReasonKeys.size} total, ${insertedReasonCount} newly seeded)`,
+  );
 
   // Safe, synthetic records are opt-in. They never include face profiles,
   // photos, real contact details, or a user account that can sign in.

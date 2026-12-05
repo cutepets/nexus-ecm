@@ -37,7 +37,7 @@ export function EmploymentUpdateDialog({ employeeId, currentStatus, probationDay
   const update = useUpdateEmployee(employeeId);
   const terminate = useTerminateEmployee();
   const { data: branches } = useBranches(onOpen && canManageBranchAssignments);
-  const { data: schedules } = useWorkSchedules();
+  const { data: schedules } = useWorkSchedules(onOpen);
   const { data: departments } = useDepartments();
   const { data: positions } = usePositions(departmentId || undefined);
   const busy = update.isPending || terminate.isPending;

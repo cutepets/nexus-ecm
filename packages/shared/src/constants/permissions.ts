@@ -19,6 +19,8 @@ export const PERMISSION_MODULES = [
   'attendance-correction',
   'timesheet',
   'payroll',
+  'payroll-adjustment',
+  'payslip',
   'integration',
 ] as const;
 
@@ -42,3 +44,26 @@ export const PAYROLL_PERMISSIONS = {
 } as const;
 
 export type PayrollPermission = (typeof PAYROLL_PERMISSIONS)[keyof typeof PAYROLL_PERMISSIONS];
+
+export const PAYROLL_ADJUSTMENT_PERMISSIONS = {
+  READ: 'payroll-adjustment:read',
+  CREATE: 'payroll-adjustment:create',
+  UPDATE: 'payroll-adjustment:update',
+  REVIEW: 'payroll-adjustment:review',
+  APPROVE: 'payroll-adjustment:approve',
+  COLLECT: 'payroll-adjustment:collect',
+} as const;
+
+export type PayrollAdjustmentPermission =
+  (typeof PAYROLL_ADJUSTMENT_PERMISSIONS)[keyof typeof PAYROLL_ADJUSTMENT_PERMISSIONS];
+
+export const PAYSLIP_PERMISSIONS = {
+  READ: 'payslip:read',
+  CONFIRM: 'payslip:confirm',
+  PAY: 'payslip:pay',
+  UPDATE: 'payslip:update',
+  REOPEN: 'payslip:reopen',
+  EXPORT: 'payslip:export',
+} as const;
+
+export type PayslipPermission = (typeof PAYSLIP_PERMISSIONS)[keyof typeof PAYSLIP_PERMISSIONS];

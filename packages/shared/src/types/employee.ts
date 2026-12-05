@@ -51,6 +51,7 @@ export interface EmployeeListItem {
   workStatus: WorkStatus;
   probationDays?: number;
   joinDate: string;
+  officialDate?: string | null;
   department?: Pick<Department, 'id' | 'name' | 'code'> | null;
   position?: Pick<Position, 'id' | 'title'> | null;
   user?: { username: string; email: string; isActive: boolean; lastLoginAt?: string | null; roles: { role: { id: string; code: string; name: string } }[] } | null;

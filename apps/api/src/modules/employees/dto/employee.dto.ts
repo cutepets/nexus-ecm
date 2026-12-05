@@ -164,6 +164,16 @@ export class CreateEmployeeDto {
   @IsDateString()
   joinDate!: string;
 
+  @ApiProperty({
+    required: false,
+    example: '2026-02-04',
+    description: 'Official permanent employment date (YYYY-MM-DD)',
+  })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() || null : value))
+  @IsOptional()
+  @IsDateString()
+  officialDate?: string | null;
+
   @ApiProperty({ required: false })
   @IsOptional()
   @IsDateString()

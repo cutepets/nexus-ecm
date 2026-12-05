@@ -7,6 +7,7 @@ import { StorageModule } from './core/storage/storage.module';
 import { AuditModule } from './core/audit/audit.module';
 import { CryptoModule } from './core/crypto/crypto.module';
 import { NotificationModule } from './core/notification/notification.module';
+import { PayslipSyncModule } from './modules/payroll/payslips/payslip-sync.module';
 import { HealthModule } from './modules/health/health.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
@@ -41,6 +42,7 @@ import { PermissionsGuard } from './common/guards/permissions.guard';
     AuditModule,
     CryptoModule,
     NotificationModule,
+    PayslipSyncModule,
     HealthModule,
     AuthModule,
     UsersModule,

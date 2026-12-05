@@ -108,10 +108,14 @@ export function useReturnEmployeeAsset(employeeId: string) {
   });
 }
 
+export interface EmployeeMutationPayload extends Record<string, unknown> {
+  officialDate?: string | null;
+}
+
 export function useCreateEmployee() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: Record<string, unknown>) => {
+    mutationFn: async (payload: EmployeeMutationPayload) => {
       const { data } = await api.post<EmployeeListItem>('/employees', payload);
       return data;
     },
@@ -126,7 +130,7 @@ export function useCreateEmployee() {
 export function useUpdateEmployee(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: Record<string, unknown>) => {
+    mutationFn: async (payload: EmployeeMutationPayload) => {
       const { data } = await api.put<EmployeeListItem>(`/employees/${id}`, payload);
       return data;
     },

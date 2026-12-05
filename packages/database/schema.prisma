@@ -56,8 +56,26 @@ model User {
   candidatesCreated            Candidate[]
   leaveRequestEvents           LeaveRequestEvent[]
   storageDeletionJobs          StorageDeletionJob[]
-  employeeCompensationsCreated EmployeeCompensation[] @relation("EmployeeCompensationCreatedBy")
-  payrollSettingsUpdated       PayrollSettings[]      @relation("PayrollSettingsUpdatedBy")
+  employeeCompensationsCreated     EmployeeCompensation[]    @relation("EmployeeCompensationCreatedBy")
+  payrollSettingsUpdated           PayrollSettings[]         @relation("PayrollSettingsUpdatedBy")
+  rewardPenaltySlipsReported       RewardPenaltySlip[]       @relation("RewardPenaltySlipReportedBy")
+  rewardPenaltySlipsReviewed       RewardPenaltySlip[]       @relation("RewardPenaltySlipReviewer")
+  rewardPenaltySlipsApproved       RewardPenaltySlip[]       @relation("RewardPenaltySlipApprovedBy")
+  rewardPenaltySlipsCanceled       RewardPenaltySlip[]       @relation("RewardPenaltySlipCanceledBy")
+  rewardPenaltyLinesCollected      RewardPenaltyLine[]       @relation("RewardPenaltyLineCollectedBy")
+  rewardPenaltyAttachmentsUploaded RewardPenaltyAttachment[] @relation("RewardPenaltyAttachmentUploadedBy")
+  rewardPenaltySlipEvents          RewardPenaltySlipEvent[]  @relation("RewardPenaltySlipEventActor")
+  rewardPenaltyReasonsCreated      RewardPenaltyReason[]     @relation("RewardPenaltyReasonCreatedBy")
+  rewardPenaltyReasonsUpdated      RewardPenaltyReason[]     @relation("RewardPenaltyReasonUpdatedBy")
+  payslipsConfirmed                Payslip[]                 @relation("PayslipConfirmedBy")
+  payslipsPaid                     Payslip[]                 @relation("PayslipPaidBy")
+  payslipsReopened                 Payslip[]                 @relation("PayslipReopenedBy")
+  payslipInputsUpdated             PayslipInput[]            @relation("PayslipInputUpdatedBy")
+  payslipLineItemsCreated          PayslipLineItem[]         @relation("PayslipLineItemCreatedBy")
+  payslipLineItemsUpdated          PayslipLineItem[]             @relation("PayslipLineItemUpdatedBy")
+  payslipHistories                 PayslipHistory[]              @relation("PayslipHistoryActor")
+  correctionRequestsReviewed       AttendanceCorrectionRequest[] @relation("CorrectionReviewedBy")
+  ipAllowlistEntriesCreated        IpAllowlistEntry[]            @relation("IpAllowlistCreatedBy")
 
   @@index([email])
   @@map("users")
@@ -91,6 +109,8 @@ model StorageUpload {
   lastError   String?
   createdAt   DateTime  @default(now())
 
+  rewardPenaltyAttachments RewardPenaltyAttachment[]
+
   @@index([claimedAt, deletedAt, expiresAt, lockedAt])
   @@map("storage_uploads")
 }
@@ -113,9 +133,22 @@ model LoginIpControl {
 model IpSecuritySettings {
   id                 String   @id @default("default")
   autoUnblockMinutes Int      @default(60)
+  allowlistOnly      Boolean  @default(false)
   updatedAt          DateTime @updatedAt
 
   @@map("ip_security_settings")
+}
+
+model IpAllowlistEntry {
+  id          String   @id @default(cuid())
+  cidrOrIp    String   @unique
+  note        String?
+  createdById String?
+  createdBy   User?    @relation("IpAllowlistCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("ip_allowlist_entries")
 }
 
 model Role {
@@ -350,6 +383,10 @@ model Branch {
   rosterSegments       EmployeeDailyScheduleSegment[]
   primaryEmployees     Employee[]                     @relation("PrimaryEmployeeBranch")
   candidatePreferences CandidateBranchPreference[]
+  rewardPenaltySlips       RewardPenaltySlip[]
+  payslips                 Payslip[]
+  correctionRequests       AttendanceCorrectionRequest[]  @relation("CorrectionPrimaryBranch")
+  secondCorrectionRequests AttendanceCorrectionRequest[]  @relation("CorrectionSecondBranch")
 
   @@index([isActive, displayOrder])
   @@map("branches")
@@ -412,9 +449,11 @@ model BranchLocation {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  branch    Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  checkIns  Attendance[] @relation("CheckInLocation")
-  checkOuts Attendance[] @relation("CheckOutLocation")
+  branch                   Branch                        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  checkIns                 Attendance[]                  @relation("CheckInLocation")
+  checkOuts                Attendance[]                  @relation("CheckOutLocation")
+  correctionRequests       AttendanceCorrectionRequest[] @relation("CorrectionPrimaryBranchLocation")
+  secondCorrectionRequests AttendanceCorrectionRequest[] @relation("CorrectionSecondBranchLocation")
 
   @@index([branchId, isActive])
   @@map("branch_locations")
@@ -486,6 +525,7 @@ model Employee {
   workStatus            WorkStatus     @default(PROBATION)
   probationDays         Int            @default(20)
   joinDate              DateTime
+  officialDate          DateTime?      @db.Date
   exitDate              DateTime?
   terminatedAt          DateTime?
   terminationReason     String?
@@ -517,7 +557,10 @@ model Employee {
   dailySchedules               EmployeeDailySchedule[]
   timesheetEntries             TimesheetEntry[]
   attendanceCorrectionRequests AttendanceCorrectionRequest[]
+  attendanceIncidentCounters   AttendanceIncidentCounter[]
   compensations                EmployeeCompensation[]
+  rewardPenaltyLines           RewardPenaltyLine[]
+  payslips                     Payslip[]
 
   @@index([departmentId])
   @@index([primaryBranchId])
@@ -772,6 +815,29 @@ model AttendanceSession {
   @@map("attendance_sessions")
 }
 
+model AttendanceIncidentCounter {
+  id               String    @id @default(cuid())
+  employeeId       String
+  workDate         DateTime  @db.Date
+  incidentType     String
+  failureCount     Int       @default(0)
+  appliesTo        String?
+  branchId         String?
+  branchLocationId String?
+  workScheduleId   String?
+  lastFailedAt     DateTime
+  lastErrorDetail  Json?
+  resetAt          DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, workDate, incidentType])
+  @@index([employeeId, workDate])
+  @@map("attendance_incident_counters")
+}
+
 model WorkSchedule {
   id              String  @id @default(cuid())
   name            String  @unique
@@ -781,9 +847,10 @@ model WorkSchedule {
   secondEndTime   String? // optional second segment, e.g. "22:00"
   displayOrder    Int     @default(0)
 
-  assignments    EmployeeWorkScheduleAssignment[]
-  overrides      EmployeeScheduleOverride[]
-  dailySchedules EmployeeDailySchedule[]
+  assignments        EmployeeWorkScheduleAssignment[]
+  overrides          EmployeeScheduleOverride[]
+  dailySchedules     EmployeeDailySchedule[]
+  correctionRequests AttendanceCorrectionRequest[]
 
   @@index([displayOrder])
   @@map("work_schedules")
@@ -896,6 +963,14 @@ model EmployeeWorkScheduleAssignment {
   @@map("employee_work_schedule_assignments")
 }
 
+enum AttendanceCorrectionType {
+  MISSED_PUNCH
+  LATE_ARRIVAL
+  EARLY_LEAVE
+  OVERTIME
+  SCHEDULE_CHANGE
+}
+
 enum AttendanceCorrectionStatus {
   PENDING
   NEEDS_MORE_INFO
@@ -911,29 +986,51 @@ enum AttendanceCorrectionAction {
   REJECTED
 }
 
-/// Immutable request for a missing or incorrect punch; the original
-/// attendance record is preserved and the approved change is auditable.
+/// Immutable request for attendance work-approval (missed punch, late arrival,
+/// early leave, overtime, or schedule/branch change); the original attendance
+/// record is preserved and the approved change is auditable.
 model AttendanceCorrectionRequest {
-  id                String                     @id @default(cuid())
-  employeeId        String
-  attendanceId      String?
-  workDate          DateTime                   @db.Date
-  proposedCheckIn   DateTime?
-  proposedCheckOut  DateTime?
-  reason            String
-  evidencePhotoUrl  String?
-  evidencePhotoUrls String[]                   @default([])
-  status            AttendanceCorrectionStatus @default(PENDING)
-  reviewedById      String?
-  reviewedAt        DateTime?
-  reviewNote        String?
-  createdAt         DateTime                   @default(now())
-  updatedAt         DateTime                   @updatedAt
+  id                      String                     @id @default(cuid())
+  employeeId              String
+  attendanceId            String?
+  requestType             AttendanceCorrectionType   @default(MISSED_PUNCH)
+  workDate                DateTime                   @db.Date
+  workScheduleId          String?
+  branchId                String?
+  branchLocationId        String?
+  secondBranchId          String?
+  secondBranchLocationId  String?
+  proposedCheckIn         DateTime?
+  proposedCheckOut        DateTime?
+  proposedCheckIn2        DateTime?
+  proposedCheckOut2       DateTime?
+  overtimeMinutes         Int?
+  overtimeApprovedMinutes Int?
+  reason                  String
+  evidencePhotoUrl        String?
+  evidencePhotoUrls       String[]                   @default([])
+  status                  AttendanceCorrectionStatus @default(PENDING)
+  reviewedById            String?
+  reviewedAt              DateTime?
+  reviewNote              String?
+  createdAt               DateTime                   @default(now())
+  updatedAt               DateTime                   @updatedAt
 
-  employee Employee                      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  history  AttendanceCorrectionHistory[]
+  employee             Employee                      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  workSchedule         WorkSchedule?                 @relation(fields: [workScheduleId], references: [id], onDelete: SetNull)
+  branch               Branch?                       @relation("CorrectionPrimaryBranch", fields: [branchId], references: [id], onDelete: SetNull)
+  branchLocation       BranchLocation?               @relation("CorrectionPrimaryBranchLocation", fields: [branchLocationId], references: [id], onDelete: SetNull)
+  secondBranch         Branch?                       @relation("CorrectionSecondBranch", fields: [secondBranchId], references: [id], onDelete: SetNull)
+  secondBranchLocation BranchLocation?               @relation("CorrectionSecondBranchLocation", fields: [secondBranchLocationId], references: [id], onDelete: SetNull)
+  reviewedBy           User?                         @relation("CorrectionReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  history              AttendanceCorrectionHistory[]
 
   @@index([employeeId, workDate, status])
+  @@index([status, createdAt])
+  @@index([employeeId, createdAt])
+  @@index([branchId])
+  @@index([secondBranchId])
+  @@index([requestType])
   @@map("attendance_correction_requests")
 }
 
@@ -1027,6 +1124,7 @@ model EmployeeCompensation {
   salesBonusRate          Decimal  @default(0) @db.Decimal(5, 2)
   spaBonusRate            Decimal  @default(0) @db.Decimal(5, 2)
   socialInsuranceApplies  Boolean  @default(false)
+  socialInsuranceSalary   Decimal  @default(0) @db.Decimal(18, 2)
   note                    String?
   createdBy               String?
   createdAt               DateTime @default(now())
@@ -1039,23 +1137,447 @@ model EmployeeCompensation {
   @@map("employee_compensations")
 }
 
-/// Singleton payroll calculation settings (Payroll Phase 1).
+/// Singleton payroll calculation settings (Payroll Phase 1 & Phase 3 P1).
 model PayrollSettings {
-  id                      String              @id @default("default")
-  weekdayOtMultiplier     Decimal             @default(1.50) @db.Decimal(5, 2)
-  weekendOtMultiplier     Decimal             @default(2.00) @db.Decimal(5, 2)
-  holidayOtMultiplier     Decimal             @default(3.00) @db.Decimal(5, 2)
-  defaultHoursPerWorkUnit Decimal             @default(5.00) @db.Decimal(5, 2)
-  roundingUnit            Int                 @default(1000)
-  roundingMode            PayrollRoundingMode @default(NEAREST)
-  socialInsuranceRate     Decimal             @default(10.50) @db.Decimal(5, 2)
-  updatedBy               String?
-  createdAt               DateTime            @default(now())
-  updatedAt               DateTime            @updatedAt
+  id                                        String              @id @default("default")
+  weekdayOtMultiplier                       Decimal             @default(1.50) @db.Decimal(5, 2)
+  weekendOtMultiplier                       Decimal             @default(2.00) @db.Decimal(5, 2)
+  holidayOtMultiplier                       Decimal             @default(3.00) @db.Decimal(5, 2)
+  defaultHoursPerWorkUnit                   Decimal             @default(5.00) @db.Decimal(5, 2)
+  roundingUnit                              Int                 @default(1000)
+  roundingMode                              PayrollRoundingMode @default(NEAREST)
+  socialInsuranceRate                       Decimal             @default(10.50) @db.Decimal(5, 2)
+  probationRate                             Decimal             @default(80.00) @db.Decimal(5, 2)
+  probationAppliesToAllowances              Boolean             @default(true)
+  fullTimeAllowedOffDays                    Int                 @default(2)
+  fullTimeAttendanceBonus                   Decimal             @default(0) @db.Decimal(18, 2)
+  fullTimeMinShiftRatioForAttendanceDay     Decimal             @default(0.50) @db.Decimal(4, 2)
+  partTimeStandardHoursPerDay               Decimal             @default(4.00) @db.Decimal(5, 2)
+  partTimeAttendanceBonus                   Decimal             @default(0) @db.Decimal(18, 2)
+  noWeekendOffCondition                     Boolean             @default(true)
+  approvedLeaveOnScheduledWeekendLosesBonus Boolean             @default(true)
+  updatedBy                                 String?
+  createdAt                                 DateTime            @default(now())
+  updatedAt                                 DateTime            @updatedAt
 
   updatedByUser User? @relation("PayrollSettingsUpdatedBy", fields: [updatedBy], references: [id], onDelete: SetNull)
 
   @@map("payroll_settings")
+}
+
+// =============================================================================
+// 3B. PAYROLL PHASE 2 — REWARD & PENALTY SLIPS
+// =============================================================================
+
+enum RewardPenaltyType {
+  POINT_BONUS
+  OTHER_BONUS
+  WORK_PENALTY
+  DAMAGE_SHIP_COMPENSATION
+  OTHER_DEDUCTION
+}
+
+enum RewardPenaltyHandling {
+  PAYROLL_ADJUSTMENT
+  CASH_SETTLEMENT
+  WAIVED
+}
+
+enum RewardPenaltySlipStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  CANCELED
+}
+
+enum RewardPenaltySettlementStatus {
+  NONE
+  PENDING_COLLECTION
+  SETTLED
+}
+
+enum RewardPenaltyAuditAction {
+  CREATED
+  UPDATED
+  SUBMITTED
+  RETURNED
+  APPROVED
+  CANCELED
+  LINE_SETTLED
+}
+
+/// Atomic monthly sequence counter for generating RP-YYYYMM-0001 slip codes
+/// (ym is computed from slip creation timestamp in Asia/Ho_Chi_Minh).
+model RewardPenaltySequence {
+  ym        String   @id
+  lastSeq   Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@map("reward_penalty_sequences")
+}
+
+/// Reusable reason templates for Reward & Penalty Slips (Payroll Phase 2).
+/// Managed company-wide (scope ALL); slips store both optional `reasonId` and a text snapshot in `reason`.
+model RewardPenaltyReason {
+  id          String            @id @default(cuid())
+  type        RewardPenaltyType
+  label       String
+  isActive    Boolean           @default(true) @map("is_active")
+  sortOrder   Int               @default(0) @map("sort_order")
+  createdById String?           @map("created_by_id")
+  updatedById String?           @map("updated_by_id")
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+
+  createdBy User?               @relation("RewardPenaltyReasonCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?               @relation("RewardPenaltyReasonUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  slips     RewardPenaltySlip[]
+
+  @@index([type, isActive, sortOrder, createdAt])
+  @@map("reward_penalty_reasons")
+}
+
+/// Multi-employee reward or penalty slip (Payroll Phase 2).
+/// Linked into payroll by `payrollMonth` (YYYY-MM).
+model RewardPenaltySlip {
+  id           String                  @id @default(cuid())
+  code         String                  @unique
+  branchId     String
+  occurredAt   DateTime
+  orderCode    String?
+  reasonId     String?                 @map("reason_id")
+  reason       String
+  payrollMonth String
+  type         RewardPenaltyType
+  handling     RewardPenaltyHandling
+  status       RewardPenaltySlipStatus @default(DRAFT)
+  reportedById String
+  reviewerId   String?
+  approvedById String?
+  canceledById String?
+  reportedAt   DateTime                @default(now())
+  submittedAt  DateTime?
+  approvedAt   DateTime?
+  canceledAt   DateTime?
+  cancelReason String?
+  returnReason String?
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+
+  branch         Branch                    @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  reasonTemplate RewardPenaltyReason?      @relation(fields: [reasonId], references: [id], onDelete: SetNull)
+  reportedBy     User                      @relation("RewardPenaltySlipReportedBy", fields: [reportedById], references: [id], onDelete: Restrict)
+  reviewer       User?                     @relation("RewardPenaltySlipReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  approvedBy     User?                     @relation("RewardPenaltySlipApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  canceledBy     User?                     @relation("RewardPenaltySlipCanceledBy", fields: [canceledById], references: [id], onDelete: SetNull)
+  lines          RewardPenaltyLine[]
+  attachments    RewardPenaltyAttachment[]
+  events         RewardPenaltySlipEvent[]
+
+  @@index([payrollMonth, status])
+  @@index([branchId, payrollMonth])
+  @@index([status, occurredAt])
+  @@index([reportedById])
+  @@index([reasonId])
+  @@map("reward_penalty_slips")
+}
+
+/// Individual employee amount and settlement state within a RewardPenaltySlip.
+model RewardPenaltyLine {
+  id               String                        @id @default(cuid())
+  slipId           String
+  employeeId       String
+  amount           Decimal                       @db.Decimal(18, 2)
+  type             RewardPenaltyType?
+  handling         RewardPenaltyHandling?
+  note             String?
+  settlementStatus RewardPenaltySettlementStatus @default(NONE)
+  collectedAt      DateTime?
+  collectedById    String?
+  collectedNote    String?
+  createdAt        DateTime                      @default(now())
+  updatedAt        DateTime                      @updatedAt
+
+  slip        RewardPenaltySlip @relation(fields: [slipId], references: [id], onDelete: Cascade)
+  employee    Employee          @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  collectedBy User?             @relation("RewardPenaltyLineCollectedBy", fields: [collectedById], references: [id], onDelete: SetNull)
+
+  @@unique([slipId, employeeId])
+  @@index([employeeId])
+  @@index([slipId, settlementStatus])
+  @@map("reward_penalty_lines")
+}
+
+/// Evidence image attached to a RewardPenaltySlip (max 5 images, <= 5 MB each).
+/// Backed by MinIO/StorageService with orphan tracking via StorageUpload.
+model RewardPenaltyAttachment {
+  id              String   @id @default(cuid())
+  slipId          String
+  storageKey      String   @unique
+  storageUploadId String?
+  fileName        String
+  mimeType        String
+  sizeBytes       Int
+  sortOrder       Int      @default(0)
+  uploadedById    String?
+  createdAt       DateTime @default(now())
+
+  slip          RewardPenaltySlip @relation(fields: [slipId], references: [id], onDelete: Cascade)
+  storageUpload StorageUpload?    @relation(fields: [storageUploadId], references: [id], onDelete: SetNull)
+  uploadedBy    User?             @relation("RewardPenaltyAttachmentUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([slipId, sortOrder])
+  @@index([storageUploadId])
+  @@map("reward_penalty_attachments")
+}
+
+/// Append-only status/settlement audit trail for a RewardPenaltySlip.
+model RewardPenaltySlipEvent {
+  id         String                   @id @default(cuid())
+  slipId     String
+  lineId     String?
+  action     RewardPenaltyAuditAction
+  fromStatus RewardPenaltySlipStatus?
+  toStatus   RewardPenaltySlipStatus?
+  actorId    String?
+  reason     String?
+  metadata   Json?
+  createdAt  DateTime                 @default(now())
+
+  slip  RewardPenaltySlip @relation(fields: [slipId], references: [id], onDelete: Cascade)
+  actor User?             @relation("RewardPenaltySlipEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([slipId, createdAt])
+  @@index([actorId])
+  @@map("reward_penalty_slip_events")
+}
+
+// =============================================================================
+// 3C. PAYROLL PHASE 3 — PAYSLIPS CORE
+// =============================================================================
+
+enum PayslipStatus {
+  DRAFT
+  PENDING_CONFIRM
+  PAID
+}
+
+enum PayslipFieldSource {
+  AUTO
+  MANUAL
+  API
+}
+
+enum PayslipHistoryAction {
+  CREATED
+  RECALCULATED
+  MANUAL_EDIT
+  CONFIRMED
+  PAID
+  REOPENED
+  PRINT_BATCH
+}
+
+enum PayslipLineItemType {
+  OTHER_BONUS
+  OTHER_PENALTY
+  SALARY_ADVANCE
+}
+
+/// Auto-generated monthly payslip per employee (calendar month YYYY-MM).
+/// Net pay is allowed to be negative (< 0); unpaid/underpaid or negative balance
+/// carries forward as signed `previousDebt` (`Nợ/Dư kỳ trước`: < 0 = nợ, > 0 = dư)
+/// into the next month's payslip.
+model Payslip {
+  id                       String         @id @default(cuid())
+  idLabel                  String
+  payrollMonth             String
+  employeeId               String
+  branchId                 String?
+  employeeNoSnapshot       String
+  fullNameSnapshot         String
+  employmentTypeSnapshot   EmploymentType @default(FULL_TIME)
+  branchNameSnapshot       String?
+  status                   PayslipStatus  @default(DRAFT)
+
+  // Work units, hours, days & probation/official split
+  hoursPerWorkUnit         Decimal        @default(5.00) @db.Decimal(5, 2)
+  standardWorkUnits        Int
+  regularHours             Decimal        @default(0) @db.Decimal(10, 2)
+  overtimeHours            Decimal        @default(0) @db.Decimal(10, 2)
+  overtimeWeightedHours    Decimal        @default(0) @db.Decimal(10, 2)
+  totalHours               Decimal        @default(0) @db.Decimal(10, 2)
+  actualWorkUnits          Decimal        @default(0) @db.Decimal(10, 4)
+  probationDays            Int            @default(0)
+  probationWorkUnits       Decimal        @default(0) @db.Decimal(10, 4)
+  probationHours           Decimal        @default(0) @db.Decimal(10, 2)
+  officialDays             Int            @default(0)
+  officialWorkUnits        Decimal        @default(0) @db.Decimal(10, 4)
+  officialHours            Decimal        @default(0) @db.Decimal(10, 2)
+  probationRate            Decimal        @default(80.00) @db.Decimal(5, 2)
+  probationPay             Decimal        @default(0) @db.Decimal(18, 2)
+  officialPay              Decimal        @default(0) @db.Decimal(18, 2)
+
+  // Latest effective compensation profile in the month
+  hourlyRate               Decimal        @default(0) @db.Decimal(18, 2)
+  baseSalary               Decimal        @default(0) @db.Decimal(18, 2)
+  seniorityAllowance       Decimal        @default(0) @db.Decimal(18, 2)
+  responsibilityAllowance  Decimal        @default(0) @db.Decimal(18, 2)
+  totalBaseSalary          Decimal        @default(0) @db.Decimal(18, 2)
+  salaryByWorkUnits        Decimal        @default(0) @db.Decimal(18, 2)
+
+  // Bonuses & Gross Pay
+  attendanceBonus          Decimal        @default(0) @db.Decimal(18, 2)
+  attendanceBonusDetail    Json?
+  pointBonus               Decimal        @default(0) @db.Decimal(18, 2)
+  salesRevenue             Decimal        @default(0) @db.Decimal(18, 2)
+  salesBonusRate           Decimal        @default(0) @db.Decimal(5, 2)
+  salesBonus               Decimal        @default(0) @db.Decimal(18, 2)
+  spaRevenue               Decimal        @default(0) @db.Decimal(18, 2)
+  spaBonusRate             Decimal        @default(0) @db.Decimal(5, 2)
+  spaBonus                 Decimal        @default(0) @db.Decimal(18, 2)
+  hotelBonus               Decimal        @default(0) @db.Decimal(18, 2)
+  otherBonus               Decimal        @default(0) @db.Decimal(18, 2)
+  totalBonus               Decimal        @default(0) @db.Decimal(18, 2)
+  grossPay                 Decimal        @default(0) @db.Decimal(18, 2)
+
+  // Penalties, Social Insurance & Deductions
+  lateMinutes              Int            @default(0)
+  latePenalty              Decimal        @default(0) @db.Decimal(18, 2)
+  missingPunchCount        Int            @default(0)
+  missingPunchPenalty      Decimal        @default(0) @db.Decimal(18, 2)
+  workPenalty              Decimal        @default(0) @db.Decimal(18, 2)
+  workCompensationPenalty  Decimal        @default(0) @db.Decimal(18, 2)
+  socialInsuranceApplies   Boolean        @default(false)
+  socialInsuranceSalary    Decimal        @default(0) @db.Decimal(18, 2)
+  socialInsuranceRate      Decimal        @default(0) @db.Decimal(5, 2)
+  socialInsuranceDeduction Decimal        @default(0) @db.Decimal(18, 2)
+  otherDeduction           Decimal        @default(0) @db.Decimal(18, 2)
+  advanceDeduction         Decimal        @default(0) @db.Decimal(18, 2)
+  /// Signed carry-over balance (`Nợ/Dư kỳ trước`): < 0 = nợ kỳ trước, > 0 = dư kỳ trước, 0 = không có
+  previousDebt             Decimal        @default(0) @db.Decimal(18, 2)
+  totalDeductions          Decimal        @default(0) @db.Decimal(18, 2)
+
+  // Final result (netPay may be < 0)
+  netPay                   Decimal        @default(0) @db.Decimal(18, 2)
+  paidAmount               Decimal?       @db.Decimal(18, 2)
+  note                     String?
+
+  // Snapshots, daily breakdown & warnings
+  compensationSnapshot     Json?
+  dailyBreakdown           Json?
+  warnings                 Json?
+  calculatedAt             DateTime?
+
+  // Lifecycle audit fields
+  timesheetConfirmedAt     DateTime?
+  timesheetConfirmedById   String?
+  paidAt                   DateTime?
+  paidById                 String?
+  reopenedAt               DateTime?
+  reopenedById             String?
+  reopenReason             String?
+
+  // Background recalculation worker coordination (Phase 3 Chặng 2b)
+  needsRecalc              Boolean        @default(false)
+  dirtySince               DateTime?
+  recalcUpdatedAt          DateTime?
+  recalcLockedAt           DateTime?
+  recalcVersion            Int            @default(0)
+  recalcError              String?
+
+  createdAt                DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
+
+  employee             Employee         @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  branch               Branch?          @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  timesheetConfirmedBy User?            @relation("PayslipConfirmedBy", fields: [timesheetConfirmedById], references: [id], onDelete: SetNull)
+  paidBy               User?            @relation("PayslipPaidBy", fields: [paidById], references: [id], onDelete: SetNull)
+  reopenedBy           User?            @relation("PayslipReopenedBy", fields: [reopenedById], references: [id], onDelete: SetNull)
+  inputs               PayslipInput[]
+  lineItems            PayslipLineItem[]
+  histories            PayslipHistory[]
+
+  @@unique([employeeId, payrollMonth])
+  @@index([payrollMonth, status])
+  @@index([branchId, payrollMonth])
+  @@index([employeeId, payrollMonth])
+  @@index([status, needsRecalc, recalcUpdatedAt])
+  @@map("payslips")
+}
+
+/// Editable or API-fed cell overrides on a payslip.
+/// Recalculation engine NEVER overwrites rows whose `source = MANUAL`.
+model PayslipInput {
+  id           String             @id @default(cuid())
+  payslipId    String
+  fieldKey     String
+  numericValue Decimal?           @db.Decimal(18, 2)
+  textValue    String?
+  source       PayslipFieldSource @default(AUTO)
+  reason       String?
+  updatedById  String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  payslip   Payslip @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+  updatedBy User?   @relation("PayslipInputUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@unique([payslipId, fieldKey])
+  @@index([payslipId, source])
+  @@index([updatedById])
+  @@map("payslip_inputs")
+}
+
+/// Multi-line manual adjustments on a payslip:
+/// - OTHER_BONUS -> sums into payslip.otherBonus (requires non-empty reason, advanceDate = null)
+/// - OTHER_PENALTY -> sums into payslip.otherDeduction (requires non-empty reason, advanceDate = null)
+/// - SALARY_ADVANCE -> sums into payslip.advanceDeduction (requires advanceDate, reason optional)
+model PayslipLineItem {
+  id          String              @id @default(cuid())
+  payslipId   String              @map("payslip_id")
+  type        PayslipLineItemType
+  amount      Int
+  reason      String?             @db.VarChar(500)
+  advanceDate DateTime?           @map("advance_date") @db.Date
+  sortOrder   Int                 @default(0) @map("sort_order")
+  createdById String?             @map("created_by_id")
+  updatedById String?             @map("updated_by_id")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+
+  payslip   Payslip @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+  createdBy User?   @relation("PayslipLineItemCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?   @relation("PayslipLineItemUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([payslipId, type])
+  @@index([payslipId, sortOrder, createdAt])
+  @@map("payslip_line_items")
+}
+
+/// Append-only audit/history trail for a payslip (status transitions, manual edits, recalcs, batch prints).
+model PayslipHistory {
+  id          String               @id @default(cuid())
+  payslipId   String
+  action      PayslipHistoryAction
+  fromStatus  PayslipStatus?
+  toStatus    PayslipStatus?
+  fieldKey    String?
+  beforeValue Json?
+  afterValue  Json?
+  paidAmount  Decimal?             @db.Decimal(18, 2)
+  reason      String?
+  metadata    Json?
+  actorId     String?
+  createdAt   DateTime             @default(now())
+
+  payslip Payslip @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+  actor   User?   @relation("PayslipHistoryActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([payslipId, createdAt])
+  @@index([actorId])
+  @@index([action, createdAt])
+  @@map("payslip_histories")
 }
 
 /// A scoped credential for a system-to-system integration. The plaintext key
@@ -1202,7 +1724,7 @@ enum ApprovalDecision {
 
 model LeaveType {
   id           String  @id @default(cuid())
-  name         String // Cuti, Izin, Sakit
+  name         String  @unique // Nghỉ phép năm, Nghỉ việc riêng, Nghỉ ốm
   defaultQuota Int     @default(12)
   requiresDoc  Boolean @default(false)
 
