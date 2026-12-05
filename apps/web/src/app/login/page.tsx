@@ -5,6 +5,43 @@ import { useRouter } from 'next/navigation';
 import { useLogin } from '@/features/auth/api';
 import { useCompanyBranding } from '@/features/settings/api';
 
+function getLoginErrorMessage(error: unknown): string {
+  const err = error as {
+    response?: { status?: number; data?: { message?: string | string[] } };
+  } | null;
+  if (!err?.response) {
+    return 'Không thể kết nối tới máy chủ API. Vui lòng kiểm tra mạng hoặc cấu hình máy chủ.';
+  }
+  const raw = err.response.data?.message;
+  const code = Array.isArray(raw) ? raw[0] : raw;
+  if (code === 'ACCOUNT_DISABLED' || code?.includes('Tài khoản đã bị vô hiệu hóa')) {
+    return 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.';
+  }
+  if (code === 'IP_BLOCKED' || code?.includes('Địa chỉ IP này đang bị chặn')) {
+    return 'Địa chỉ IP này đang bị chặn. Vui lòng liên hệ quản trị viên.';
+  }
+  if (code === 'IP_NOT_ALLOWED' || code?.includes('không nằm trong danh sách')) {
+    return 'Địa chỉ IP này chưa được phép truy cập. Vui lòng liên hệ quản trị viên.';
+  }
+  if (code === 'VIETNAM_ONLY' || code?.includes('chỉ cho phép truy cập từ Việt Nam')) {
+    return 'Ứng dụng chỉ cho phép đăng nhập từ Việt Nam.';
+  }
+  if (err.response.status === 429) {
+    return 'Bạn thao tác quá nhanh. Vui lòng đợi một lát rồi thử lại.';
+  }
+  if (
+    err.response.status === 401 ||
+    code === 'Invalid credentials' ||
+    code?.includes('Thông tin đăng nhập không chính xác')
+  ) {
+    return 'Thông tin đăng nhập hoặc mật khẩu không đúng.';
+  }
+  if (err.response.status && err.response.status >= 500) {
+    return 'Máy chủ đang gặp sự cố. Vui lòng thử lại sau.';
+  }
+  return 'Không thể đăng nhập lúc này. Vui lòng thử lại.';
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const login = useLogin();
@@ -13,8 +50,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
   const [isEmbeddedBrowser, setIsEmbeddedBrowser] = useState(false);
-  const loginError = (login.error as { response?: { data?: { message?: string | string[] } } } | null)?.response?.data?.message;
-  const loginErrorCode = Array.isArray(loginError) ? loginError[0] : loginError;
+  const loginErrorMessage = login.isError ? getLoginErrorMessage(login.error) : null;
 
   useEffect(() => {
     setIsEmbeddedBrowser(/Zalo|FBAN|FBAV|Instagram|Messenger|Line\/|TikTok|;\s?wv\)/i.test(navigator.userAgent));
@@ -24,7 +60,7 @@ export default function LoginPage() {
     e.preventDefault();
     login.mutate(
       { identifier: identifier.trim(), password, rememberMe },
-      { onSuccess: () => router.replace('/dashboard/absensi') },
+      { onSuccess: () => router.replace('/dashboard/cham-cong') },
     );
   };
 
@@ -92,17 +128,11 @@ export default function LoginPage() {
             Nhớ đăng nhập trên thiết bị này
           </label>
 
-          {login.isError && (
+          {loginErrorMessage ? (
             <p className="rounded-lg bg-accent-pink/15 px-3 py-2 text-sm text-pink-700">
-              {loginErrorCode === 'ACCOUNT_DISABLED' || loginErrorCode?.includes('Tài khoản đã bị vô hiệu hóa')
-                ? 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.'
-                : loginErrorCode === 'IP_BLOCKED' || loginErrorCode?.includes('Địa chỉ IP này đang bị chặn')
-                  ? 'Địa chỉ IP này đang bị chặn. Vui lòng liên hệ quản trị viên.'
-                  : loginErrorCode === 'VIETNAM_ONLY' || loginErrorCode?.includes('chỉ cho phép truy cập từ Việt Nam')
-                    ? 'Ứng dụng chỉ cho phép đăng nhập từ Việt Nam.'
-                    : 'Thông tin đăng nhập hoặc mật khẩu không đúng.'}
+              {loginErrorMessage}
             </p>
-          )}
+          ) : null}
 
           <button
             type="submit"

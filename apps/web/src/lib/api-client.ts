@@ -3,9 +3,32 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { useAuthStore } from '@/stores/auth-store';
 
-const baseURL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4100/api/v1';
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
-export const api = axios.create({ baseURL, withCredentials: false });
+/** Resolve API base URL for browser requests without hardcoding a LAN IP. */
+export function resolveClientApiBaseUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4100/api/v1';
+  if (configured.startsWith('/')) return configured;
+  if (typeof window === 'undefined') return configured;
+  try {
+    const parsed = new URL(configured);
+    const browserHost = window.location.hostname;
+    if (
+      LOOPBACK_HOSTS.has(parsed.hostname) &&
+      browserHost &&
+      !LOOPBACK_HOSTS.has(browserHost)
+    ) {
+      parsed.protocol = window.location.protocol;
+      parsed.hostname = browserHost;
+      return parsed.toString().replace(/\/$/, '');
+    }
+    return configured;
+  } catch {
+    return configured;
+  }
+}
+
+export const api = axios.create({ baseURL: resolveClientApiBaseUrl(), withCredentials: false });
 
 const vietnameseApiMessages: Record<string, string> = {
   'This face is already enrolled to another employee': 'Khuôn mặt này đã được đăng ký cho một nhân viên khác',
@@ -19,6 +42,7 @@ const vietnameseApiMessages: Record<string, string> = {
   'Invalid credentials': 'Thông tin đăng nhập không chính xác',
   'ACCOUNT_DISABLED': 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên để kích hoạt lại.',
   'IP_BLOCKED': 'Địa chỉ IP này đang bị chặn. Vui lòng liên hệ quản trị viên.',
+  'IP_NOT_ALLOWED': 'Địa chỉ IP này chưa được phép truy cập. Vui lòng liên hệ quản trị viên.',
   'VIETNAM_ONLY': 'Ứng dụng chỉ cho phép truy cập từ Việt Nam.',
   'You cannot block your current IP address': 'Không thể tự chặn IP đang dùng để quản trị. Hãy nhập IP khác.',
   'Invalid IP address': 'Địa chỉ IP không hợp lệ. Hãy nhập IPv4 hoặc IPv6.',
@@ -46,6 +70,7 @@ const vietnameseApiMessages: Record<string, string> = {
   'Only pending requests can be withdrawn': 'Chỉ có thể rút đơn đang chờ duyệt',
   'Akun Anda tidak tertaut ke data karyawan': 'Tài khoản chưa được liên kết với hồ sơ nhân viên',
   'Tidak diizinkan': 'Bạn không có quyền thực hiện thao tác này',
+  'Không được phép': 'Bạn không có quyền thực hiện thao tác này',
   'Email wajib diisi untuk membuat akun login': 'Cần có email để tạo tài khoản đăng nhập',
   'Email sudah digunakan oleh akun lain': 'Email đã được sử dụng bởi tài khoản khác',
   'Pengajuan ditarik': 'Đã rút đơn',
@@ -67,6 +92,7 @@ function localizeApiError(error: AxiosError) {
 
 // Attach the access token to every request.
 api.interceptors.request.use((config) => {
+  config.baseURL = resolveClientApiBaseUrl();
   const token = useAuthStore.getState().accessToken;
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
@@ -144,7 +170,7 @@ async function rotateRefreshToken(staleRefreshToken: string) {
     }
 
     const { data } = await axios.post<{ accessToken: string; refreshToken: string }>(
-      `${baseURL}/auth/refresh`,
+      `${resolveClientApiBaseUrl()}/auth/refresh`,
       { refreshToken: staleRefreshToken },
     );
     current.setTokens(data);

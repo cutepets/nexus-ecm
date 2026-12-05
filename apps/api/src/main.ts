@@ -7,6 +7,7 @@ import type { IncomingMessage } from "node:http";
 import { AppModule } from "./app.module";
 import { PrismaService } from "./core/prisma/prisma.service";
 import { assertProductionSecurityConfig } from "./core/config/production-security";
+import { isLocalDevLanOrigin } from "./core/config/cors-origin";
 
 async function bootstrap() {
   assertProductionSecurityConfig();
@@ -61,6 +62,7 @@ async function bootstrap() {
   // CORS is controlled by the audited company setting. CORS_ORIGIN remains an
   // emergency deployment allow-list override, never a wildcard in production.
   const prisma = app.get(PrismaService);
+  const webPort = process.env.WEB_PORT?.trim() || "3100";
   app.enableCors({
     origin: async (origin, callback) => {
       if (!origin) return callback(null, true);
@@ -75,16 +77,16 @@ async function bootstrap() {
           where: { id: "default" },
           select: { trustedWebOrigins: true },
         });
-        return callback(
-          null,
-          [
-            ...new Set([
-              ...configured,
-              ...localhost,
-              ...(setting?.trustedWebOrigins ?? []),
-            ]),
-          ].includes(origin),
-        );
+        const allowedOrigins = new Set([
+          ...configured,
+          ...localhost,
+          ...(setting?.trustedWebOrigins ?? []),
+        ]);
+        const allowed =
+          allowedOrigins.has(origin) ||
+          (process.env.NODE_ENV !== "production" &&
+            isLocalDevLanOrigin(origin, webPort));
+        return callback(null, allowed);
       } catch {
         return callback(null, false);
       }
