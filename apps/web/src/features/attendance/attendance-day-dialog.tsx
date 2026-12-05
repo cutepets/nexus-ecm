@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Pencil, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ImageOff, Pencil, RotateCw, Trash2, X } from "lucide-react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,7 @@ import { TimeInput } from "@/components/ui/time-input";
 import { useAuthStore } from "@/stores/auth-store";
 import { formatCurrency } from "@/lib/utils";
 import { formatVnDate, formatVnDateTime, formatVnTime } from "@/lib/vn-time";
-import { api } from "@/lib/api-client";
+import { api, resolveClientUrl } from "@/lib/api-client";
 import {
   ApprovalRequestDialog,
   type ApprovalRequest,
@@ -209,6 +209,21 @@ export function AuditThumbnail({
   const [freshSrc, setFreshSrc] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [thumbStatus, setThumbStatus] = useState<"loading" | "loaded" | "error">("loading");
+  const thumbImgRef = useRef<HTMLImageElement | null>(null);
+  const resolvedSrc = src ? resolveClientUrl(src) : "";
+  const resolvedFreshSrc = freshSrc ? resolveClientUrl(freshSrc) : null;
+
+  useEffect(() => {
+    if (!resolvedSrc) return;
+    const img = thumbImgRef.current;
+    if (img?.complete) {
+      setThumbStatus(img.naturalWidth > 0 ? "loaded" : "error");
+    } else {
+      setThumbStatus("loading");
+    }
+  }, [resolvedSrc]);
+
   if (!src) return null;
 
   const loadFullImage = async () => {
@@ -245,17 +260,36 @@ export function AuditThumbnail({
           event.stopPropagation();
           void loadFullImage();
         }}
-        title="Bấm để mở ảnh"
+        title={
+          thumbStatus === "error"
+            ? "Ảnh tạm chưa tải được — bấm để thử mở lại"
+            : "Bấm để mở ảnh"
+        }
         aria-label={`Mở ${alt}`}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element -- signed audit URLs must bypass the Next optimizer. */}
-        <img
-          src={src}
-          alt={alt}
-          width={44}
-          height={44}
-          className="size-11 rounded-lg border border-border object-cover"
-        />
+        {thumbStatus === "error" ? (
+          <span
+            className="flex size-11 flex-col items-center justify-center rounded-lg border border-dashed border-amber-300 bg-amber-50/70 text-amber-700"
+            role="img"
+            aria-label={`${alt} tạm chưa tải được`}
+          >
+            <ImageOff className="size-4" aria-hidden="true" />
+          </span>
+        ) : (
+          /* eslint-disable-next-line @next/next/no-img-element -- signed audit URLs must bypass the Next optimizer. */
+          <img
+            ref={thumbImgRef}
+            src={resolvedSrc}
+            alt={alt}
+            width={44}
+            height={44}
+            loading="lazy"
+            decoding="async"
+            onLoad={() => setThumbStatus("loaded")}
+            onError={() => setThumbStatus("error")}
+            className="size-11 rounded-lg border border-border object-cover"
+          />
+        )}
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-3xl p-4">
@@ -268,21 +302,28 @@ export function AuditThumbnail({
               Đang tải ảnh…
             </div>
           ) : failed ? (
-            <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-sm text-ink-muted">
-              <p>Không thể tải ảnh chấm công.</p>
+            <div className="flex min-h-48 flex-col items-center justify-center gap-3 px-4 text-center text-sm text-ink-muted">
+              <ImageOff className="size-6 text-amber-600" aria-hidden="true" />
+              <p>
+                Ảnh chấm công tạm chưa tải được (tệp có thể chưa có hoặc kết nối
+                lưu trữ đang gián đoạn).
+              </p>
               <Button
                 type="button"
                 variant="secondary"
                 onClick={() => void loadFullImage()}
               >
+                <RotateCw className="size-4" aria-hidden="true" />
                 Thử lại
               </Button>
             </div>
-          ) : freshSrc ? (
+          ) : resolvedFreshSrc ? (
             // eslint-disable-next-line @next/next/no-img-element -- signed audit URLs must bypass the Next optimizer.
             <img
-              src={freshSrc}
+              src={resolvedFreshSrc}
               alt={alt}
+              onLoad={() => setThumbStatus("loaded")}
+              onError={() => setFailed(true)}
               className="max-h-[75vh] w-full rounded-lg object-contain"
             />
           ) : null}

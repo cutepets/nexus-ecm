@@ -1,6 +1,15 @@
-import { InternalServerErrorException } from '@nestjs/common';
+import {
+  InternalServerErrorException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { EventEmitter } from 'node:events';
 import type { IncomingMessage } from 'node:http';
-import { GoogleDriveStorageProvider } from './google-drive-storage.provider';
+import { Readable } from 'node:stream';
+import {
+  GoogleDriveAuthError,
+  GoogleDriveStorageProvider,
+} from './google-drive-storage.provider';
 import {
   resolveStorageRequestOrigin,
   runWithStorageRequestOrigin,
@@ -185,5 +194,265 @@ describe('StorageService.signedProxyUrl', () => {
           .catch(reject);
       });
     });
+  });
+});
+
+describe('StorageService Google Drive fallback, download safety & sync', () => {
+  function createStorageWithMocks(overrides?: {
+    selectedProvider?: 'MINIO' | 'GOOGLE_DRIVE';
+    driveConfigured?: boolean;
+  }) {
+    const selectedProvider = overrides?.selectedProvider ?? 'GOOGLE_DRIVE';
+    const driveConfigured = overrides?.driveConfigured ?? true;
+    const minioObjects = new Map<string, { body: Buffer; contentType: string; meta: Record<string, string> }>();
+
+    const googleDrive = {
+      getSelectedProvider: jest.fn().mockResolvedValue(selectedProvider),
+      isSelected: jest.fn().mockResolvedValue(selectedProvider === 'GOOGLE_DRIVE'),
+      isConfigured: jest.fn().mockResolvedValue(driveConfigured),
+      putObjectStream: jest.fn(),
+      getObject: jest.fn(),
+      deleteObject: jest.fn(),
+      listManagedObjects: jest.fn().mockResolvedValue([]),
+    };
+
+    const service = new StorageService(googleDrive as unknown as GoogleDriveStorageProvider);
+
+    const mockClient = {
+      putObject: jest.fn(async (_bucket: string, key: string, stream: Readable, _size: number | undefined, meta: Record<string, string>) => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        minioObjects.set(key, {
+          body: Buffer.concat(chunks),
+          contentType: meta['Content-Type'] ?? 'application/octet-stream',
+          meta,
+        });
+      }),
+      statObject: jest.fn(async (_bucket: string, key: string) => {
+        const entry = minioObjects.get(key);
+        if (!entry) {
+          throw Object.assign(new Error('The specified key does not exist.'), { code: 'NoSuchKey' });
+        }
+        return {
+          size: entry.body.length,
+          metaData: { 'content-type': entry.contentType },
+        };
+      }),
+      getObject: jest.fn(async (_bucket: string, key: string) => {
+        const entry = minioObjects.get(key);
+        if (!entry) {
+          throw Object.assign(new Error('The specified key does not exist.'), { code: 'NoSuchKey' });
+        }
+        return Readable.from(entry.body);
+      }),
+      removeObject: jest.fn(async (_bucket: string, key: string) => {
+        minioObjects.delete(key);
+      }),
+      listObjectsV2: jest.fn(() => {
+        const emitter = Object.assign(new EventEmitter(), {
+          paused: false,
+          pause() {
+            this.paused = true;
+          },
+          resume() {
+            this.paused = false;
+          },
+        });
+        setImmediate(() => {
+          for (const [name, entry] of minioObjects.entries()) {
+            emitter.emit('data', { name, size: entry.body.length });
+          }
+          emitter.emit('end');
+        });
+        return emitter;
+      }),
+    };
+
+    (service as unknown as { client: typeof mockClient }).client = mockClient;
+    return { service, googleDrive, mockClient, minioObjects };
+  }
+
+  it('falls back to MinIO with metadata when Google Drive fails with invalid_grant during putBase64Image (check-in/out/approval)', async () => {
+    const { service, googleDrive, minioObjects } = createStorageWithMocks({
+      selectedProvider: 'GOOGLE_DRIVE',
+      driveConfigured: true,
+    });
+    googleDrive.putObjectStream.mockRejectedValue(
+      new GoogleDriveAuthError('expired', 'invalid_grant'),
+    );
+
+    const payload = Buffer.from('fake-jpeg-bytes').toString('base64');
+    const key = await service.putBase64Image('attendance/emp-1/in', `data:image/jpeg;base64,${payload}`);
+
+    expect(key).toMatch(/^attendance\/emp-1\/in\/.+\.jpg$/);
+    const saved = minioObjects.get(key);
+    expect(saved).toBeDefined();
+    expect(saved?.body.toString('utf8')).toBe('fake-jpeg-bytes');
+    expect(saved?.meta['x-amz-meta-nexus-fallback-source']).toBe('google-drive-fallback');
+    expect(saved?.meta['x-amz-meta-nexus-fallback-reason']).toBe('invalid_grant');
+  });
+
+  it('writes straight to MinIO fallback when Drive is selected but unverified (no 500 on attendance)', async () => {
+    const { service, googleDrive, minioObjects } = createStorageWithMocks({
+      selectedProvider: 'GOOGLE_DRIVE',
+      driveConfigured: false,
+    });
+
+    const key = await service.putObject('attendance/emp-1/out', 'photo.jpg', Buffer.from('out-photo'), 'image/jpeg');
+
+    expect(googleDrive.putObjectStream).not.toHaveBeenCalled();
+    expect(minioObjects.get(key)?.meta['x-amz-meta-nexus-fallback-reason']).toBe('drive_unverified');
+  });
+
+  it('falls back to MinIO on unread stream in putObjectStream, but throws 503 if stream was already read', async () => {
+    const { service, googleDrive, minioObjects } = createStorageWithMocks({
+      selectedProvider: 'GOOGLE_DRIVE',
+      driveConfigured: true,
+    });
+    googleDrive.putObjectStream.mockRejectedValueOnce(
+      new GoogleDriveAuthError('expired', 'invalid_grant'),
+    );
+
+    const unreadStream = Readable.from(Buffer.from('unread-data'));
+    await service.putObjectStream('attendance/emp-1/approval/doc.jpg', unreadStream, 11, 'image/jpeg');
+    expect(minioObjects.get('attendance/emp-1/approval/doc.jpg')?.body.toString('utf8')).toBe('unread-data');
+
+    googleDrive.putObjectStream.mockImplementationOnce(async (_k: string, stream: Readable) => {
+      for await (const _chunk of stream) {
+        // Consume stream before failing mid-upload.
+      }
+      throw new GoogleDriveAuthError('expired mid-upload', 'invalid_grant');
+    });
+    const consumedStream = Readable.from(Buffer.from('consumed-data'));
+    await expect(
+      service.putObjectStream('attendance/emp-1/approval/doc2.jpg', consumedStream, 13, 'image/jpeg'),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(minioObjects.has('attendance/emp-1/approval/doc2.jpg')).toBe(false);
+  });
+
+  it('downloads from MinIO backup when Drive fails with invalid_grant, and returns 503 if absent from MinIO', async () => {
+    const { service, googleDrive, minioObjects } = createStorageWithMocks({
+      selectedProvider: 'GOOGLE_DRIVE',
+      driveConfigured: true,
+    });
+    minioObjects.set('attendance/emp-1/in/fallback.jpg', {
+      body: Buffer.from('fallback-image'),
+      contentType: 'image/jpeg',
+      meta: {},
+    });
+    googleDrive.getObject.mockRejectedValue(
+      new GoogleDriveAuthError('expired', 'invalid_grant'),
+    );
+
+    const result = await service.getObjectForDownload('attendance/emp-1/in/fallback.jpg');
+    expect(result.size).toBe('fallback-image'.length);
+    expect(result.contentType).toBe('image/jpeg');
+
+    await expect(
+      service.getObjectForDownload('attendance/emp-1/in/drive-only.jpg'),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('returns 404 NotFoundException (never raw S3Error 500) when object is missing in both healthy Drive and MinIO', async () => {
+    const { service, googleDrive } = createStorageWithMocks({
+      selectedProvider: 'GOOGLE_DRIVE',
+      driveConfigured: true,
+    });
+    googleDrive.getObject.mockResolvedValue(null);
+
+    await expect(
+      service.getObjectForDownload('attendance/emp-1/in/missing.jpg'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('reads MinIO first when storageProvider is MINIO even if Drive is still marked configured', async () => {
+    const { service, googleDrive, minioObjects } = createStorageWithMocks({
+      selectedProvider: 'MINIO',
+      driveConfigured: true,
+    });
+    minioObjects.set('attendance/emp-1/in/local.jpg', {
+      body: Buffer.from('minio-image'),
+      contentType: 'image/jpeg',
+      meta: {},
+    });
+
+    const result = await service.getObjectForDownload('attendance/emp-1/in/local.jpg');
+    expect(result.size).toBe('minio-image'.length);
+    expect(googleDrive.getObject).not.toHaveBeenCalled();
+  });
+
+  it('counts pending Drive sync objects excluding MinIO-preferred namespaces and syncs them cleanly', async () => {
+    const { service, googleDrive, minioObjects } = createStorageWithMocks({
+      selectedProvider: 'GOOGLE_DRIVE',
+      driveConfigured: true,
+    });
+    minioObjects.set('avatars/u1/avatar.jpg', { body: Buffer.from('ava'), contentType: 'image/jpeg', meta: {} });
+    minioObjects.set('company/brand/logo.png', { body: Buffer.from('logo'), contentType: 'image/png', meta: {} });
+    minioObjects.set('attendance/emp-1/in/fb1.jpg', { body: Buffer.from('photo1'), contentType: 'image/jpeg', meta: {} });
+
+    const pending = await service.getPendingGoogleDriveSyncUsage();
+    expect(pending.totalFiles).toBe(1);
+    expect(pending.photos.files).toBe(1);
+
+    const driveStore = new Map<string, Buffer>();
+    googleDrive.getObject.mockImplementation(async (key: string) => {
+      const buf = driveStore.get(key);
+      return buf ? { stream: Readable.from(buf), size: buf.length, contentType: 'image/jpeg' } : null;
+    });
+    googleDrive.putObjectStream.mockImplementation(async (key: string, stream: Readable) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      driveStore.set(key, Buffer.concat(chunks));
+      return { size: driveStore.get(key)!.length, contentType: 'image/jpeg' };
+    });
+
+    const report = await service.migrateMinioToGoogleDrive({
+      dryRun: false,
+      deleteMinio: true,
+      skipMinioPreferred: true,
+      category: 'photos',
+    });
+
+    expect(report.scanned).toBe(1);
+    expect(report.migrated).toBe(1);
+    expect(report.deletedFromMinio).toBe(1);
+    expect(report.failures).toEqual([]);
+    expect(minioObjects.has('avatars/u1/avatar.jpg')).toBe(true);
+    expect(minioObjects.has('company/brand/logo.png')).toBe(true);
+    expect(minioObjects.has('attendance/emp-1/in/fb1.jpg')).toBe(false);
+    expect(driveStore.get('attendance/emp-1/in/fb1.jpg')?.toString('utf8')).toBe('photo1');
+  });
+
+  it('migrates Drive objects back to MinIO with hash verification without deleting Drive copies', async () => {
+    const { service, googleDrive, minioObjects } = createStorageWithMocks({
+      selectedProvider: 'GOOGLE_DRIVE',
+      driveConfigured: true,
+    });
+    const driveBytes = Buffer.from('drive-archive-photo');
+    googleDrive.listManagedObjects.mockResolvedValue([
+      {
+        folderPath: 'attendance/check-in',
+        file: {
+          id: 'drive-file-1',
+          size: String(driveBytes.length),
+          mimeType: 'image/jpeg',
+          appProperties: { nexusObjectKey: 'attendance/emp-1/in/old-drive.jpg' },
+        },
+      },
+    ]);
+    googleDrive.getObject.mockImplementation(async () => ({
+      stream: Readable.from(driveBytes),
+      size: driveBytes.length,
+      contentType: 'image/jpeg',
+    }));
+
+    const report = await service.migrateGoogleDriveToMinio({ dryRun: false, category: 'photos' });
+    expect(report.scanned).toBe(1);
+    expect(report.migrated).toBe(1);
+    expect(report.failures).toEqual([]);
+    expect(minioObjects.get('attendance/emp-1/in/old-drive.jpg')?.body.toString('utf8')).toBe(
+      'drive-archive-photo',
+    );
+    expect(googleDrive.deleteObject).not.toHaveBeenCalled();
   });
 });

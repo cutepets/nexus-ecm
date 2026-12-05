@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, Cloud, HardDrive, RefreshCw } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Cloud, HardDrive, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -235,10 +235,32 @@ export function StorageSettings({
 
   const usage = data.usage;
   const minio = usage?.minio;
+  const pendingDriveSync = usage?.pendingDriveSync;
+  const migrateSource = pendingDriveSync ?? minio;
   const canCleanOrphans = isAdmin && canUpdate;
 
   return (
     <div className="space-y-4">
+      {data.googleDriveNeedsReconnect ? (
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-card border border-amber-300 bg-amber-50/90 p-4 text-sm text-amber-950"
+        >
+          <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-700" aria-hidden="true" />
+          <div className="space-y-1">
+            <p className="font-semibold">
+              Kết nối Google Drive đã hết hạn hoặc cần xác minh lại
+            </p>
+            <p className="text-amber-900">
+              {data.googleDriveLastError?.message ??
+                "Ảnh và tệp mới đang được lưu tạm trên máy chủ (MinIO) để chấm công không bị gián đoạn."}
+              {pendingDriveSync?.available && pendingDriveSync.totalFiles > 0
+                ? ` Hiện có ${pendingDriveSync.totalFiles.toLocaleString("vi-VN")} tệp (${formatBytes(pendingDriveSync.totalBytes)}) trên MinIO chờ đồng bộ sang Google Drive.`
+                : ""}
+            </p>
+          </div>
+        </div>
+      ) : null}
       <SettingsCard
         title="Nơi lưu trữ chính"
         subtitle="Chọn nơi lưu ảnh chấm công và tài liệu tải lên."
@@ -378,19 +400,19 @@ export function StorageSettings({
             </div>
             <div className="divide-y divide-border rounded-xl border border-border px-4">
               <StorageCategoryRow
-                label="Ảnh"
+                label="Ảnh chờ đồng bộ"
                 buttonLabel="Chuyển ảnh"
-                value={minio.photos}
-                available={minio.available}
+                value={migrateSource?.photos ?? minio.photos}
+                available={migrateSource?.available ?? minio.available}
                 canUpdate={canUpdate && data.connectionVerified}
                 pending={migrate.isPending}
                 onMigrate={() => void migrateCategory("photos", "ảnh")}
               />
               <StorageCategoryRow
-                label="Tài liệu"
+                label="Tài liệu chờ đồng bộ"
                 buttonLabel="Chuyển tệp"
-                value={minio.documents}
-                available={minio.available}
+                value={migrateSource?.documents ?? minio.documents}
+                available={migrateSource?.available ?? minio.available}
                 canUpdate={canUpdate && data.connectionVerified}
                 pending={migrate.isPending}
                 onMigrate={() => void migrateCategory("documents", "tài liệu")}
@@ -399,8 +421,8 @@ export function StorageSettings({
                 <span>
                   Khác{" "}
                   <span className="text-ink-muted">
-                    · {formatBytes(minio.other.bytes)} ·{" "}
-                    {minio.other.files.toLocaleString("vi-VN")} tệp
+                    · {formatBytes((migrateSource ?? minio).other.bytes)} ·{" "}
+                    {(migrateSource ?? minio).other.files.toLocaleString("vi-VN")} tệp
                   </span>
                 </span>
               </div>

@@ -219,11 +219,26 @@ export interface StorageSettings {
   oauthRedirectUri: string;
   connectionVerified: boolean;
   connectionVerifiedAt?: string | null;
+  googleDriveNeedsReconnect?: boolean;
+  fallbackActive?: boolean;
+  googleDriveLastError?: {
+    code: string;
+    message: string;
+    occurredAt: string;
+  } | null;
   auditRetentionDays?: number;
   usage?: {
     databaseBytes: number;
     orphans?: { available: boolean; total: number; photos: number; documents: number };
     minio: {
+      available: boolean;
+      totalBytes: number;
+      totalFiles: number;
+      photos: { bytes: number; files: number };
+      documents: { bytes: number; files: number };
+      other: { bytes: number; files: number };
+    };
+    pendingDriveSync?: {
       available: boolean;
       totalBytes: number;
       totalFiles: number;

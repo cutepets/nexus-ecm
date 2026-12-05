@@ -2,16 +2,22 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  NotFoundException,
   OnModuleInit,
   InternalServerErrorException,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { Client as MinioClient } from 'minio';
-import { GoogleDriveStorageProvider } from './google-drive-storage.provider';
+import {
+  GoogleDriveStorageProvider,
+  isGoogleDriveAuthError,
+  isGoogleDriveUnavailableError,
+} from './google-drive-storage.provider';
 import { PrismaService } from '../prisma/prisma.service';
 import { getStorageRequestOrigin, isLoopbackHostname } from './storage-request-context';
 
@@ -28,6 +34,7 @@ function storageCategory(key: string): StorageObjectCategory | null {
     normalized.startsWith('documents/') ||
     normalized.startsWith('leave/documents/') ||
     normalized.startsWith('tasks/') ||
+    normalized.startsWith('messages/') ||
     /(^|\/)documents\//.test(normalized)
   ) return 'documents';
   if (
@@ -37,6 +44,7 @@ function storageCategory(key: string): StorageObjectCategory | null {
     normalized.startsWith('company/brand/') ||
     normalized.startsWith('company/share/') ||
     normalized.startsWith('leave/') ||
+    normalized.startsWith('payroll/reward-penalty/') ||
     /(^|\/)(photo|assets|identity-front|identity-back|evidence|approval-evidence|correction)(\/|$)/.test(normalized)
   ) return 'photos';
   return null;
@@ -128,26 +136,67 @@ export class StorageService implements OnModuleInit {
   }
 
   async getObjectForDownload(key: string) {
-    if (this.prefersMinio(key)) {
+    const selectedProvider = await this.getSelectedProviderSafely();
+
+    if (this.prefersMinio(key) || selectedProvider === 'MINIO') {
       try {
         return await this.getMinioObject(key);
       } catch (minioError) {
-        // Keep existing Drive-backed avatars and logos readable during the
-        // gradual cutover. New writes for these namespaces always go to MinIO.
-        if (await this.googleDrive.isConfigured()) {
-          const driveObject = await this.googleDrive.getObject(key);
-          if (driveObject) return driveObject;
+        if (!this.isMinioObjectNotFound(minioError)) {
+          this.logger.warn(`MinIO read error for "${key}": ${(minioError as Error).message}`);
+          throw new ServiceUnavailableException('Kho lưu trữ tạm thời không phản hồi.');
         }
-        throw minioError;
+        // Keep existing Drive-backed files readable during gradual cutover or
+        // after switching primary storage back to MinIO.
+        if (await this.googleDrive.isConfigured()) {
+          try {
+            const driveObject = await this.googleDrive.getObject(key);
+            if (driveObject) return driveObject;
+          } catch (driveError) {
+            if (isGoogleDriveAuthError(driveError) || isGoogleDriveUnavailableError(driveError)) {
+              throw new ServiceUnavailableException(
+                'Không thể đọc tệp từ Google Drive do kết nối đang gián đoạn. Vui lòng kết nối lại trong Cài đặt → Lưu trữ.',
+              );
+            }
+            throw driveError;
+          }
+        }
+        throw new NotFoundException('Không tìm thấy tệp.');
       }
     }
 
-    if (await this.googleDrive.isConfigured()) {
-      const driveObject = await this.googleDrive.getObject(key);
-      if (driveObject) return driveObject;
+    let driveFailure: unknown = null;
+    const driveConfigured = await this.googleDrive.isConfigured();
+    if (driveConfigured) {
+      try {
+        const driveObject = await this.googleDrive.getObject(key);
+        if (driveObject) return driveObject;
+      } catch (driveError) {
+        if (isGoogleDriveAuthError(driveError) || isGoogleDriveUnavailableError(driveError)) {
+          driveFailure = driveError;
+          this.logger.warn(
+            `Google Drive download failed for "${key}"; checking MinIO backup: ${(driveError as Error).message}`,
+          );
+        } else {
+          throw driveError;
+        }
+      }
     }
 
-    return this.getMinioObject(key);
+    try {
+      return await this.getMinioObject(key);
+    } catch (minioError) {
+      if (this.isMinioObjectNotFound(minioError)) {
+        if (driveFailure || !driveConfigured) {
+          throw new ServiceUnavailableException(
+            'Ảnh hoặc tệp đang lưu trên Google Drive nhưng kết nối Drive đã hết hạn. Vui lòng kết nối lại trong Cài đặt → Lưu trữ.',
+          );
+        }
+        throw new NotFoundException('Không tìm thấy tệp.');
+      }
+      this.logger.warn(`MinIO fallback read error for "${key}": ${(minioError as Error).message}`);
+      throw new ServiceUnavailableException('Kho lưu trữ tạm thời không phản hồi.');
+    }
   }
 
   private async getMinioObject(key: string) {
@@ -176,11 +225,47 @@ export class StorageService implements OnModuleInit {
   }
 
   async putObjectStream(key: string, stream: Readable, size: number | undefined, contentType: string) {
-    if (!this.prefersMinio(key) && await this.usesGoogleDrive()) {
-      await this.googleDrive.putObjectStream(key, stream, size, contentType);
-      return;
+    if (!this.prefersMinio(key) && (await this.getSelectedProviderSafely()) === 'GOOGLE_DRIVE') {
+      if (!(await this.googleDrive.isConfigured())) {
+        await this.putMinioFallbackObject(key, stream, size, contentType, 'drive_unverified');
+        return;
+      }
+      try {
+        await this.googleDrive.putObjectStream(key, stream, size, contentType);
+        return;
+      } catch (error) {
+        if (isGoogleDriveAuthError(error) || isGoogleDriveUnavailableError(error)) {
+          const reason = isGoogleDriveAuthError(error) ? 'invalid_grant' : 'drive_unavailable';
+          if (!stream.readableEnded && !stream.destroyed && stream.readableDidRead !== true) {
+            await this.putMinioFallbackObject(key, stream, size, contentType, reason);
+            return;
+          }
+          throw new ServiceUnavailableException(
+            'Google Drive bị gián đoạn khi đang tải tệp lên. Vui lòng thử tải lại.',
+          );
+        }
+        throw error;
+      }
     }
     await this.client.putObject(this.bucket, key, stream, size, { 'Content-Type': contentType });
+  }
+
+  private async putMinioFallbackObject(
+    key: string,
+    stream: Readable,
+    size: number | undefined,
+    contentType: string,
+    reason: string,
+  ) {
+    this.logger.warn(
+      `Google Drive unavailable (${reason}); storing "${key}" in MinIO backup awaiting Drive sync.`,
+    );
+    await this.client.putObject(this.bucket, key, stream, size, {
+      'Content-Type': contentType,
+      'x-amz-meta-nexus-fallback-source': 'google-drive-fallback',
+      'x-amz-meta-nexus-fallback-reason': reason,
+      'x-amz-meta-nexus-fallback-at': new Date().toISOString(),
+    });
   }
 
   private prefersMinio(key: string) {
@@ -190,7 +275,24 @@ export class StorageService implements OnModuleInit {
   /** Server-side upload of an in-memory buffer (e.g. a base64 audit photo). */
   async putObject(folder: string, fileName: string, body: Buffer, contentType = 'application/octet-stream') {
     const key = this.buildKey(folder, fileName);
-    await this.putObjectStream(key, Readable.from(body), body.length, contentType);
+    if (!this.prefersMinio(key) && (await this.getSelectedProviderSafely()) === 'GOOGLE_DRIVE') {
+      if (!(await this.googleDrive.isConfigured())) {
+        await this.putMinioFallbackObject(key, Readable.from(body), body.length, contentType, 'drive_unverified');
+        return key;
+      }
+      try {
+        await this.googleDrive.putObjectStream(key, Readable.from(body), body.length, contentType);
+        return key;
+      } catch (error) {
+        if (isGoogleDriveAuthError(error) || isGoogleDriveUnavailableError(error)) {
+          const reason = isGoogleDriveAuthError(error) ? 'invalid_grant' : 'drive_unavailable';
+          await this.putMinioFallbackObject(key, Readable.from(body), body.length, contentType, reason);
+          return key;
+        }
+        throw error;
+      }
+    }
+    await this.client.putObject(this.bucket, key, Readable.from(body), body.length, { 'Content-Type': contentType });
     return key;
   }
 
@@ -231,11 +333,19 @@ export class StorageService implements OnModuleInit {
     }
   }
 
-  private async usesGoogleDrive() {
-    return this.googleDrive.isSelected();
+  private async getSelectedProviderSafely(): Promise<'MINIO' | 'GOOGLE_DRIVE'> {
+    if (typeof this.googleDrive.getSelectedProvider === 'function') {
+      return this.googleDrive.getSelectedProvider();
+    }
+    try {
+      return (await this.googleDrive.isSelected()) ? 'GOOGLE_DRIVE' : 'MINIO';
+    } catch (error) {
+      if (isGoogleDriveAuthError(error)) return 'GOOGLE_DRIVE';
+      throw error;
+    }
   }
 
-  async getMinioStorageUsage() {
+  async getMinioStorageUsage(options: { excludeMinioPreferred?: boolean } = {}) {
     const usage = {
       available: true,
       totalBytes: 0,
@@ -249,6 +359,7 @@ export class StorageService implements OnModuleInit {
         const listing = this.client.listObjectsV2(this.bucket, '', true);
         listing.on('data', (object) => {
           if (!object.name) return;
+          if (options.excludeMinioPreferred && this.prefersMinio(object.name)) return;
           const bytes = Number(object.size ?? 0);
           const category = storageCategory(object.name) ?? 'other';
           usage.totalBytes += bytes;
@@ -264,6 +375,10 @@ export class StorageService implements OnModuleInit {
       usage.available = false;
     }
     return usage;
+  }
+
+  async getPendingGoogleDriveSyncUsage() {
+    return this.getMinioStorageUsage({ excludeMinioPreferred: true });
   }
 
   async listManagedObjects() {
@@ -309,10 +424,11 @@ export class StorageService implements OnModuleInit {
     dryRun?: boolean;
     deleteMinio?: boolean;
     category?: StorageObjectCategory;
+    skipMinioPreferred?: boolean;
   } = {}) {
     const dryRun = options.dryRun ?? true;
     if (!(await this.googleDrive.isConfigured())) {
-      throw new InternalServerErrorException('Configure Google Drive before migrating MinIO objects');
+      throw new ServiceUnavailableException('Hãy kết nối và xác minh Google Drive trước khi chuyển tệp từ MinIO.');
     }
 
     const report = {
@@ -324,10 +440,13 @@ export class StorageService implements OnModuleInit {
       deletedFromMinio: 0,
       failures: [] as Array<{ key: string; message: string }>,
     };
+    let inFlight: Promise<void> = Promise.resolve();
     await new Promise<void>((resolve, reject) => {
       const listing = this.client.listObjectsV2(this.bucket, '', true);
       listing.on('data', (object) => {
-        if (!object.name || (options.category && storageCategory(object.name) !== options.category)) return;
+        if (!object.name) return;
+        if (options.skipMinioPreferred && this.prefersMinio(object.name)) return;
+        if (options.category && storageCategory(object.name) !== options.category) return;
         report.scanned += 1;
         report.bytesScanned += Number(object.size ?? 0);
         if (dryRun) return;
@@ -335,23 +454,70 @@ export class StorageService implements OnModuleInit {
         // Process a single object at a time so a large bucket does not build a
         // second in-memory list of every object while it is being migrated.
         listing.pause();
-        void this.migrateObjectToGoogleDrive(object.name, options.deleteMinio ?? false)
-          .then((result) => {
-            if (result === 'migrated') report.migrated += 1;
-            else report.alreadyPresent += 1;
-            if (options.deleteMinio) report.deletedFromMinio += 1;
-          })
-          .catch((error: unknown) => report.failures.push({ key: object.name!, message: (error as Error).message }))
-          .finally(() => listing.resume());
+        const key = object.name;
+        inFlight = inFlight.then(() =>
+          this.migrateObjectToGoogleDrive(key, options.deleteMinio ?? false)
+            .then((result) => {
+              if (result === 'migrated') report.migrated += 1;
+              else report.alreadyPresent += 1;
+              if (options.deleteMinio) report.deletedFromMinio += 1;
+            })
+            .catch((error: unknown) => {
+              report.failures.push({ key, message: (error as Error).message });
+            })
+            .finally(() => listing.resume()),
+        );
       });
       listing.once('error', reject);
-      listing.once('end', resolve);
+      listing.once('end', () => {
+        void inFlight.then(() => resolve(), reject);
+      });
     });
     return report;
   }
 
-  async migrateGoogleDriveObjectToMinio(key: string): Promise<'migrated' | 'already-present'> {
-    if (!this.prefersMinio(key)) {
+  async migrateGoogleDriveToMinio(options: {
+    dryRun?: boolean;
+    category?: StorageObjectCategory;
+  } = {}) {
+    const dryRun = options.dryRun ?? true;
+    if (!(await this.googleDrive.isConfigured())) {
+      throw new ServiceUnavailableException('Hãy kết nối và xác minh Google Drive trước khi sao chép tệp về MinIO.');
+    }
+
+    const objects = await this.googleDrive.listManagedObjects();
+    const report = {
+      dryRun,
+      scanned: 0,
+      bytesScanned: 0,
+      migrated: 0,
+      alreadyPresent: 0,
+      failures: [] as Array<{ key: string; message: string }>,
+    };
+
+    for (const { file } of objects) {
+      const key = file.appProperties?.nexusObjectKey;
+      if (!key) continue;
+      if (options.category && storageCategory(key) !== options.category) continue;
+      report.scanned += 1;
+      report.bytesScanned += Number(file.size ?? 0);
+      if (dryRun) continue;
+      try {
+        const result = await this.migrateGoogleDriveObjectToMinio(key, { allowAllNamespaces: true });
+        if (result === 'migrated') report.migrated += 1;
+        else report.alreadyPresent += 1;
+      } catch (error) {
+        report.failures.push({ key, message: (error as Error).message });
+      }
+    }
+    return report;
+  }
+
+  async migrateGoogleDriveObjectToMinio(
+    key: string,
+    options: { allowAllNamespaces?: boolean } = {},
+  ): Promise<'migrated' | 'already-present'> {
+    if (!options.allowAllNamespaces && !this.prefersMinio(key)) {
       throw new Error(`Key is outside the MinIO image namespaces: ${key}`);
     }
     if (!(await this.googleDrive.isConfigured())) {

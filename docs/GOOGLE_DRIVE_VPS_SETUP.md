@@ -30,6 +30,30 @@ Chỉ xóa object MinIO khi đã backup và xác nhận báo cáo hash/kích th�
 docker compose -f docker/docker-compose.prod.yml exec api node apps/api/dist/core/storage/migrate-storage-to-google-drive.js --execute --delete-minio
 ```
 
+## Xử lý khi Google Drive hết hạn (`invalid_grant`) & đồng bộ 2 chiều
+
+1. **Chuyển OAuth App sang Production trên Google Cloud** để tránh refresh token hết hạn sau 7 ngày:
+   - Mở Google Cloud Console → **APIs & Services → OAuth consent screen** (hoặc **Google Auth Platform → Audience**).
+   - Nếu trạng thái đang là **Testing**, bấm **Publish App** để chuyển sang **In production**.
+2. **Kết nối lại Google Drive trong Nexus ECM**:
+   - Vào **Cài đặt → Lưu trữ** → bấm **Kết nối lại** → đăng nhập đúng tài khoản Google cá nhân → chấp thuận quyền Google Drive.
+   - Bấm **Kiểm tra** để xác nhận trạng thái **Đã xác minh**.
+3. **Đồng bộ ảnh/tệp dự phòng từ MinIO lên Google Drive** (tự bỏ qua `avatars/` và `company/brand/` vốn ưu tiên lưu MinIO):
+   - Cách nhanh trên UI: vào **Cài đặt → Lưu trữ** → bấm **Chuyển ảnh** / **Chuyển tệp**.
+   - Hoặc qua CLI (dry-run trước, rồi mới `--execute`):
+
+```powershell
+docker compose -f docker/docker-compose.prod.yml exec api node apps/api/dist/core/storage/migrate-storage-to-google-drive.js --skip-minio-preferred
+docker compose -f docker/docker-compose.prod.yml exec api node apps/api/dist/core/storage/migrate-storage-to-google-drive.js --execute --skip-minio-preferred --delete-minio
+```
+
+4. **Sao chép ngược từ Google Drive về MinIO** (nếu muốn chuyển kho chính sang MinIO lâu dài sau khi đã kết nối lại Drive; lệnh không xóa bản trên Drive):
+
+```powershell
+docker compose -f docker/docker-compose.prod.yml exec api node apps/api/dist/core/storage/migrate-google-drive-to-minio.js
+docker compose -f docker/docker-compose.prod.yml exec api node apps/api/dist/core/storage/migrate-google-drive-to-minio.js --execute
+```
+
 ## Rollback và dữ liệu cũ
 
 - Có thể chọn lại **Lưu trên máy chủ (MinIO)** trong giao diện nếu bản sao VPS vẫn còn.

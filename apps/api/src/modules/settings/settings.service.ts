@@ -148,20 +148,38 @@ export class SettingsService {
     const [databaseSize] = await this.prisma.$queryRaw<Array<{ bytes: bigint }>>`
       SELECT pg_database_size(current_database())::bigint AS bytes`;
     const environmentProvider = process.env.STORAGE_PROVIDER?.trim().toUpperCase();
+    const effectiveProvider =
+      setting?.storageProvider ??
+      (environmentProvider === "GOOGLE_DRIVE" ? "GOOGLE_DRIVE" : "MINIO");
+    const connectionVerified = await this.googleDrive.isConfigured();
+    const googleDriveNeedsReconnect =
+      effectiveProvider === "GOOGLE_DRIVE" && !connectionVerified;
+    const googleDriveLastError =
+      typeof this.googleDrive.getLastConnectionFailure === "function"
+        ? this.googleDrive.getLastConnectionFailure()
+        : null;
+    const pendingDriveSync =
+      typeof this.storage.getPendingGoogleDriveSyncUsage === "function"
+        ? await this.storage.getPendingGoogleDriveSyncUsage()
+        : undefined;
     return {
-      storageProvider: setting?.storageProvider ?? (environmentProvider === "GOOGLE_DRIVE" ? "GOOGLE_DRIVE" : "MINIO"),
+      storageProvider: effectiveProvider,
       googleDriveFolderId: setting?.googleDriveFolderId ?? "",
       googleDriveOAuthClientId: setting?.googleDriveOAuthClientId ?? "",
       oauthClientSecretConfigured: Boolean(setting?.googleDriveOAuthClientSecretEnc),
       oauthConnected: Boolean(setting?.googleDriveOAuthRefreshTokenEnc),
       googleDriveOAuthEmail: setting?.googleDriveOAuthEmail ?? null,
       oauthRedirectUri: this.googleDrive.oauthRedirectUri(),
-      connectionVerified: await this.googleDrive.isConfigured(),
+      connectionVerified,
       connectionVerifiedAt: setting?.googleDriveConnectionVerifiedAt,
+      googleDriveNeedsReconnect,
+      fallbackActive: googleDriveNeedsReconnect,
+      googleDriveLastError,
       auditRetentionDays: setting?.auditRetentionDays ?? 90,
       usage: {
         databaseBytes: Number(databaseSize?.bytes ?? 0),
         minio: await this.storage.getMinioStorageUsage(),
+        ...(pendingDriveSync ? { pendingDriveSync } : {}),
         orphans: await this.storageCleanup.getOrphanInventory(),
       },
     };
@@ -301,6 +319,7 @@ export class SettingsService {
       dryRun: false,
       deleteMinio: true,
       category,
+      skipMinioPreferred: true,
     });
     await this.audit.record({
       action: "UPDATE",

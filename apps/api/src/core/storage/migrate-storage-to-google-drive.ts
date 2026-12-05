@@ -6,6 +6,7 @@ async function main() {
   const args = new Set(process.argv.slice(2));
   const execute = args.has('--execute');
   const deleteMinio = args.has('--delete-minio');
+  const skipMinioPreferred = args.has('--skip-minio-preferred');
   if (deleteMinio && !execute) {
     throw new Error('--delete-minio requires --execute');
   }
@@ -16,6 +17,7 @@ async function main() {
     const report = await storage.migrateMinioToGoogleDrive({
       dryRun: !execute,
       deleteMinio,
+      skipMinioPreferred,
     });
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     if (report.failures.length) process.exitCode = 1;

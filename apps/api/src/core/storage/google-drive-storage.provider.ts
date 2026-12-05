@@ -1,14 +1,158 @@
-import { BadRequestException, Injectable, InternalServerErrorException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { google, type drive_v3 } from 'googleapis';
 import { CryptoService } from '../crypto/crypto.service';
+import { NotificationService } from '../notification/notification.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface GoogleDriveStoredObject {
   stream: Readable;
   size: number;
   contentType: string;
+}
+
+export interface GoogleDriveConnectionFailure {
+  code: string;
+  message: string;
+  occurredAt: string;
+}
+
+export class GoogleDriveAuthError extends ServiceUnavailableException {
+  readonly code: string;
+
+  constructor(message: string, code = 'invalid_grant') {
+    super(message);
+    this.name = 'GoogleDriveAuthError';
+    this.code = code;
+  }
+}
+
+export class GoogleDriveUnavailableError extends ServiceUnavailableException {
+  constructor(message: string) {
+    super(message);
+    this.name = 'GoogleDriveUnavailableError';
+  }
+}
+
+const GOOGLE_AUTH_ERROR_CODES = new Set([
+  'invalid_grant',
+  'invalid_client',
+  'unauthorized_client',
+]);
+
+const TRANSIENT_NETWORK_CODES = new Set([
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'EPIPE',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+]);
+
+const DISCONNECT_ALERT_COOLDOWN_MS = 6 * 60 * 60_000;
+
+export function extractGoogleDriveAuthErrorCode(error: unknown): string | null {
+  if (!error) return null;
+  if (error instanceof GoogleDriveAuthError) return error.code;
+
+  const visited = new Set<unknown>();
+  const queue: unknown[] = [error];
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current || typeof current !== 'object' || visited.has(current)) continue;
+    visited.add(current);
+
+    const record = current as {
+      code?: unknown;
+      status?: unknown;
+      message?: unknown;
+      cause?: unknown;
+      response?: {
+        status?: unknown;
+        data?: {
+          error?: unknown;
+          error_description?: unknown;
+        };
+      };
+    };
+
+    const responseError =
+      typeof record.response?.data?.error === 'string'
+        ? record.response.data.error.trim().toLowerCase()
+        : '';
+    if (GOOGLE_AUTH_ERROR_CODES.has(responseError)) return responseError;
+
+    const message = typeof record.message === 'string' ? record.message.toLowerCase() : '';
+    for (const code of GOOGLE_AUTH_ERROR_CODES) {
+      if (message.includes(code)) return code;
+    }
+    if (message.includes('token has been expired or revoked')) {
+      return 'invalid_grant';
+    }
+
+    const description =
+      typeof record.response?.data?.error_description === 'string'
+        ? record.response.data.error_description.toLowerCase()
+        : '';
+    if (description.includes('expired or revoked') || description.includes('invalid_grant')) {
+      return 'invalid_grant';
+    }
+
+    const httpStatus = Number(record.response?.status ?? record.status ?? record.code);
+    if (httpStatus === 401) return 'oauth_unauthorized';
+
+    if (record.cause) queue.push(record.cause);
+  }
+
+  return null;
+}
+
+export function isGoogleDriveAuthError(error: unknown): boolean {
+  return extractGoogleDriveAuthErrorCode(error) !== null;
+}
+
+export function isGoogleDriveUnavailableError(error: unknown): boolean {
+  if (!error) return false;
+  if (error instanceof GoogleDriveAuthError || error instanceof GoogleDriveUnavailableError) {
+    return true;
+  }
+  if (isGoogleDriveAuthError(error)) return true;
+
+  const visited = new Set<unknown>();
+  const queue: unknown[] = [error];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current || typeof current !== 'object' || visited.has(current)) continue;
+    visited.add(current);
+
+    const record = current as {
+      code?: unknown;
+      status?: unknown;
+      cause?: unknown;
+      response?: { status?: unknown };
+    };
+    const strCode = typeof record.code === 'string' ? record.code.toUpperCase() : '';
+    if (TRANSIENT_NETWORK_CODES.has(strCode)) return true;
+
+    const httpStatus = Number(record.response?.status ?? record.status ?? record.code);
+    if ([429, 500, 502, 503, 504].includes(httpStatus)) return true;
+
+    if (record.cause) queue.push(record.cause);
+  }
+
+  return false;
 }
 
 type DriveConfig = {
@@ -41,6 +185,8 @@ const DRIVE_FOLDER_PATHS = [
   'candidates/photos',
   'company/brand',
   'company/share',
+  'payroll/reward-penalty',
+  'messages/attachments',
 ] as const;
 
 function categoryPathForKey(key: string) {
@@ -51,6 +197,8 @@ function categoryPathForKey(key: string) {
   if (root === 'documents') return 'documents/versions';
   if (root === 'tasks' && parts[2] === 'attachments') return 'tasks/attachments';
   if (root === 'company' && (owner === 'brand' || owner === 'share')) return `company/${owner}`;
+  if (root === 'payroll' && owner === 'reward-penalty') return 'payroll/reward-penalty';
+  if (root === 'messages' && owner === 'attachments') return 'messages/attachments';
   if (root === 'leave' && owner === 'documents') return 'leave/documents';
   if (root === 'leave' && parts[2] === 'evidence') return 'leave/evidence';
   if (root === 'employees' && owner === 'pending' && (kind === 'identity-front' || kind === 'identity-back')) return 'employees/pending-identity';
@@ -82,13 +230,25 @@ function driveKeyProperties(key: string, category: string) {
 
 @Injectable()
 export class GoogleDriveStorageProvider {
+  private readonly logger = new Logger(GoogleDriveStorageProvider.name);
   private driveClient?: { fingerprint: string; drive: drive_v3.Drive };
   private readonly folderCache = new Map<string, Promise<string>>();
+  private lastConnectionFailure: GoogleDriveConnectionFailure | null = null;
+  private lastDisconnectNotifiedAt = 0;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
+    @Optional() private readonly notifications?: NotificationService,
   ) {}
+
+  getLastConnectionFailure(): GoogleDriveConnectionFailure | null {
+    return this.lastConnectionFailure;
+  }
+
+  clearConnectionFailure() {
+    this.lastConnectionFailure = null;
+  }
 
   async createOAuthAuthorizationUrl(state: string) {
     const [setting] = await this.prisma.$queryRaw<Array<{
@@ -133,6 +293,7 @@ export class GoogleDriveStorageProvider {
     if (!payload?.email || payload.email_verified !== true) {
       throw new BadRequestException('Không xác minh được địa chỉ email của tài khoản Google.');
     }
+    this.clearConnectionFailure();
     return { refreshToken: tokens.refresh_token, email: payload.email };
   }
 
@@ -163,15 +324,21 @@ export class GoogleDriveStorageProvider {
     return Boolean(setting.googleDriveConnectionVerifiedAt && setting.googleDriveConfigFingerprint === fingerprint);
   }
 
-  async isSelected() {
+  async getSelectedProvider(): Promise<'MINIO' | 'GOOGLE_DRIVE'> {
     const [setting] = await this.prisma.$queryRaw<Array<{ storageProvider: string | null }>>`SELECT "storageProvider"::text AS "storageProvider" FROM "company_settings" WHERE id = 'default' LIMIT 1`;
     const selected = setting?.storageProvider ?? process.env.STORAGE_PROVIDER?.trim().toUpperCase() ?? 'MINIO';
     if (selected !== 'MINIO' && selected !== 'GOOGLE_DRIVE') {
       throw new InternalServerErrorException('STORAGE_PROVIDER must be MINIO or GOOGLE_DRIVE');
     }
+    return selected;
+  }
+
+  async isSelected() {
+    const selected = await this.getSelectedProvider();
     if (selected === 'GOOGLE_DRIVE' && !(await this.isConfigured())) {
-      throw new InternalServerErrorException(
-        'Google Drive chưa được kết nối thành công. Hãy kiểm tra kết nối trong Cài đặt > Lưu trữ.',
+      throw new GoogleDriveAuthError(
+        'Google Drive chưa được kết nối thành công. Hãy kiểm tra kết nối trong Cài đặt → Lưu trữ.',
+        'drive_unverified',
       );
     }
     return selected === 'GOOGLE_DRIVE';
@@ -203,6 +370,7 @@ export class GoogleDriveStorageProvider {
       await drive.files.delete({
         fileId: tempFileId,
       });
+      this.clearConnectionFailure();
       return {
         connected: true,
         folderName: folder.data.name ?? config.folderId,
@@ -215,8 +383,11 @@ export class GoogleDriveStorageProvider {
           fileId: tempFileId,
         }).catch(() => undefined);
       }
+      if (isGoogleDriveAuthError(error)) {
+        await this.handleDriveOperationError(error, 'testConnection');
+      }
       const message = (error as Error).message;
-      throw new InternalServerErrorException(`Không kết nối được Google Drive: ${message}`);
+      throw new ServiceUnavailableException(`Không kết nối được Google Drive: ${message}`);
     }
   }
 
@@ -244,7 +415,7 @@ export class GoogleDriveStorageProvider {
     }
     const fingerprint = this.fingerprint(JSON.stringify({ clientId, clientSecret, refreshToken }), folderId);
     if (!allowUnverifiedDatabaseConfig && !(await this.isConfigured())) {
-      throw new InternalServerErrorException('Hãy kiểm tra kết nối Google Drive trước khi sử dụng.');
+      throw new GoogleDriveAuthError('Hãy kiểm tra kết nối Google Drive trước khi sử dụng.', 'drive_unverified');
     }
     return { clientId, clientSecret, refreshToken, email: setting.googleDriveOAuthEmail ?? undefined, folderId, fingerprint };
   }
@@ -260,9 +431,111 @@ export class GoogleDriveStorageProvider {
     if (this.driveClient?.fingerprint === config.fingerprint) return this.driveClient.drive;
     const auth = new google.auth.OAuth2(config.clientId, config.clientSecret);
     auth.setCredentials({ refresh_token: config.refreshToken });
+    auth.on('tokens', (tokens) => {
+      if (tokens.refresh_token && tokens.refresh_token !== config.refreshToken) {
+        void this.persistRotatedRefreshToken(config, tokens.refresh_token);
+      }
+    });
     const drive = google.drive({ version: 'v3', auth });
     this.driveClient = { fingerprint: config.fingerprint, drive };
     return drive;
+  }
+
+  private async persistRotatedRefreshToken(config: DriveConfig, nextRefreshToken: string) {
+    if (typeof this.prisma.$executeRaw !== 'function') return;
+    const previousFingerprint = config.fingerprint;
+    const nextFingerprint = this.fingerprint(
+      JSON.stringify({
+        clientId: config.clientId,
+        clientSecret: config.clientSecret,
+        refreshToken: nextRefreshToken,
+      }),
+      config.folderId,
+    );
+    try {
+      const refreshTokenEnc = this.crypto.encrypt(Buffer.from(nextRefreshToken, 'utf8'));
+      const updated = await this.prisma.$executeRaw`
+        UPDATE "company_settings"
+        SET "googleDriveOAuthRefreshTokenEnc" = ${refreshTokenEnc},
+            "googleDriveConfigFingerprint" = ${nextFingerprint},
+            "googleDriveConnectionVerifiedAt" = COALESCE("googleDriveConnectionVerifiedAt", NOW())
+        WHERE id = 'default'
+          AND "googleDriveConfigFingerprint" = ${previousFingerprint}`;
+      if (Number(updated) > 0) {
+        config.refreshToken = nextRefreshToken;
+        config.fingerprint = nextFingerprint;
+        if (this.driveClient?.fingerprint === previousFingerprint) {
+          this.driveClient.fingerprint = nextFingerprint;
+        }
+        this.folderCache.clear();
+        this.logger.log('Persisted rotated Google Drive OAuth refresh token.');
+      }
+    } catch (error) {
+      this.logger.warn(`Failed to persist rotated Google Drive refresh token: ${(error as Error).message}`);
+    }
+  }
+
+  private async invalidateVerificationInDb() {
+    if (typeof this.prisma.$executeRaw !== 'function') return;
+    try {
+      await this.prisma.$executeRaw`
+        UPDATE "company_settings"
+        SET "googleDriveConnectionVerifiedAt" = NULL,
+            "googleDriveConfigFingerprint" = NULL
+        WHERE id = 'default'`;
+    } catch (error) {
+      this.logger.warn(`Could not clear Google Drive verification status: ${(error as Error).message}`);
+    }
+  }
+
+  private async notifyAdminsDriveDisconnected(code: string) {
+    if (!this.notifications || typeof this.notifications.notifyPermission !== 'function') return;
+    const now = Date.now();
+    if (now - this.lastDisconnectNotifiedAt < DISCONNECT_ALERT_COOLDOWN_MS) return;
+    this.lastDisconnectNotifiedAt = now;
+    try {
+      await this.notifications.notifyPermission('settings:update', {
+        type: 'GOOGLE_DRIVE_DISCONNECTED',
+        title: 'Kết nối Google Drive đã hết hạn',
+        body: `Phiên ủy quyền Google Drive gặp lỗi (${code}). Ảnh và tệp mới sẽ tự động lưu tạm trên kho dự phòng MinIO để chấm công không bị gián đoạn. Vui lòng kết nối lại trong Cài đặt → Lưu trữ và chuyển OAuth app sang Production để tránh hết hạn sau 7 ngày.`,
+        data: {
+          actionUrl: '/dashboard/cai-dat?section=storage',
+          errorCode: code,
+        },
+      });
+    } catch (error) {
+      this.logger.warn(`Could not notify admins about Google Drive disconnect: ${(error as Error).message}`);
+    }
+  }
+
+  private async handleDriveOperationError(error: unknown, operation: string): Promise<never> {
+    const authCode = extractGoogleDriveAuthErrorCode(error);
+    if (authCode) {
+      this.driveClient = undefined;
+      this.folderCache.clear();
+      const message =
+        `Phiên kết nối Google Drive đã hết hạn hoặc bị thu hồi (${authCode}). ` +
+        'Vui lòng kết nối lại trong Cài đặt → Lưu trữ.';
+      this.lastConnectionFailure = {
+        code: authCode,
+        message,
+        occurredAt: new Date().toISOString(),
+      };
+      this.logger.warn(`Google Drive OAuth failure during ${operation} (${authCode}); marking connection unverified.`);
+      await this.invalidateVerificationInDb();
+      void this.notifyAdminsDriveDisconnected(authCode);
+      throw new GoogleDriveAuthError(message, authCode);
+    }
+
+    if (isGoogleDriveUnavailableError(error)) {
+      const detail = (error as Error)?.message ?? 'Google Drive không phản hồi';
+      this.logger.warn(`Google Drive unavailable during ${operation}: ${detail}`);
+      throw new GoogleDriveUnavailableError(
+        'Google Drive tạm thời không phản hồi. Hệ thống sẽ dùng kho dự phòng nếu khả dụng.',
+      );
+    }
+
+    throw error;
   }
 
   private async findFile(key: string, config: DriveConfig, drive: drive_v3.Drive) {
@@ -361,61 +634,73 @@ export class GoogleDriveStorageProvider {
     const config = await this.loadConfig();
     const drive = this.clientFor(config);
     const category = categoryPathForKey(key);
-    const categoryFolderId = await this.ensureFolderPath(config, drive, category);
-    const existing = await this.findFile(key, config, drive);
-    const fileName = key.split('/').filter(Boolean).slice(-1)[0] || 'file';
-    const media = { mimeType: contentType || 'application/octet-stream', body: stream };
-    const appProperties = {
-      ...(existing?.appProperties ?? {}),
-      ...driveKeyProperties(key, category),
-    };
-    const result = existing?.id
-      ? await drive.files.update({
-          fileId: existing.id,
-          requestBody: { appProperties },
-          media,
-          fields: 'id,name,mimeType,size,parents,appProperties',
-        })
-      : await drive.files.create({
-          requestBody: {
-            name: fileName,
-            parents: [categoryFolderId],
-            appProperties,
-          },
-          media,
-          fields: 'id,name,mimeType,size,parents,appProperties',
-        });
-    if (!result.data.id) throw new InternalServerErrorException('Google Drive không trả về ID tệp.');
-    const actualSize = Number(result.data.size ?? size ?? 0);
-    if (size !== undefined && actualSize !== size) {
-      throw new InternalServerErrorException(`Google Drive upload size mismatch for key ${key}`);
+    try {
+      const categoryFolderId = await this.ensureFolderPath(config, drive, category);
+      const existing = await this.findFile(key, config, drive);
+      const fileName = key.split('/').filter(Boolean).slice(-1)[0] || 'file';
+      const media = { mimeType: contentType || 'application/octet-stream', body: stream };
+      const appProperties = {
+        ...(existing?.appProperties ?? {}),
+        ...driveKeyProperties(key, category),
+      };
+      const result = existing?.id
+        ? await drive.files.update({
+            fileId: existing.id,
+            requestBody: { appProperties },
+            media,
+            fields: 'id,name,mimeType,size,parents,appProperties',
+          })
+        : await drive.files.create({
+            requestBody: {
+              name: fileName,
+              parents: [categoryFolderId],
+              appProperties,
+            },
+            media,
+            fields: 'id,name,mimeType,size,parents,appProperties',
+          });
+      if (!result.data.id) throw new InternalServerErrorException('Google Drive không trả về ID tệp.');
+      const actualSize = Number(result.data.size ?? size ?? 0);
+      if (size !== undefined && actualSize !== size) {
+        throw new InternalServerErrorException(`Google Drive upload size mismatch for key ${key}`);
+      }
+      return { size: actualSize, contentType: result.data.mimeType ?? contentType ?? 'application/octet-stream' };
+    } catch (error) {
+      return this.handleDriveOperationError(error, 'putObjectStream');
     }
-    return { size: actualSize, contentType: result.data.mimeType ?? contentType ?? 'application/octet-stream' };
   }
 
   async getObject(key: string): Promise<GoogleDriveStoredObject | null> {
     const config = await this.loadConfig();
     const drive = this.clientFor(config);
-    const metadata = await this.findFile(key, config, drive);
-    if (!metadata?.id) return null;
-    const response = await drive.files.get(
-      { fileId: metadata.id, alt: 'media' },
-      { responseType: 'stream' },
-    );
-    return {
-      stream: response.data as Readable,
-      size: Number(metadata.size ?? 0),
-      contentType: metadata.mimeType ?? 'application/octet-stream',
-    };
+    try {
+      const metadata = await this.findFile(key, config, drive);
+      if (!metadata?.id) return null;
+      const response = await drive.files.get(
+        { fileId: metadata.id, alt: 'media' },
+        { responseType: 'stream' },
+      );
+      return {
+        stream: response.data as Readable,
+        size: Number(metadata.size ?? 0),
+        contentType: metadata.mimeType ?? 'application/octet-stream',
+      };
+    } catch (error) {
+      return this.handleDriveOperationError(error, 'getObject');
+    }
   }
 
   async deleteObject(key: string) {
     const config = await this.loadConfig();
     const drive = this.clientFor(config);
-    const categoryFolderId = await this.ensureFolderPath(config, drive, categoryPathForKey(key));
-    const categoryFiles = await this.findFilesByKey(key, categoryFolderId, drive);
-    const fileIds = [...new Set(categoryFiles.flatMap((file) => file.id ? [file.id] : []))];
-    await Promise.all(fileIds.map((fileId) => drive.files.delete({ fileId })));
+    try {
+      const categoryFolderId = await this.ensureFolderPath(config, drive, categoryPathForKey(key));
+      const categoryFiles = await this.findFilesByKey(key, categoryFolderId, drive);
+      const fileIds = [...new Set(categoryFiles.flatMap((file) => file.id ? [file.id] : []))];
+      await Promise.all(fileIds.map((fileId) => drive.files.delete({ fileId })));
+    } catch (error) {
+      return this.handleDriveOperationError(error, 'deleteObject');
+    }
   }
 
   async listManagedObjects() {
@@ -445,7 +730,11 @@ export class GoogleDriveStorageProvider {
         pageToken = listed.data.nextPageToken ?? undefined;
       } while (pageToken);
     };
-    await visit(config.folderId, '');
-    return objects;
+    try {
+      await visit(config.folderId, '');
+      return objects;
+    } catch (error) {
+      return this.handleDriveOperationError(error, 'listManagedObjects');
+    }
   }
 }
