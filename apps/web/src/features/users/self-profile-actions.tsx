@@ -5,14 +5,22 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { KeyRound, Pencil, Save, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, KeyRound, Pencil, Save, ShieldCheck } from 'lucide-react';
+import { usePasswordRequirements } from '@/features/settings/api';
+import { extractApiErrorMessage } from '@/features/settings/ui';
 import { AvatarCropDialog } from '@/features/users/avatar-crop-dialog';
+import {
+  PasswordRequirementsChecklist,
+  getEffectiveMinLength,
+  validatePasswordRequirements,
+} from '@/features/users/password-requirements-checklist';
 import { uploadMyAvatar, useChangeMyPassword, useMyProfile, useUpdateMyProfile } from '@/features/users/self-profile';
 import { useAuthStore } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 
 export function SelfProfileActions() {
+  const user = useAuthStore((state) => state.user);
   const { data: profile } = useMyProfile();
   const queryClient = useQueryClient();
   const update = useUpdateMyProfile();
@@ -21,6 +29,9 @@ export function SelfProfileActions() {
   const savingProfileRef = useRef(false);
   const [editOpen, setEditOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const { data: passwordRequirements, isLoading: passwordRequirementsLoading } =
+    usePasswordRequirements(passwordOpen);
+  const effectiveMinLength = getEffectiveMinLength(passwordRequirements);
   const [salaryBankName, setSalaryBankName] = useState('');
   const [salaryBankAccount, setSalaryBankAccount] = useState('');
   const [username, setUsername] = useState('');
@@ -144,15 +155,24 @@ export function SelfProfileActions() {
 
   const savePassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (newPassword.length < 8) return toast.error('Mật khẩu mới cần ít nhất 8 ký tự.');
+    const policyError = validatePasswordRequirements(
+      newPassword,
+      passwordRequirements,
+    );
+    if (policyError) return toast.error(policyError);
     if (newPassword !== confirmPassword) return toast.error('Xác nhận mật khẩu chưa khớp.');
     try {
       await changePassword.mutateAsync({ currentPassword, newPassword });
       toast.success('Đã đổi mật khẩu. Hãy đăng nhập lại để tiếp tục.');
       useAuthStore.getState().clear();
       window.location.assign('/login');
-    } catch {
-      toast.error('Không thể đổi mật khẩu. Kiểm tra lại mật khẩu hiện tại.');
+    } catch (error) {
+      toast.error(
+        extractApiErrorMessage(
+          error,
+          'Không thể đổi mật khẩu. Kiểm tra lại mật khẩu hiện tại.',
+        ),
+      );
     }
   };
 
@@ -191,15 +211,42 @@ export function SelfProfileActions() {
       </DialogContent>
     </Dialog>
 
-    <Dialog open={passwordOpen} onOpenChange={setPasswordOpen}>
+    <Dialog
+      open={passwordOpen}
+      onOpenChange={(open) => {
+        setPasswordOpen(open);
+        if (!open) {
+          setCurrentPassword('');
+          setNewPassword('');
+          setConfirmPassword('');
+        }
+      }}
+    >
       <DialogContent className="p-6">
         <DialogTitle>Đổi mật khẩu</DialogTitle>
         <DialogDescription>Nhập mật khẩu hiện tại và mật khẩu mới.</DialogDescription>
+        {user?.passwordExpired ? (
+          <div
+            role="status"
+            className="mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-950"
+          >
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700" aria-hidden="true" />
+            <span>Mật khẩu hiện tại đã quá hạn đổi định kỳ. Hãy đặt mật khẩu mới theo quy tắc bên dưới.</span>
+          </div>
+        ) : null}
         <form onSubmit={savePassword} className="mt-5 space-y-4">
           <label className="grid gap-1.5 text-sm font-medium">Mật khẩu hiện tại<input type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required className="input" /></label>
-          <label className="grid gap-1.5 text-sm font-medium">Mật khẩu mới<input type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} minLength={8} required className="input" /></label>
-          <label className="grid gap-1.5 text-sm font-medium">Xác nhận mật khẩu<input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={8} required className="input" /></label>
-          <div className="flex justify-end"><Button type="submit" disabled={changePassword.isPending}><ShieldCheck />{changePassword.isPending ? 'Đang đổi…' : 'Đổi mật khẩu'}</Button></div>
+          <label className="grid gap-1.5 text-sm font-medium">Mật khẩu mới<input type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} minLength={effectiveMinLength} required className="input" /></label>
+          <PasswordRequirementsChecklist
+            password={newPassword}
+            requirements={passwordRequirements}
+            isLoading={passwordRequirementsLoading}
+          />
+          <label className="grid gap-1.5 text-sm font-medium">Xác nhận mật khẩu<input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={effectiveMinLength} required className="input" /></label>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" disabled={changePassword.isPending} onClick={() => setPasswordOpen(false)}>Hủy</Button>
+            <Button type="submit" disabled={changePassword.isPending}><ShieldCheck />{changePassword.isPending ? 'Đang đổi…' : 'Đổi mật khẩu'}</Button>
+          </div>
         </form>
       </DialogContent>
     </Dialog>

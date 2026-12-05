@@ -11,6 +11,7 @@ import {
   IsString,
   Matches,
   Max,
+  MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
@@ -72,10 +73,16 @@ export class CreateUserAccountDto {
   @MinLength(2)
   fullName!: string;
 
-  @ApiProperty({ minLength: 8, format: 'password' })
+  @ApiProperty({ minLength: 6, maxLength: 128, format: 'password' })
   @IsString()
-  @MinLength(8)
+  @MinLength(6)
+  @MaxLength(128)
   password!: string;
+
+  @ApiProperty({ required: false, description: 'Override password change requirement on first login' })
+  @IsOptional()
+  @IsBoolean()
+  mustChangePassword?: boolean;
 
   @ApiProperty({ type: [String], description: 'At least one role id is required' })
   @IsArray()
@@ -172,9 +179,10 @@ export class ChangeMyPasswordDto {
   @MinLength(1)
   currentPassword!: string;
 
-  @ApiProperty({ format: 'password', minLength: 8 })
+  @ApiProperty({ format: 'password', minLength: 6, maxLength: 128 })
   @IsString()
-  @MinLength(8)
+  @MinLength(6)
+  @MaxLength(128)
   newPassword!: string;
 }
 
@@ -196,10 +204,16 @@ export class SetAccountStatusDto {
 }
 
 export class ResetUserPasswordDto {
-  @ApiProperty({ minLength: 8, format: 'password' })
+  @ApiProperty({ minLength: 6, maxLength: 128, format: 'password' })
   @IsString()
-  @MinLength(8)
+  @MinLength(6)
+  @MaxLength(128)
   password!: string;
+
+  @ApiProperty({ required: false, description: 'Override password change requirement after admin reset' })
+  @IsOptional()
+  @IsBoolean()
+  mustChangePassword?: boolean;
 
   @ApiProperty({ format: 'password', description: 'Current password of the administrator performing the action' })
   @IsString()

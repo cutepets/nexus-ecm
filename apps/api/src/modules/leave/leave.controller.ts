@@ -1,7 +1,18 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Optional, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { LeaveService } from './leave.service';
+import { LeaveTypesService } from './leave-types.service';
+import {
+  assertCanReadLeaveTypesSettings,
+  assertCanWriteLeaveTypesSettings,
+} from './leave-types.permissions';
 import { CreateLeaveRequestDto, DecisionDto, LeaveQueryDto, PresignLeaveDocDto, UpdateLeaveRequestDto } from './dto/leave.dto';
+import {
+  CreateLeaveTypeDto,
+  ReorderLeaveTypesDto,
+  ToggleLeaveTypeDto,
+  UpdateLeaveTypeDto,
+} from './dto/leave-types.dto';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 import { branchIdsForPeriod, CurrentUser, RequestUser, isPrivileged, permissionScope } from '../../common/decorators/current-user.decorator';
 
@@ -9,13 +20,86 @@ import { branchIdsForPeriod, CurrentUser, RequestUser, isPrivileged, permissionS
 @ApiBearerAuth()
 @Controller('leave')
 export class LeaveController {
-  constructor(private readonly leave: LeaveService) {}
+  constructor(
+    private readonly leave: LeaveService,
+    @Optional() private readonly leaveTypes?: LeaveTypesService,
+  ) {}
+
+  private requireLeaveTypesService(): LeaveTypesService {
+    if (!this.leaveTypes) {
+      throw new ForbiddenException('LeaveTypesService is not configured');
+    }
+    return this.leaveTypes;
+  }
 
   @Get('types')
   @RequirePermissions('leave:read')
-  @ApiOperation({ summary: 'List leave types' })
-  types() {
-    return this.leave.listTypes();
+  @ApiOperation({ summary: 'List active leave types (pass includeInactive=true with company-wide admin/HR read permission)' })
+  types(
+    @Query('includeInactive') includeInactive?: string,
+    @CurrentUser() user?: RequestUser,
+  ) {
+    const wantsInactive = includeInactive === 'true';
+    if (wantsInactive) {
+      if (!user) {
+        throw new ForbiddenException('Cần quyền phạm vi toàn công ty để xem loại nghỉ phép đã ẩn');
+      }
+      assertCanReadLeaveTypesSettings(user);
+    }
+    return this.leave.listTypes({ includeInactive: wantsInactive });
+  }
+
+  @Post('types')
+  @ApiOperation({ summary: 'Alias: create a leave type (ALL scope only)' })
+  createType(
+    @Body() dto: CreateLeaveTypeDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    assertCanWriteLeaveTypesSettings(user);
+    return this.requireLeaveTypesService().create(dto, { actorId: user.id });
+  }
+
+  // Static route MUST be registered before types/:id
+  @Put('types/reorder')
+  @ApiOperation({ summary: 'Alias: reorder leave types (ALL scope only)' })
+  reorderTypes(
+    @Body() dto: ReorderLeaveTypesDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    assertCanWriteLeaveTypesSettings(user);
+    return this.requireLeaveTypesService().reorder(dto, { actorId: user.id });
+  }
+
+  @Put('types/:id')
+  @ApiOperation({ summary: 'Alias: update a leave type (ALL scope only)' })
+  updateType(
+    @Param('id') id: string,
+    @Body() dto: UpdateLeaveTypeDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    assertCanWriteLeaveTypesSettings(user);
+    return this.requireLeaveTypesService().update(id, dto, { actorId: user.id });
+  }
+
+  @Patch('types/:id/toggle')
+  @ApiOperation({ summary: 'Alias: toggle leave type active state (ALL scope only)' })
+  toggleType(
+    @Param('id') id: string,
+    @Body() dto: ToggleLeaveTypeDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    assertCanWriteLeaveTypesSettings(user);
+    return this.requireLeaveTypesService().toggle(id, dto, { actorId: user.id });
+  }
+
+  @Delete('types/:id')
+  @ApiOperation({ summary: 'Alias: delete unused leave type or soft-hide referenced type (ALL scope only)' })
+  deleteType(
+    @Param('id') id: string,
+    @CurrentUser() user: RequestUser,
+  ) {
+    assertCanWriteLeaveTypesSettings(user);
+    return this.requireLeaveTypesService().remove(id, { actorId: user.id });
   }
 
   @Get('balances/:employeeId')
@@ -87,17 +171,24 @@ export class LeaveController {
   @ApiOperation({ summary: 'Submit a leave request (employees auto-submit for themselves)' })
   create(@Body() dto: CreateLeaveRequestDto, @CurrentUser() user: RequestUser) {
     if (!isPrivileged(user, 'leave:approve')) {
-      if (!user.employeeId) throw new ForbiddenException('Akun Anda tidak tertaut ke data karyawan');
+      if (!user.employeeId) throw new ForbiddenException('Tài khoản chưa được liên kết với hồ sơ nhân viên');
       return this.leave.create({ ...dto, employeeId: user.employeeId }, { actorId: user.id });
     }
-    return this.leave.create(dto, { actorId: user.id });
+    const bypassRetroactiveLimit = Boolean(
+      dto.employeeId &&
+        dto.employeeId !== user.employeeId &&
+        (user.isSuperAdmin ||
+          user.roles.some((role) => role.toLowerCase() === 'admin') ||
+          permissionScope(user, 'leave:approve') === 'ALL'),
+    );
+    return this.leave.create(dto, { actorId: user.id }, { bypassRetroactiveLimit });
   }
 
   @Patch('requests/:id')
   @RequirePermissions('leave:create')
   @ApiOperation({ summary: 'Edit own pending or rejected leave request' })
   update(@Param('id') id: string, @Body() dto: UpdateLeaveRequestDto, @CurrentUser() user: RequestUser) {
-    if (!user.employeeId) throw new ForbiddenException('Akun Anda tidak tertaut ke data karyawan');
+    if (!user.employeeId) throw new ForbiddenException('Tài khoản chưa được liên kết với hồ sơ nhân viên');
     return this.leave.update(id, user.employeeId, dto, { actorId: user.id });
   }
 
@@ -137,7 +228,7 @@ export class LeaveController {
   @RequirePermissions('leave:create')
   @ApiOperation({ summary: 'Withdraw own pending leave request' })
   remove(@Param('id') id: string, @CurrentUser() user: RequestUser) {
-    if (!user.employeeId) throw new ForbiddenException('Akun Anda tidak tertaut ke data karyawan');
+    if (!user.employeeId) throw new ForbiddenException('Tài khoản chưa được liên kết với hồ sơ nhân viên');
     return this.leave.remove(id, user.employeeId, { actorId: user.id });
   }
 }

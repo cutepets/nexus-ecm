@@ -366,7 +366,7 @@ export class AttendanceController {
   /** Automatic face attendance always belongs to the authenticated employee. */
   private resolveSelf(dto: CheckDto, user: RequestUser): CheckDto {
     if (!user.employeeId)
-      throw new ForbiddenException("Akun Anda tidak tertaut ke data karyawan");
+      throw new ForbiddenException("Tài khoản chưa được liên kết với hồ sơ nhân viên");
     return { ...dto, employeeId: user.employeeId };
   }
 
@@ -541,6 +541,21 @@ export class AttendanceController {
     });
   }
 
+  private shouldBypassRetroactiveLimit(
+    user: RequestUser,
+    targetEmployeeId: string,
+    reviewPermission: "attendance:review" | "leave:approve",
+  ): boolean {
+    if (!targetEmployeeId || targetEmployeeId === user.employeeId) {
+      return false;
+    }
+    return Boolean(
+      user.isSuperAdmin ||
+        user.roles.some((role) => role.toLowerCase() === "admin") ||
+        permissionScope(user, reviewPermission) === "ALL",
+    );
+  }
+
   @Post("approval-requests")
   @RequirePermissions("attendance:create")
   @ApiOperation({
@@ -555,7 +570,17 @@ export class AttendanceController {
       user.employeeId !== dto.employeeId
     )
       throw new ForbiddenException("Chỉ được gửi yêu cầu cho chính mình");
-    return this.attendance.createApprovalRequest(dto, { actorId: user.id });
+    return this.attendance.createApprovalRequest(
+      dto,
+      { actorId: user.id },
+      {
+        bypassRetroactiveLimit: this.shouldBypassRetroactiveLimit(
+          user,
+          dto.employeeId,
+          "attendance:review",
+        ),
+      },
+    );
   }
 
   @Get("pending-approvals")
@@ -829,6 +854,13 @@ export class AttendanceController {
           evidencePhotos: incomingPhotos.length ? incomingPhotos : undefined,
         },
         { actorId: user.id },
+        {
+          bypassRetroactiveLimit: this.shouldBypassRetroactiveLimit(
+            user,
+            targetEmployeeId,
+            "leave:approve",
+          ),
+        },
       );
       return this.attendance.toUnifiedWorkApprovalFromLeave(created);
     }
@@ -842,6 +874,11 @@ export class AttendanceController {
     const targetEmployeeId = await this.resolveCorrectionSubmitEmployeeId(
       dto.employeeId,
       user,
+    );
+    const bypassRetroactiveLimit = this.shouldBypassRetroactiveLimit(
+      user,
+      targetEmployeeId,
+      "attendance:review",
     );
     if (isAttendanceIncidentTypeValue(dto.requestType)) {
       const incomingPhotos: string[] = [];
@@ -878,6 +915,7 @@ export class AttendanceController {
           evidencePhotos: incomingPhotos.length ? incomingPhotos : undefined,
         },
         { actorId: user.id },
+        { bypassRetroactiveLimit },
       );
       return this.attendance.getUnifiedAttendanceApprovalById(created.id);
     }
@@ -904,6 +942,7 @@ export class AttendanceController {
         evidencePhotos: dto.evidencePhotos,
       },
       { actorId: user.id },
+      { bypassRetroactiveLimit },
     );
     return this.attendance.toUnifiedWorkApprovalFromCorrection(created);
   }
@@ -1131,9 +1170,18 @@ export class AttendanceController {
       dto.employeeId,
       user,
     );
-    return this.attendance.createCorrectionRequest(employeeId, dto, {
-      actorId: user.id,
-    });
+    return this.attendance.createCorrectionRequest(
+      employeeId,
+      dto,
+      { actorId: user.id },
+      {
+        bypassRetroactiveLimit: this.shouldBypassRetroactiveLimit(
+          user,
+          employeeId,
+          "attendance:review",
+        ),
+      },
+    );
   }
 
   @Get("correction-requests/pending")
@@ -1251,7 +1299,7 @@ export class AttendanceController {
   @ApiOperation({ summary: "Personal month-to-date attendance summary" })
   mySummary(@CurrentUser() user: RequestUser) {
     if (!user.employeeId)
-      throw new ForbiddenException("Akun Anda tidak tertaut ke data karyawan");
+      throw new ForbiddenException("Tài khoản chưa được liên kết với hồ sơ nhân viên");
     return this.attendance.myMonthSummary(user.employeeId);
   }
 
@@ -1383,6 +1431,14 @@ export class AttendanceController {
 
   // ---- Work schedules ----
 
+  private assertAllScheduleScope(user: RequestUser, permission: string): void {
+    if (permissionScope(user, permission) !== "ALL") {
+      throw new ForbiddenException(
+        `Cần quyền ${permission} phạm vi toàn công ty để cấu hình ca làm`,
+      );
+    }
+  }
+
   @Get("schedules")
   @RequirePermissions("attendance-policy:read")
   @ApiOperation({ summary: "List work schedules" })
@@ -1397,6 +1453,7 @@ export class AttendanceController {
     @Body() dto: UpsertScheduleDto,
     @CurrentUser() user: RequestUser,
   ) {
+    this.assertAllScheduleScope(user, "attendance-policy:create");
     return this.schedules.create(dto, { actorId: user.id });
   }
 
@@ -1407,6 +1464,7 @@ export class AttendanceController {
     @Body() dto: ReorderSchedulesDto,
     @CurrentUser() user: RequestUser,
   ) {
+    this.assertAllScheduleScope(user, "attendance-policy:update");
     return this.schedules.reorder(dto, { actorId: user.id });
   }
 
@@ -1418,6 +1476,7 @@ export class AttendanceController {
     @Body() dto: UpsertScheduleDto,
     @CurrentUser() user: RequestUser,
   ) {
+    this.assertAllScheduleScope(user, "attendance-policy:update");
     return this.schedules.update(id, dto, { actorId: user.id });
   }
 
@@ -1425,6 +1484,7 @@ export class AttendanceController {
   @RequirePermissions("attendance-policy:delete")
   @ApiOperation({ summary: "Delete a work schedule" })
   removeSchedule(@Param("id") id: string, @CurrentUser() user: RequestUser) {
+    this.assertAllScheduleScope(user, "attendance-policy:delete");
     return this.schedules.remove(id, { actorId: user.id });
   }
 

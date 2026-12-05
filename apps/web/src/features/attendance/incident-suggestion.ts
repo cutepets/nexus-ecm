@@ -63,7 +63,7 @@ export interface AttendanceIncidentPrefill {
   occurredTime: string;
   reason: string;
   failureCount: number;
-  threshold: 3;
+  threshold: number;
   targetEmployeeId?: string;
   lat?: number;
   lng?: number;
@@ -77,7 +77,7 @@ export interface AttendanceIncidentCounterResult {
   exceptionType: AttendanceIncidentType;
   appliesTo: AttendanceIncidentAppliesTo;
   failureCount: number;
-  threshold: 3;
+  threshold: number;
   remainingAttempts: number;
   suggestApproval: boolean;
   deduplicated: boolean;
@@ -165,6 +165,7 @@ export interface RecordClientIncidentInput extends IncidentContextInput {
   appliesTo: AttendanceIncidentAppliesTo;
   workDate?: string;
   attemptKey?: string;
+  threshold?: number;
   now?: Date;
 }
 
@@ -174,6 +175,7 @@ interface StoredIncidentEntry {
   exceptionType: AttendanceIncidentType;
   appliesTo: AttendanceIncidentAppliesTo;
   failureCount: number;
+  threshold?: number;
   lastFailedAt: string;
   lastAttemptKey?: string;
   occurredTime: string;
@@ -195,7 +197,48 @@ interface StoredIncidentEntry {
 }
 
 const STORAGE_KEY = "nexus:attendance-incidents:v1";
+const STORAGE_THRESHOLD_KEY = "nexus:attendance-incidents:threshold:v1";
 const VN_TIMEZONE = "Asia/Ho_Chi_Minh";
+
+function normalizeIncidentThreshold(value?: number | null): number {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const floored = Math.floor(value);
+    if (floored >= 1) return floored;
+  }
+  return ATTENDANCE_INCIDENT_THRESHOLD;
+}
+
+function readCachedThreshold(storage?: IncidentStorageLike): number | null {
+  const resolved = resolveStorage(storage);
+  if (!resolved) return null;
+  try {
+    const raw = resolved.getItem(STORAGE_THRESHOLD_KEY);
+    if (!raw) return null;
+    const num = Number(raw);
+    if (Number.isFinite(num) && Math.floor(num) >= 1) {
+      return Math.floor(num);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedThreshold(
+  threshold: number | undefined,
+  storage?: IncidentStorageLike,
+): void {
+  if (typeof threshold !== "number" || !Number.isFinite(threshold)) return;
+  const normalized = Math.floor(threshold);
+  if (normalized < 1) return;
+  const resolved = resolveStorage(storage);
+  if (!resolved) return;
+  try {
+    resolved.setItem(STORAGE_THRESHOLD_KEY, String(normalized));
+  } catch {
+    // Ignore quota or storage restriction errors in private browsing modes.
+  }
+}
 
 export function createMemoryIncidentStorage(): IncidentStorageLike {
   const store = new Map<string, string>();
@@ -347,13 +390,25 @@ function writeAllEntries(
 function entryToResult(
   entry: StoredIncidentEntry,
   deduplicated: boolean,
+  options?: {
+    thresholdOverride?: number;
+    remainingAttemptsOverride?: number;
+    suggestApprovalOverride?: boolean;
+  },
 ): AttendanceIncidentCounterResult {
-  const failureCount = Math.max(0, Math.floor(entry.failureCount));
-  const suggestApproval = failureCount >= ATTENDANCE_INCIDENT_THRESHOLD;
-  const remainingAttempts = Math.max(
-    0,
-    ATTENDANCE_INCIDENT_THRESHOLD - failureCount,
+  const threshold = normalizeIncidentThreshold(
+    options?.thresholdOverride ?? entry.threshold,
   );
+  const failureCount = Math.max(0, Math.floor(entry.failureCount));
+  const suggestApproval =
+    options?.suggestApprovalOverride !== undefined
+      ? Boolean(options.suggestApprovalOverride)
+      : failureCount >= threshold;
+  const remainingAttempts =
+    typeof options?.remainingAttemptsOverride === "number" &&
+    Number.isFinite(options.remainingAttemptsOverride)
+      ? Math.max(0, Math.floor(options.remainingAttemptsOverride))
+      : Math.max(0, threshold - failureCount);
 
   const prefill: AttendanceIncidentPrefill | null = suggestApproval
     ? {
@@ -387,7 +442,7 @@ function entryToResult(
             branchName: entry.branchName,
           }),
         failureCount,
-        threshold: ATTENDANCE_INCIDENT_THRESHOLD,
+        threshold,
         targetEmployeeId:
           entry.targetEmployeeId ??
           (entry.exceptionType === "FACE_UNRECOGNIZED"
@@ -410,7 +465,7 @@ function entryToResult(
     exceptionType: entry.exceptionType,
     appliesTo: entry.appliesTo,
     failureCount,
-    threshold: ATTENDANCE_INCIDENT_THRESHOLD,
+    threshold,
     remainingAttempts,
     suggestApproval,
     deduplicated,
@@ -445,12 +500,17 @@ export function recordClientIncidentFailure(
     return entryToResult(existing, true);
   }
 
+  const resolvedThreshold = normalizeIncidentThreshold(
+    input.threshold ?? existing?.threshold ?? readCachedThreshold(storage),
+  );
+
   const nextEntry: StoredIncidentEntry = {
     employeeId: input.employeeId,
     workDate,
     exceptionType: input.exceptionType,
     appliesTo: input.appliesTo,
     failureCount: (existing?.failureCount ?? 0) + 1,
+    threshold: resolvedThreshold,
     lastFailedAt: now.toISOString(),
     lastAttemptKey: input.attemptKey ?? existing?.lastAttemptKey,
     occurredTime,
@@ -509,7 +569,10 @@ export function getEmployeeIncidentSuggestions(
       (entry) =>
         entry.employeeId === employeeId &&
         entry.workDate === normalizedDate &&
-        entry.failureCount >= ATTENDANCE_INCIDENT_THRESHOLD,
+        entry.failureCount >=
+          normalizeIncidentThreshold(
+            entry.threshold ?? readCachedThreshold(storage),
+          ),
     )
     .sort((a, b) => b.lastFailedAt.localeCompare(a.lastFailedAt))
     .map((entry) => entryToResult(entry, false));
@@ -610,6 +673,12 @@ export function syncBackendIncidentState(
   const existing = entries[key];
 
   const failureCount = Math.max(0, Math.floor(backendState.failureCount));
+  const threshold = normalizeIncidentThreshold(
+    backendState.threshold ?? existing?.threshold ?? readCachedThreshold(storage),
+  );
+  if (typeof backendState.threshold === "number") {
+    writeCachedThreshold(backendState.threshold, storage);
+  }
   const lastFailedAt =
     backendState.lastFailedAt ?? new Date().toISOString();
   const occurredTime =
@@ -623,14 +692,19 @@ export function syncBackendIncidentState(
       delete entries[key];
       writeAllEntries(entries, storage);
     }
+    const zeroRemaining =
+      typeof backendState.remainingAttempts === "number" &&
+      Number.isFinite(backendState.remainingAttempts)
+        ? Math.max(0, Math.floor(backendState.remainingAttempts))
+        : threshold;
     return {
       employeeId,
       workDate,
       exceptionType: backendState.incidentType,
       appliesTo,
       failureCount: 0,
-      threshold: ATTENDANCE_INCIDENT_THRESHOLD,
-      remainingAttempts: ATTENDANCE_INCIDENT_THRESHOLD,
+      threshold,
+      remainingAttempts: zeroRemaining,
       suggestApproval: false,
       deduplicated: Boolean(backendState.deduplicated),
       lastFailedAt,
@@ -645,6 +719,7 @@ export function syncBackendIncidentState(
     exceptionType: backendState.incidentType,
     appliesTo,
     failureCount,
+    threshold,
     lastFailedAt,
     lastAttemptKey: fallbackContext?.attemptKey ?? existing?.lastAttemptKey,
     occurredTime,
@@ -693,17 +768,17 @@ export function syncBackendIncidentState(
   entries[key] = nextEntry;
   writeAllEntries(entries, storage);
 
-  const result = entryToResult(nextEntry, Boolean(backendState.deduplicated));
   const backendSuggests =
     backendState.suggestApprovalRequest ??
     backendState.suggestApproval ??
-    failureCount >= ATTENDANCE_INCIDENT_THRESHOLD;
+    failureCount >= threshold;
+  const result = entryToResult(nextEntry, Boolean(backendState.deduplicated), {
+    thresholdOverride: threshold,
+    remainingAttemptsOverride: backendState.remainingAttempts,
+    suggestApprovalOverride: Boolean(backendSuggests),
+  });
 
-  return {
-    ...result,
-    suggestApproval: Boolean(backendSuggests) && Boolean(result.prefill),
-    prefill: backendSuggests ? result.prefill : null,
-  };
+  return result;
 }
 
 export function syncBackendIncidentStatus(
@@ -712,6 +787,9 @@ export function syncBackendIncidentStatus(
   storage?: IncidentStorageLike,
 ): AttendanceIncidentCounterResult[] {
   if (!employeeId) return [];
+  if (typeof statusResponse.threshold === "number") {
+    writeCachedThreshold(statusResponse.threshold, storage);
+  }
   const workDate = (statusResponse.workDate || getVnWorkDate()).slice(0, 10);
   const existingEntries = readAllEntries(storage);
   const activeTypes = new Set<AttendanceIncidentType>(
@@ -735,7 +813,16 @@ export function syncBackendIncidentStatus(
 
   const syncedSuggestions: AttendanceIncidentCounterResult[] = [];
   for (const item of statusResponse.items ?? []) {
-    const synced = syncBackendIncidentState(employeeId, item, undefined, storage);
+    const itemWithThreshold =
+      item.threshold === undefined && statusResponse.threshold !== undefined
+        ? { ...item, threshold: statusResponse.threshold }
+        : item;
+    const synced = syncBackendIncidentState(
+      employeeId,
+      itemWithThreshold,
+      undefined,
+      storage,
+    );
     if (synced.suggestApproval && synced.prefill) {
       syncedSuggestions.push(synced);
     }

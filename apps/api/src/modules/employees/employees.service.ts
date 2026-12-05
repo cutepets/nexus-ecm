@@ -12,6 +12,12 @@ import { CreateEmployeeAssetDto } from './dto/asset.dto';
 import { normalizeVietnamesePhone } from '../../common/utils/login-identifier';
 import { RoleAssignmentService } from '../rbac/role-assignment.service';
 import { PayslipSyncService } from '../payroll/payslips/payslip-sync.service';
+import { SecurityPolicyService } from '../security/security-policy.service';
+import {
+  assertValidPassword,
+  DEFAULT_PASSWORD_POLICY,
+  PasswordPolicyConfig,
+} from '../security/password-policy.validator';
 
 const LIST_SELECT = {
   id: true,
@@ -73,7 +79,38 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     private readonly roleAssignments: RoleAssignmentService,
     @Optional() private readonly storageCleanup?: StorageCleanupService,
     @Optional() private readonly payslipSync?: PayslipSyncService,
+    @Optional() private readonly securityPolicy?: SecurityPolicyService,
   ) {}
+
+  private async loadPasswordPolicy(): Promise<PasswordPolicyConfig> {
+    if (this.securityPolicy) {
+      return this.securityPolicy.getPasswordPolicyRaw();
+    }
+    return { ...DEFAULT_PASSWORD_POLICY };
+  }
+
+  private async resolveDefaultProbationDays(
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
+  ): Promise<number> {
+    const client =
+      typeof db.companySetting?.findUnique === 'function'
+        ? db.companySetting
+        : typeof this.prisma.companySetting?.findUnique === 'function'
+          ? this.prisma.companySetting
+          : null;
+    if (!client) return 20;
+    const setting = await client.findUnique({
+      where: { id: 'default' },
+      select: { defaultProbationDays: true },
+    });
+    if (
+      typeof setting?.defaultProbationDays === 'number' &&
+      Number.isFinite(setting.defaultProbationDays)
+    ) {
+      return Math.max(0, Math.min(180, Math.trunc(setting.defaultProbationDays)));
+    }
+    return 20;
+  }
 
   onModuleInit() {
     void this.promoteCompletedProbation();
@@ -371,8 +408,25 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     const employee = await this.prisma.$transaction(async (tx) => {
       const clash = await tx.employee.findUnique({ where: { employeeNo } });
       if (clash) throw new BadRequestException('Employee number already exists');
-      const userId = await this.createLoginAccount(tx, dto.username, dto.email, dto.phone, dto.password ?? '123456', dto.fullName);
+      const passwordPolicy = await this.loadPasswordPolicy();
+      if (dto.password !== undefined) {
+        assertValidPassword(dto.password, passwordPolicy);
+      }
+      const initialPassword = dto.password ?? '123456';
+      const userId = await this.createLoginAccount(
+        tx,
+        dto.username,
+        dto.email,
+        dto.phone,
+        initialPassword,
+        dto.fullName,
+        Boolean(passwordPolicy.forceChangeOnFirstLogin || initialPassword === '123456'),
+      );
       await this.assertPrimaryBranch(tx, dto.primaryBranchId);
+      const resolvedProbationDays =
+        dto.probationDays !== undefined
+          ? dto.probationDays
+          : await this.resolveDefaultProbationDays(tx);
       const employee = await tx.employee.create({
         data: {
           employeeNo, userId, fullName: dto.fullName, email: dto.email, phone: dto.phone,
@@ -386,7 +440,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           employmentType: dto.employmentType ?? 'FULL_TIME', primaryBranchId: dto.primaryBranchId,
           departmentId: dto.departmentId, positionId: dto.positionId,
           workStatus,
-          probationDays: dto.probationDays ?? 20,
+          probationDays: resolvedProbationDays,
           joinDate,
           officialDate,
           exitDate: dto.exitDate ? new Date(dto.exitDate) : null,
@@ -488,8 +542,13 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           userData.phone = normalizedPhone;
         }
         if (password !== undefined) {
+          const passwordPolicy = await this.loadPasswordPolicy();
+          assertValidPassword(password, passwordPolicy);
           userData.passwordHash = await argon2.hash(password, { type: argon2.argon2id });
-          userData.mustChangePassword = true;
+          userData.mustChangePassword = Boolean(
+            passwordPolicy.forceChangeOnAdminReset || password === '123456',
+          );
+          userData.passwordChangedAt = new Date();
         }
         await tx.user.update({ where: { id: before.userId }, data: userData });
         await tx.refreshToken.updateMany({
@@ -1096,6 +1155,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     phone: string | undefined,
     password: string,
     fullName: string,
+    mustChangePassword: boolean,
   ): Promise<string> {
     const normalizedEmail = email.trim().toLowerCase();
     const normalizedUsername = this.normalizeUsername(username ?? this.usernameFromEmail(normalizedEmail));
@@ -1121,7 +1181,8 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         email: normalizedEmail,
         phone: normalizedPhone,
         passwordHash: await argon2.hash(password, { type: argon2.argon2id }),
-        mustChangePassword: password === '123456',
+        mustChangePassword,
+        passwordChangedAt: new Date(),
         fullName,
         isActive: true,
       },

@@ -1,11 +1,11 @@
-import { Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Controller, ForbiddenException, Get, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { DashboardService } from './dashboard.service';
 import { NotificationsService } from './notifications.service';
 import { SearchService } from './search.service';
 import { CalendarService } from './calendar.service';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
-import { CurrentUser, RequestUser } from '../../common/decorators/current-user.decorator';
+import { CurrentUser, permissionScope, RequestUser } from '../../common/decorators/current-user.decorator';
 
 @ApiTags('dashboard')
 @ApiBearerAuth()
@@ -51,11 +51,26 @@ export class DashboardController {
   @Get('audit-logs')
   @RequirePermissions('audit:read')
   auditLogs(
+    @CurrentUser() user: RequestUser,
     @Query('entity') entity?: string,
+    @Query('entityType') entityType?: string,
     @Query('action') action?: string,
     @Query('actorId') actorId?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
   ) {
-    return this.dashboard.auditLogs({ entity, action, actorId });
+    if (permissionScope(user, 'audit:read') !== 'ALL') {
+      throw new ForbiddenException('Cần quyền audit:read phạm vi toàn công ty để xem lịch sử thao tác');
+    }
+    const parsedLimit = limit !== undefined && limit !== '' ? Number(limit) : undefined;
+    const parsedOffset = offset !== undefined && offset !== '' ? Number(offset) : undefined;
+    return this.dashboard.auditLogs({
+      entity: entity?.trim() || entityType?.trim(),
+      action,
+      actorId,
+      limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
+      offset: Number.isFinite(parsedOffset) ? parsedOffset : undefined,
+    });
   }
 
   // ---- Notifications ----

@@ -1,36 +1,212 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import type { NotificationEventKey } from '../../modules/settings/dto/notification-channels.dto';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  NotificationChannelsService,
+  type RuntimeChannelSettings,
+  type RuntimeTemplate,
+} from './notification-channels.service';
+import { renderNotificationTemplate } from './notification-template.util';
 
-interface NotifyInput {
+export interface NotifyInput {
   type: string;
   title: string;
   body?: string;
   data?: Record<string, unknown>;
+  eventKey?: NotificationEventKey | string;
+  templateVars?: Record<string, string | number | null | undefined>;
+  /**
+   * When true, keep the caller's exact `title`/`body` while the DB template is
+   * still untouched at its default text; switch to rendered DB template once an
+   * administrator customizes it.
+   */
+  preserveCallerWhenDefault?: boolean;
 }
 
+export interface NotifyTemplatedInput {
+  type: string;
+  eventKey: NotificationEventKey | string;
+  templateVars?: Record<string, string | number | null | undefined>;
+  fallbackTitle: string;
+  fallbackBody?: string;
+  data?: Record<string, unknown>;
+  preserveCallerWhenDefault?: boolean;
+}
+
+const SAFE_DEFAULT_CHANNELS: RuntimeChannelSettings = {
+  inAppEnabled: true,
+  emailEnabled: false,
+  smtpHost: null,
+  smtpPort: 587,
+  smtpSecure: false,
+  smtpUser: null,
+  smtpPasswordEnc: null,
+  fromName: null,
+  fromEmail: null,
+  replyToEmail: null,
+};
+
 /**
- * In-app notifications. Creates `Notification` rows for a user. Email delivery
- * (BullMQ workers) is layered on in Phase 13; failures never break the caller.
+ * Multi-channel notification dispatcher (In-App + optional non-blocking Email).
+ * Safe defaults (inAppEnabled=true, emailEnabled=false) preserve legacy behavior
+ * 100%, and any channel/SMTP failure is swallowed so business flows never break.
  */
 @Injectable()
 export class NotificationService {
   private readonly logger = new Logger(NotificationService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly channels?: NotificationChannelsService,
+  ) {}
+
+  private async resolveChannelSettings(): Promise<RuntimeChannelSettings> {
+    if (this.channels) {
+      return this.channels.getRuntimeChannelSettings();
+    }
+    try {
+      const record = await this.prisma.notificationChannelSettings?.findUnique?.({
+        where: { id: 'default' },
+      });
+      if (!record) return SAFE_DEFAULT_CHANNELS;
+      return {
+        inAppEnabled: record.inAppEnabled,
+        emailEnabled: record.emailEnabled,
+        smtpHost: record.smtpHost,
+        smtpPort: record.smtpPort,
+        smtpSecure: record.smtpSecure,
+        smtpUser: record.smtpUser,
+        smtpPasswordEnc: record.smtpPasswordEnc,
+        fromName: record.fromName,
+        fromEmail: record.fromEmail,
+        replyToEmail: record.replyToEmail,
+      };
+    } catch {
+      return SAFE_DEFAULT_CHANNELS;
+    }
+  }
+
+  private async resolveTemplate(eventKey?: string): Promise<RuntimeTemplate | null> {
+    if (!eventKey) return null;
+    if (this.channels) {
+      return this.channels.getRuntimeTemplate(eventKey);
+    }
+    try {
+      const record = await this.prisma.notificationTemplate?.findUnique?.({
+        where: { eventKey: eventKey.trim().toUpperCase() },
+      });
+      if (!record) return null;
+      return {
+        eventKey: record.eventKey,
+        inAppEnabled: record.inAppEnabled,
+        emailEnabled: record.emailEnabled,
+        titleTemplate: record.titleTemplate,
+        bodyTemplate: record.bodyTemplate,
+        defaultTitleTemplate: record.defaultTitleTemplate,
+        defaultBodyTemplate: record.defaultBodyTemplate,
+        availableVariables: record.availableVariables,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private async dispatchEmailSafely(
+    userId: string,
+    subject: string,
+    text: string,
+  ): Promise<void> {
+    try {
+      if (!this.channels) return;
+      const user = await this.prisma.user?.findUnique?.({
+        where: { id: userId },
+        select: { email: true, isActive: true },
+      });
+      if (!user?.email || user.isActive === false) return;
+      await this.channels.sendRuntimeEmail({
+        toEmail: user.email,
+        subject,
+        text,
+      });
+    } catch (err) {
+      this.logger.warn(
+        `Email notification failed for user ${userId}: ${(err as Error).message}`,
+      );
+    }
+  }
+
+  async notifyTemplated(userId: string, input: NotifyTemplatedInput) {
+    return this.notifyUser(userId, {
+      type: input.type,
+      title: input.fallbackTitle,
+      body: input.fallbackBody,
+      data: input.data,
+      eventKey: input.eventKey,
+      templateVars: input.templateVars,
+      preserveCallerWhenDefault: input.preserveCallerWhenDefault,
+    });
+  }
 
   async notifyUser(userId: string, input: NotifyInput) {
     try {
-      await this.prisma.notification.create({
-        data: {
-          userId,
-          type: input.type,
-          title: input.title,
-          body: input.body,
-          data: (input.data as object) ?? undefined,
-        },
-      });
+      const [channelSettings, template] = await Promise.all([
+        this.resolveChannelSettings(),
+        this.resolveTemplate(input.eventKey),
+      ]);
+
+      const allowInApp =
+        channelSettings.inAppEnabled && (template ? template.inAppEnabled : true);
+      const allowEmail =
+        channelSettings.emailEnabled && Boolean(template?.emailEnabled);
+
+      let resolvedTitle = input.title;
+      let resolvedBody = input.body;
+
+      if (template) {
+        const isCustomized =
+          template.titleTemplate !== template.defaultTitleTemplate ||
+          template.bodyTemplate !== template.defaultBodyTemplate;
+
+        if (!input.preserveCallerWhenDefault || isCustomized) {
+          const companyName = this.channels
+            ? await this.channels.getCompanyNameCached()
+            : 'Nexus ECM';
+          const vars: Record<string, string | number | null | undefined> = {
+            companyName,
+            ...(input.templateVars ?? {}),
+          };
+          const renderedTitle = renderNotificationTemplate(
+            template.titleTemplate,
+            vars,
+          ).rendered.trim();
+          const renderedBody = renderNotificationTemplate(
+            template.bodyTemplate,
+            vars,
+          ).rendered.trim();
+          resolvedTitle = renderedTitle || input.title;
+          resolvedBody = renderedBody || input.body;
+        }
+      }
+
+      if (allowInApp) {
+        await this.prisma.notification.create({
+          data: {
+            userId,
+            type: input.type,
+            title: resolvedTitle,
+            body: resolvedBody,
+            data: (input.data as object) ?? undefined,
+          },
+        });
+      }
+
+      if (allowEmail) {
+        void this.dispatchEmailSafely(userId, resolvedTitle, resolvedBody ?? '');
+      }
     } catch (err) {
-      this.logger.warn(`Notification failed for user ${userId}: ${(err as Error).message}`);
+      this.logger.warn(
+        `Notification failed for user ${userId}: ${(err as Error).message}`,
+      );
     }
   }
 
@@ -70,6 +246,10 @@ export class NotificationService {
       },
       select: { id: true },
     });
-    await Promise.all(users.filter(({ id }) => id !== excludeUserId).map(({ id }) => this.notifyUser(id, input)));
+    await Promise.all(
+      users
+        .filter(({ id }) => id !== excludeUserId)
+        .map(({ id }) => this.notifyUser(id, input)),
+    );
   }
 }

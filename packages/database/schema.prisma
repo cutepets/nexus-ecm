@@ -35,6 +35,7 @@ model User {
   avatarCropUrl      String?
   isActive           Boolean   @default(true)
   mustChangePassword Boolean   @default(false)
+  passwordChangedAt  DateTime?
   lastLoginAt        DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
@@ -76,6 +77,12 @@ model User {
   payslipHistories                 PayslipHistory[]              @relation("PayslipHistoryActor")
   correctionRequestsReviewed       AttendanceCorrectionRequest[] @relation("CorrectionReviewedBy")
   ipAllowlistEntriesCreated        IpAllowlistEntry[]            @relation("IpAllowlistCreatedBy")
+  companyHolidaysCreated           CompanyHoliday[]              @relation("CompanyHolidayCreatedBy")
+  companyHolidaysUpdated           CompanyHoliday[]              @relation("CompanyHolidayUpdatedBy")
+  employmentTypePoliciesUpdated    EmploymentTypePolicy[]        @relation("EmploymentTypePolicyUpdatedBy")
+  securityPolicySettingsUpdated    SecurityPolicySettings[]      @relation("SecurityPolicySettingsUpdatedBy")
+  notificationChannelSettingsUpdated NotificationChannelSettings[] @relation("NotificationChannelSettingsUpdatedBy")
+  notificationTemplatesUpdated       NotificationTemplate[]        @relation("NotificationTemplateUpdatedBy")
 
   @@index([email])
   @@map("users")
@@ -131,12 +138,38 @@ model LoginIpControl {
 }
 
 model IpSecuritySettings {
-  id                 String   @id @default("default")
-  autoUnblockMinutes Int      @default(60)
-  allowlistOnly      Boolean  @default(false)
-  updatedAt          DateTime @updatedAt
+  id                   String   @id @default("default")
+  autoUnblockMinutes   Int      @default(60)
+  allowlistOnly        Boolean  @default(false)
+  maxFailedAttempts    Int      @default(5)
+  failureWindowMinutes Int      @default(60)
+  updatedAt            DateTime @updatedAt
 
   @@map("ip_security_settings")
+}
+
+/// Singleton session & password policy configuration (Settings Phase 3 Stage 1).
+model SecurityPolicySettings {
+  id                       String   @id @default("default")
+  accessTokenTtlMinutes    Int      @default(15)
+  refreshTokenTtlDays      Int      @default(7)
+  idleTimeoutMinutes       Int      @default(0)
+  maxConcurrentSessions    Int      @default(0)
+  passwordMinLength        Int      @default(8)
+  passwordRequireUppercase Boolean  @default(false)
+  passwordRequireLowercase Boolean  @default(false)
+  passwordRequireNumbers   Boolean  @default(false)
+  passwordRequireSpecial   Boolean  @default(false)
+  passwordMaxAgeDays       Int      @default(0)
+  forceChangeOnFirstLogin  Boolean  @default(false)
+  forceChangeOnAdminReset  Boolean  @default(false)
+  updatedById              String?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  updatedBy User? @relation("SecurityPolicySettingsUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("security_policy_settings")
 }
 
 model IpAllowlistEntry {
@@ -222,17 +255,19 @@ enum PermissionScope {
 }
 
 model RefreshToken {
-  id         String    @id @default(cuid())
-  userId     String
-  tokenHash  String    @unique
-  deviceInfo String?
-  ip         String?
-  expiresAt  DateTime
-  revokedAt  DateTime?
-  createdAt  DateTime  @default(now())
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id             String    @id @default(cuid())
+  userId         String
+  tokenHash      String    @unique
+  deviceInfo     String?
+  ip             String?
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  lastActivityAt DateTime?
+  createdAt      DateTime  @default(now())
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([userId, revokedAt, expiresAt])
   @@map("refresh_tokens")
 }
 
@@ -287,11 +322,65 @@ model Notification {
   @@map("notifications")
 }
 
+/// Singleton notification channel & SMTP settings (Settings Phase 3 Stage 3).
+model NotificationChannelSettings {
+  id              String    @id @default("default")
+  inAppEnabled    Boolean   @default(true)
+  emailEnabled    Boolean   @default(false)
+  smtpHost        String?   @db.VarChar(180)
+  smtpPort        Int       @default(587)
+  smtpSecure      Boolean   @default(false)
+  smtpUser        String?   @db.VarChar(180)
+  smtpPasswordEnc String?   @db.Text
+  fromName        String?   @db.VarChar(120)
+  fromEmail       String?   @db.VarChar(180)
+  replyToEmail    String?   @db.VarChar(180)
+  lastTestedAt    DateTime?
+  lastTestSuccess Boolean?
+  lastTestMessage String?   @db.VarChar(300)
+  updatedById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  updatedBy User? @relation("NotificationChannelSettingsUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("notification_channel_settings")
+}
+
+/// Event-scoped notification templates & per-channel toggles (Settings Phase 3 Stage 3).
+model NotificationTemplate {
+  id                   String   @id @default(cuid())
+  eventKey             String   @unique @db.VarChar(64)
+  category             String   @db.VarChar(32)
+  name                 String   @db.VarChar(120)
+  description          String   @db.VarChar(250)
+  inAppEnabled         Boolean  @default(true)
+  emailEnabled         Boolean  @default(false)
+  titleTemplate        String   @db.VarChar(250)
+  bodyTemplate         String   @db.Text
+  defaultTitleTemplate String   @db.VarChar(250)
+  defaultBodyTemplate  String   @db.Text
+  availableVariables   String[]
+  sortOrder            Int      @default(0)
+  updatedById          String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  updatedBy User? @relation("NotificationTemplateUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([sortOrder])
+  @@map("notification_templates")
+}
+
 /// Singleton company-wide configuration. The fixed id `default` keeps this
 /// deployment ready for future tenant support without needing a lookup today.
 model CompanySetting {
   id                              String           @id @default("default")
   companyName                     String           @default("Nexus ECM")
+  taxCode                         String?          @db.VarChar(32)
+  address                         String?          @db.VarChar(300)
+  phone                           String?          @db.VarChar(32)
+  email                           String?          @db.VarChar(120)
   logoKey                         String?
   shareImageKey                   String?
   storageProvider                 StorageProvider?
@@ -308,6 +397,8 @@ model CompanySetting {
   timezone                        String           @default("Asia/Ho_Chi_Minh")
   currency                        String           @default("VND")
   weekStartsOn                    Int              @default(1) // 0 = Sunday, 1 = Monday
+  standardWorkWeekdays            Int[]            @default([1, 2, 3, 4, 5, 6])
+  weekendDays                     Int[]            @default([0, 6])
   requireGps                      Boolean          @default(true)
   livenessMode                    LivenessMode     @default(RANDOM)
   faceMatchThreshold              Float            @default(0.55)
@@ -328,6 +419,21 @@ model CompanySetting {
   missingPunchPenalty             Decimal          @default(0) @db.Decimal(18, 2)
   overtimeTriggerMinutes          Int              @default(15)
   overtimeMultiplier              Float            @default(1.5)
+  timesheetCutoffDay              Int              @default(2)
+  timesheetCutoffTarget           CutoffMonthTarget @default(NEXT_MONTH)
+  timesheetRemindEnabled          Boolean          @default(true)
+  timesheetRemindDaysBefore       Int              @default(2)
+  timesheetOverdueRemindEnabled   Boolean          @default(true)
+  attendanceIncidentThreshold     Int              @default(3)
+  retroactiveApprovalMaxDays      Int              @default(0)
+  payrollCutoffTarget             CutoffMonthTarget @default(NEXT_MONTH)
+  payrollRemindEnabled            Boolean          @default(true)
+  payrollRemindDaysBefore         Int              @default(2)
+  payrollOverdueRemindEnabled     Boolean          @default(true)
+  payrollEmployeeConfirmDays      Int              @default(2)
+  showCompanyTaxOnPayslip         Boolean          @default(true)
+  payslipFooterNote               String?          @db.VarChar(500)
+  defaultProbationDays            Int              @default(20)
   integrationApiEnabled           Boolean          @default(false)
   integrationAllowedOrigins       String[]         @default([])
   trustedWebOrigins               String[]         @default(["https://chamcong.petshophanoi.com"])
@@ -363,6 +469,143 @@ enum PayrollMode {
 enum WorkUnitMode {
   DAILY
   HOURLY
+}
+
+enum GracePeriodMode {
+  PER_SHIFT
+  MONTHLY_POOL
+}
+
+enum GraceExcessRule {
+  EXCESS_ONLY
+  FULL_MINUTES
+}
+
+enum PenaltyCalculationMode {
+  PER_MINUTE
+  FIXED_PER_OCCURRENCE
+}
+
+enum SocialInsuranceBaseMode {
+  COMPENSATION_SI_SALARY
+  BASE_SALARY
+  FIXED_AMOUNT
+}
+
+enum CutoffMonthTarget {
+  SAME_MONTH
+  NEXT_MONTH
+}
+
+enum CutoffReminderKind {
+  TIMESHEET_UPCOMING
+  TIMESHEET_OVERDUE
+  PAYROLL_UPCOMING
+  PAYROLL_OVERDUE
+}
+
+/// Company-configured public/internal holidays with bonus rate (% over base pay)
+/// and paid-off-day flags per employment type.
+model CompanyHoliday {
+  id                String   @id @default(cuid())
+  date              DateTime @unique @db.Date
+  year              Int
+  name              String   @db.VarChar(120)
+  isRecurringAnnual Boolean  @default(false)
+  isPaidForFullTime Boolean  @default(true)
+  isPaidForPartTime Boolean  @default(false)
+  /// Additive bonus percent on regular shift base pay when working on a holiday (e.g. 200.00 = +200%, total 300%).
+  bonusPercent      Decimal  @default(200.00) @db.Decimal(6, 2)
+  isActive          Boolean  @default(true)
+  note              String?  @db.VarChar(250)
+  createdById       String?
+  updatedById       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  createdBy User? @relation("CompanyHolidayCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User? @relation("CompanyHolidayUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([year, isActive, date])
+  @@map("company_holidays")
+}
+
+/// Normalized policy table separating FULL_TIME and PART_TIME attendance, payroll,
+/// social insurance, and penalty rules (Settings Phase 2).
+model EmploymentTypePolicy {
+  id             String         @id @default(cuid())
+  employmentType EmploymentType @unique
+
+  // Group A: Attendance & work-unit rules
+  workUnitMode                   WorkUnitMode        @default(DAILY)
+  standardHoursPerDay            Decimal             @default(5.00) @db.Decimal(5, 2)
+  minBillableMinutesPerShift     Int                 @default(0)
+  graceMode                      GracePeriodMode     @default(PER_SHIFT)
+  graceExcessRule                GraceExcessRule     @default(EXCESS_ONLY)
+  lateGraceMinutesPerShift       Int                 @default(0)
+  earlyLeaveGraceMinutesPerShift Int                 @default(0)
+  monthlyGracePoolMinutes        Int                 @default(0)
+  monthlyGraceIncludesEarlyLeave Boolean             @default(true)
+  workRoundingStepMinutes        Int                 @default(0)
+  workRoundingMode               PayrollRoundingMode @default(NEAREST)
+  overtimeTriggerMinutes         Int                 @default(15)
+
+  // Group B: Payroll, OT, probation & attendance bonus
+  weekdayOtMultiplier                       Decimal             @default(1.50) @db.Decimal(5, 2)
+  weekendOtMultiplier                       Decimal             @default(2.00) @db.Decimal(5, 2)
+  holidayOtMultiplier                       Decimal             @default(3.00) @db.Decimal(5, 2)
+  roundingUnit                              Int                 @default(1000)
+  roundingMode                              PayrollRoundingMode @default(NEAREST)
+  probationRate                             Decimal             @default(80.00) @db.Decimal(5, 2)
+  probationAppliesToAllowances              Boolean             @default(true)
+  attendanceBonusAmount                     Decimal             @default(0) @db.Decimal(18, 2)
+  allowedOffDaysPerMonth                    Int                 @default(2)
+  minShiftRatioForAttendanceDay             Decimal             @default(0.50) @db.Decimal(4, 2)
+  minMonthlyHoursForBonus                   Decimal?            @db.Decimal(6, 2)
+  noWeekendOffCondition                     Boolean             @default(true)
+  approvedLeaveOnScheduledWeekendLosesBonus Boolean             @default(true)
+
+  // Group C: Social insurance
+  socialInsuranceDefaultEnabled  Boolean                 @default(false)
+  socialInsuranceEmployeeRate    Decimal                 @default(10.50) @db.Decimal(5, 2)
+  socialInsuranceEmployerRate    Decimal                 @default(21.50) @db.Decimal(5, 2)
+  socialInsuranceBaseMode        SocialInsuranceBaseMode @default(COMPENSATION_SI_SALARY)
+  socialInsuranceFixedBase       Decimal                 @default(0) @db.Decimal(18, 2)
+  socialInsuranceApplyProbation  Boolean                 @default(true)
+  socialInsuranceMinMonthlyHours Decimal?                @db.Decimal(6, 2)
+
+  // Group D: Attendance penalties
+  latePenaltyMode              PenaltyCalculationMode @default(PER_MINUTE)
+  latePenaltyAmount            Decimal                @default(0) @db.Decimal(18, 2)
+  latePenaltyMaxPerShift       Decimal?               @db.Decimal(18, 2)
+  earlyLeavePenaltyMode        PenaltyCalculationMode @default(PER_MINUTE)
+  earlyLeavePenaltyAmount      Decimal                @default(0) @db.Decimal(18, 2)
+  earlyLeavePenaltyMaxPerShift Decimal?               @db.Decimal(18, 2)
+  missingPunchPenalty          Decimal                @default(0) @db.Decimal(18, 2)
+  freeMissingPunchesPerMonth   Int                    @default(0)
+
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  updatedBy User? @relation("EmploymentTypePolicyUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("employment_type_policies")
+}
+
+/// Idempotency table preventing duplicate cutoff reminder notifications per day/month/kind.
+model CutoffReminderDispatch {
+  id             String             @id @default(cuid())
+  kind           CutoffReminderKind
+  targetMonth    String             @db.VarChar(7)
+  triggerDate    DateTime           @db.Date
+  recipientCount Int                @default(0)
+  metadata       Json?
+  sentAt         DateTime           @default(now())
+
+  @@unique([kind, targetMonth, triggerDate])
+  @@index([targetMonth, kind])
+  @@map("cutoff_reminder_dispatches")
 }
 
 model Branch {
@@ -1086,14 +1329,20 @@ model TimesheetEntry {
   workedMinutes           Int      @default(0)
   roundedWorkMinutes      Int      @default(0)
   workUnits               Decimal  @default(0) @db.Decimal(10, 4)
-  lateMinutes             Int      @default(0)
-  earlyLeaveMinutes       Int      @default(0)
-  latePenalty             Decimal  @default(0) @db.Decimal(18, 2)
-  missingPunch            Boolean  @default(false)
-  missingPunchPenalty     Decimal  @default(0) @db.Decimal(18, 2)
-  overtimeMinutes         Int      @default(0)
-  overtimeApprovedMinutes Int      @default(0)
-  sourceSnapshot          Json?
+  lateMinutes                Int      @default(0)
+  earlyLeaveMinutes          Int      @default(0)
+  effectiveLateMinutes       Int      @default(0)
+  effectiveEarlyLeaveMinutes Int      @default(0)
+  latePenalty                Decimal  @default(0) @db.Decimal(18, 2)
+  earlyLeavePenalty          Decimal  @default(0) @db.Decimal(18, 2)
+  missingPunch               Boolean  @default(false)
+  missingPunchPenalty        Decimal  @default(0) @db.Decimal(18, 2)
+  overtimeMinutes            Int      @default(0)
+  overtimeApprovedMinutes    Int      @default(0)
+  isHoliday                  Boolean  @default(false)
+  holidayBonusPercent        Decimal  @default(0) @db.Decimal(6, 2)
+  isPaidHoliday              Boolean  @default(false)
+  sourceSnapshot             Json?
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt
 
@@ -1437,21 +1686,25 @@ model Payslip {
   spaBonusRate             Decimal        @default(0) @db.Decimal(5, 2)
   spaBonus                 Decimal        @default(0) @db.Decimal(18, 2)
   hotelBonus               Decimal        @default(0) @db.Decimal(18, 2)
+  holidayBonus             Decimal        @default(0) @db.Decimal(18, 2)
   otherBonus               Decimal        @default(0) @db.Decimal(18, 2)
   totalBonus               Decimal        @default(0) @db.Decimal(18, 2)
   grossPay                 Decimal        @default(0) @db.Decimal(18, 2)
 
   // Penalties, Social Insurance & Deductions
-  lateMinutes              Int            @default(0)
-  latePenalty              Decimal        @default(0) @db.Decimal(18, 2)
-  missingPunchCount        Int            @default(0)
-  missingPunchPenalty      Decimal        @default(0) @db.Decimal(18, 2)
-  workPenalty              Decimal        @default(0) @db.Decimal(18, 2)
-  workCompensationPenalty  Decimal        @default(0) @db.Decimal(18, 2)
-  socialInsuranceApplies   Boolean        @default(false)
-  socialInsuranceSalary    Decimal        @default(0) @db.Decimal(18, 2)
-  socialInsuranceRate      Decimal        @default(0) @db.Decimal(5, 2)
-  socialInsuranceDeduction Decimal        @default(0) @db.Decimal(18, 2)
+  lateMinutes                   Int            @default(0)
+  latePenalty                   Decimal        @default(0) @db.Decimal(18, 2)
+  earlyLeaveMinutes             Int            @default(0)
+  earlyLeavePenalty             Decimal        @default(0) @db.Decimal(18, 2)
+  missingPunchCount             Int            @default(0)
+  missingPunchPenalty           Decimal        @default(0) @db.Decimal(18, 2)
+  workPenalty                   Decimal        @default(0) @db.Decimal(18, 2)
+  workCompensationPenalty       Decimal        @default(0) @db.Decimal(18, 2)
+  socialInsuranceApplies        Boolean        @default(false)
+  socialInsuranceSalary         Decimal        @default(0) @db.Decimal(18, 2)
+  socialInsuranceRate           Decimal        @default(0) @db.Decimal(5, 2)
+  socialInsuranceDeduction      Decimal        @default(0) @db.Decimal(18, 2)
+  socialInsuranceEmployerAmount Decimal        @default(0) @db.Decimal(18, 2)
   otherDeduction           Decimal        @default(0) @db.Decimal(18, 2)
   advanceDeduction         Decimal        @default(0) @db.Decimal(18, 2)
   /// Signed carry-over balance (`Nợ/Dư kỳ trước`): < 0 = nợ kỳ trước, > 0 = dư kỳ trước, 0 = không có
@@ -1467,6 +1720,8 @@ model Payslip {
   compensationSnapshot     Json?
   dailyBreakdown           Json?
   warnings                 Json?
+  gracePoolSummary         Json?
+  policySnapshot           Json?
   calculatedAt             DateTime?
 
   // Lifecycle audit fields
@@ -1723,10 +1978,15 @@ enum ApprovalDecision {
 }
 
 model LeaveType {
-  id           String  @id @default(cuid())
-  name         String  @unique // Nghỉ phép năm, Nghỉ việc riêng, Nghỉ ốm
-  defaultQuota Int     @default(12)
-  requiresDoc  Boolean @default(false)
+  id           String   @id @default(cuid())
+  name         String   @unique // Nghỉ phép năm, Nghỉ việc riêng, Nghỉ ốm
+  defaultQuota Int      @default(12)
+  requiresDoc  Boolean  @default(false)
+  isPaid       Boolean  @default(true)
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  description  String?  @db.VarChar(250)
+  updatedAt    DateTime @default(now()) @updatedAt
 
   requests LeaveRequest[]
   balances LeaveBalance[]

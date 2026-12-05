@@ -22,12 +22,16 @@ import {
   CreateIntegrationApiKeyDto,
   CreateIntegrationKpiFieldDto,
   CreateKpiEventDto,
+  INTEGRATION_API_KEY_SCOPE_OPTIONS,
   INTEGRATION_SCOPES,
+  INTEGRATION_WEBHOOK_EVENT_OPTIONS,
   IntegrationScope,
   QueryWebhookDeliveriesDto,
+  UpdateIntegrationWebhookDto,
 } from "./dto/integration.dto";
 
 const MAX_PAGE_SIZE = 100;
+const WEBHOOK_EVENT_PATTERN = /^[a-z0-9][a-z0-9._-]{1,99}$/i;
 
 @Injectable()
 export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
@@ -50,7 +54,8 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async listKeys() {
-    return this.prisma.integrationApiKey.findMany({
+    const now = new Date();
+    const rows = await this.prisma.integrationApiKey.findMany({
       select: {
         id: true,
         name: true,
@@ -64,9 +69,20 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       },
       orderBy: { createdAt: "desc" },
     });
+    return rows.map((row) => {
+      const isExpired = Boolean(row.expiresAt && row.expiresAt <= now);
+      return {
+        ...row,
+        maskedKey: `${row.keyPrefix}.••••••••`,
+        isActive: !row.revokedAt && !isExpired,
+        isExpired,
+      };
+    });
   }
 
   async createKey(dto: CreateIntegrationApiKeyDto, ctx: AuditContext) {
+    const name = dto.name.trim();
+    if (!name) throw new BadRequestException("Tên API key không được để trống");
     if (dto.scopes.some((scope) => !INTEGRATION_SCOPES.includes(scope)))
       throw new BadRequestException("Scope tích hợp không hợp lệ");
     const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
@@ -77,7 +93,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     const rawKey = `${keyPrefix}.${randomBytes(32).toString("base64url")}`;
     const key = await this.prisma.integrationApiKey.create({
       data: {
-        name: dto.name,
+        name,
         keyPrefix,
         secretHash: this.hash(rawKey),
         scopes: dto.scopes,
@@ -102,7 +118,13 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       after: key,
       ctx,
     });
-    return { ...key, apiKey: rawKey };
+    return {
+      ...key,
+      maskedKey: `${key.keyPrefix}.••••••••`,
+      isActive: true,
+      isExpired: false,
+      apiKey: rawKey,
+    };
   }
 
   async revokeKey(id: string, ctx: AuditContext) {
@@ -110,10 +132,18 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       where: { id },
     });
     if (!before) throw new NotFoundException("Không tìm thấy API key tích hợp");
-    if (before.revokedAt) return { success: true };
+    if (before.revokedAt) {
+      return {
+        success: true as const,
+        id,
+        revokedAt: before.revokedAt,
+        alreadyRevoked: true,
+      };
+    }
+    const revokedAt = new Date();
     const key = await this.prisma.integrationApiKey.update({
       where: { id },
-      data: { revokedAt: new Date() },
+      data: { revokedAt },
     });
     await this.audit.record({
       action: "DELETE",
@@ -123,7 +153,12 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       after: this.safeKey(key),
       ctx,
     });
-    return { success: true };
+    return {
+      success: true as const,
+      id,
+      revokedAt: key.revokedAt,
+      alreadyRevoked: false,
+    };
   }
 
   listKpiFields() {
@@ -166,18 +201,31 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     return { success: true };
   }
 
+  listWebhookEvents() {
+    return {
+      availableEvents: [...INTEGRATION_WEBHOOK_EVENT_OPTIONS],
+      availableScopes: [...INTEGRATION_API_KEY_SCOPE_OPTIONS],
+    };
+  }
+
   async listWebhooks() {
-    return this.prisma.integrationWebhookSubscription.findMany({
+    const rows = await this.prisma.integrationWebhookSubscription.findMany({
       select: {
         id: true,
         url: true,
         eventTypes: true,
         isActive: true,
         createdAt: true,
+        updatedAt: true,
         _count: { select: { deliveries: true } },
       },
       orderBy: { createdAt: "desc" },
     });
+    return rows.map((row) => ({
+      ...row,
+      hasSecret: true,
+      deliveryCount: row._count?.deliveries ?? 0,
+    }));
   }
 
   async createWebhook(
@@ -185,12 +233,14 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     eventTypes: string[] | undefined,
     ctx: AuditContext,
   ) {
-    this.assertWebhookUrl(url);
+    const normalizedUrl = url.trim();
+    this.assertWebhookUrl(normalizedUrl);
+    const normalizedEvents = this.normalizeWebhookEventTypes(eventTypes);
     const secret = randomBytes(32).toString("hex");
     const webhook = await this.prisma.integrationWebhookSubscription.create({
       data: {
-        url,
-        eventTypes: eventTypes ?? [],
+        url: normalizedUrl,
+        eventTypes: normalizedEvents,
         secretCiphertext: this.crypto.encrypt(Buffer.from(secret, "utf8")),
         createdById: ctx.actorId,
       },
@@ -209,36 +259,190 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       after: { ...webhook, secretReturnedOnce: true },
       ctx,
     });
-    return { ...webhook, secret };
+    return { ...webhook, hasSecret: true, secret };
   }
 
-  async deactivateWebhook(id: string, ctx: AuditContext) {
+  async updateWebhook(
+    id: string,
+    dto: UpdateIntegrationWebhookDto,
+    ctx: AuditContext,
+  ) {
     const before = await this.prisma.integrationWebhookSubscription.findUnique({
       where: { id },
-      select: { id: true, url: true, isActive: true },
+      select: {
+        id: true,
+        url: true,
+        eventTypes: true,
+        isActive: true,
+        createdAt: true,
+        updatedAt: true,
+        _count: { select: { deliveries: true } },
+      },
     });
     if (!before) throw new NotFoundException("Không tìm thấy webhook tích hợp");
-    if (before.isActive)
+
+    const data: Prisma.IntegrationWebhookSubscriptionUpdateInput = {};
+    let nextUrl = before.url;
+    let nextEventTypes = before.eventTypes;
+    let nextIsActive = before.isActive;
+
+    if (dto.url !== undefined) {
+      const normalizedUrl = dto.url.trim();
+      this.assertWebhookUrl(normalizedUrl);
+      nextUrl = normalizedUrl;
+      data.url = normalizedUrl;
+    }
+    if (dto.eventTypes !== undefined) {
+      nextEventTypes = this.normalizeWebhookEventTypes(dto.eventTypes);
+      data.eventTypes = nextEventTypes;
+    }
+    if (dto.isActive !== undefined) {
+      nextIsActive = Boolean(dto.isActive);
+      data.isActive = nextIsActive;
+    }
+
+    const eventsEqual =
+      nextEventTypes.length === before.eventTypes.length &&
+      nextEventTypes.every((item, idx) => item === before.eventTypes[idx]);
+    const hasChanges =
+      nextUrl !== before.url ||
+      !eventsEqual ||
+      nextIsActive !== before.isActive;
+
+    if (!hasChanges) {
+      return {
+        ...before,
+        hasSecret: true,
+        deliveryCount: before._count?.deliveries ?? 0,
+      };
+    }
+
+    const updated = await this.prisma.integrationWebhookSubscription.update({
+      where: { id },
+      data,
+      select: {
+        id: true,
+        url: true,
+        eventTypes: true,
+        isActive: true,
+        createdAt: true,
+        updatedAt: true,
+        _count: { select: { deliveries: true } },
+      },
+    });
+
+    await this.audit.record({
+      action: "UPDATE",
+      entity: "IntegrationWebhookSubscription",
+      entityId: id,
+      before: {
+        id: before.id,
+        url: before.url,
+        eventTypes: before.eventTypes,
+        isActive: before.isActive,
+      },
+      after: {
+        id: updated.id,
+        url: updated.url,
+        eventTypes: updated.eventTypes,
+        isActive: updated.isActive,
+      },
+      ctx,
+    });
+
+    return {
+      ...updated,
+      hasSecret: true,
+      deliveryCount: updated._count?.deliveries ?? 0,
+    };
+  }
+
+  async deactivateWebhook(
+    id: string,
+    ctx: AuditContext,
+    options?: { force?: boolean },
+  ) {
+    const before = await this.prisma.integrationWebhookSubscription.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        url: true,
+        eventTypes: true,
+        isActive: true,
+        _count: { select: { deliveries: true } },
+      },
+    });
+    if (!before) throw new NotFoundException("Không tìm thấy webhook tích hợp");
+
+    const deliveryCount = before._count?.deliveries ?? 0;
+    const safeBefore = {
+      id: before.id,
+      url: before.url,
+      eventTypes: before.eventTypes,
+      isActive: before.isActive,
+      deliveryCount,
+    };
+
+    if (options?.force || deliveryCount === 0) {
+      await this.prisma.integrationWebhookSubscription.delete({
+        where: { id },
+      });
+      await this.audit.record({
+        action: "DELETE",
+        entity: "IntegrationWebhookSubscription",
+        entityId: id,
+        before: safeBefore,
+        after: null,
+        ctx,
+      });
+      return {
+        success: true as const,
+        id,
+        mode: "HARD_DELETE" as const,
+        deleted: true,
+        deactivated: false,
+      };
+    }
+
+    if (before.isActive) {
       await this.prisma.integrationWebhookSubscription.update({
         where: { id },
         data: { isActive: false },
       });
+    }
     await this.audit.record({
       action: "DELETE",
       entity: "IntegrationWebhookSubscription",
       entityId: id,
-      before,
-      after: { isActive: false },
+      before: safeBefore,
+      after: { ...safeBefore, isActive: false },
       ctx,
     });
-    return { success: true };
+    return {
+      success: true as const,
+      id,
+      mode: "DEACTIVATED" as const,
+      deleted: false,
+      deactivated: true,
+    };
   }
 
   async listWebhookDeliveries(query: QueryWebhookDeliveriesDto) {
     const take = this.pageSize(query.limit);
+    const statusFilter: Prisma.IntegrationWebhookDeliveryWhereInput =
+      query.status === "FAILED"
+        ? {
+            OR: [
+              { status: "DEAD_LETTER" },
+              { status: "PENDING", lastError: { not: null } },
+            ],
+          }
+        : query.status
+          ? { status: query.status }
+          : {};
     return this.prisma.integrationWebhookDelivery.findMany({
       where: {
-        ...(query.status ? { status: query.status } : {}),
+        ...statusFilter,
         ...(query.subscriptionId ? { subscriptionId: query.subscriptionId } : {}),
       },
       select: {
@@ -289,9 +493,12 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     });
     if (!delivery)
       throw new NotFoundException("Không tìm thấy lượt gửi webhook");
-    if (delivery.status !== "DEAD_LETTER")
+    const canReplay =
+      delivery.status === "DEAD_LETTER" ||
+      (delivery.status === "PENDING" && delivery.lastError !== null);
+    if (!canReplay)
       throw new BadRequestException(
-        "Chỉ có thể gửi lại lượt webhook ở trạng thái DEAD_LETTER",
+        "Chỉ có thể gửi lại lượt webhook thất bại hoặc ở trạng thái DEAD_LETTER",
       );
     if (!delivery.subscription.isActive)
       throw new BadRequestException("Webhook đích đã bị vô hiệu hóa");
@@ -708,6 +915,25 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
         entityId: delivery.id,
         after: { status: "DEAD_LETTER", attempts, error: errorMessage },
       });
+  }
+
+  private normalizeWebhookEventTypes(eventTypes?: string[]): string[] {
+    if (!eventTypes || eventTypes.length === 0) return [];
+    const normalized: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of eventTypes) {
+      const value = typeof raw === "string" ? raw.trim() : "";
+      if (!value || !WEBHOOK_EVENT_PATTERN.test(value)) {
+        throw new BadRequestException(
+          `Loại sự kiện webhook không hợp lệ: ${String(raw)}`,
+        );
+      }
+      if (!seen.has(value)) {
+        seen.add(value);
+        normalized.push(value);
+      }
+    }
+    return normalized;
   }
 
   private assertWebhookUrl(rawUrl: string) {

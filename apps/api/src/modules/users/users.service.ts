@@ -6,6 +6,12 @@ import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { StorageCleanupService } from '../../core/storage/storage-cleanup.service';
 import { normalizeLoginIdentifier, normalizeVietnamesePhone } from '../../common/utils/login-identifier';
+import { SecurityPolicyService } from '../security/security-policy.service';
+import {
+  assertValidPassword,
+  DEFAULT_PASSWORD_POLICY,
+  PasswordPolicyConfig,
+} from '../security/password-policy.validator';
 import {
   CreateUserAccountDto,
   UpdateUserAccountDto,
@@ -36,6 +42,7 @@ export interface ResolvedUser {
   passwordHash: string;
   isActive: boolean;
   mustChangePassword: boolean;
+  passwordChangedAt: Date | null;
   roles: string[];
   permissions: string[];
   permissionScopes: Record<string, 'ALL' | 'BRANCH' | 'SELF'>;
@@ -51,7 +58,15 @@ export class UsersService {
     private readonly audit: AuditService,
     private readonly storage: StorageService,
     @Optional() private readonly storageCleanup?: StorageCleanupService,
+    @Optional() private readonly securityPolicy?: SecurityPolicyService,
   ) {}
+
+  private async loadPasswordPolicy(): Promise<PasswordPolicyConfig> {
+    if (this.securityPolicy) {
+      return this.securityPolicy.getPasswordPolicyRaw();
+    }
+    return { ...DEFAULT_PASSWORD_POLICY };
+  }
 
   async getMyProfile(userId: string) {
     const user = await this.prisma.user.findFirst({
@@ -162,7 +177,16 @@ export class UsersService {
     if (await argon2.verify(user.passwordHash, newPassword)) {
       throw new BadRequestException('New password must be different from current password');
     }
-    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash: await argon2.hash(newPassword, { type: argon2.argon2id }), mustChangePassword: false } });
+    const policy = await this.loadPasswordPolicy();
+    assertValidPassword(newPassword, policy);
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        passwordHash: await argon2.hash(newPassword, { type: argon2.argon2id }),
+        mustChangePassword: false,
+        passwordChangedAt: new Date(),
+      },
+    });
     const sessionsRevoked = await this.revokeActiveSessions(userId);
     await this.audit.record({ action: 'UPDATE', entity: 'User', entityId: userId, after: { passwordChanged: true, sessionsRevoked }, ctx });
     return { success: true, sessionsRevoked };
@@ -254,8 +278,13 @@ export class UsersService {
     const data = this.normalizeAccountInput(dto);
     const { username, email, fullName, phone } = data;
     if (!username || !email || !fullName) throw new BadRequestException('Account identity is required');
+    const policy = await this.loadPasswordPolicy();
+    assertValidPassword(dto.password, policy);
     await this.assertIdentifiersAvailable(data);
     const roles = await this.requireRoles(dto.roleIds);
+    const mustChangePassword = Boolean(
+      dto.mustChangePassword ?? (policy.forceChangeOnFirstLogin || dto.password === '123456'),
+    );
     const user = await this.prisma.user.create({
       data: {
         username,
@@ -263,7 +292,8 @@ export class UsersService {
         fullName,
         phone,
         passwordHash: await argon2.hash(dto.password, { type: argon2.argon2id }),
-        mustChangePassword: dto.password === '123456',
+        mustChangePassword,
+        passwordChangedAt: new Date(),
         roles: { create: roles.map((role) => ({ roleId: role.id })) },
       },
       include: ACCOUNT_INCLUDE,
@@ -296,14 +326,23 @@ export class UsersService {
     return this.toAccount(user);
   }
 
-  async resetPassword(id: string, password: string, ctx: AuditContext) {
+  async resetPassword(id: string, password: string, ctx: AuditContext, mustChangePasswordOverride?: boolean) {
     const before = await this.requireAccount(id);
+    const policy = await this.loadPasswordPolicy();
+    assertValidPassword(password, policy);
+    const mustChangePassword = Boolean(
+      mustChangePasswordOverride ?? (policy.forceChangeOnAdminReset || password === '123456'),
+    );
     await this.prisma.user.update({
       where: { id },
-      data: { passwordHash: await argon2.hash(password, { type: argon2.argon2id }), mustChangePassword: true },
+      data: {
+        passwordHash: await argon2.hash(password, { type: argon2.argon2id }),
+        mustChangePassword,
+        passwordChangedAt: new Date(),
+      },
     });
     const revoked = await this.revokeActiveSessions(id);
-    await this.audit.record({ action: 'UPDATE', entity: 'User', entityId: id, before: this.auditSnapshot(before), after: { passwordReset: true, sessionsRevoked: revoked }, ctx });
+    await this.audit.record({ action: 'UPDATE', entity: 'User', entityId: id, before: this.auditSnapshot(before), after: { passwordReset: true, mustChangePassword, sessionsRevoked: revoked }, ctx });
     return { success: true, sessionsRevoked: revoked };
   }
 
@@ -382,6 +421,7 @@ export class UsersService {
       passwordHash: user.passwordHash,
       isActive: user.isActive,
       mustChangePassword: user.mustChangePassword,
+      passwordChangedAt: user.passwordChangedAt ?? null,
       roles,
       permissions,
       permissionScopes,

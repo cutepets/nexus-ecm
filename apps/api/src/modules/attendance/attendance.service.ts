@@ -19,6 +19,13 @@ import { WorkRosterService } from "./work-roster.service";
 import { NotificationService } from "../../core/notification/notification.service";
 import { PayslipSyncService } from "../payroll/payslips/payslip-sync.service";
 import {
+  applyPerShiftGrace,
+  computePenaltyAmount,
+  defaultEmploymentTypePolicy,
+  ResolvedEmploymentTypePolicy,
+  serializeEmploymentTypePolicyRecord,
+} from "../payroll/payslips/attendance-policy.util";
+import {
   ATTENDANCE_CORRECTION_TYPE_VALUES,
   ATTENDANCE_INCIDENT_LABELS,
   ATTENDANCE_INCIDENT_THRESHOLD,
@@ -65,6 +72,7 @@ import {
   isoDateInTimeZone,
   minutesInTimeZone,
   monthStartInTimeZone,
+  resolveSafeTimezone,
   workDateFromIsoDate,
   workDateInTimeZone,
   zonedDateParts,
@@ -150,6 +158,7 @@ type AttendanceApprovalUpdate = {
   overtimeMinutes?: number;
   manualLatePenalty?: number;
   latePenaltyWaived?: boolean;
+  earlyLeavePenaltyWaived?: boolean;
   manualReward?: number;
   manualScheduleTimes?: {
     startTime: string;
@@ -578,6 +587,7 @@ export class AttendanceService {
   async createApprovalRequest(
     dto: CreateAttendanceApprovalRequestDto,
     ctx: AuditContext,
+    options?: { bypassRetroactiveLimit?: boolean; now?: Date },
   ) {
     const employee = await this.prisma.employee.findFirst({
       where: { id: dto.employeeId, deletedAt: null },
@@ -585,7 +595,7 @@ export class AttendanceService {
     });
     if (!employee)
       throw new NotFoundException("Không tìm thấy hồ sơ nhân viên");
-    const now = new Date();
+    const now = options?.now ?? new Date();
     const currentWorkDate = workDateInTimeZone(
       now,
       await this.companyTimezone(),
@@ -615,6 +625,10 @@ export class AttendanceService {
         }));
     const workDate = existing?.workDate ?? targetWorkDate;
     await this.assertWorkDateIsEditable(workDate);
+    await this.assertRetroactiveApprovalWindow(workDate, {
+      bypassLimit: options?.bypassRetroactiveLimit,
+      now,
+    });
     await this.assertPayslipEditableForDate(workDate, [employee.id]);
     if (existing?.approvalStatus === "PENDING" && dto.action !== "REVIEW")
       throw new BadRequestException("Đã có yêu cầu chờ duyệt cho ngày này");
@@ -1450,6 +1464,7 @@ export class AttendanceService {
       orderBy: [{ lastFailedAt: "desc" }],
     });
 
+    const threshold = await this.companyAttendanceIncidentThreshold();
     const items: AttendanceIncidentState[] = [];
     for (const row of rows) {
       if (!isAttendanceIncidentTypeValue(row.incidentType)) continue;
@@ -1474,6 +1489,7 @@ export class AttendanceService {
           lastErrorDetail: parseIncidentErrorDetail(row.lastErrorDetail),
         },
         false,
+        threshold,
       );
       items.push(state);
     }
@@ -1481,7 +1497,7 @@ export class AttendanceService {
     const suggestions = items.filter((item) => item.suggestApprovalRequest);
     return {
       workDate: workDateIso,
-      threshold: ATTENDANCE_INCIDENT_THRESHOLD,
+      threshold,
       items,
       suggestions,
       eligibleIncidentTypes: suggestions.map((item) => item.incidentType),
@@ -1590,8 +1606,10 @@ export class AttendanceService {
       lastErrorDetail: AttendanceIncidentErrorDetail;
     },
     deduplicated: boolean,
+    configuredThreshold?: number,
   ): Promise<AttendanceIncidentState> {
-    const threshold = ATTENDANCE_INCIDENT_THRESHOLD;
+    const threshold =
+      configuredThreshold ?? (await this.companyAttendanceIncidentThreshold());
     const suggestApprovalRequest = counter.failureCount >= threshold;
     const prefill = suggestApprovalRequest
       ? await this.buildIncidentPrefill(
@@ -1942,7 +1960,14 @@ export class AttendanceService {
         ...(branchIds ? { employee: this.branchEmployeeWhere(branchIds) } : {}),
       },
       include: {
-        employee: { select: { id: true, fullName: true, employeeNo: true } },
+        employee: {
+          select: {
+            id: true,
+            fullName: true,
+            employeeNo: true,
+            employmentType: true,
+          },
+        },
         sessions: {
           select: {
             id: true,
@@ -2195,13 +2220,8 @@ export class AttendanceService {
       approvedMissedPunch &&
       approvedMissedPunch.missingPunchPenalty === undefined
     ) {
-      const setting = await this.prisma.companySetting.findUnique({
-        where: { id: "default" },
-        select: { missingPunchPenalty: true },
-      });
-      approvedMissedPunch.missingPunchPenalty = Number(
-        setting?.missingPunchPenalty ?? 0,
-      );
+      const policy = await this.resolvePolicyForEmployee(before.employeeId);
+      approvedMissedPunch.missingPunchPenalty = policy.missingPunchPenalty;
     }
     const hasPendingItems = effectiveItems.some(
       (item) => item.decision === "PENDING",
@@ -3345,6 +3365,7 @@ export class AttendanceService {
     employeeId: string,
     dto: CreateAttendanceCorrectionDto,
     ctx: AuditContext,
+    options?: { bypassRetroactiveLimit?: boolean; now?: Date },
   ) {
     const requestType: AttendanceCorrectionTypeDtoValue =
       dto.requestType ?? "MISSED_PUNCH";
@@ -3378,6 +3399,10 @@ export class AttendanceService {
       : null;
 
     await this.assertWorkDateIsEditable(workDate);
+    await this.assertRetroactiveApprovalWindow(workDate, {
+      bypassLimit: options?.bypassRetroactiveLimit,
+      now: options?.now,
+    });
     await this.assertPayslipEditableForDate(workDate, [employeeId]);
 
     const employee = await this.prisma.employee.findFirst({
@@ -4560,6 +4585,7 @@ export class AttendanceService {
     createdAt: Date | string;
     updatedAt: Date | string;
     evidencePhotos?: string[];
+    documentDownloadUrl?: string | null;
     employee?: {
       id: string;
       fullName: string;
@@ -4655,6 +4681,9 @@ export class AttendanceService {
       evidencePhotos: photos,
       hasEvidencePhoto: photos.length > 0 || Boolean(leave.documentUrl),
       documentUrl: leave.documentUrl ?? null,
+      ...(leave.documentDownloadUrl !== undefined
+        ? { documentDownloadUrl: leave.documentDownloadUrl }
+        : {}),
       history: events.map((event) => ({
         id: event.id,
         action: event.action,
@@ -4856,6 +4885,16 @@ export class AttendanceService {
             : [];
 
         const item = { ...entry.item };
+        if (
+          item.source === "LEAVE" &&
+          item.documentUrl &&
+          !item.documentDownloadUrl &&
+          typeof this.storage?.presignedDownload === "function"
+        ) {
+          item.documentDownloadUrl = /^https?:\/\//i.test(item.documentUrl)
+            ? item.documentUrl
+            : await this.storage.presignedDownload(item.documentUrl);
+        }
         if (entry.rawPhotoKeys.length > 0) {
           item.evidencePhoto = presigned[0] ?? null;
           item.evidencePhotos = presigned;
@@ -6208,7 +6247,14 @@ export class AttendanceService {
     const records = await this.prisma.attendance.findMany({
       where,
       include: {
-        employee: { select: { id: true, fullName: true, employeeNo: true } },
+        employee: {
+          select: {
+            id: true,
+            fullName: true,
+            employeeNo: true,
+            employmentType: true,
+          },
+        },
         sessions: {
           select: {
             id: true,
@@ -6289,17 +6335,29 @@ export class AttendanceService {
       },
       include: { workSchedule: true },
     });
-    const setting = await this.prisma.companySetting.findUnique({
-      where: { id: "default" },
-      select: {
-        timezone: true,
-        latePenaltyPerMinute: true,
-        missingPunchPenalty: true,
-      },
-    });
-    const timezone = setting?.timezone ?? "Asia/Ho_Chi_Minh";
+    const [setting, policyMap] = await Promise.all([
+      this.prisma.companySetting.findUnique({
+        where: { id: "default" },
+        select: {
+          timezone: true,
+          latePenaltyPerMinute: true,
+          missingPunchPenalty: true,
+          overtimeTriggerMinutes: true,
+          workUnitMode: true,
+        },
+      }),
+      this.loadEmploymentTypePolicies(),
+    ]);
+    const timezone = resolveSafeTimezone(setting?.timezone);
     const attendanceRows = await Promise.all(
       records.map(async (record) => {
+        const empType =
+          (record.employee as { employmentType?: string } | undefined)
+            ?.employmentType === "PART_TIME"
+            ? "PART_TIME"
+            : "FULL_TIME";
+        const policy =
+          policyMap.get(empType) ?? defaultEmploymentTypePolicy(empType, setting);
         const assignment = assignments.find(
           (item) =>
             item.employeeId === record.employeeId &&
@@ -6368,8 +6426,19 @@ export class AttendanceService {
                 item.type === "LATE_ARRIVAL" && item.decision === "APPROVED",
             ),
           );
+        const earlyLeaveApproved =
+          Boolean(approvalUpdate.earlyLeavePenaltyWaived) ||
+          Boolean(
+            approvalUpdate.items?.some(
+              (item) =>
+                item.type === "EARLY_LEAVE" && item.decision === "APPROVED",
+            ),
+          );
         let totalMinutes = 0;
         let calculatedLateMinutes = 0;
+        let effectiveLateMinutes = 0;
+        let calculatedEarlyLeaveMinutes = 0;
+        let effectiveEarlyLeaveMinutes = 0;
         for (const [index, segment] of segments.entries()) {
           const session = record.sessions[index];
           if (!session || !schedule) continue;
@@ -6379,7 +6448,16 @@ export class AttendanceService {
           const end = endHour * 60 + endMinute;
           const checkIn = minutesInTimeZone(session.checkInAt, timezone);
           if (!lateArrivalApproved) {
-            calculatedLateMinutes += Math.max(0, checkIn - start);
+            const segLate = Math.max(0, checkIn - start);
+            calculatedLateMinutes += segLate;
+            effectiveLateMinutes +=
+              policy.graceMode === "PER_SHIFT"
+                ? applyPerShiftGrace(
+                    segLate,
+                    policy.lateGraceMinutesPerShift,
+                    policy.graceExcessRule,
+                  )
+                : segLate;
           }
           if (!session.checkOutAt) continue;
           const checkOut = minutesInTimeZone(session.checkOutAt, timezone);
@@ -6387,6 +6465,18 @@ export class AttendanceService {
             0,
             Math.min(checkOut, end) - Math.max(checkIn, start),
           );
+          const segEarly = Math.max(0, end - checkOut);
+          calculatedEarlyLeaveMinutes += segEarly;
+          if (!earlyLeaveApproved) {
+            effectiveEarlyLeaveMinutes +=
+              policy.graceMode === "PER_SHIFT"
+                ? applyPerShiftGrace(
+                    segEarly,
+                    policy.earlyLeaveGraceMinutesPerShift,
+                    policy.graceExcessRule,
+                  )
+                : segEarly;
+          }
         }
         totalMinutes += overtimeApprovedMinutes;
         const attendanceBranchName = [
@@ -6454,18 +6544,38 @@ export class AttendanceService {
           attendanceBranchName: attendanceBranchName ?? null,
           totalMinutes,
           lateMinutes: schedule ? calculatedLateMinutes : null,
+          effectiveLateMinutes: schedule ? effectiveLateMinutes : null,
+          earlyLeaveMinutes: schedule ? calculatedEarlyLeaveMinutes : null,
+          effectiveEarlyLeaveMinutes: schedule
+            ? earlyLeaveApproved
+              ? 0
+              : effectiveEarlyLeaveMinutes
+            : null,
           latePenalty: schedule
             ? (approvalUpdate.manualLatePenalty ??
               (record.latePenaltyWaived
                 ? 0
-                : Number(setting?.latePenaltyPerMinute ?? 0) *
-                  calculatedLateMinutes))
+                : computePenaltyAmount(
+                    effectiveLateMinutes,
+                    policy.latePenaltyMode,
+                    policy.latePenaltyAmount,
+                    policy.latePenaltyMaxPerShift,
+                  )))
+            : null,
+          earlyLeavePenalty: schedule
+            ? earlyLeaveApproved
+              ? 0
+              : computePenaltyAmount(
+                  effectiveEarlyLeaveMinutes,
+                  policy.earlyLeavePenaltyMode,
+                  policy.earlyLeavePenaltyAmount,
+                  policy.earlyLeavePenaltyMaxPerShift,
+                )
             : null,
           missingPunchPenalty: approvalReasons.includes("MISSED_PUNCH")
             ? Number(
                 missedPunchItem?.missingPunchPenalty ??
-                  setting?.missingPunchPenalty ??
-                  0,
+                  policy.missingPunchPenalty,
               )
             : null,
           manualReward: approvalUpdate.manualReward ?? null,
@@ -6651,17 +6761,18 @@ export class AttendanceService {
       { header: "Phê duyệt", key: "approval", width: 18 },
     ];
     sheet.columns = columns;
+    const exportTimezone = await this.companyTimezone();
     sheet.addRows(
       records.map((record) => {
         const detail = "totalMinutes" in record ? record : undefined;
         const date = isoDateInTimeZone(
           new Date(record.workDate),
-          "Asia/Ho_Chi_Minh",
+          exportTimezone,
         );
         const formatTime = (value?: Date | string | null) =>
           value
             ? new Date(value).toLocaleTimeString("vi-VN", {
-                timeZone: "Asia/Ho_Chi_Minh",
+                timeZone: exportTimezone,
               })
             : "";
         const statusLabels: Record<string, string> = {
@@ -6694,7 +6805,9 @@ export class AttendanceService {
               : Math.round((detail.totalMinutes / 60) * 10) / 10,
           late: detail?.lateMinutes ?? "",
           penalty:
-            (detail?.latePenalty ?? 0) + (detail?.missingPunchPenalty ?? 0),
+            (detail?.latePenalty ?? 0) +
+            (detail?.earlyLeavePenalty ?? 0) +
+            (detail?.missingPunchPenalty ?? 0),
           reward: detail?.manualReward ?? 0,
           status: statusLabels[record.status] ?? record.status,
           approval: (() => {
@@ -6857,11 +6970,8 @@ export class AttendanceService {
     const missedPunchItem = approvalUpdate.items?.find(
       (item) => item.type === "MISSED_PUNCH",
     );
-    const missingPunchSetting = approvalReasons.includes("MISSED_PUNCH")
-      ? await this.prisma.companySetting.findUnique({
-          where: { id: "default" },
-          select: { missingPunchPenalty: true },
-        })
+    const missingPunchPolicy = approvalReasons.includes("MISSED_PUNCH")
+      ? await this.resolvePolicyForEmployee(record.employeeId)
       : null;
     const attendanceBranchName = [
       ...new Set(
@@ -6890,7 +7000,7 @@ export class AttendanceService {
       missingPunchPenalty: approvalReasons.includes("MISSED_PUNCH")
         ? Number(
             missedPunchItem?.missingPunchPenalty ??
-              missingPunchSetting?.missingPunchPenalty ??
+              missingPunchPolicy?.missingPunchPenalty ??
               0,
           )
         : null,
@@ -7060,14 +7170,19 @@ export class AttendanceService {
             attendance.workDate,
           )
         )?.workSchedule;
-    const timezone = await this.companyTimezone();
+    const [timezone, policy] = await Promise.all([
+      this.companyTimezone(),
+      this.resolvePolicyForEmployee(attendance.employeeId),
+    ]);
     const startTime = schedule?.startTime;
     const [startHour, startMinute] = startTime?.split(":").map(Number) ?? [];
+    const perShiftGrace =
+      policy.graceMode === "PER_SHIFT" ? policy.lateGraceMinutesPerShift : 0;
     const isLate = Boolean(
       first &&
       startTime &&
       minutesInTimeZone(first.checkInAt, timezone) >
-        startHour * 60 + startMinute,
+        startHour * 60 + startMinute + perShiftGrace,
     );
     await tx.attendance.update({
       where: { id: attendanceId },
@@ -7158,13 +7273,64 @@ export class AttendanceService {
     at: Date,
     timezone: string,
   ): Promise<"PRESENT" | "LATE"> {
-    const resolved = await this.scheduleResolver.resolve(employeeId, workDate);
+    const [resolved, policy] = await Promise.all([
+      this.scheduleResolver.resolve(employeeId, workDate),
+      this.resolvePolicyForEmployee(employeeId),
+    ]);
     if (!resolved) return "PRESENT";
 
     const [h, m] = resolved.workSchedule.startTime.split(":").map(Number);
-    const deadline = h * 60 + m;
+    const perShiftGrace =
+      policy.graceMode === "PER_SHIFT" ? policy.lateGraceMinutesPerShift : 0;
+    const deadline = h * 60 + m + perShiftGrace;
     const arrived = minutesInTimeZone(at, timezone);
     return arrived <= deadline ? "PRESENT" : "LATE";
+  }
+
+  private async loadEmploymentTypePolicies(): Promise<
+    Map<"FULL_TIME" | "PART_TIME", ResolvedEmploymentTypePolicy>
+  > {
+    const map = new Map<"FULL_TIME" | "PART_TIME", ResolvedEmploymentTypePolicy>();
+    if (typeof this.prisma.employmentTypePolicy?.findMany !== "function") {
+      return map;
+    }
+    const rows = await this.prisma.employmentTypePolicy.findMany();
+    for (const row of rows as Array<Record<string, unknown>>) {
+      const serialized = serializeEmploymentTypePolicyRecord(row);
+      map.set(serialized.employmentType, serialized);
+    }
+    return map;
+  }
+
+  private async resolvePolicyForEmployee(
+    employeeId: string,
+  ): Promise<ResolvedEmploymentTypePolicy> {
+    const [employee, setting, policyMap] = await Promise.all([
+      typeof this.prisma.employee?.findUnique === "function"
+        ? this.prisma.employee.findUnique({
+            where: { id: employeeId },
+            select: { employmentType: true },
+          })
+        : Promise.resolve(null),
+      typeof this.prisma.companySetting?.findUnique === "function"
+        ? this.prisma.companySetting.findUnique({
+            where: { id: "default" },
+            select: {
+              workUnitMode: true,
+              latePenaltyPerMinute: true,
+              missingPunchPenalty: true,
+              overtimeTriggerMinutes: true,
+            },
+          })
+        : Promise.resolve(null),
+      this.loadEmploymentTypePolicies(),
+    ]);
+    const employmentType: "FULL_TIME" | "PART_TIME" =
+      employee?.employmentType === "PART_TIME" ? "PART_TIME" : "FULL_TIME";
+    return (
+      policyMap.get(employmentType) ??
+      defaultEmploymentTypePolicy(employmentType, setting)
+    );
   }
 
   private async assertWorkDateIsEditable(workDate: Date) {
@@ -7189,7 +7355,78 @@ export class AttendanceService {
       where: { id: "default" },
       select: { timezone: true },
     });
-    return setting?.timezone ?? "Asia/Ho_Chi_Minh";
+    return resolveSafeTimezone(setting?.timezone);
+  }
+
+  private async companyAttendanceIncidentThreshold(): Promise<number> {
+    if (typeof this.prisma.companySetting?.findUnique !== "function") {
+      return ATTENDANCE_INCIDENT_THRESHOLD;
+    }
+    try {
+      const setting = await this.prisma.companySetting.findUnique({
+        where: { id: "default" },
+        select: { attendanceIncidentThreshold: true },
+      });
+      const value = setting?.attendanceIncidentThreshold;
+      if (
+        typeof value === "number" &&
+        Number.isInteger(value) &&
+        value >= 1 &&
+        value <= 20
+      ) {
+        return value;
+      }
+    } catch {
+      // Fallback to default threshold when running under legacy mocks.
+    }
+    return ATTENDANCE_INCIDENT_THRESHOLD;
+  }
+
+  private async companyRetroactiveApprovalMaxDays(): Promise<number> {
+    if (typeof this.prisma.companySetting?.findUnique !== "function") {
+      return 0;
+    }
+    try {
+      const setting = await this.prisma.companySetting.findUnique({
+        where: { id: "default" },
+        select: { retroactiveApprovalMaxDays: true },
+      });
+      const value = setting?.retroactiveApprovalMaxDays;
+      if (
+        typeof value === "number" &&
+        Number.isInteger(value) &&
+        value >= 0 &&
+        value <= 365
+      ) {
+        return value;
+      }
+    } catch {
+      // Fallback to unlimited (0) when running under legacy mocks.
+    }
+    return 0;
+  }
+
+  private async assertRetroactiveApprovalWindow(
+    workDate: Date,
+    options?: { bypassLimit?: boolean; now?: Date },
+  ): Promise<void> {
+    if (options?.bypassLimit) return;
+    const maxDays = await this.companyRetroactiveApprovalMaxDays();
+    if (maxDays <= 0) return;
+
+    const timezone = await this.companyTimezone();
+    const todayIso = isoDateInTimeZone(options?.now ?? new Date(), timezone);
+    const workDateIso = workDate.toISOString().slice(0, 10);
+    if (workDateIso >= todayIso) return;
+
+    const todayUtcMs = workDateFromIsoDate(todayIso).getTime();
+    const workDateUtcMs = workDateFromIsoDate(workDateIso).getTime();
+    const daysAgo = Math.round((todayUtcMs - workDateUtcMs) / 86_400_000);
+    if (daysAgo > maxDays) {
+      throw new BadRequestException(
+        `Đã quá thời hạn cho phép gửi đơn bổ sung/chỉnh công quá khứ (tối đa ${maxDays} ngày)`,
+      );
+    }
   }
 
   private async livenessPolicy(): Promise<LivenessPolicy> {
@@ -7321,12 +7558,9 @@ export class AttendanceService {
     workDate: Date,
     checkOutAt: Date,
   ) {
-    const [resolved, setting, timezone] = await Promise.all([
+    const [resolved, policy, timezone] = await Promise.all([
       this.scheduleResolver.resolve(employeeId, workDate),
-      this.prisma.companySetting.findUnique({
-        where: { id: "default" },
-        select: { overtimeTriggerMinutes: true },
-      }),
+      this.resolvePolicyForEmployee(employeeId),
       this.companyTimezone(),
     ]);
     if (!resolved) return { canRequest: false, eligibleMinutes: 0 };
@@ -7337,7 +7571,7 @@ export class AttendanceService {
       0,
       minutesInTimeZone(checkOutAt, timezone) - (hours * 60 + minutes),
     );
-    const trigger = setting?.overtimeTriggerMinutes ?? 15;
+    const trigger = policy.overtimeTriggerMinutes;
     return {
       canRequest: excess >= trigger,
       eligibleMinutes: excess,
@@ -7609,10 +7843,13 @@ export class AttendanceService {
   private async assertPayslipEditableForDate(
     workDate: Date,
     employeeIds: string[],
-    timezone = "Asia/Ho_Chi_Minh",
+    timezone?: string,
   ): Promise<void> {
     if (!this.payslipSync || employeeIds.length === 0) return;
-    const payrollMonth = isoDateInTimeZone(workDate, timezone).slice(0, 7);
+    const resolvedTz = timezone
+      ? resolveSafeTimezone(timezone)
+      : await this.companyTimezone();
+    const payrollMonth = isoDateInTimeZone(workDate, resolvedTz).slice(0, 7);
     await this.payslipSync.assertPayrollMonthEditableForEmployees(
       payrollMonth,
       employeeIds,
@@ -7623,11 +7860,14 @@ export class AttendanceService {
     employeeId: string,
     workDate: Date,
     reason: string,
-    timezone = "Asia/Ho_Chi_Minh",
+    timezone?: string,
   ): Promise<void> {
     if (!this.payslipSync) return;
     try {
-      const payrollMonth = isoDateInTimeZone(workDate, timezone).slice(0, 7);
+      const resolvedTz = timezone
+        ? resolveSafeTimezone(timezone)
+        : await this.companyTimezone();
+      const payrollMonth = isoDateInTimeZone(workDate, resolvedTz).slice(0, 7);
       await this.payslipSync.ensureDraft(employeeId, payrollMonth, reason);
     } catch (error) {
       this.logger.warn(
@@ -7640,11 +7880,14 @@ export class AttendanceService {
     employeeIds: string[],
     workDate: Date,
     reason: string,
-    timezone = "Asia/Ho_Chi_Minh",
+    timezone?: string,
   ): Promise<void> {
     if (!this.payslipSync || employeeIds.length === 0) return;
     try {
-      const payrollMonth = isoDateInTimeZone(workDate, timezone).slice(0, 7);
+      const resolvedTz = timezone
+        ? resolveSafeTimezone(timezone)
+        : await this.companyTimezone();
+      const payrollMonth = isoDateInTimeZone(workDate, resolvedTz).slice(0, 7);
       await this.payslipSync.markNeedsRecalc(
         employeeIds,
         [payrollMonth],

@@ -1,4 +1,4 @@
-import { ApiProperty } from "@nestjs/swagger";
+import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { Type } from "class-transformer";
 import {
   ArrayNotEmpty,
@@ -26,6 +26,42 @@ export const INTEGRATION_SCOPES = [
   "kpi-events:write",
 ] as const;
 export type IntegrationScope = (typeof INTEGRATION_SCOPES)[number];
+
+export const INTEGRATION_API_KEY_SCOPE_OPTIONS = [
+  {
+    key: "employees:read" as const,
+    label: "Đọc danh sách nhân viên",
+    description:
+      "Cho phép đọc hồ sơ cơ bản nhân viên đang hoạt động qua API tích hợp.",
+  },
+  {
+    key: "branches:read" as const,
+    label: "Đọc danh sách chi nhánh",
+    description:
+      "Cho phép đọc danh sách chi nhánh và mã chi nhánh đang hoạt động.",
+  },
+  {
+    key: "attendance:read" as const,
+    label: "Đọc dữ liệu chấm công",
+    description:
+      "Cho phép đồng bộ bản ghi chấm công theo khoảng ngày và chi nhánh.",
+  },
+  {
+    key: "kpi-events:write" as const,
+    label: "Gửi sự kiện KPI / POS",
+    description:
+      "Cho phép hệ thống POS đẩy sự kiện doanh số và chỉ số KPI vào hệ thống.",
+  },
+] as const;
+
+export const INTEGRATION_WEBHOOK_EVENT_OPTIONS = [
+  {
+    key: "kpi.event.accepted" as const,
+    label: "Sự kiện KPI / POS được tiếp nhận",
+    description:
+      "Kích hoạt mỗi khi hệ thống tiếp nhận thành công một sự kiện POS/KPI hợp lệ.",
+  },
+] as const;
 
 export class CreateIntegrationApiKeyDto {
   @ApiProperty({ example: "POS cửa hàng" })
@@ -135,15 +171,51 @@ export class CreateIntegrationKpiFieldDto {
 }
 
 export class CreateIntegrationWebhookDto {
-  @IsUrl({ protocols: ["https"], require_protocol: true })
-  @MaxLength(2048)
+  @ApiProperty({ example: "https://pos.example.vn/webhooks/nexus" })
+  @IsUrl(
+    { protocols: ["https"], require_protocol: true },
+    { message: "URL webhook phải dùng giao thức HTTPS hợp lệ" },
+  )
+  @MaxLength(2048, { message: "URL webhook không được vượt quá 2048 ký tự" })
   url!: string;
 
+  @ApiPropertyOptional({
+    example: ["kpi.event.accepted"],
+    description: "Danh sách loại sự kiện đăng ký (để trống [] để nhận tất cả sự kiện).",
+  })
   @IsOptional()
-  @IsArray()
-  @ArrayUnique()
-  @IsString({ each: true })
+  @IsArray({ message: "eventTypes phải là một mảng chuỗi" })
+  @ArrayUnique({ message: "Danh sách sự kiện webhook không được trùng lặp" })
+  @IsString({ each: true, message: "Mỗi sự kiện webhook phải là chuỗi" })
+  @MaxLength(100, { each: true, message: "Tên sự kiện webhook tối đa 100 ký tự" })
   eventTypes?: string[];
+}
+
+export class UpdateIntegrationWebhookDto {
+  @ApiPropertyOptional({ example: "https://pos.example.vn/webhooks/nexus-v2" })
+  @IsOptional()
+  @IsUrl(
+    { protocols: ["https"], require_protocol: true },
+    { message: "URL webhook phải dùng giao thức HTTPS hợp lệ" },
+  )
+  @MaxLength(2048, { message: "URL webhook không được vượt quá 2048 ký tự" })
+  url?: string;
+
+  @ApiPropertyOptional({
+    example: ["kpi.event.accepted"],
+    description: "Danh sách loại sự kiện đăng ký (để trống [] để nhận tất cả sự kiện).",
+  })
+  @IsOptional()
+  @IsArray({ message: "eventTypes phải là một mảng chuỗi" })
+  @ArrayUnique({ message: "Danh sách sự kiện webhook không được trùng lặp" })
+  @IsString({ each: true, message: "Mỗi sự kiện webhook phải là chuỗi" })
+  @MaxLength(100, { each: true, message: "Tên sự kiện webhook tối đa 100 ký tự" })
+  eventTypes?: string[];
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean({ message: "isActive phải là giá trị đúng/sai" })
+  isActive?: boolean;
 }
 
 export const WEBHOOK_DELIVERY_STATUSES = [
@@ -153,18 +225,29 @@ export const WEBHOOK_DELIVERY_STATUSES = [
 ] as const;
 export type WebhookDeliveryStatus = (typeof WEBHOOK_DELIVERY_STATUSES)[number];
 
-export class QueryWebhookDeliveriesDto {
-  @ApiProperty({ required: false, enum: WEBHOOK_DELIVERY_STATUSES })
-  @IsOptional()
-  @IsIn(WEBHOOK_DELIVERY_STATUSES)
-  status?: WebhookDeliveryStatus;
+export const WEBHOOK_DELIVERY_FILTER_STATUSES = [
+  "PENDING",
+  "DELIVERED",
+  "DEAD_LETTER",
+  "FAILED",
+] as const;
+export type WebhookDeliveryFilterStatus =
+  (typeof WEBHOOK_DELIVERY_FILTER_STATUSES)[number];
 
-  @ApiProperty({ required: false })
+export class QueryWebhookDeliveriesDto {
+  @ApiPropertyOptional({ enum: WEBHOOK_DELIVERY_FILTER_STATUSES })
+  @IsOptional()
+  @IsIn(WEBHOOK_DELIVERY_FILTER_STATUSES, {
+    message: "status phải thuộc PENDING, DELIVERED, DEAD_LETTER hoặc FAILED",
+  })
+  status?: WebhookDeliveryFilterStatus;
+
+  @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   subscriptionId?: string;
 
-  @ApiProperty({ required: false, default: 50 })
+  @ApiPropertyOptional({ default: 50 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()

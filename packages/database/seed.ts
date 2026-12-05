@@ -11,7 +11,11 @@ const prisma = new PrismaClient();
 // ---- Permission catalog (module:action) ----
 const MODULE_PERMISSIONS: Record<string, string[]> = {
   dashboard: ["read"],
-  employee: ["create", "read", "update", "delete"],
+  employee: ["create", "read", "update", "delete", "manage:update"],
+  "employee-history": ["update"],
+  "employee-assets": ["update", "delete"],
+  department: ["create", "update", "delete"],
+  position: ["create", "update", "delete"],
   candidate: ["create", "read", "update", "delete"],
   attendance: ["create", "read", "update", "delete", "face:enroll", "review", "correction:approve"],
   "attendance-policy": ["create", "read", "update", "delete"],
@@ -28,6 +32,10 @@ const MODULE_PERMISSIONS: Record<string, string[]> = {
   rbac: ["create", "read", "update", "delete"],
   user: ["read", "update", "delete", "reset-password", "manage-roles"],
   settings: ["read", "update"],
+  company: ["read", "update"],
+  storage: ["read", "update"],
+  archive: ["update"],
+  security: ["read", "update"],
   branch: ["create", "read", "update", "delete"],
   payroll: ["read", "create", "update"],
   "payroll-adjustment": ["read", "create", "update", "review", "approve", "collect"],
@@ -242,6 +250,7 @@ async function main() {
         "candidate:read",
         "chat:create",
         "chat:read",
+        "company:read",
         "dashboard:read",
         "integration:read",
         "notification:read",
@@ -250,7 +259,9 @@ async function main() {
         "project:delete",
         "project:update",
         "rbac:read",
+        "security:read",
         "settings:read",
+        "storage:read",
         "task:create",
         "task:delete",
         "task:update",
@@ -351,17 +362,35 @@ async function main() {
 
   // 4. Core master data
   const defaultLeaveTypes = [
-    { name: "Nghỉ phép năm", defaultQuota: 12, requiresDoc: false },
-    { name: "Nghỉ việc riêng", defaultQuota: 0, requiresDoc: false },
-    { name: "Nghỉ ốm", defaultQuota: 0, requiresDoc: true },
+    {
+      name: "Nghỉ phép năm",
+      defaultQuota: 12,
+      requiresDoc: false,
+      isPaid: true,
+      isActive: true,
+      sortOrder: 0,
+    },
+    {
+      name: "Nghỉ việc riêng",
+      defaultQuota: 0,
+      requiresDoc: false,
+      isPaid: true,
+      isActive: true,
+      sortOrder: 1,
+    },
+    {
+      name: "Nghỉ ốm",
+      defaultQuota: 0,
+      requiresDoc: true,
+      isPaid: true,
+      isActive: true,
+      sortOrder: 2,
+    },
   ];
   for (const leaveType of defaultLeaveTypes) {
     await prisma.leaveType.upsert({
       where: { name: leaveType.name },
-      update: {
-        defaultQuota: leaveType.defaultQuota,
-        requiresDoc: leaveType.requiresDoc,
-      },
+      update: {},
       create: leaveType,
     });
   }
@@ -431,6 +460,212 @@ async function main() {
   console.log(
     `  ✓ reward/penalty reasons (${existingReasonKeys.size} total, ${insertedReasonCount} newly seeded)`,
   );
+
+  // Settings Phase 2: idempotent employment_type_policies & 2026 public holidays
+  const companySetting = await prisma.companySetting.upsert({
+    where: { id: "default" },
+    update: {},
+    create: { id: "default" },
+  });
+  const payrollSetting = await prisma.payrollSettings.upsert({
+    where: { id: "default" },
+    update: {},
+    create: { id: "default" },
+  });
+  await prisma.employmentTypePolicy.upsert({
+    where: { employmentType: "FULL_TIME" },
+    update: {},
+    create: {
+      employmentType: "FULL_TIME",
+      workUnitMode: "DAILY",
+      standardHoursPerDay: payrollSetting.defaultHoursPerWorkUnit,
+      overtimeTriggerMinutes: companySetting.overtimeTriggerMinutes,
+      weekdayOtMultiplier: payrollSetting.weekdayOtMultiplier,
+      weekendOtMultiplier: payrollSetting.weekendOtMultiplier,
+      holidayOtMultiplier: payrollSetting.holidayOtMultiplier,
+      roundingUnit: payrollSetting.roundingUnit,
+      roundingMode: payrollSetting.roundingMode,
+      probationRate: payrollSetting.probationRate,
+      probationAppliesToAllowances: payrollSetting.probationAppliesToAllowances,
+      attendanceBonusAmount: payrollSetting.fullTimeAttendanceBonus,
+      allowedOffDaysPerMonth: payrollSetting.fullTimeAllowedOffDays,
+      minShiftRatioForAttendanceDay: payrollSetting.fullTimeMinShiftRatioForAttendanceDay,
+      noWeekendOffCondition: payrollSetting.noWeekendOffCondition,
+      approvedLeaveOnScheduledWeekendLosesBonus:
+        payrollSetting.approvedLeaveOnScheduledWeekendLosesBonus,
+      socialInsuranceDefaultEnabled: true,
+      socialInsuranceEmployeeRate: payrollSetting.socialInsuranceRate,
+      latePenaltyAmount: companySetting.latePenaltyPerMinute,
+      missingPunchPenalty: companySetting.missingPunchPenalty,
+    },
+  });
+  await prisma.employmentTypePolicy.upsert({
+    where: { employmentType: "PART_TIME" },
+    update: {},
+    create: {
+      employmentType: "PART_TIME",
+      workUnitMode: "HOURLY",
+      standardHoursPerDay: payrollSetting.partTimeStandardHoursPerDay,
+      overtimeTriggerMinutes: companySetting.overtimeTriggerMinutes,
+      weekdayOtMultiplier: payrollSetting.weekdayOtMultiplier,
+      weekendOtMultiplier: payrollSetting.weekendOtMultiplier,
+      holidayOtMultiplier: payrollSetting.holidayOtMultiplier,
+      roundingUnit: payrollSetting.roundingUnit,
+      roundingMode: payrollSetting.roundingMode,
+      probationRate: payrollSetting.probationRate,
+      probationAppliesToAllowances: payrollSetting.probationAppliesToAllowances,
+      attendanceBonusAmount: payrollSetting.partTimeAttendanceBonus,
+      allowedOffDaysPerMonth: 0,
+      minShiftRatioForAttendanceDay: 0.5,
+      noWeekendOffCondition: payrollSetting.noWeekendOffCondition,
+      approvedLeaveOnScheduledWeekendLosesBonus:
+        payrollSetting.approvedLeaveOnScheduledWeekendLosesBonus,
+      socialInsuranceDefaultEnabled: false,
+      socialInsuranceEmployeeRate: payrollSetting.socialInsuranceRate,
+      latePenaltyAmount: companySetting.latePenaltyPerMinute,
+      missingPunchPenalty: companySetting.missingPunchPenalty,
+    },
+  });
+
+  const defaultHolidays2026 = [
+    { date: "2026-01-01", name: "Tết Dương lịch", isRecurringAnnual: true },
+    { date: "2026-02-16", name: "Tết Nguyên đán (29 Tết)", isRecurringAnnual: false },
+    { date: "2026-02-17", name: "Tết Nguyên đán (Mùng 1)", isRecurringAnnual: false },
+    { date: "2026-02-18", name: "Tết Nguyên đán (Mùng 2)", isRecurringAnnual: false },
+    { date: "2026-02-19", name: "Tết Nguyên đán (Mùng 3)", isRecurringAnnual: false },
+    { date: "2026-02-20", name: "Tết Nguyên đán (Mùng 4)", isRecurringAnnual: false },
+    { date: "2026-04-26", name: "Giỗ Tổ Hùng Vương", isRecurringAnnual: false },
+    { date: "2026-04-30", name: "Ngày Giải phóng miền Nam", isRecurringAnnual: true },
+    { date: "2026-05-01", name: "Ngày Quốc tế Lao động", isRecurringAnnual: true },
+    { date: "2026-09-02", name: "Ngày Quốc khánh", isRecurringAnnual: true },
+  ];
+  for (const h of defaultHolidays2026) {
+    await prisma.companyHoliday.upsert({
+      where: { date: new Date(`${h.date}T00:00:00.000Z`) },
+      update: {},
+      create: {
+        date: new Date(`${h.date}T00:00:00.000Z`),
+        year: 2026,
+        name: h.name,
+        isRecurringAnnual: h.isRecurringAnnual,
+        isPaidForFullTime: true,
+        isPaidForPartTime: false,
+        bonusPercent: 200.0,
+        isActive: true,
+      },
+    });
+  }
+  console.log("  ✓ employment_type_policies (FULL_TIME, PART_TIME) & 2026 holidays seeded");
+
+  // Settings Phase 3 Stage 1: idempotent security_policy_settings singleton (never overwrite user edits)
+  await prisma.securityPolicySettings.upsert({
+    where: { id: "default" },
+    update: {},
+    create: { id: "default" },
+  });
+  console.log("  ✓ security_policy_settings (default) seeded");
+
+  // Settings Phase 3 Stage 3: idempotent notification_channel_settings & 6 notification_templates (never overwrite user edits)
+  await prisma.notificationChannelSettings.upsert({
+    where: { id: "default" },
+    update: {},
+    create: { id: "default" },
+  });
+  const defaultNotificationTemplates = [
+    {
+      eventKey: "APPROVAL_DECISION",
+      category: "APPROVALS",
+      name: "Kết quả duyệt đơn",
+      description:
+        "Thông báo cho nhân viên khi đơn nghỉ phép hoặc đơn xin duyệt công được phê duyệt hoặc từ chối.",
+      titleTemplate: "Đơn {{requestType}} ngày {{date}} {{decisionLabel}}",
+      bodyTemplate:
+        "Xin chào {{employeeName}}, đơn {{requestType}} cho ngày {{date}} của bạn đã {{decisionLabel}}.",
+      availableVariables: ["employeeName", "requestType", "decisionLabel", "date"],
+      sortOrder: 0,
+    },
+    {
+      eventKey: "WORK_ROSTER_PUBLISHED",
+      category: "ATTENDANCE",
+      name: "Lịch làm việc & ca làm",
+      description:
+        "Thông báo khi lịch làm việc tháng mới được phát hành hoặc ca làm được cập nhật.",
+      titleTemplate: "Lịch làm việc tháng {{month}} đã cập nhật",
+      bodyTemplate:
+        "Xin chào {{employeeName}}, lịch làm việc tháng {{month}} tại {{branchName}} đã được cập nhật. Vui lòng kiểm tra ca làm của bạn.",
+      availableVariables: ["employeeName", "month", "branchName"],
+      sortOrder: 1,
+    },
+    {
+      eventKey: "REWARD_PENALTY_APPROVED",
+      category: "PAYROLL",
+      name: "Phiếu thưởng phạt",
+      description:
+        "Thông báo khi phiếu thưởng hoặc phiếu phạt có hiệu lực và ghi nhận vào kỳ lương.",
+      titleTemplate: "Phiếu thưởng phạt tháng {{month}}: {{title}}",
+      bodyTemplate:
+        'Xin chào {{employeeName}}, phiếu "{{title}}" với giá trị {{amount}} cho kỳ tháng {{month}} đã có hiệu lực.',
+      availableVariables: ["employeeName", "title", "amount", "month"],
+      sortOrder: 2,
+    },
+    {
+      eventKey: "PAYSLIP_PUBLISHED",
+      category: "PAYROLL",
+      name: "Phiếu lương kỳ mới",
+      description:
+        "Thông báo gửi xác nhận phiếu lương hoặc ghi nhận thanh toán phiếu lương cho nhân viên.",
+      titleTemplate: "Phiếu lương tháng {{month}} đã sẵn sàng",
+      bodyTemplate:
+        "Xin chào {{employeeName}}, phiếu lương tháng {{month}} (thực nhận {{netPay}}) đã được phát hành. Vui lòng kiểm tra và xác nhận trong vòng {{confirmDays}} ngày.",
+      availableVariables: ["employeeName", "month", "netPay", "confirmDays"],
+      sortOrder: 3,
+    },
+    {
+      eventKey: "CUTOFF_REMINDER",
+      category: "SYSTEM",
+      name: "Nhắc hạn chốt kỳ",
+      description:
+        "Nhắc trước hạn hoặc cảnh báo quá hạn chốt bảng công và bảng lương hàng tháng.",
+      titleTemplate: "Nhắc hạn {{kindLabel}} tháng {{targetMonth}}",
+      bodyTemplate:
+        "Kỳ {{kindLabel}} tháng {{targetMonth}} có hạn chốt {{cutoffDate}}. Vui lòng kiểm tra và hoàn tất chốt kỳ đúng hạn.",
+      availableVariables: ["kindLabel", "targetMonth", "cutoffDate"],
+      sortOrder: 4,
+    },
+    {
+      eventKey: "ACCOUNT_PASSWORD_RESET",
+      category: "SECURITY",
+      name: "Bảo mật tài khoản",
+      description:
+        "Thông báo khi mật khẩu tài khoản được đặt lại hoặc có thay đổi bảo mật quan trọng.",
+      titleTemplate: "Thông báo bảo mật tài khoản tại {{companyName}}",
+      bodyTemplate:
+        "Xin chào {{employeeName}}, mật khẩu tài khoản của bạn tại {{companyName}} đã được cập nhật lúc {{changedAt}}. Nếu bạn không thực hiện thao tác này, vui lòng liên hệ quản trị viên ngay.",
+      availableVariables: ["employeeName", "companyName", "changedAt"],
+      sortOrder: 5,
+    },
+  ];
+  for (const tpl of defaultNotificationTemplates) {
+    await prisma.notificationTemplate.upsert({
+      where: { eventKey: tpl.eventKey },
+      update: {},
+      create: {
+        eventKey: tpl.eventKey,
+        category: tpl.category,
+        name: tpl.name,
+        description: tpl.description,
+        inAppEnabled: true,
+        emailEnabled: false,
+        titleTemplate: tpl.titleTemplate,
+        bodyTemplate: tpl.bodyTemplate,
+        defaultTitleTemplate: tpl.titleTemplate,
+        defaultBodyTemplate: tpl.bodyTemplate,
+        availableVariables: tpl.availableVariables,
+        sortOrder: tpl.sortOrder,
+      },
+    });
+  }
+  console.log("  ✓ notification_channel_settings & 6 notification_templates seeded");
 
   // Safe, synthetic records are opt-in. They never include face profiles,
   // photos, real contact details, or a user account that can sign in.

@@ -76,12 +76,15 @@ describe('LeaveService', () => {
     return { service, prisma, storage, notify, audit };
   }
 
-  it('lists Vietnamese leave types ordered by name ascending', async () => {
+  it('lists active Vietnamese leave types ordered by sortOrder then name ascending', async () => {
     const { service, prisma } = createService();
 
     const types = await service.listTypes();
 
-    expect(prisma.leaveType.findMany).toHaveBeenCalledWith({ orderBy: { name: 'asc' } });
+    expect(prisma.leaveType.findMany).toHaveBeenCalledWith({
+      where: { isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+    });
     expect(types.map((t) => t.name)).toEqual(['Nghỉ ốm', 'Nghỉ phép năm', 'Nghỉ việc riêng']);
   });
 

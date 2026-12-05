@@ -358,4 +358,72 @@ describe("incident-suggestion — bộ đếm sự cố 3 lần & sinh dữ li�
       "OTHER",
     );
   });
+
+  it("ưu tiên dùng threshold động từ backend (fallback 3) khi đồng bộ sự cố", () => {
+    const storage = createMemoryIncidentStorage();
+
+    // Backend cấu hình threshold = 5: 3 lần lỗi chưa gợi ý mở đơn, còn 2 lần thử
+    const syncedAt3 = syncBackendIncidentState(
+      "emp-dyn",
+      {
+        incidentType: "GPS_UNAVAILABLE",
+        workDate: "2026-12-05",
+        appliesTo: "CHECK_IN",
+        failureCount: 3,
+        threshold: 5,
+        remainingAttempts: 2,
+        suggestApprovalRequest: false,
+      },
+      undefined,
+      storage,
+    );
+    assert.equal(syncedAt3.threshold, 5);
+    assert.equal(syncedAt3.remainingAttempts, 2);
+    assert.equal(syncedAt3.suggestApproval, false);
+    assert.equal(syncedAt3.prefill, null);
+    assert.equal(
+      getEmployeeIncidentSuggestions("emp-dyn", "2026-12-05", storage).length,
+      0,
+    );
+
+    // Khi backend trả status với threshold = 2 và 2 lần lỗi -> gợi ý mở đơn với threshold = 2
+    const syncedStatus = syncBackendIncidentStatus(
+      "emp-dyn",
+      {
+        workDate: "2026-12-05",
+        threshold: 2,
+        items: [
+          {
+            incidentType: "OUTSIDE_GEOFENCE",
+            workDate: "2026-12-05",
+            appliesTo: "CHECK_IN",
+            failureCount: 2,
+            suggestApprovalRequest: true,
+          },
+        ],
+        suggestions: [],
+      },
+      storage,
+    );
+    assert.equal(syncedStatus.length, 1);
+    assert.equal(syncedStatus[0].threshold, 2);
+    assert.equal(syncedStatus[0].remainingAttempts, 0);
+    assert.equal(syncedStatus[0].suggestApproval, true);
+    assert.equal(syncedStatus[0].prefill?.threshold, 2);
+
+    // Lần ghi local tiếp theo kế thừa threshold vừa đồng bộ (2)
+    const localAfterSync = recordClientIncidentFailure(
+      {
+        employeeId: "emp-dyn",
+        exceptionType: "FACE_UNRECOGNIZED",
+        appliesTo: "CHECK_IN",
+        workDate: "2026-12-05",
+        attemptKey: "dyn-1",
+      },
+      storage,
+    );
+    assert.equal(localAfterSync.threshold, 2);
+    assert.equal(localAfterSync.remainingAttempts, 1);
+    assert.equal(localAfterSync.suggestApproval, false);
+  });
 });

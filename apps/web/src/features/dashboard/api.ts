@@ -18,7 +18,13 @@ export interface ActivityItem {
 export interface SearchHit { type: string; id: string; title: string; subtitle?: string; href: string }
 export interface Notification { id: string; type: string; title: string; body?: string | null; data?: Record<string, unknown> | null; isRead: boolean; createdAt: string }
 export interface AuditLog {
-  id: string; action: string; entity: string; entityId?: string | null; createdAt: string;
+  id: string;
+  action: string;
+  entity: string;
+  entityId?: string | null;
+  before?: unknown;
+  after?: unknown;
+  createdAt: string;
   actor?: { id: string; fullName: string; email: string } | null;
 }
 
@@ -71,7 +77,16 @@ export function useMarkNotificationRead() {
   });
 }
 
-export function useAuditLogs(filters: { entity?: string; action?: string } = {}, enabled = true) {
+export function useAuditLogs(
+  filters: {
+    entity?: string;
+    entityType?: string;
+    action?: string;
+    limit?: number;
+    offset?: number;
+  } = {},
+  enabled = true,
+) {
   return useQuery({
     queryKey: ['audit-logs', filters],
     queryFn: async () => (await api.get<AuditLog[]>('/audit-logs', { params: filters })).data,

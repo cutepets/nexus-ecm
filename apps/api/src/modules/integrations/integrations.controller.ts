@@ -2,10 +2,15 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Headers,
+  HttpCode,
+  HttpStatus,
   Param,
+  Patch,
   Post,
+  Put,
   Query,
 } from "@nestjs/common";
 import {
@@ -17,6 +22,7 @@ import {
 import { Throttle } from "@nestjs/throttler";
 import {
   CurrentUser,
+  permissionScope,
   RequestUser,
 } from "../../common/decorators/current-user.decorator";
 import { Public } from "../../common/decorators/public.decorator";
@@ -27,6 +33,7 @@ import {
   CreateIntegrationWebhookDto,
   CreateKpiEventDto,
   QueryWebhookDeliveriesDto,
+  UpdateIntegrationWebhookDto,
 } from "./dto/integration.dto";
 import { IntegrationsService } from "./integrations.service";
 
@@ -36,37 +43,54 @@ import { IntegrationsService } from "./integrations.service";
 export class IntegrationAdminController {
   constructor(private readonly integrations: IntegrationsService) {}
 
+  private assertAllScope(user: RequestUser, permission: string): void {
+    if (permissionScope(user, permission) !== "ALL") {
+      throw new ForbiddenException(
+        `Cần quyền ${permission} phạm vi toàn công ty để thực hiện thao tác này`,
+      );
+    }
+  }
+
+  private assertAnyAllScope(user: RequestUser, permissions: string[]): void {
+    const allowed = permissions.some(
+      (permission) => permissionScope(user, permission) === "ALL",
+    );
+    if (!allowed) {
+      throw new ForbiddenException(
+        `Cần một trong các quyền (${permissions.join(" hoặc ")}) phạm vi toàn công ty để thực hiện thao tác này`,
+      );
+    }
+  }
+
+  // ---- API Keys collection ----
+
   @Get()
   @RequirePermissions("integration:read")
-  list() {
+  @ApiOperation({ summary: "List integration API keys (never returns raw key or hash)" })
+  list(@CurrentUser() user: RequestUser) {
+    this.assertAllScope(user, "integration:read");
     return this.integrations.listKeys();
   }
 
   @Post()
-  @RequirePermissions("integration:create")
   @ApiOperation({
     summary:
-      "Create a scoped API key; its plaintext value is returned once only",
+      "Create a scoped API key (integration:create or integration:update ALL); plaintext returned once only",
   })
   create(
     @Body() dto: CreateIntegrationApiKeyDto,
     @CurrentUser() user: RequestUser,
   ) {
+    this.assertAnyAllScope(user, ["integration:create", "integration:update"]);
     return this.integrations.createKey(dto, { actorId: user.id });
   }
 
-  @Delete(":id")
-  @RequirePermissions("integration:delete")
-  @ApiOperation({
-    summary: "Revoke an API key without deleting its audit trail",
-  })
-  revoke(@Param("id") id: string, @CurrentUser() user: RequestUser) {
-    return this.integrations.revokeKey(id, { actorId: user.id });
-  }
+  // ---- Static sub-resources MUST be registered BEFORE dynamic :id routes ----
 
   @Get("kpi-fields")
   @RequirePermissions("integration:read")
-  listKpiFields() {
+  listKpiFields(@CurrentUser() user: RequestUser) {
+    this.assertAllScope(user, "integration:read");
     return this.integrations.listKpiFields();
   }
 
@@ -76,58 +100,147 @@ export class IntegrationAdminController {
     @Body() dto: CreateIntegrationKpiFieldDto,
     @CurrentUser() user: RequestUser,
   ) {
+    this.assertAllScope(user, "integration:update");
     return this.integrations.createKpiField(dto, { actorId: user.id });
   }
 
   @Delete("kpi-fields/:id")
   @RequirePermissions("integration:update")
   removeKpiField(@Param("id") id: string, @CurrentUser() user: RequestUser) {
+    this.assertAllScope(user, "integration:update");
     return this.integrations.removeKpiField(id, { actorId: user.id });
   }
 
-  @Get("webhooks")
+  // ---- Webhooks (static routes /events and /deliveries* BEFORE /:id) ----
+
+  @Get("webhooks/events")
   @RequirePermissions("integration:read")
-  listWebhooks() {
-    return this.integrations.listWebhooks();
-  }
-
-  @Post("webhooks")
-  @RequirePermissions("integration:update")
-  createWebhook(
-    @Body() dto: CreateIntegrationWebhookDto,
-    @CurrentUser() user: RequestUser,
-  ) {
-    return this.integrations.createWebhook(dto.url, dto.eventTypes, {
-      actorId: user.id,
-    });
-  }
-
-  @Delete("webhooks/:id")
-  @RequirePermissions("integration:update")
-  deactivateWebhook(@Param("id") id: string, @CurrentUser() user: RequestUser) {
-    return this.integrations.deactivateWebhook(id, { actorId: user.id });
+  @ApiOperation({
+    summary: "List supported webhook event types and API key scopes catalog",
+  })
+  listWebhookEvents(@CurrentUser() user: RequestUser) {
+    this.assertAllScope(user, "integration:read");
+    return this.integrations.listWebhookEvents();
   }
 
   @Get("webhooks/deliveries")
   @RequirePermissions("integration:read")
   @ApiOperation({
     summary:
-      "List outbound webhook deliveries (filterable by status such as DEAD_LETTER)",
+      "List outbound webhook deliveries (filterable by status: DEAD_LETTER|FAILED|PENDING|DELIVERED)",
   })
-  listWebhookDeliveries(@Query() query: QueryWebhookDeliveriesDto) {
+  listWebhookDeliveries(
+    @Query() query: QueryWebhookDeliveriesDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    this.assertAllScope(user, "integration:read");
     return this.integrations.listWebhookDeliveries(query);
   }
 
   @Post("webhooks/deliveries/:id/replay")
   @RequirePermissions("integration:update")
   @ApiOperation({
-    summary: "Requeue a DEAD_LETTER webhook delivery back to PENDING",
+    summary: "Requeue a failed or DEAD_LETTER webhook delivery back to PENDING",
   })
   replayWebhookDelivery(
     @Param("id") id: string,
     @CurrentUser() user: RequestUser,
   ) {
+    this.assertAllScope(user, "integration:update");
     return this.integrations.replayWebhookDelivery(id, { actorId: user.id });
+  }
+
+  @Get("webhooks")
+  @RequirePermissions("integration:read")
+  @ApiOperation({ summary: "List webhook subscriptions (never returns signing secret)" })
+  listWebhooks(@CurrentUser() user: RequestUser) {
+    this.assertAllScope(user, "integration:read");
+    return this.integrations.listWebhooks();
+  }
+
+  @Post("webhooks")
+  @RequirePermissions("integration:update")
+  @ApiOperation({
+    summary: "Create a public HTTPS webhook subscription; signing secret returned once only",
+  })
+  createWebhook(
+    @Body() dto: CreateIntegrationWebhookDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    this.assertAllScope(user, "integration:update");
+    return this.integrations.createWebhook(dto.url, dto.eventTypes, {
+      actorId: user.id,
+    });
+  }
+
+  @Patch("webhooks/:id")
+  @RequirePermissions("integration:update")
+  @ApiOperation({
+    summary: "Update webhook URL, subscribed event types, or toggle isActive",
+  })
+  updateWebhook(
+    @Param("id") id: string,
+    @Body() dto: UpdateIntegrationWebhookDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    this.assertAllScope(user, "integration:update");
+    return this.integrations.updateWebhook(id, dto, { actorId: user.id });
+  }
+
+  @Put("webhooks/:id")
+  @RequirePermissions("integration:update")
+  @ApiOperation({
+    summary: "Update webhook URL, subscribed event types, or toggle isActive (PUT alias)",
+  })
+  replaceWebhook(
+    @Param("id") id: string,
+    @Body() dto: UpdateIntegrationWebhookDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    this.assertAllScope(user, "integration:update");
+    return this.integrations.updateWebhook(id, dto, { actorId: user.id });
+  }
+
+  @Delete("webhooks/:id")
+  @RequirePermissions("integration:update")
+  @ApiOperation({
+    summary:
+      "Delete an unused webhook subscription (or force=true), otherwise deactivate while preserving delivery logs",
+  })
+  deactivateWebhook(
+    @Param("id") id: string,
+    @CurrentUser() user: RequestUser,
+    @Query("force") force?: string,
+  ) {
+    this.assertAllScope(user, "integration:update");
+    return this.integrations.deactivateWebhook(
+      id,
+      { actorId: user.id },
+      { force: force === "true" || force === "1" },
+    );
+  }
+
+  // ---- Dynamic :id routes for API Keys (registered LAST) ----
+
+  @Post(":id/revoke")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      "Revoke an API key without deleting its audit trail (integration:delete or integration:update ALL)",
+  })
+  revokePost(@Param("id") id: string, @CurrentUser() user: RequestUser) {
+    this.assertAnyAllScope(user, ["integration:delete", "integration:update"]);
+    return this.integrations.revokeKey(id, { actorId: user.id });
+  }
+
+  @Delete(":id")
+  @ApiOperation({
+    summary:
+      "Revoke an API key without deleting its audit trail (integration:delete or integration:update ALL)",
+  })
+  revoke(@Param("id") id: string, @CurrentUser() user: RequestUser) {
+    this.assertAnyAllScope(user, ["integration:delete", "integration:update"]);
+    return this.integrations.revokeKey(id, { actorId: user.id });
   }
 }
 

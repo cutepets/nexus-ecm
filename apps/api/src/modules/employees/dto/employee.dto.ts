@@ -13,6 +13,7 @@ import {
   IsString,
   ValidateNested,
   Matches,
+  MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
@@ -61,6 +62,7 @@ export class CreateEmployeeDto {
   @IsOptional()
   @IsString()
   @MinLength(6)
+  @MaxLength(128)
   password?: string;
 
   @ApiProperty({ required: false })

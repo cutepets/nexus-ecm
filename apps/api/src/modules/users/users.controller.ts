@@ -108,7 +108,12 @@ export class UsersController {
     @Req() request: Request,
   ) {
     await this.users.verifyActorPassword(user.id, dto.currentPassword);
-    return this.users.resetPassword(id, dto.password, this.auditContext(user, request));
+    return this.users.resetPassword(
+      id,
+      dto.password,
+      this.auditContext(user, request),
+      dto.mustChangePassword,
+    );
   }
 
   @Put(':id/roles')

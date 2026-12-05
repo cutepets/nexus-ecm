@@ -4,6 +4,11 @@ import { StorageService } from '../../core/storage/storage.service';
 import { AuditService, AuditContext } from '../../core/audit/audit.service';
 import { NotificationService } from '../../core/notification/notification.service';
 import { Prisma } from '@nexus/database';
+import {
+  isoDateInTimeZone,
+  loadCompanyTimezone,
+  workDateFromIsoDate,
+} from '../../common/utils/company-time';
 import { PayslipSyncService } from '../payroll/payslips/payslip-sync.service';
 import { CreateLeaveRequestDto, DecisionDto, LeaveQueryDto, UpdateLeaveRequestDto } from './dto/leave.dto';
 
@@ -38,8 +43,12 @@ export class LeaveService {
     @Optional() private readonly payslipSync?: PayslipSyncService,
   ) {}
 
-  listTypes() {
-    return this.prisma.leaveType.findMany({ orderBy: { name: 'asc' } });
+  listTypes(options?: { includeInactive?: boolean }) {
+    const includeInactive = options?.includeInactive === true;
+    return this.prisma.leaveType.findMany({
+      ...(includeInactive ? {} : { where: { isActive: true } }),
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+    });
   }
 
   async balances(employeeId: string) {
@@ -107,7 +116,48 @@ export class LeaveService {
     return this.withEvidencePhotos(request);
   }
 
-  async create(dto: CreateLeaveRequestDto, ctx: AuditContext) {
+  private async assertRetroactiveLeaveWindow(
+    startDate: Date,
+    options?: { bypassRetroactiveLimit?: boolean; now?: Date },
+  ): Promise<void> {
+    if (options?.bypassRetroactiveLimit) return;
+    if (typeof this.prisma.companySetting?.findUnique !== 'function') return;
+    let maxDays = 0;
+    try {
+      const setting = await this.prisma.companySetting.findUnique({
+        where: { id: 'default' },
+        select: { retroactiveApprovalMaxDays: true },
+      });
+      const value = setting?.retroactiveApprovalMaxDays;
+      if (typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 365) {
+        maxDays = value;
+      }
+    } catch {
+      return;
+    }
+    if (maxDays <= 0) return;
+
+    const timezone = await loadCompanyTimezone(this.prisma);
+    const todayIso = isoDateInTimeZone(options?.now ?? new Date(), timezone);
+    const startIso = startDate.toISOString().slice(0, 10);
+    // Future and today leave requests are never restricted by retroactive approval limits.
+    if (startIso >= todayIso) return;
+
+    const todayUtcMs = workDateFromIsoDate(todayIso).getTime();
+    const startUtcMs = workDateFromIsoDate(startIso).getTime();
+    const daysAgo = Math.round((todayUtcMs - startUtcMs) / 86_400_000);
+    if (daysAgo > maxDays) {
+      throw new BadRequestException(
+        `Đã quá thời hạn cho phép gửi đơn bổ sung/chỉnh công quá khứ (tối đa ${maxDays} ngày)`,
+      );
+    }
+  }
+
+  async create(
+    dto: CreateLeaveRequestDto,
+    ctx: AuditContext,
+    options?: { bypassRetroactiveLimit?: boolean; now?: Date },
+  ) {
     if (!dto.employeeId) throw new BadRequestException('employeeId is required');
     const employee = await this.prisma.employee.findFirst({
       where: { id: dto.employeeId, deletedAt: null },
@@ -117,11 +167,15 @@ export class LeaveService {
 
     const leaveType = await this.prisma.leaveType.findUnique({ where: { id: dto.leaveTypeId } });
     if (!leaveType) throw new BadRequestException('Leave type not found');
+    if (leaveType.isActive === false) {
+      throw new BadRequestException('Loại nghỉ phép này đã ngừng áp dụng');
+    }
 
     const start = new Date(dto.startDate);
     const end = new Date(dto.endDate);
     if (end < start) throw new BadRequestException('endDate must be on or after startDate');
     await this.assertLeaveRangeEditable(employee.id, start, end);
+    await this.assertRetroactiveLeaveWindow(start, options);
     await this.assertNoDuplicateLeaveType(employee.id, leaveType.id, start, end);
 
     if (leaveType.requiresDoc && !dto.documentUrl && !dto.evidencePhotos?.length) {
@@ -198,6 +252,13 @@ export class LeaveService {
     const leaveTypeId = dto.leaveTypeId ?? request.leaveTypeId;
     const leaveType = await this.prisma.leaveType.findUnique({ where: { id: leaveTypeId } });
     if (!leaveType) throw new NotFoundException('Leave type not found');
+    if (
+      dto.leaveTypeId &&
+      dto.leaveTypeId !== request.leaveTypeId &&
+      leaveType.isActive === false
+    ) {
+      throw new BadRequestException('Loại nghỉ phép này đã ngừng áp dụng');
+    }
     const start = dto.startDate ? new Date(dto.startDate) : request.startDate;
     const end = dto.endDate ? new Date(dto.endDate) : request.endDate;
     if (end < start) throw new BadRequestException('endDate must be on or after startDate');
@@ -435,10 +496,16 @@ export class LeaveService {
     }
   }
 
-  private async withEvidencePhotos<T extends { evidencePhotoUrls: string[] }>(request: T) {
+  private async withEvidencePhotos<T extends { evidencePhotoUrls: string[]; documentUrl?: string | null }>(request: T) {
     const { evidencePhotoUrls, ...safeRequest } = request;
+    const documentDownloadUrl = safeRequest.documentUrl
+      ? /^https?:\/\//i.test(safeRequest.documentUrl)
+        ? safeRequest.documentUrl
+        : await this.storage.presignedDownload(safeRequest.documentUrl)
+      : null;
     return {
       ...safeRequest,
+      documentDownloadUrl,
       evidencePhotos: await Promise.all(
         evidencePhotoUrls.map((key) => this.storage.presignedDownload(key)),
       ),

@@ -5,6 +5,15 @@ import { open } from 'maxmind';
 type GeoCountry = { country?: { iso_code?: string }; registered_country?: { iso_code?: string } };
 type GeoReader = { get(ip: string): GeoCountry | undefined };
 
+export interface GeoIpStatusDto {
+  enabled: boolean;
+  allowedCountries: string[];
+  databaseReady: boolean;
+  source: 'ENV';
+}
+
+const ALLOWED_GEOIP_COUNTRIES: readonly string[] = ['VN'];
+
 @Injectable()
 export class GeoIpCountryService implements OnModuleInit {
   private readonly logger = new Logger(GeoIpCountryService.name);
@@ -34,5 +43,18 @@ export class GeoIpCountryService implements OnModuleInit {
 
   isCountryFilteringEnabled() {
     return this.reader !== null;
+  }
+
+  getStatus(): GeoIpStatusDto {
+    const enabled = process.env.GEOIP_COUNTRY_FILTER_ENABLED === 'true';
+    const dbPath = process.env.GEOIP_COUNTRY_DB_PATH?.trim();
+    const databaseReady =
+      this.reader !== null || Boolean(dbPath && existsSync(dbPath));
+    return {
+      enabled,
+      allowedCountries: [...ALLOWED_GEOIP_COUNTRIES],
+      databaseReady,
+      source: 'ENV',
+    };
   }
 }
