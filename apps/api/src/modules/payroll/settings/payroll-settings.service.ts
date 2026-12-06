@@ -891,6 +891,7 @@ export class PayrollSettingsService {
       roundingMode: policy.roundingMode,
       probationRate: policy.probationRate,
       probationAppliesToAllowances: policy.probationAppliesToAllowances,
+      seniorityAllowancePerYear: policy.seniorityAllowancePerYear,
       attendanceBonusAmount: policy.attendanceBonusAmount,
       allowedOffDaysPerMonth: policy.allowedOffDaysPerMonth,
       minShiftRatioForAttendanceDay: policy.minShiftRatioForAttendanceDay,
@@ -1055,6 +1056,15 @@ export class PayrollSettingsService {
       changed = true;
     }
     if (
+      dto.seniorityAllowancePerYear !== undefined &&
+      dto.seniorityAllowancePerYear !== before.seniorityAllowancePerYear
+    ) {
+      data.seniorityAllowancePerYear = new Prisma.Decimal(
+        dto.seniorityAllowancePerYear,
+      );
+      changed = true;
+    }
+    if (
       dto.attendanceBonusAmount !== undefined &&
       dto.attendanceBonusAmount !== before.attendanceBonusAmount
     ) {
@@ -1152,6 +1162,11 @@ export class PayrollSettingsService {
         patch.probationAppliesToAllowances =
           fullTime.probationAppliesToAllowances;
       }
+      if (fullTime.seniorityAllowancePerYear !== undefined) {
+        patch.fullTimeSeniorityAllowancePerYear = new Prisma.Decimal(
+          fullTime.seniorityAllowancePerYear,
+        );
+      }
       if (fullTime.attendanceBonusAmount !== undefined) {
         patch.fullTimeAttendanceBonus = new Prisma.Decimal(
           fullTime.attendanceBonusAmount,
@@ -1183,6 +1198,11 @@ export class PayrollSettingsService {
       if (partTime.attendanceBonusAmount !== undefined) {
         patch.partTimeAttendanceBonus = new Prisma.Decimal(
           partTime.attendanceBonusAmount,
+        );
+      }
+      if (partTime.seniorityAllowancePerYear !== undefined) {
+        patch.partTimeSeniorityAllowancePerYear = new Prisma.Decimal(
+          partTime.seniorityAllowancePerYear,
         );
       }
     }
@@ -1289,6 +1309,17 @@ export class PayrollSettingsService {
     ) {
       throw new BadRequestException(
         `${branchName}.probationAppliesToAllowances phải là kiểu boolean`,
+      );
+    }
+
+    if (
+      dto.seniorityAllowancePerYear !== undefined &&
+      (typeof dto.seniorityAllowancePerYear !== 'number' ||
+        !Number.isFinite(dto.seniorityAllowancePerYear) ||
+        dto.seniorityAllowancePerYear < 0)
+    ) {
+      throw new BadRequestException(
+        `${branchName}.seniorityAllowancePerYear phải lớn hơn hoặc bằng 0`,
       );
     }
 

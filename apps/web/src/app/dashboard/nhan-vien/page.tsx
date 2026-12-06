@@ -355,9 +355,15 @@ export default function KaryawanPage() {
         },
         {
           id: 'basicSalary',
-          header: 'Lương cơ bản',
-          accessorFn: (row: EmployeeListItem) => row.basicSalary ? formatCurrency(Number(row.basicSalary)) : '',
-          cell: ({ row }: { row: { original: EmployeeListItem } }) => <div className="text-right">{row.original.basicSalary ? formatCurrency(Number(row.original.basicSalary)) : ''}</div>,
+          header: 'Lương cơ bản (Giờ / Tháng)',
+          accessorFn: (row: EmployeeListItem) => row.basicSalary ? `${formatCurrency(Number(row.basicSalary))} (${row.employmentType === 'PART_TIME' ? 'Giờ' : 'Tháng'})` : '',
+          cell: ({ row }: { row: { original: EmployeeListItem } }) => (
+            <div className="text-right tabular-nums">
+              {row.original.basicSalary
+                ? `${formatCurrency(Number(row.original.basicSalary))} (${row.original.employmentType === 'PART_TIME' ? 'Giờ' : 'Tháng'})`
+                : ''}
+            </div>
+          ),
         },
         {
           id: 'spaBonusPercent',

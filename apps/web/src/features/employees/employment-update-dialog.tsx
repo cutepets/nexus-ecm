@@ -6,7 +6,6 @@ import { toast } from 'sonner';
 import type { AuthUser } from '@nexus/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { MoneyInput } from '@/components/ui/money-input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
@@ -16,12 +15,11 @@ import { getPermissionScope, isAdminUser } from '@/features/settings/permissions
 import { uploadEmploymentHistoryDocuments, useDepartments, usePositions, useTerminateEmployee, useUpdateEmployee } from './api';
 import { useAuthStore } from '@/stores/auth-store';
 
-type ChangeType = 'SALARY' | 'PROMOTION' | 'SCHEDULE' | 'EMPLOYMENT_TYPE' | 'WORK_STATUS' | 'TERMINATION';
+type ChangeType = 'PROMOTION' | 'SCHEDULE' | 'EMPLOYMENT_TYPE' | 'WORK_STATUS' | 'TERMINATION';
 
 const vietnamToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
 
 const FULL_CHOICES: { value: ChangeType; label: string }[] = [
-  { value: 'SALARY', label: 'Tăng lương / thưởng' },
   { value: 'PROMOTION', label: 'Bổ nhiệm / điều chỉnh chức vụ, chi nhánh' },
   { value: 'SCHEDULE', label: 'Đổi ca làm mặc định' },
   { value: 'EMPLOYMENT_TYPE', label: 'Đổi loại hình làm việc' },
@@ -48,17 +46,13 @@ export function EmploymentUpdateDialog({ employeeId, currentStatus, probationDay
 }) {
   const user = useAuthStore((state) => state.user);
   const canFullEmployment = canFullEmploymentHistoryUpdate(user);
-  const canManagePayroll = useAuthStore((state) => state.hasPermission('payroll:update'));
   const canManageBranchAssignments = useAuthStore((state) => state.hasPermission('branch:read') && state.hasPermission('branch:create') && state.hasPermission('attendance-policy:update'));
   const availableChoices = useMemo(
-    () =>
-      canFullEmployment
-        ? FULL_CHOICES.filter((choice) => choice.value !== 'SALARY' || canManagePayroll)
-        : MANAGER_CHOICES,
-    [canFullEmployment, canManagePayroll],
+    () => (canFullEmployment ? FULL_CHOICES : MANAGER_CHOICES),
+    [canFullEmployment],
   );
   const defaultChangeType: ChangeType = canFullEmployment
-    ? (canManagePayroll ? 'SALARY' : 'PROMOTION')
+    ? 'PROMOTION'
     : (currentStatus === 'ON_LEAVE' ? 'TERMINATION' : 'WORK_STATUS');
   const [changeType, setChangeType] = useState<ChangeType>(defaultChangeType);
   const [departmentId, setDepartmentId] = useState('');
@@ -91,10 +85,6 @@ export function EmploymentUpdateDialog({ employeeId, currentStatus, probationDay
       toast.error('Quản lý chỉ được cập nhật Tạm nghỉ hoặc Cho thôi việc.');
       return;
     }
-    if (changeType === 'SALARY' && !canManagePayroll) {
-      toast.error('Bạn không có quyền cập nhật lương, thưởng.');
-      return;
-    }
     if (!canFullEmployment && changeType === 'WORK_STATUS' && currentStatus === 'ON_LEAVE') {
       toast.error('Nhân viên đang ở trạng thái Tạm nghỉ.');
       return;
@@ -117,13 +107,7 @@ export function EmploymentUpdateDialog({ employeeId, currentStatus, probationDay
       }
 
       const payload: Record<string, unknown> = { ...metadata };
-      if (changeType === 'SALARY') {
-        const amount = String(fd.get('basicSalary') || '').replace(/\D/g, '');
-        const bonus = String(fd.get('spaBonusPercent') || '');
-        if (amount) payload.basicSalary = Number(amount);
-        if (bonus) payload.spaBonusPercent = Number(bonus);
-        if (!amount && !bonus) { toast.error('Nhập mức lương hoặc phần trăm thưởng cần thay đổi.'); return; }
-      } else if (changeType === 'PROMOTION') {
+      if (changeType === 'PROMOTION') {
         const newDepartmentId = String(fd.get('departmentId') || '');
         const newPositionId = String(fd.get('positionId') || '');
         const branchId = String(fd.get('primaryBranchId') || '');
@@ -163,10 +147,6 @@ export function EmploymentUpdateDialog({ employeeId, currentStatus, probationDay
             {availableChoices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
           </Select></div>
           <div><Label className="flex items-center gap-2"><CalendarDays size={15} />Ngày hiệu lực</Label><Input name="effectiveDate" type="date" defaultValue={vietnamToday()} required /></div>
-          {canFullEmployment && changeType === 'SALARY' && <>
-            <div><Label>Lương cơ bản mới (đ)</Label><MoneyInput className="text-right" name="basicSalary" /></div>
-            <div><Label>Thưởng Spa mới (%)</Label><Input name="spaBonusPercent" type="number" min="0" max="100" step="any" placeholder="Để trống nếu không đổi" /></div>
-          </>}
           {canFullEmployment && changeType === 'PROMOTION' && <>
             <div><Label>Phòng ban mới</Label><Select value={departmentId} onChange={(event) => setDepartmentId(event.target.value)}><option value="">Giữ nguyên</option>{departments?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></div>
             <div><Label>Chức vụ mới</Label><Select name="positionId"><option value="">Giữ nguyên</option>{positions?.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</Select><input type="hidden" name="departmentId" value={departmentId} /></div>

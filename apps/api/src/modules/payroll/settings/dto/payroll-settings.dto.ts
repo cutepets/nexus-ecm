@@ -100,6 +100,7 @@ export interface PayrollPolicyBranchDto {
   roundingMode: PayrollRoundingModeValue;
   probationRate: number;
   probationAppliesToAllowances: boolean;
+  seniorityAllowancePerYear: number;
   attendanceBonusAmount: number;
   allowedOffDaysPerMonth: number;
   minShiftRatioForAttendanceDay: number;
@@ -349,6 +350,16 @@ export class UpdatePayrollPolicyBranchDto {
   @IsOptional()
   @IsBoolean()
   probationAppliesToAllowances?: boolean;
+
+  @ApiPropertyOptional({
+    example: 50000,
+    minimum: 0,
+    description: 'Monthly seniority allowance per completed active paid year in VND (>= 0)',
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  seniorityAllowancePerYear?: number;
 
   @ApiPropertyOptional({
     example: 500000,

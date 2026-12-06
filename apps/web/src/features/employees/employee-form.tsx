@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BriefcaseBusiness, Clock3, Eye, EyeOff, Landmark, Phone, RotateCcw, UserRound } from 'lucide-react';
+import { BriefcaseBusiness, Eye, EyeOff, Landmark, Phone, RotateCcw, UserRound } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { z } from 'zod';
 import { api } from '@/lib/api-client';
@@ -20,13 +20,14 @@ import {
 } from './api';
 import { IdCardQrCapture, type IdCardData, type PreparedIdentityFiles } from './id-card-qr-capture';
 import { useBranches, usePasswordRequirements, useWorkSchedules } from '@/features/settings/api';
+import { usePayrollCalculationSettings } from '@/features/payroll/api';
+import { isAdminOrDirector } from '@/features/settings/permissions';
 import {
   getEffectiveMinLength,
   PasswordRequirementsChecklist,
   validatePasswordRequirements,
 } from '@/features/users/password-requirements-checklist';
 import { useAuthStore } from '@/stores/auth-store';
-import { canFullEmploymentHistoryUpdate } from './employment-update-dialog';
 import type { EmployeeDetail, PasswordRequirementsResponse } from '@nexus/shared';
 
 export function buildDefaultInitialPassword(requirements?: PasswordRequirementsResponse | null): string {
@@ -86,11 +87,14 @@ const schema = z.object({
   emergencyContactName: z.string().optional(), emergencyContactPhone: z.string().optional(),
   taxCode: z.string().regex(/^$|^\d{10}(-\d{3})?$/, 'Mã số thuế gồm 10 số hoặc 10 số-3 số').optional(),
   salaryBankName: z.string().optional(), salaryBankAccount: z.string().optional(),
-  basicSalary: z.string().regex(/^$|^\d+(\.\d{1,2})?$/, 'Lương cơ bản không hợp lệ').optional(),
-  spaBonusPercent: z.string().regex(/^$|^(100|\d{1,2})(\.\d{1,2})?$/, '% thưởng Spa phải từ 0 đến 100').optional(),
+  hourlyRate: z.string().regex(/^$|^\d+(\.\d{1,2})?$/, 'Lương cơ bản (Giờ) không hợp lệ').optional(),
+  monthlySalary: z.string().regex(/^$|^\d+(\.\d{1,2})?$/, 'Lương cơ bản (Tháng) không hợp lệ').optional(),
+  responsibilityAllowance: z.string().regex(/^$|^\d+(\.\d{1,2})?$/, 'Phụ cấp trách nhiệm không hợp lệ').optional(),
+  salesBonusRate: z.string().regex(/^$|^(100|\d{1,2})(\.\d{1,2})?$/, '% thưởng doanh số phải từ 0 đến 100').optional(),
+  spaBonusRate: z.string().regex(/^$|^(100|\d{1,2})(\.\d{1,2})?$/, '% thưởng Spa phải từ 0 đến 100').optional(),
+  socialInsuranceSalary: z.string().regex(/^$|^\d+(\.\d{1,2})?$/, 'Lương BHXH không hợp lệ').optional(),
   primaryBranchId: z.string().min(1, 'Vui lòng chọn chi nhánh làm việc chính'), departmentId: z.string().optional(), positionId: z.string().optional(), employmentType: z.enum(['FULL_TIME', 'PART_TIME']), workScheduleId: z.string().optional(), workStatus: z.string(),
   joinDate: z.string().min(1, 'Vui lòng nhập ngày vào làm'), probationDays: z.string().regex(/^\d+$/, 'Số ngày thử việc phải là số nguyên không âm').optional(),
-  officialDate: z.string().regex(/^$|^\d{4}-\d{2}-\d{2}$/, 'Ngày chuyển chính thức không hợp lệ').optional(),
 });
 const profileSchema = z.object({
   fullName: z.string().min(2, 'Họ tên phải có ít nhất 2 ký tự'),
@@ -100,7 +104,6 @@ const profileSchema = z.object({
   emergencyContactName: z.string().optional(), emergencyContactPhone: z.string().optional(),
   taxCode: z.string().regex(/^$|^\d{10}(-\d{3})?$/, 'Mã số thuế gồm 10 số hoặc 10 số-3 số').optional(),
   salaryBankName: z.string().optional(), salaryBankAccount: z.string().optional(),
-  officialDate: z.string().regex(/^$|^\d{4}-\d{2}-\d{2}$/, 'Ngày chuyển chính thức không hợp lệ').optional(),
 });
 
 interface Props { defaultValues?: Partial<EmployeeDetail>; employeeId?: string; submitting?: boolean; onSubmit: (values: Record<string, unknown>) => void | Promise<unknown>; onSaved?: () => void; }
@@ -112,8 +115,11 @@ export function EmployeeForm({ defaultValues, employeeId, submitting, onSubmit, 
   const [preparingSubmit, setPreparingSubmit] = useState(false);
   const isCreate = !defaultValues;
   const user = useAuthStore((state) => state.user);
-  const canFullEmployment = canFullEmploymentHistoryUpdate(user);
   const canManageCompensation = useAuthStore((state) => state.hasPermission('payroll:update'));
+  const hasPayrollCreate = useAuthStore((state) => state.hasPermission('payroll:create'));
+  const canSetInitialCompensation = isCreate && isAdminOrDirector(user) && hasPayrollCreate;
+  const payrollSettingsQuery = usePayrollCalculationSettings(canSetInitialCompensation);
+  const [socialInsuranceApplies, setSocialInsuranceApplies] = useState(false);
   const [fullName, setFullName] = useState(defaultValues?.fullName ?? '');
   const [username, setUsername] = useState(defaultValues?.user?.username ?? '');
   const usernameEdited = useRef(Boolean(defaultValues?.user?.username));
@@ -137,6 +143,23 @@ export function EmployeeForm({ defaultValues, employeeId, submitting, onSubmit, 
   const [identityComparison, setIdentityComparison] = useState<{ field: string; matches: boolean }[]>([]);
   const { data: branches } = useBranches();
   const { data: workSchedules } = useWorkSchedules();
+  const selectedScheduleHours = useMemo(() => {
+    const ws = workSchedules?.find((item) => item.id === workScheduleId);
+    if (!ws) return payrollSettingsQuery.data?.defaultHoursPerWorkUnit ?? 5;
+    const seg = (s: string, e: string) => {
+      const [sh, sm] = s.split(':').map(Number);
+      const [eh, em] = e.split(':').map(Number);
+      if (!Number.isFinite(sh) || !Number.isFinite(sm) || !Number.isFinite(eh) || !Number.isFinite(em)) return 0;
+      const startM = sh * 60 + sm;
+      const endM = eh * 60 + em;
+      return endM > startM ? endM - startM : endM + 1440 - startM;
+    };
+    let mins = seg(ws.startTime, ws.endTime);
+    if (ws.secondStartTime && ws.secondEndTime) {
+      mins += seg(ws.secondStartTime, ws.secondEndTime);
+    }
+    return mins > 0 ? Math.round((mins / 60) * 100) / 100 : (payrollSettingsQuery.data?.defaultHoursPerWorkUnit ?? 5);
+  }, [payrollSettingsQuery.data?.defaultHoursPerWorkUnit, workScheduleId, workSchedules]);
   const { data: departments } = useDepartments();
   const { data: positions } = usePositions(departmentId || undefined);
   const initials = useMemo(() => ((defaultValues?.fullName ?? username) || 'NV').split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase(), [defaultValues?.fullName, username]);
@@ -172,9 +195,10 @@ export function EmployeeForm({ defaultValues, employeeId, submitting, onSubmit, 
     event.preventDefault();
     if (submitLockRef.current || submitting) return;
     const raw = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
-    if (raw.basicSalary !== undefined) raw.basicSalary = raw.basicSalary.replace(/\D/g, '');
+    for (const moneyField of ['hourlyRate', 'monthlySalary', 'responsibilityAllowance', 'socialInsuranceSalary'] as const) {
+      if (raw[moneyField] !== undefined) raw[moneyField] = raw[moneyField].replace(/\D/g, '');
+    }
     raw.gender = gender; raw.employmentType = employmentType; raw.workStatus = workStatus;
-    if (isCreate && workStatus === 'PROBATION') raw.officialDate = '';
     const parsed = (isCreate ? schema : profileSchema).safeParse(raw);
     const nextErrors: Record<string, string> = parsed.success ? {} : Object.fromEntries(parsed.error.issues.map((issue) => [String(issue.path[0]), issue.message]));
     if (!/^[a-z0-9][a-z0-9._-]{1,30}[a-z0-9]$/.test(username.trim().toLowerCase())) nextErrors.username = 'Tên đăng nhập gồm 3–32 ký tự chữ thường, số, ., _ hoặc -';
@@ -193,21 +217,26 @@ export function EmployeeForm({ defaultValues, employeeId, submitting, onSubmit, 
             (key !== 'phone' || value !== defaultValues?.phone)
           ));
     payload.username = username.trim().toLowerCase(); payload.email = accountEmail.trim().toLowerCase();
-    if (!isCreate && canFullEmployment) {
-      const initialOfficialDate = defaultValues?.officialDate?.slice(0, 10) ?? '';
-      const nextOfficialDate = (parsed.data.officialDate ?? '').trim();
-      if (nextOfficialDate !== initialOfficialDate) {
-        payload.officialDate = nextOfficialDate || null;
-      }
-    }
     if (isCreate) {
       payload.workScheduleId = workScheduleId;
       payload.departmentId = departmentId || null;
       payload.positionId = positionId || null;
       payload.password = password;
-      if (workStatus === 'PROBATION') delete payload.officialDate;
-      if (payload.basicSalary !== undefined) payload.basicSalary = Number(payload.basicSalary);
-      if (payload.spaBonusPercent !== undefined) payload.spaBonusPercent = Number(payload.spaBonusPercent);
+      for (const numericField of ['hourlyRate', 'monthlySalary', 'responsibilityAllowance', 'salesBonusRate', 'spaBonusRate', 'socialInsuranceSalary'] as const) {
+        if (payload[numericField] !== undefined) payload[numericField] = Number(payload[numericField]);
+      }
+      if (employmentType === 'PART_TIME') {
+        delete payload.monthlySalary;
+      } else {
+        delete payload.hourlyRate;
+      }
+      if (canSetInitialCompensation && (socialInsuranceApplies || payload.hourlyRate !== undefined || payload.monthlySalary !== undefined)) {
+        payload.hoursPerWorkUnit = selectedScheduleHours;
+        payload.socialInsuranceApplies = socialInsuranceApplies;
+        if (!socialInsuranceApplies) delete payload.socialInsuranceSalary;
+      } else {
+        delete payload.socialInsuranceSalary;
+      }
     }
     try {
       submitLockRef.current = true;
@@ -261,11 +290,10 @@ export function EmployeeForm({ defaultValues, employeeId, submitting, onSubmit, 
         <aside className="space-y-5 lg:sticky lg:top-6 lg:self-start"><section className="rounded-card border border-border bg-canvas/40 p-5"><SectionTitle icon={<UserRound />} title="Thông tin nhân viên" /><div className="mx-auto my-5 flex size-28 items-center justify-center rounded-3xl border-2 border-dashed border-border bg-card text-3xl font-semibold text-purple-700">{initials}</div><div className="space-y-4"><Field label="Họ và tên" error={errors.fullName} required><Input name="fullName" value={fullName} onChange={(event) => setFullName(event.target.value)} placeholder="Nguyễn Văn A" /></Field><Field label="Tên đăng nhập" error={errors.username} required><Input value={username} onChange={(event) => { usernameEdited.current = true; setUsername(event.target.value.replace(/\s/g, '').toLowerCase()); }} autoComplete="username" placeholder="pdthanh" />{isCreate && <p className="mt-1 text-xs text-ink-muted">Gợi ý: viết tắt họ và tên đệm, ghép với tên không dấu.</p>}</Field>{isCreate && <Field label="Mật khẩu khởi tạo" error={errors.password} required><div className="space-y-2"><div className="relative"><Input name="password" type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => { passwordEdited.current = true; setPassword(event.target.value); setErrors((current) => { if (!current.password) return current; const next = { ...current }; delete next.password; return next; }); }} autoComplete="new-password" className="pr-10" /><button type="button" onClick={() => setShowPassword((current) => !current)} aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} className="absolute right-1.5 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-ink-muted hover:bg-canvas hover:text-ink">{showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button></div><div className="flex justify-end"><Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs text-purple-700 hover:bg-purple-50 hover:text-purple-800" onClick={() => { passwordEdited.current = false; setPassword(defaultInitialPassword); setErrors((current) => { if (!current.password) return current; const next = { ...current }; delete next.password; return next; }); }}><RotateCcw className="size-3.5" /> Đặt lại mặc định</Button></div><PasswordRequirementsChecklist password={password} requirements={passwordRequirements} isLoading={loadingPasswordRequirements} /></div></Field>}<Field label="Giới tính"><div className="flex overflow-hidden rounded-xl border border-border"><button type="button" onClick={() => setGender('MALE')} className={`h-10 flex-1 text-sm font-medium ${gender === 'MALE' ? 'bg-ink text-white' : 'bg-card text-ink-muted'}`}>Nam</button><button type="button" onClick={() => setGender('FEMALE')} className={`h-10 flex-1 text-sm font-medium ${gender === 'FEMALE' ? 'bg-ink text-white' : 'bg-card text-ink-muted'}`}>Nữ</button></div></Field><IdCardQrCapture onData={applyIdCardData} onFiles={setIdCardFiles} initialImages={{ front: findIdentityCardImageUrl(defaultValues?.documents, 'front'), back: findIdentityCardImageUrl(defaultValues?.documents, 'back') }} />{errors.idCard && <p className="text-sm text-red-600">{errors.idCard}</p>}{identityComparison.length > 0 && <div className="rounded-xl border border-border bg-card p-3"><p className="text-sm font-semibold">Đối chiếu QR với thông tin đang khai báo</p><div className="mt-2 flex flex-wrap gap-2">{identityComparison.map((item) => <span key={item.field} className={`rounded-full px-2.5 py-1 text-xs font-medium ${item.matches ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>{item.field}: {item.matches ? 'Khớp' : 'Không khớp'}</span>)}</div></div>}</div></section></aside>
         <div className="space-y-6">
           <section className="rounded-card border border-border p-5"><SectionTitle icon={<Phone />} title="Thông tin liên hệ & cá nhân" /><div className="mt-5 grid gap-4 sm:grid-cols-2"><Field label="Số điện thoại"><Input name="phone" defaultValue={defaultValues?.phone ?? ''} onBlur={(event) => { event.currentTarget.value = normalizePhoneInput(event.currentTarget.value); }} placeholder="0901234567" /></Field><Field label="Email" error={errors.email || errors.accountEmail}><Input name="email" type="email" value={accountEmail} onChange={(event) => setAccountEmail(event.target.value)} placeholder="nhanvien@gmail.com" /></Field><Field label="CCCD / CMND" error={errors.identityCode}><Input name="identityCode" inputMode="numeric" defaultValue={defaultValues?.identityCode ?? ''} placeholder="001099000000" /><p className="mt-1 text-xs text-ink-muted">Có thể để trống và bổ sung sau.</p></Field><Field label="Ngày sinh"><Input name="dateOfBirth" type="date" defaultValue={defaultValues?.dateOfBirth?.slice(0, 10) ?? ''} /></Field><Field label="Người liên hệ khẩn cấp"><Input name="emergencyContactName" defaultValue={defaultValues?.emergencyContactName ?? ''} placeholder="Họ và tên / quan hệ" /></Field><Field label="SĐT khẩn cấp"><Input name="emergencyContactPhone" defaultValue={defaultValues?.emergencyContactPhone ?? ''} onBlur={(event) => { event.currentTarget.value = normalizePhoneInput(event.currentTarget.value); }} placeholder="0901234567" /></Field><Field label="Địa chỉ" className="sm:col-span-2"><Textarea name="address" defaultValue={defaultValues?.address ?? ''} placeholder="Địa chỉ liên hệ" /></Field></div></section>
-          <section className={`${isCreate ? "" : "hidden"} rounded-card border border-border p-5`}><SectionTitle icon={<BriefcaseBusiness />} title="Công việc" /><div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"><Field label="Chi nhánh làm việc chính" error={errors.primaryBranchId} required><Select name="primaryBranchId" defaultValue={defaultValues?.primaryBranch?.id ?? ''}><option value="">Chọn chi nhánh</option>{branches?.filter((branch) => branch.isActive).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</Select></Field><Field label="Phòng ban"><Select value={departmentId} onChange={(event) => { setDepartmentId(event.target.value); setPositionId(''); }}><option value="">Bán Hàng (gợi ý)</option>{departments?.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</Select></Field><Field label="Chức vụ"><Select value={positionId} onChange={(event) => setPositionId(event.target.value)}><option value="">Nhân Viên (gợi ý)</option>{positions?.map((position) => <option key={position.id} value={position.id}>{position.title}</option>)}</Select></Field><Field label="Loại hình"><input type="hidden" name="employmentType" value={employmentType} /><div className="flex overflow-hidden rounded-xl border border-border"><button type="button" onClick={() => setEmploymentType('FULL_TIME')} className={`h-10 flex-1 text-sm font-medium ${employmentType === 'FULL_TIME' ? 'bg-ink text-white' : 'bg-card text-ink-muted'}`}>Full Time</button><button type="button" onClick={() => setEmploymentType('PART_TIME')} className={`h-10 flex-1 text-sm font-medium ${employmentType === 'PART_TIME' ? 'bg-ink text-white' : 'bg-card text-ink-muted'}`}>Part Time</button></div></Field><Field label="Ca làm mặc định"><Select name="workScheduleId" value={workScheduleId} onChange={(event) => setWorkScheduleId(event.target.value)}><option value="">Chọn ca làm</option>{workSchedules?.map((schedule) => <option key={schedule.id} value={schedule.id}>{schedule.name} · {schedule.startTime}–{schedule.endTime}</option>)}</Select></Field><Field label="Ngày vào làm" error={errors.joinDate} required><Input name="joinDate" type="date" defaultValue={defaultValues?.joinDate?.slice(0, 10) ?? vietnamToday()} /></Field><Field label="Số ngày thử việc" error={errors.probationDays}><Input name="probationDays" type="number" min={0} step={1} defaultValue={defaultValues?.probationDays ?? 20} placeholder="20" /></Field><Field label="Trạng thái làm việc"><Select name="workStatus" value={workStatus} onChange={(event) => setWorkStatus(event.target.value)}>{WORK_STATUS.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}</Select></Field>{isCreate && workStatus !== 'PROBATION' && <Field label="Ngày chuyển chính thức" error={errors.officialDate}><Input name="officialDate" type="date" defaultValue="" /><p className="mt-1 text-xs text-ink-muted">Để trống để tự tính theo ngày vào làm.</p></Field>}</div>
+          <section className={`${isCreate ? "" : "hidden"} rounded-card border border-border p-5`}><SectionTitle icon={<BriefcaseBusiness />} title="Công việc" /><div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"><Field label="Chi nhánh làm việc chính" error={errors.primaryBranchId} required><Select name="primaryBranchId" defaultValue={defaultValues?.primaryBranch?.id ?? ''}><option value="">Chọn chi nhánh</option>{branches?.filter((branch) => branch.isActive).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</Select></Field><Field label="Phòng ban"><Select value={departmentId} onChange={(event) => { setDepartmentId(event.target.value); setPositionId(''); }}><option value="">Bán Hàng (gợi ý)</option>{departments?.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</Select></Field><Field label="Chức vụ"><Select value={positionId} onChange={(event) => setPositionId(event.target.value)}><option value="">Nhân Viên (gợi ý)</option>{positions?.map((position) => <option key={position.id} value={position.id}>{position.title}</option>)}</Select></Field><Field label="Loại hình"><input type="hidden" name="employmentType" value={employmentType} /><div className="flex overflow-hidden rounded-xl border border-border"><button type="button" onClick={() => setEmploymentType('FULL_TIME')} className={`h-10 flex-1 text-sm font-medium ${employmentType === 'FULL_TIME' ? 'bg-ink text-white' : 'bg-card text-ink-muted'}`}>Full Time</button><button type="button" onClick={() => setEmploymentType('PART_TIME')} className={`h-10 flex-1 text-sm font-medium ${employmentType === 'PART_TIME' ? 'bg-ink text-white' : 'bg-card text-ink-muted'}`}>Part Time</button></div></Field><Field label="Ca làm mặc định"><Select name="workScheduleId" value={workScheduleId} onChange={(event) => setWorkScheduleId(event.target.value)}><option value="">Chọn ca làm</option>{workSchedules?.map((schedule) => <option key={schedule.id} value={schedule.id}>{schedule.name} · {schedule.startTime}–{schedule.endTime}</option>)}</Select></Field><Field label="Ngày vào làm" error={errors.joinDate} required><Input name="joinDate" type="date" defaultValue={defaultValues?.joinDate?.slice(0, 10) ?? vietnamToday()} /></Field><Field label="Số ngày thử việc" error={errors.probationDays}><Input name="probationDays" type="number" min={0} step={1} defaultValue={defaultValues?.probationDays ?? 20} placeholder="20" /></Field><Field label="Trạng thái làm việc"><Select name="workStatus" value={workStatus} onChange={(event) => setWorkStatus(event.target.value)}>{WORK_STATUS.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}</Select></Field></div>
 
           </section>
-          {!isCreate && canFullEmployment && <section className="rounded-card border border-border p-5"><SectionTitle icon={<Clock3 />} title="Thời gian làm việc" /><div className="mt-5 grid gap-4 sm:grid-cols-2"><Field label="Ngày chuyển chính thức" error={errors.officialDate}><Input name="officialDate" type="date" defaultValue={defaultValues?.officialDate?.slice(0, 10) ?? ''} /><p className="mt-1 text-xs text-ink-muted">Ngày nhân viên chính thức kết thúc thử việc (để trống để xóa).</p></Field></div></section>}
-          {canManageCompensation && <section className="rounded-card border border-border p-5"><SectionTitle icon={<Landmark />} title="Lương & tài khoản nhận lương" /><div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"><Field className={!isCreate ? "hidden" : undefined} label="Lương cơ bản" error={errors.basicSalary}><MoneyInput name="basicSalary" defaultValue={defaultValues?.basicSalary ?? ''}  /></Field><Field className={!isCreate ? "hidden" : undefined} label="% Thưởng Spa" error={errors.spaBonusPercent}><Input name="spaBonusPercent" inputMode="decimal" defaultValue={defaultValues?.spaBonusPercent ?? ''} placeholder="10" /></Field><Field label="Mã số thuế" error={errors.taxCode}><Input name="taxCode" defaultValue={defaultValues?.taxCode ?? ''} placeholder="0123456789" /></Field><Field label="Ngân hàng"><Input name="salaryBankName" defaultValue={defaultValues?.salaryBankName ?? ''} placeholder="Vietcombank" /></Field><Field label="Số tài khoản"><Input name="salaryBankAccount" inputMode="numeric" defaultValue={defaultValues?.salaryBankAccount ?? ''} placeholder="0123456789" /></Field></div></section>}
+          {canManageCompensation && <section className="rounded-card border border-border p-5"><SectionTitle icon={<Landmark />} title="Lương & tài khoản nhận lương" /><div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{canSetInitialCompensation && <>{employmentType === 'PART_TIME' ? <Field key="base-hourly" label="Lương cơ bản (Giờ)" error={errors.hourlyRate}><MoneyInput name="hourlyRate" placeholder="23.000" /></Field> : <Field key="base-monthly" label="Lương cơ bản (Tháng)" error={errors.monthlySalary}><MoneyInput name="monthlySalary" placeholder="5.800.000" /></Field>}<Field label="Giờ / công (theo ca cố định)"><Input value={String(selectedScheduleHours)} disabled readOnly className="bg-canvas text-ink-muted" /></Field><Field label="Phụ cấp thâm niên (tự tính)"><Input value="Tự tính theo số năm làm việc" disabled readOnly className="bg-canvas text-ink-muted" /></Field><Field label="Phụ cấp trách nhiệm (VND)" error={errors.responsibilityAllowance}><MoneyInput name="responsibilityAllowance" defaultValue="0" /></Field><Field label="Thưởng doanh số (%)" error={errors.salesBonusRate}><Input name="salesBonusRate" type="number" step="0.01" min={0} max={100} defaultValue="0" /></Field><Field label="Thưởng SPA (%)" error={errors.spaBonusRate}><Input name="spaBonusRate" type="number" step="0.01" min={0} max={100} defaultValue="0" /></Field><div className="flex items-end"><label className="flex h-10 w-full items-center gap-2.5 rounded-xl border border-border px-3 text-sm font-medium text-ink"><input type="checkbox" className="size-4 accent-ink" checked={socialInsuranceApplies} onChange={(event) => setSocialInsuranceApplies(event.target.checked)} /><span>Áp dụng BHXH</span></label></div><Field label="Lương BHXH (VND)" error={errors.socialInsuranceSalary}><MoneyInput name="socialInsuranceSalary" placeholder="5.500.000" disabled={!socialInsuranceApplies} defaultValue="0" /></Field></>}<Field label="Mã số thuế" error={errors.taxCode}><Input name="taxCode" defaultValue={defaultValues?.taxCode ?? ''} placeholder="0123456789" /></Field><Field label="Ngân hàng"><Input name="salaryBankName" defaultValue={defaultValues?.salaryBankName ?? ''} placeholder="Vietcombank" /></Field><Field label="Số tài khoản"><Input name="salaryBankAccount" inputMode="numeric" defaultValue={defaultValues?.salaryBankAccount ?? ''} placeholder="0123456789" /></Field></div></section>}
         </div>
       </div>
     </div>

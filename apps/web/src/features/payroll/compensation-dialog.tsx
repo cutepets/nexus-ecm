@@ -18,6 +18,7 @@ import {
   type CreateCompensationPayload,
   type EmployeeCompensation,
   type UpdateCompensationPayload,
+  formatVnd,
 } from "./api";
 
 const MANUAL_EMPLOYEE_OPTION = "__manual__";
@@ -27,6 +28,7 @@ interface CompensationFormState {
   manualEmployeeId: string;
   effectiveFrom: string;
   hourlyRate: string;
+  monthlySalary: string;
   hoursPerWorkUnit: string;
   seniorityAllowance: string;
   responsibilityAllowance: string;
@@ -37,8 +39,8 @@ interface CompensationFormState {
   note: string;
 }
 
-function moneyToInput(value: number | undefined): string {
-  if (value === undefined || !Number.isFinite(value)) return "0";
+function moneyToInput(value: number | null | undefined): string {
+  if (value === undefined || value === null || !Number.isFinite(value)) return "0";
   return String(Math.round(value));
 }
 
@@ -51,11 +53,16 @@ function buildInitialState(
   initialValues?: EmployeeCompensation | null,
 ): CompensationFormState {
   if (editing) {
+    const derivedMonthly =
+      editing.monthlySalary !== null && editing.monthlySalary !== undefined
+        ? editing.monthlySalary
+        : Math.round(editing.hourlyRate * editing.hoursPerWorkUnit * 30);
     return {
       employeeId: editing.employeeId,
       manualEmployeeId: "",
       effectiveFrom: editing.effectiveFrom.slice(0, 10),
       hourlyRate: moneyToInput(editing.hourlyRate),
+      monthlySalary: moneyToInput(derivedMonthly),
       hoursPerWorkUnit: String(editing.hoursPerWorkUnit),
       seniorityAllowance: moneyToInput(editing.seniorityAllowance),
       responsibilityAllowance: moneyToInput(editing.responsibilityAllowance),
@@ -68,11 +75,17 @@ function buildInitialState(
   }
   const initialEmployeeId =
     defaultEmployeeId || (!canReadEmployees && !hasOptions ? MANUAL_EMPLOYEE_OPTION : "");
+  const initialMonthly = initialValues
+    ? initialValues.monthlySalary !== null && initialValues.monthlySalary !== undefined
+      ? initialValues.monthlySalary
+      : Math.round(initialValues.hourlyRate * initialValues.hoursPerWorkUnit * 30)
+    : null;
   return {
     employeeId: initialEmployeeId,
     manualEmployeeId: "",
     effectiveFrom: vnTodayIso(),
     hourlyRate: initialValues ? moneyToInput(initialValues.hourlyRate) : "",
+    monthlySalary: initialMonthly !== null ? moneyToInput(initialMonthly) : "",
     hoursPerWorkUnit: String(
       initialValues?.hoursPerWorkUnit ?? defaultHoursPerWorkUnit,
     ),
@@ -162,6 +175,25 @@ export function CompensationDialog({
     : form.employeeId === MANUAL_EMPLOYEE_OPTION
       ? form.manualEmployeeId.trim()
       : form.employeeId.trim();
+  const targetEmploymentType =
+    lockedEmployee?.employmentType ??
+    employees.find((emp) => emp.id === resolvedEmployeeId)?.employmentType ??
+    editing?.employee?.employmentType ??
+    "FULL_TIME";
+  const isPartTime = targetEmploymentType === "PART_TIME";
+  const resolvedFixedHours =
+    lockedEmployee?.fixedShiftHours ??
+    employees.find((emp) => emp.id === resolvedEmployeeId)?.fixedShiftHours ??
+    null;
+  const effectiveHoursPerWorkUnit =
+    resolvedFixedHours && resolvedFixedHours > 0
+      ? resolvedFixedHours
+      : Number(form.hoursPerWorkUnit) || defaultHoursPerWorkUnit;
+  const autoSeniorityAmount = Number(
+    (editing?.seniorityAllowance ?? initialValues?.seniorityAllowance) || 0,
+  );
+  const autoSeniorityYears =
+    editing?.seniorityYears ?? initialValues?.seniorityYears;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -176,9 +208,16 @@ export function CompensationDialog({
       return;
     }
 
-    const hourlyRate = Number(form.hourlyRate);
-    const hoursPerWorkUnit = Number(form.hoursPerWorkUnit);
-    const seniorityAllowance = Number(form.seniorityAllowance || 0);
+    const hoursPerWorkUnit = effectiveHoursPerWorkUnit;
+    if (!Number.isFinite(hoursPerWorkUnit) || hoursPerWorkUnit <= 0 || hoursPerWorkUnit > 24) {
+      setError("Giờ/công phải lớn hơn 0 và tối đa 24");
+      return;
+    }
+
+    const monthlySalary = isPartTime ? null : Number(form.monthlySalary);
+    const hourlyRate = isPartTime
+      ? Number(form.hourlyRate)
+      : Math.round(((monthlySalary ?? 0) / (30 * hoursPerWorkUnit)) * 100) / 100;
     const responsibilityAllowance = Number(form.responsibilityAllowance || 0);
     const salesBonusRate = Number(form.salesBonusRate || 0);
     const spaBonusRate = Number(form.spaBonusRate || 0);
@@ -186,17 +225,21 @@ export function CompensationDialog({
       ? Number(form.socialInsuranceSalary || 0)
       : 0;
 
-    if (!Number.isFinite(hourlyRate) || hourlyRate < 0 || form.hourlyRate === "") {
-      setError("Đơn giá giờ phải lớn hơn hoặc bằng 0");
-      return;
-    }
-    if (!Number.isFinite(hoursPerWorkUnit) || hoursPerWorkUnit <= 0 || hoursPerWorkUnit > 24) {
-      setError("Giờ/công phải lớn hơn 0 và tối đa 24");
+    if (isPartTime) {
+      if (!Number.isFinite(hourlyRate) || hourlyRate < 0 || form.hourlyRate === "") {
+        setError("Lương cơ bản (Giờ) phải lớn hơn hoặc bằng 0");
+        return;
+      }
+    } else if (
+      monthlySalary === null ||
+      !Number.isFinite(monthlySalary) ||
+      monthlySalary < 0 ||
+      form.monthlySalary === ""
+    ) {
+      setError("Lương cơ bản (Tháng) phải lớn hơn hoặc bằng 0");
       return;
     }
     if (
-      !Number.isFinite(seniorityAllowance) ||
-      seniorityAllowance < 0 ||
       !Number.isFinite(responsibilityAllowance) ||
       responsibilityAllowance < 0
     ) {
@@ -223,8 +266,8 @@ export function CompensationDialog({
       onUpdate(editing.id, {
         effectiveFrom: form.effectiveFrom,
         hourlyRate,
+        monthlySalary,
         hoursPerWorkUnit,
-        seniorityAllowance,
         responsibilityAllowance,
         salesBonusRate,
         spaBonusRate,
@@ -239,8 +282,8 @@ export function CompensationDialog({
       employeeId: resolvedEmployeeId,
       effectiveFrom: form.effectiveFrom,
       hourlyRate,
+      monthlySalary,
       hoursPerWorkUnit,
-      seniorityAllowance,
       responsibilityAllowance,
       salesBonusRate,
       spaBonusRate,
@@ -344,44 +387,61 @@ export function CompensationDialog({
               />
             </label>
 
-            <label className="space-y-1.5">
-              <span className="text-sm font-medium text-ink">
-                Đơn giá giờ (VND)
-              </span>
-              <MoneyInput
-                required
-                placeholder="45.000"
-                value={form.hourlyRate}
-                onValueChange={(value) =>
-                  setForm({ ...form, hourlyRate: value })
-                }
-              />
-            </label>
+            {isPartTime ? (
+              <label className="space-y-1.5">
+                <span className="text-sm font-medium text-ink">
+                  Lương cơ bản (Giờ)
+                </span>
+                <MoneyInput
+                  required
+                  placeholder="23.000"
+                  value={form.hourlyRate}
+                  onValueChange={(value) =>
+                    setForm({ ...form, hourlyRate: value })
+                  }
+                />
+              </label>
+            ) : (
+              <label className="space-y-1.5">
+                <span className="text-sm font-medium text-ink">
+                  Lương cơ bản (Tháng)
+                </span>
+                <MoneyInput
+                  required
+                  placeholder="5.800.000"
+                  value={form.monthlySalary}
+                  onValueChange={(value) =>
+                    setForm({ ...form, monthlySalary: value })
+                  }
+                />
+              </label>
+            )}
 
             <label className="space-y-1.5">
-              <span className="text-sm font-medium text-ink">Giờ / công</span>
+              <span className="text-sm font-medium text-ink">
+                Giờ / công (theo ca cố định)
+              </span>
               <Input
-                type="number"
-                step="0.01"
-                min={0.01}
-                max={24}
-                required
-                value={form.hoursPerWorkUnit}
-                onChange={(event) =>
-                  setForm({ ...form, hoursPerWorkUnit: event.target.value })
-                }
+                value={String(effectiveHoursPerWorkUnit)}
+                disabled
+                readOnly
+                className="bg-canvas text-ink-muted"
               />
             </label>
 
             <label className="space-y-1.5">
               <span className="text-sm font-medium text-ink">
-                Phụ cấp thâm niên (VND)
+                Phụ cấp thâm niên (tự tính)
               </span>
-              <MoneyInput
-                value={form.seniorityAllowance}
-                onValueChange={(value) =>
-                  setForm({ ...form, seniorityAllowance: value })
+              <Input
+                value={
+                  autoSeniorityYears !== undefined
+                    ? `${formatVnd(autoSeniorityAmount)} · ${autoSeniorityYears} năm`
+                    : formatVnd(autoSeniorityAmount)
                 }
+                disabled
+                readOnly
+                className="bg-canvas text-ink-muted"
               />
             </label>
 

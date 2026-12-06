@@ -313,6 +313,7 @@ export interface PayrollPolicyBranchDto {
   roundingMode: PayrollRoundingMode;
   probationRate: number;
   probationAppliesToAllowances: boolean;
+  seniorityAllowancePerYear: number;
   attendanceBonusAmount: number;
   allowedOffDaysPerMonth: number;
   minShiftRatioForAttendanceDay: number;
@@ -336,6 +337,7 @@ export interface UpdatePayrollPolicyBranchPayload {
   roundingMode?: PayrollRoundingMode;
   probationRate?: number;
   probationAppliesToAllowances?: boolean;
+  seniorityAllowancePerYear?: number;
   attendanceBonusAmount?: number;
   allowedOffDaysPerMonth?: number;
   minShiftRatioForAttendanceDay?: number;

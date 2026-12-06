@@ -595,14 +595,14 @@ export function IdCardQrCapture({
             type="button"
             variant="secondary"
             size="sm"
-            className="h-9 w-full justify-center px-2 text-xs"
+            className="h-9 w-full justify-center gap-1.5 overflow-hidden px-2 text-xs"
             onClick={() => {
               setErrorMessage('');
               setCameraOpen(true);
             }}
           >
             <ScanLine className="size-3.5 shrink-0" />
-            <span>Quét bằng Camera</span>
+            <span>Quét QR</span>
           </Button>
           <label className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50/60 px-2 text-xs font-medium text-purple-700 transition-colors hover:bg-purple-100">
             <QrCode className="size-3.5 shrink-0" />

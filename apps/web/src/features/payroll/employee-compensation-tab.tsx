@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuthStore } from "@/stores/auth-store";
+import { isAdminOrDirector } from "@/features/settings/permissions";
 import { formatVnDate, vnTodayIso } from "@/lib/vn-time";
 import {
   type CompensationEmployee,
@@ -15,6 +16,7 @@ import {
   formatVnd,
   getPayrollPermissionScope,
   isForbiddenError,
+  useCompensations,
   useEffectiveCompensation,
   usePayrollCalculationSettings,
   useCreateCompensation,
@@ -60,11 +62,20 @@ export function EmployeeCompensationTab({
     (payslipReadScope === "SELF" && isOwnProfile) ||
     payslipUpdateScope === "ALL" ||
     payslipUpdateScope === "BRANCH";
-  const canCreate = getPayrollPermissionScope(user, "payroll:create") === "ALL";
-  const canUpdate = getPayrollPermissionScope(user, "payroll:update") === "ALL";
+  const canAdjustCompensation = isAdminOrDirector(user);
+  const canCreate =
+    canAdjustCompensation &&
+    getPayrollPermissionScope(user, "payroll:create") === "ALL";
+  const canUpdate =
+    canAdjustCompensation &&
+    getPayrollPermissionScope(user, "payroll:update") === "ALL";
 
   const todayIso = useMemo(() => vnTodayIso(), []);
   const effectiveQuery = useEffectiveCompensation(employee.id, todayIso, canRead);
+  const allCompensationsQuery = useCompensations(
+    employee.id,
+    canRead && !effectiveQuery.isLoading && !effectiveQuery.data?.compensation,
+  );
   const settingsQuery = usePayrollCalculationSettings(canCreate || canUpdate);
 
   const createCompensation = useCreateCompensation();
@@ -74,6 +85,25 @@ export function EmployeeCompensationTab({
   const [editing, setEditing] = useState<EmployeeCompensation | null>(null);
 
   const effective = effectiveQuery.data?.compensation ?? null;
+  const upcomingFallback = useMemo(() => {
+    if (effective) return null;
+    const list = allCompensationsQuery.data ?? [];
+    if (list.length === 0) return null;
+    return [...list].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom))[0] ?? null;
+  }, [allCompensationsQuery.data, effective]);
+  const shownComp = effective ?? upcomingFallback;
+  const isPartTime =
+    (employee.employmentType ?? shownComp?.employee?.employmentType) ===
+    "PART_TIME";
+  const baseSalaryTitle = isPartTime
+    ? "Lương cơ bản (Giờ)"
+    : "Lương cơ bản (Tháng)";
+  const baseSalaryAmount = shownComp
+    ? isPartTime
+      ? shownComp.hourlyRate
+      : (shownComp.monthlySalary ??
+        Math.round(shownComp.hourlyRate * shownComp.hoursPerWorkUnit * 30))
+    : 0;
   const showCompensationSections =
     canRead && !isForbiddenError(effectiveQuery.error);
   const showOwnBankOnly = !showCompensationSections && isOwnProfile;
@@ -92,20 +122,21 @@ export function EmployeeCompensationTab({
                 <Wallet className="size-4 text-ink-muted" aria-hidden="true" />
                 Mức lương hiện hành
               </h3>
-              {effective ? (
-                <Badge tone="mint">
-                  Hiệu lực từ {formatVnDate(effective.effectiveFrom)}
+              {shownComp ? (
+                <Badge tone={effective ? "mint" : "purple"}>
+                  {effective ? "Hiệu lực từ" : "Áp dụng từ"}{" "}
+                  {formatVnDate(shownComp.effectiveFrom)}
                 </Badge>
               ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {canUpdate && effective ? (
+              {canUpdate && shownComp ? (
                 <Button
                   type="button"
                   variant="secondary"
                   className="min-h-11"
                   onClick={() => {
-                    setEditing(effective);
+                    setEditing(shownComp);
                     setDialogOpen(true);
                   }}
                 >
@@ -133,49 +164,53 @@ export function EmployeeCompensationTab({
                 <Skeleton key={i} className="h-16 rounded-xl" />
               ))}
             </div>
-          ) : effective ? (
+          ) : shownComp ? (
             <div className="mt-4 space-y-3">
               <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                 <div className="rounded-xl border border-border bg-canvas/50 p-3">
-                  <dt className="text-xs text-ink-muted">Đơn giá giờ</dt>
+                  <dt className="text-xs text-ink-muted">{baseSalaryTitle}</dt>
                   <dd className="mt-1 text-base font-bold tabular-nums text-ink">
-                    {formatVnd(effective.hourlyRate)}
+                    {formatVnd(baseSalaryAmount)}
                   </dd>
                 </div>
                 <div className="rounded-xl border border-border bg-canvas/50 p-3">
                   <dt className="text-xs text-ink-muted">Giờ / công</dt>
                   <dd className="mt-1 text-base font-semibold tabular-nums text-ink">
-                    {formatPayrollNumber(effective.hoursPerWorkUnit)}
+                    {formatPayrollNumber(shownComp.hoursPerWorkUnit)}
                   </dd>
                 </div>
                 <div className="rounded-xl border border-border bg-canvas/50 p-3">
-                  <dt className="text-xs text-ink-muted">Phụ cấp thâm niên</dt>
+                  <dt className="text-xs text-ink-muted">
+                    {shownComp.seniorityYears !== undefined
+                      ? `Phụ cấp thâm niên (${shownComp.seniorityYears} năm)`
+                      : "Phụ cấp thâm niên"}
+                  </dt>
                   <dd className="mt-1 text-sm font-semibold tabular-nums text-ink">
-                    {formatVnd(effective.seniorityAllowance)}
+                    {formatVnd(shownComp.seniorityAllowance)}
                   </dd>
                 </div>
                 <div className="rounded-xl border border-border bg-canvas/50 p-3">
                   <dt className="text-xs text-ink-muted">Phụ cấp trách nhiệm</dt>
                   <dd className="mt-1 text-sm font-semibold tabular-nums text-ink">
-                    {formatVnd(effective.responsibilityAllowance)}
+                    {formatVnd(shownComp.responsibilityAllowance)}
                   </dd>
                 </div>
                 <div className="rounded-xl border border-border bg-canvas/50 p-3">
                   <dt className="text-xs text-ink-muted">Thưởng doanh số</dt>
                   <dd className="mt-1 text-sm font-semibold tabular-nums text-ink">
-                    {formatPayrollNumber(effective.salesBonusRate)}%
+                    {formatPayrollNumber(shownComp.salesBonusRate)}%
                   </dd>
                 </div>
                 <div className="rounded-xl border border-border bg-canvas/50 p-3">
                   <dt className="text-xs text-ink-muted">Thưởng SPA</dt>
                   <dd className="mt-1 text-sm font-semibold tabular-nums text-ink">
-                    {formatPayrollNumber(effective.spaBonusRate)}%
+                    {formatPayrollNumber(shownComp.spaBonusRate)}%
                   </dd>
                 </div>
                 <div className="rounded-xl border border-border bg-canvas/50 p-3">
                   <dt className="text-xs text-ink-muted">Đóng BHXH</dt>
                   <dd className="mt-1">
-                    {effective.socialInsuranceApplies ? (
+                    {shownComp.socialInsuranceApplies ? (
                       <Badge tone="mint">Có</Badge>
                     ) : (
                       <Badge tone="neutral">Không</Badge>
@@ -185,15 +220,15 @@ export function EmployeeCompensationTab({
                 <div className="rounded-xl border border-border bg-canvas/50 p-3">
                   <dt className="text-xs text-ink-muted">Lương BHXH</dt>
                   <dd className="mt-1 text-sm font-semibold tabular-nums text-ink">
-                    {effective.socialInsuranceApplies
-                      ? formatVnd(effective.socialInsuranceSalary)
+                    {shownComp.socialInsuranceApplies
+                      ? formatVnd(shownComp.socialInsuranceSalary)
                       : "Không áp dụng"}
                   </dd>
                 </div>
-                {effective.note ? (
+                {shownComp.note ? (
                   <div className="rounded-xl border border-border bg-canvas/50 p-3">
                     <dt className="text-xs text-ink-muted">Ghi chú</dt>
-                    <dd className="mt-1 text-sm text-ink">{effective.note}</dd>
+                    <dd className="mt-1 text-sm text-ink">{shownComp.note}</dd>
                   </div>
                 ) : null}
               </dl>
@@ -272,7 +307,7 @@ export function EmployeeCompensationTab({
         }}
         editing={editing}
         lockedEmployee={employee}
-        initialValues={effective}
+        initialValues={shownComp}
         employees={[employee]}
         canReadEmployees
         defaultEmployeeId={employee.id}

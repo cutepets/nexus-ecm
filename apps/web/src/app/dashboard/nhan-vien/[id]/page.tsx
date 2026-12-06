@@ -23,7 +23,6 @@ import { useAuthStore } from '@/stores/auth-store';
 import {
   isIdentityCardDocument,
   useEmployee,
-  useUpdateEmployee,
   useDeleteEmployee,
   useDeletionEligibility,
   useUploadDocument,
@@ -35,10 +34,7 @@ import {
   useReturnEmployeeAsset,
 } from '@/features/employees/api';
 import { useFaceStatus, usePurgeFace } from '@/features/attendance/api';
-import {
-  canFullEmploymentHistoryUpdate,
-  EmploymentUpdateDialog,
-} from '@/features/employees/employment-update-dialog';
+import { EmploymentUpdateDialog } from '@/features/employees/employment-update-dialog';
 import { SelfProfileActions } from '@/features/users/self-profile-actions';
 import { useMyProfile } from '@/features/users/self-profile';
 import { EmployeeCompensationTab } from '@/features/payroll/employee-compensation-tab';
@@ -180,10 +176,8 @@ function EmployeeDetailPageContent() {
   const canPermanentlyDelete = (user?.roles.includes('admin') || user?.roles.includes('ADMIN')) && hasPermission('employee:delete');
   const { data: eligibility } = useDeletionEligibility(id, canPermanentlyDelete);
   const del = useDeleteEmployee();
-  const updateEmployee = useUpdateEmployee(id);
   const canUpdate = hasPermission('employee:manage:update');
   const canUpdateEmployment = canUpdate || hasPermission('employee-history:update');
-  const canFullEmployment = canFullEmploymentHistoryUpdate(user);
   const canResetPassword = hasPermission('user:reset-password');
   const payrollReadScope = getPayrollPermissionScope(user, 'payroll:read');
   const canReadPayroll =
@@ -209,8 +203,6 @@ function EmployeeDetailPageContent() {
   const compensationsQuery = useCompensations(id, canReadPayroll);
   const effectiveCompensationQuery = useEffectiveCompensation(id, todayIso, canReadPayroll);
   const [employmentUpdateOpen, setEmploymentUpdateOpen] = useState(false);
-  const [officialDateOpen, setOfficialDateOpen] = useState(false);
-  const [officialDateInput, setOfficialDateInput] = useState('');
   const [permanentDeleteOpen, setPermanentDeleteOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [resetActorPassword, setResetActorPassword] = useState('');
@@ -600,32 +592,21 @@ function EmployeeDetailPageContent() {
               <ProfileCard icon={<Clock3 className="size-5" />} title="Thời gian làm việc">
                 <div className="grid gap-x-4 sm:grid-cols-2">
                   <ProfileField label="Ngày vào làm" value={formatDate(data.joinDate)} />
-                  <ProfileField label="Thâm niên" value={tenure(data.joinDate, data.exitDate)} />
-                  <ProfileField label="Số ngày thử việc" value={data.probationDays != null ? String(data.probationDays) : null} />
-                  <div className="flex min-w-0 items-center justify-between gap-2 border-b border-border py-2">
-                    <div className="min-w-0">
-                      <span className="block truncate text-xs text-ink-muted">Ngày chuyển chính thức</span>
-                      <span className="mt-0.5 block truncate whitespace-nowrap text-sm font-medium">
-                        {data.officialDate ? formatVnDate(data.officialDate) : 'Chưa có'}
-                      </span>
-                    </div>
-                    {canUpdate && canFullEmployment ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-8 shrink-0"
-                        aria-label="Sửa ngày chuyển chính thức"
-                        title="Sửa ngày chuyển chính thức"
-                        onClick={() => {
-                          setOfficialDateInput(data.officialDate ? data.officialDate.slice(0, 10) : '');
-                          setOfficialDateOpen(true);
-                        }}
-                      >
-                        <Pencil className="size-3.5" />
-                      </Button>
-                    ) : null}
-                  </div>
+                  <ProfileField
+                    label="Thâm niên"
+                    value={tenure(
+                      data.joinDate,
+                      data.exitDate,
+                      effectiveCompensationQuery.data?.compensation?.paidMonths,
+                    )}
+                  />
+                  <ProfileField
+                    label="Ngày chuyển chính thức"
+                    value={formatVnDate(
+                      data.officialDate ??
+                        computeAutoOfficialDateIso(data.joinDate, data.probationDays ?? 0),
+                    )}
+                  />
                   <ProfileField label="Trạng thái" value={workStatusLabel(data.workStatus)} />
                   <ProfileField label="Ngày nghỉ việc" value={data.exitDate ? formatDate(data.exitDate) : null} />
                 </div>
@@ -714,6 +695,11 @@ function EmployeeDetailPageContent() {
               id: data.id,
               employeeNo: data.employeeNo,
               fullName: data.fullName,
+              employmentType: data.employmentType,
+              fixedShiftHours: computeScheduleHoursClient(
+                data.workScheduleAssignments?.[0]?.workSchedule,
+              ),
+              joinDate: data.joinDate,
               branchName: data.primaryBranch?.name ?? null,
               departmentName: data.department?.name ?? null,
               positionTitle: data.position?.title ?? data.jobTitle ?? null,
@@ -869,57 +855,60 @@ function EmployeeDetailPageContent() {
           </form>
         </DialogContent>
       </Dialog>
-      <Dialog open={officialDateOpen} onOpenChange={setOfficialDateOpen}>
-        <DialogContent className="p-6">
-          <DialogTitle>Cập nhật ngày chuyển chính thức</DialogTitle>
-          <DialogDescription className="mt-1 text-sm text-ink-muted">
-            Chọn ngày nhân viên chính thức kết thúc thử việc (theo múi giờ Việt Nam). Để trống để xóa ngày chuyển chính thức.
-          </DialogDescription>
-          <form
-            className="mt-5 space-y-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              updateEmployee.mutate(
-                { officialDate: officialDateInput.trim() || null },
-                {
-                  onSuccess: () => {
-                    setOfficialDateOpen(false);
-                  },
-                },
-              );
-            }}
-          >
-            <div>
-              <Label htmlFor="employee-official-date">Ngày chuyển chính thức</Label>
-              <Input
-                id="employee-official-date"
-                type="date"
-                value={officialDateInput}
-                onChange={(event) => setOfficialDateInput(event.target.value)}
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <DialogClose asChild>
-                <Button type="button" variant="secondary" disabled={updateEmployee.isPending}>
-                  Hủy
-                </Button>
-              </DialogClose>
-              <Button type="submit" disabled={updateEmployee.isPending}>
-                {updateEmployee.isPending ? 'Đang lưu…' : 'Lưu'}
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
       <EmploymentUpdateDialog employeeId={id} currentStatus={data.workStatus} probationDays={data.probationDays ?? 20} onOpen={employmentUpdateOpen} onClose={() => setEmploymentUpdateOpen(false)} onSaved={() => { void refetch(); }} />
     </div>
   );
 }
 
+function computeAutoOfficialDateIso(joinDate: string, probationDays: number): string {
+  const [y, m, d] = joinDate.slice(0, 10).split('-').map(Number);
+  if (!y || !m || !d) return joinDate.slice(0, 10);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + Math.max(0, Math.trunc(probationDays || 0)));
+  return dt.toISOString().slice(0, 10);
+}
+
+function computeScheduleHoursClient(
+  ws?: {
+    startTime: string;
+    endTime: string;
+    secondStartTime?: string | null;
+    secondEndTime?: string | null;
+  } | null,
+): number | null {
+  if (!ws) return null;
+  const seg = (s: string, e: string) => {
+    const [sh, sm] = s.split(':').map(Number);
+    const [eh, em] = e.split(':').map(Number);
+    if (!Number.isFinite(sh) || !Number.isFinite(sm) || !Number.isFinite(eh) || !Number.isFinite(em)) {
+      return 0;
+    }
+    const smTotal = sh * 60 + sm;
+    const emTotal = eh * 60 + em;
+    return emTotal > smTotal ? emTotal - smTotal : emTotal + 1440 - smTotal;
+  };
+  let mins = seg(ws.startTime, ws.endTime);
+  if (ws.secondStartTime && ws.secondEndTime) {
+    mins += seg(ws.secondStartTime, ws.secondEndTime);
+  }
+  return mins > 0 ? Math.round((mins / 60) * 100) / 100 : null;
+}
+
 function ContactIcon() { return <ShieldCheck className="size-5" />; }
 function ProfileCard({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) { return <section className="rounded-card border border-border p-4 sm:p-5"><h3 className="flex items-center gap-2 text-lg font-semibold [&_svg]:text-purple-700">{icon}{title}</h3><div className="mt-3">{children}</div></section>; }
 function ProfileField({ label, value }: { label: string; value?: string | null }) { const displayValue = value || ''; return <div className="min-w-0 border-b border-border py-2 last:border-b-0" title={value || undefined}><span className="block truncate text-xs text-ink-muted">{label}</span><span className="mt-0.5 block truncate whitespace-nowrap text-sm font-medium">{displayValue}</span></div>; }
-function tenure(joinDate: string, exitDate?: string | null) {
+function tenure(joinDate: string, exitDate?: string | null, activePaidMonths?: number) {
+  if (activePaidMonths !== undefined && Number.isFinite(activePaidMonths) && activePaidMonths >= 1) {
+    const wholeMonths = Math.floor(activePaidMonths + 1e-6);
+    const years = Math.floor(wholeMonths / 12);
+    const remainingMonths = wholeMonths % 12;
+    return [
+      years ? `${years} năm` : null,
+      remainingMonths ? `${remainingMonths} tháng` : null,
+    ]
+      .filter(Boolean)
+      .join(" ") || "0 tháng";
+  }
   const toCalendarDate = (value: string) => {
     const [year, month, day] = value.slice(0, 10).split("-").map(Number);
     if (!year || !month || !day) return null;

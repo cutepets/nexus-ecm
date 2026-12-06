@@ -10,6 +10,9 @@ export interface CompensationEmployeeRef {
   id: string;
   employeeNo: string;
   fullName: string;
+  employmentType?: 'FULL_TIME' | 'PART_TIME';
+  fixedShiftHours?: number | null;
+  joinDate?: string | null;
 }
 
 export interface EmployeeCompensationProfile {
@@ -17,8 +20,11 @@ export interface EmployeeCompensationProfile {
   employeeId: string;
   effectiveFrom: string;
   hourlyRate: number;
+  monthlySalary?: number | null;
   hoursPerWorkUnit: number;
   seniorityAllowance: number;
+  seniorityYears?: number;
+  paidMonths?: number;
   responsibilityAllowance: number;
   salesBonusRate: number;
   spaBonusRate: number;
@@ -39,7 +45,8 @@ export interface EffectiveCompensationResponse {
 export interface CreateCompensationPayload {
   employeeId: string;
   effectiveFrom: string;
-  hourlyRate: number;
+  hourlyRate?: number;
+  monthlySalary?: number | null;
   hoursPerWorkUnit?: number;
   seniorityAllowance?: number;
   responsibilityAllowance?: number;
@@ -53,6 +60,7 @@ export interface CreateCompensationPayload {
 export interface UpdateCompensationPayload {
   effectiveFrom?: string;
   hourlyRate?: number;
+  monthlySalary?: number | null;
   hoursPerWorkUnit?: number;
   seniorityAllowance?: number;
   responsibilityAllowance?: number;

@@ -177,8 +177,20 @@ describe('CompensationController permissions & authorization', () => {
     ).toThrow(ForbiddenException);
   });
 
-  it('forwards socialInsuranceSalary on create and update for HR/admin', async () => {
+  it('blocks HR (non-admin/director) and forwards socialInsuranceSalary on create and update for admin/director', async () => {
     const { controller, service } = createController();
+    const directorUser: RequestUser = {
+      id: 'user-director-1',
+      email: 'director@demo.local',
+      roles: ['director'],
+      permissions: ['payroll:read', 'payroll:create', 'payroll:update'],
+      permissionScopes: {
+        'payroll:read': 'ALL',
+        'payroll:create': 'ALL',
+        'payroll:update': 'ALL',
+      },
+      employeeId: 'emp-director-1',
+    };
     const createDto = {
       employeeId: 'emp-demo-1',
       effectiveFrom: '2026-12-01',
@@ -186,17 +198,23 @@ describe('CompensationController permissions & authorization', () => {
       socialInsuranceApplies: true,
       socialInsuranceSalary: 5500000,
     };
-    await controller.create(createDto, hrUser);
+
+    expect(() => controller.create(createDto, hrUser)).toThrow(ForbiddenException);
+    expect(() => controller.update('comp-1', { socialInsuranceSalary: 6000000 }, hrUser)).toThrow(
+      ForbiddenException,
+    );
+
+    await controller.create(createDto, directorUser);
     expect(service.create).toHaveBeenCalledWith(createDto, {
-      actorId: 'user-hr-1',
+      actorId: 'user-director-1',
       ip: undefined,
       ua: undefined,
     });
 
     const updateDto = { socialInsuranceSalary: 6000000 };
-    await controller.update('comp-1', updateDto, hrUser);
+    await controller.update('comp-1', updateDto, superAdmin);
     expect(service.update).toHaveBeenCalledWith('comp-1', updateDto, {
-      actorId: 'user-hr-1',
+      actorId: 'user-admin-1',
       ip: undefined,
       ua: undefined,
     });

@@ -85,6 +85,7 @@ export interface PayslipCompensationSliceSnapshot {
   id: string;
   effectiveFrom: string;
   hourlyRate: number;
+  monthlySalary?: number | null;
   hoursPerWorkUnit: number;
   seniorityAllowance: number;
   responsibilityAllowance: number;
@@ -338,6 +339,8 @@ export interface PayslipCalculationInput {
   employee: PayslipEngineEmployeeInput;
   settings: PayslipEngineSettingsInput;
   compensations: PayslipEngineCompensationInput[];
+  fixedShiftHours?: number | null;
+  autoSeniorityAllowance?: number | null;
   dailyAttendances: DailyAttendanceDayResult[];
   rewardPenalty?: RewardPenaltyPayrollAdjustmentTotals | null;
   manualInputs?: PayslipEngineInputOverride[];

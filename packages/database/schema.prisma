@@ -558,6 +558,7 @@ model EmploymentTypePolicy {
   roundingMode                              PayrollRoundingMode @default(NEAREST)
   probationRate                             Decimal             @default(80.00) @db.Decimal(5, 2)
   probationAppliesToAllowances              Boolean             @default(true)
+  seniorityAllowancePerYear                 Decimal             @default(0) @db.Decimal(18, 2)
   attendanceBonusAmount                     Decimal             @default(0) @db.Decimal(18, 2)
   allowedOffDaysPerMonth                    Int                 @default(2)
   minShiftRatioForAttendanceDay             Decimal             @default(0.50) @db.Decimal(4, 2)
@@ -1367,6 +1368,7 @@ model EmployeeCompensation {
   employeeId              String
   effectiveFrom           DateTime @db.Date
   hourlyRate              Decimal  @db.Decimal(18, 2)
+  monthlySalary           Decimal? @db.Decimal(18, 2)
   hoursPerWorkUnit        Decimal  @default(5.00) @db.Decimal(5, 2)
   seniorityAllowance      Decimal  @default(0) @db.Decimal(18, 2)
   responsibilityAllowance Decimal  @default(0) @db.Decimal(18, 2)
@@ -1398,6 +1400,8 @@ model PayrollSettings {
   socialInsuranceRate                       Decimal             @default(10.50) @db.Decimal(5, 2)
   probationRate                             Decimal             @default(80.00) @db.Decimal(5, 2)
   probationAppliesToAllowances              Boolean             @default(true)
+  fullTimeSeniorityAllowancePerYear         Decimal             @default(0) @db.Decimal(18, 2)
+  partTimeSeniorityAllowancePerYear         Decimal             @default(0) @db.Decimal(18, 2)
   fullTimeAllowedOffDays                    Int                 @default(2)
   fullTimeAttendanceBonus                   Decimal             @default(0) @db.Decimal(18, 2)
   fullTimeMinShiftRatioForAttendanceDay     Decimal             @default(0.50) @db.Decimal(4, 2)

@@ -12,6 +12,7 @@ import { CreateEmployeeAssetDto } from './dto/asset.dto';
 import { normalizeVietnamesePhone } from '../../common/utils/login-identifier';
 import { RoleAssignmentService } from '../rbac/role-assignment.service';
 import { PayslipSyncService } from '../payroll/payslips/payslip-sync.service';
+import { computeWorkScheduleHours } from '../payroll/seniority-and-shift.util';
 import { SecurityPolicyService } from '../security/security-policy.service';
 import {
   assertValidPassword,
@@ -471,6 +472,18 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         dto.probationDays !== undefined
           ? dto.probationDays
           : await this.resolveDefaultProbationDays(tx);
+      const resolvedEmploymentType = dto.employmentType ?? 'FULL_TIME';
+      const normalizeSpaPercent = (val?: number) =>
+        val !== undefined && val > 0 && val < 1
+          ? Math.round(val * 10000) / 100
+          : val;
+      const normalizedSpaPercent = normalizeSpaPercent(dto.spaBonusPercent);
+      const normalizedSpaRate = normalizeSpaPercent(dto.spaBonusRate);
+      const resolvedSummarySalary =
+        resolvedEmploymentType === 'FULL_TIME'
+          ? (dto.monthlySalary ?? dto.basicSalary ?? dto.hourlyRate)
+          : (dto.hourlyRate ?? dto.basicSalary ?? dto.monthlySalary);
+      const resolvedSummarySpa = normalizedSpaPercent ?? normalizedSpaRate;
       const employee = await tx.employee.create({
         data: {
           employeeNo, userId, fullName: dto.fullName, email: dto.email, phone: dto.phone,
@@ -480,8 +493,9 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           identityCode: dto.identityCode, emergencyContactName: dto.emergencyContactName,
           emergencyContactPhone: dto.emergencyContactPhone, taxCode: dto.taxCode,
           salaryBankName: dto.salaryBankName, salaryBankAccount: dto.salaryBankAccount,
-          basicSalary: dto.basicSalary, spaBonusPercent: dto.spaBonusPercent,
-          employmentType: dto.employmentType ?? 'FULL_TIME', primaryBranchId: dto.primaryBranchId,
+          basicSalary: resolvedSummarySalary,
+          spaBonusPercent: resolvedSummarySpa,
+          employmentType: resolvedEmploymentType, primaryBranchId: dto.primaryBranchId,
           departmentId: dto.departmentId, positionId: dto.positionId,
           workStatus,
           probationDays: resolvedProbationDays,
@@ -502,15 +516,87 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         },
         select: LIST_SELECT,
       });
-      await this.reconcileAssignments(tx, employee.id, dto.branchIds, dto.workScheduleId, new Date(dto.joinDate));
+      const fixedShiftHours = await this.reconcileAssignments(tx, employee.id, dto.branchIds, dto.workScheduleId, new Date(dto.joinDate));
       await this.roleAssignments.syncEmployee(tx, {
         userId,
         departmentId: dto.departmentId ?? null,
         positionId: dto.positionId ?? null,
       });
+      const hasInitialCompensation =
+        canManageCompensation &&
+        (dto.hourlyRate !== undefined ||
+          dto.monthlySalary !== undefined ||
+          dto.seniorityAllowance !== undefined ||
+          dto.responsibilityAllowance !== undefined ||
+          dto.salesBonusRate !== undefined ||
+          dto.spaBonusRate !== undefined ||
+          dto.socialInsuranceApplies !== undefined ||
+          dto.socialInsuranceSalary !== undefined ||
+          dto.basicSalary !== undefined ||
+          dto.spaBonusPercent !== undefined);
+      if (hasInitialCompensation && typeof tx.employeeCompensation?.create === 'function') {
+        const payrollSetting =
+          typeof tx.payrollSettings?.findUnique === 'function'
+            ? await tx.payrollSettings.findUnique({
+                where: { id: 'default' },
+                select: { defaultHoursPerWorkUnit: true },
+              })
+            : null;
+        const defaultHoursPerWorkUnit = Number(payrollSetting?.defaultHoursPerWorkUnit ?? 5);
+        const resolvedHoursPerWorkUnit =
+          fixedShiftHours ??
+          dto.hoursPerWorkUnit ??
+          (Number.isFinite(defaultHoursPerWorkUnit) && defaultHoursPerWorkUnit > 0
+            ? defaultHoursPerWorkUnit
+            : 5);
+        const resolvedSocialInsuranceApplies = dto.socialInsuranceApplies ?? false;
+        const resolvedMonthlySalary =
+          resolvedEmploymentType === 'FULL_TIME'
+            ? dto.monthlySalary !== undefined
+              ? dto.monthlySalary
+              : dto.basicSalary !== undefined
+                ? dto.basicSalary >= 500000
+                  ? dto.basicSalary
+                  : Math.round(dto.basicSalary * 30 * resolvedHoursPerWorkUnit * 100) / 100
+                : dto.hourlyRate !== undefined
+                  ? Math.round(dto.hourlyRate * 30 * resolvedHoursPerWorkUnit * 100) / 100
+                  : 0
+            : null;
+        const resolvedHourlyRate =
+          dto.hourlyRate !== undefined
+            ? dto.hourlyRate
+            : resolvedMonthlySalary !== null
+              ? Math.round((resolvedMonthlySalary / (30 * resolvedHoursPerWorkUnit)) * 100) / 100
+              : dto.basicSalary !== undefined
+                ? dto.basicSalary >= 500000
+                  ? Math.round((dto.basicSalary / (30 * resolvedHoursPerWorkUnit)) * 100) / 100
+                  : dto.basicSalary
+                : 0;
+        await tx.employeeCompensation.create({
+          data: {
+            employeeId: employee.id,
+            effectiveFrom: this.dateOnly(joinDate),
+            hourlyRate: new Prisma.Decimal(resolvedHourlyRate),
+            ...(resolvedMonthlySalary !== null
+              ? { monthlySalary: new Prisma.Decimal(resolvedMonthlySalary) }
+              : {}),
+            hoursPerWorkUnit: new Prisma.Decimal(resolvedHoursPerWorkUnit),
+            seniorityAllowance: new Prisma.Decimal(dto.seniorityAllowance ?? 0),
+            responsibilityAllowance: new Prisma.Decimal(dto.responsibilityAllowance ?? 0),
+            salesBonusRate: new Prisma.Decimal(dto.salesBonusRate ?? 0),
+            spaBonusRate: new Prisma.Decimal(normalizedSpaRate ?? normalizedSpaPercent ?? 0),
+            socialInsuranceApplies: resolvedSocialInsuranceApplies,
+            socialInsuranceSalary: new Prisma.Decimal(
+              resolvedSocialInsuranceApplies ? (dto.socialInsuranceSalary ?? 0) : 0,
+            ),
+            note: 'Mức lương khởi tạo khi tạo nhân viên',
+            createdBy: ctx.actorId ?? null,
+          },
+        });
+      }
       const initialValues: Record<string, unknown> = {
-        basicSalary: dto.basicSalary?.toString() ?? null,
-        spaBonusPercent: dto.spaBonusPercent?.toString() ?? null,
+        basicSalary: resolvedSummarySalary?.toString() ?? null,
+        spaBonusPercent: resolvedSummarySpa?.toString() ?? null,
         employmentType: dto.employmentType ?? 'FULL_TIME',
         jobTitle: dto.jobTitle ?? 'Nhân viên',
         positionId: dto.positionId ?? null,
@@ -1280,9 +1366,43 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     return safe;
   }
 
-  private ensureMayManageCompensation(dto: Pick<CreateEmployeeDto, 'taxCode' | 'salaryBankName' | 'salaryBankAccount' | 'basicSalary' | 'spaBonusPercent'>, canManageCompensation: boolean) {
+  private ensureMayManageCompensation(
+    dto: Pick<
+      CreateEmployeeDto,
+      | 'taxCode'
+      | 'salaryBankName'
+      | 'salaryBankAccount'
+      | 'basicSalary'
+      | 'spaBonusPercent'
+      | 'hourlyRate'
+      | 'monthlySalary'
+      | 'hoursPerWorkUnit'
+      | 'seniorityAllowance'
+      | 'responsibilityAllowance'
+      | 'salesBonusRate'
+      | 'spaBonusRate'
+      | 'socialInsuranceApplies'
+      | 'socialInsuranceSalary'
+    >,
+    canManageCompensation: boolean,
+  ) {
     if (canManageCompensation) return;
-    if (dto.taxCode !== undefined || dto.salaryBankName !== undefined || dto.salaryBankAccount !== undefined || dto.basicSalary !== undefined || dto.spaBonusPercent !== undefined) {
+    if (
+      dto.taxCode !== undefined ||
+      dto.salaryBankName !== undefined ||
+      dto.salaryBankAccount !== undefined ||
+      dto.basicSalary !== undefined ||
+      dto.spaBonusPercent !== undefined ||
+      dto.hourlyRate !== undefined ||
+      dto.monthlySalary !== undefined ||
+      dto.hoursPerWorkUnit !== undefined ||
+      dto.seniorityAllowance !== undefined ||
+      dto.responsibilityAllowance !== undefined ||
+      dto.salesBonusRate !== undefined ||
+      dto.spaBonusRate !== undefined ||
+      dto.socialInsuranceApplies !== undefined ||
+      dto.socialInsuranceSalary !== undefined
+    ) {
       throw new ForbiddenException('Cần quyền payroll:update để thay đổi thông tin thuế hoặc tài khoản nhận lương');
     }
   }
@@ -1335,10 +1455,21 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       if (additions.length) await tx.employeeBranchAssignment.createMany({ data: additions.map((branchId) => ({ employeeId, branchId, effectiveFrom: start })) });
     }
 
+    let assignedShiftHours: number | null = null;
     if (workScheduleId !== undefined) {
       if (workScheduleId) {
-        const schedule = await tx.workSchedule.findUnique({ where: { id: workScheduleId }, select: { id: true } });
+        const schedule = await tx.workSchedule.findUnique({
+          where: { id: workScheduleId },
+          select: {
+            id: true,
+            startTime: true,
+            endTime: true,
+            secondStartTime: true,
+            secondEndTime: true,
+          },
+        });
         if (!schedule) throw new BadRequestException('Không tìm thấy ca làm');
+        assignedShiftHours = computeWorkScheduleHours(schedule);
       }
       const activeSchedules = await tx.employeeWorkScheduleAssignment.findMany({
         where: { employeeId, effectiveTo: null }, select: { id: true, workScheduleId: true },
@@ -1350,7 +1481,14 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       if (workScheduleId && !activeSchedules.some((item) => item.workScheduleId === workScheduleId)) {
         await tx.employeeWorkScheduleAssignment.create({ data: { employeeId, workScheduleId, effectiveFrom: start } });
       }
+      if (assignedShiftHours && typeof tx.employeeCompensation?.updateMany === 'function') {
+        await tx.employeeCompensation.updateMany({
+          where: { employeeId },
+          data: { hoursPerWorkUnit: new Prisma.Decimal(assignedShiftHours) },
+        });
+      }
     }
+    return assignedShiftHours;
   }
 
   private dateOnly(value: Date) {

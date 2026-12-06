@@ -66,6 +66,7 @@ interface PayrollPolicyBranchFormState {
   holidayOtMultiplier: string;
   probationRate: string;
   probationAppliesToAllowances: boolean;
+  seniorityAllowancePerYear: string;
   attendanceBonusAmount: string;
   allowedOffDaysPerMonth: string;
   minShiftRatioForAttendanceDay: string;
@@ -88,6 +89,7 @@ const DEFAULT_FULL_TIME_POLICY: PayrollPolicyBranchFormState = {
   holidayOtMultiplier: "3",
   probationRate: "80",
   probationAppliesToAllowances: true,
+  seniorityAllowancePerYear: "0",
   attendanceBonusAmount: "0",
   allowedOffDaysPerMonth: "2",
   minShiftRatioForAttendanceDay: "0.5",
@@ -105,6 +107,7 @@ const DEFAULT_PART_TIME_POLICY: PayrollPolicyBranchFormState = {
   holidayOtMultiplier: "3",
   probationRate: "80",
   probationAppliesToAllowances: true,
+  seniorityAllowancePerYear: "0",
   attendanceBonusAmount: "0",
   allowedOffDaysPerMonth: "0",
   minShiftRatioForAttendanceDay: "0.5",
@@ -135,6 +138,7 @@ function toPolicyBranchForm(
     holidayOtMultiplier: String(dto.holidayOtMultiplier ?? 3),
     probationRate: String(dto.probationRate),
     probationAppliesToAllowances: dto.probationAppliesToAllowances,
+    seniorityAllowancePerYear: moneyToInput(dto.seniorityAllowancePerYear ?? 0),
     attendanceBonusAmount: moneyToInput(dto.attendanceBonusAmount),
     allowedOffDaysPerMonth: String(dto.allowedOffDaysPerMonth),
     minShiftRatioForAttendanceDay: String(dto.minShiftRatioForAttendanceDay),
@@ -188,6 +192,7 @@ function isPolicyBranchEqual(
     a.holidayOtMultiplier === b.holidayOtMultiplier &&
     a.probationRate === b.probationRate &&
     a.probationAppliesToAllowances === b.probationAppliesToAllowances &&
+    a.seniorityAllowancePerYear === b.seniorityAllowancePerYear &&
     a.attendanceBonusAmount === b.attendanceBonusAmount &&
     a.noWeekendOffCondition === b.noWeekendOffCondition &&
     a.approvedLeaveOnScheduledWeekendLosesBonus ===
@@ -297,6 +302,20 @@ function validateAndParsePolicyBranch(
     };
   }
 
+  const seniorityPerYearRaw = branch.seniorityAllowancePerYear.trim();
+  const seniorityAllowancePerYear = seniorityPerYearRaw
+    ? Number(seniorityPerYearRaw)
+    : 0;
+  if (
+    !Number.isFinite(seniorityAllowancePerYear) ||
+    seniorityAllowancePerYear < 0
+  ) {
+    return {
+      ok: false,
+      error: `${branchLabel}: Phụ cấp thâm niên / năm phải lớn hơn hoặc bằng 0.`,
+    };
+  }
+
   const attendanceBonusRaw = branch.attendanceBonusAmount.trim();
   const attendanceBonusAmount = attendanceBonusRaw
     ? Number(attendanceBonusRaw)
@@ -320,6 +339,7 @@ function validateAndParsePolicyBranch(
     holidayOtMultiplier,
     probationRate,
     probationAppliesToAllowances: branch.probationAppliesToAllowances,
+    seniorityAllowancePerYear,
     attendanceBonusAmount,
     noWeekendOffCondition: branch.noWeekendOffCondition,
     approvedLeaveOnScheduledWeekendLosesBonus:
@@ -764,6 +784,27 @@ export function PayrollParamsSettingsSection({
                 }
               />
             </div>
+          </div>
+        </SettingsCard>
+
+        {/* Card 3B — Bộ tính phụ cấp thâm niên */}
+        <SettingsCard
+          title="Bộ tính phụ cấp thâm niên"
+          subtitle={`Tự động tính hàng tháng theo công thức: Số năm làm việc thực tế đủ (⌊Tổng tháng có lương ÷ 12⌋, tự trừ các tháng Tạm nghỉ / không hưởng lương) × Mức phụ cấp / năm cho nhánh ${branchLabel}.`}
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <SettingsField
+              label="Mức phụ cấp / 1 năm làm việc đủ (VND/tháng)"
+              hint="Ví dụ: cài 50.000đ/năm → làm đủ 2 năm = 100.000đ/tháng; cài 100.000đ/năm → đủ 2 năm = 200.000đ/tháng."
+            >
+              <MoneyInput
+                disabled={disabled}
+                value={branch.seniorityAllowancePerYear}
+                onValueChange={(value) =>
+                  updateActiveBranch({ seniorityAllowancePerYear: value })
+                }
+              />
+            </SettingsField>
           </div>
         </SettingsCard>
 

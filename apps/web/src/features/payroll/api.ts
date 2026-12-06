@@ -218,6 +218,8 @@ export function useCreateCompensation() {
         .data,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["payroll", "compensations"] });
+      void qc.invalidateQueries({ queryKey: ["employees"] });
+      void qc.invalidateQueries({ queryKey: ["employee"] });
       toast.success("Đã lưu điều chỉnh lương");
     },
     onError: (error) => toast.error(errMsg(error, "Không thể lưu điều chỉnh lương")),
@@ -242,6 +244,8 @@ export function useUpdateCompensation() {
       ).data,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["payroll", "compensations"] });
+      void qc.invalidateQueries({ queryKey: ["employees"] });
+      void qc.invalidateQueries({ queryKey: ["employee"] });
       toast.success("Đã cập nhật mức lương");
     },
     onError: (error) =>

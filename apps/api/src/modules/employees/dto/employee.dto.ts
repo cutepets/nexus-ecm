@@ -13,6 +13,7 @@ import {
   IsString,
   ValidateNested,
   Matches,
+  Max,
   MaxLength,
   Min,
   MinLength,
@@ -129,6 +130,71 @@ export class CreateEmployeeDto {
   @Type(() => Number)
   @IsNumber()
   spaBonusPercent?: number;
+
+  @ApiProperty({ required: false, example: 45000, minimum: 0, description: 'Initial hourly rate in VND (Part-time)' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  hourlyRate?: number;
+
+  @ApiProperty({ required: false, example: 5800000, minimum: 0, description: 'Initial monthly base salary in VND (Full-time)' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  monthlySalary?: number;
+
+  @ApiProperty({ required: false, example: 5, minimum: 0.01, maximum: 24, description: 'Initial hours per work unit' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.01)
+  @Max(24)
+  hoursPerWorkUnit?: number;
+
+  @ApiProperty({ required: false, example: 500000, minimum: 0 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  seniorityAllowance?: number;
+
+  @ApiProperty({ required: false, example: 1000000, minimum: 0 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  responsibilityAllowance?: number;
+
+  @ApiProperty({ required: false, example: 2.5, minimum: 0, maximum: 100 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  salesBonusRate?: number;
+
+  @ApiProperty({ required: false, example: 5, minimum: 0, maximum: 100 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  spaBonusRate?: number;
+
+  @ApiProperty({ required: false, example: false })
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  socialInsuranceApplies?: boolean;
+
+  @ApiProperty({ required: false, example: 5500000, minimum: 0 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  socialInsuranceSalary?: number;
 
   @ApiProperty({ required: false, default: 20, minimum: 0 })
   @IsOptional()

@@ -81,6 +81,7 @@ export interface PayslipPolicySnapshot {
     roundingMode: PayrollRoundingMode;
     probationRate: number;
     probationAppliesToAllowances: boolean;
+    seniorityAllowancePerYear?: number;
     attendanceBonusAmount: number;
     allowedOffDaysPerMonth: number;
     minShiftRatioForAttendanceDay: number;
@@ -131,6 +132,7 @@ export interface ResolvedEmploymentTypePolicy {
   roundingMode: PayrollRoundingMode;
   probationRate: number;
   probationAppliesToAllowances: boolean;
+  seniorityAllowancePerYear: number;
   attendanceBonusAmount: number;
   allowedOffDaysPerMonth: number;
   minShiftRatioForAttendanceDay: number;
@@ -173,6 +175,8 @@ export interface PolicyFallbackPayrollSettings {
   socialInsuranceRate?: unknown;
   probationRate?: unknown;
   probationAppliesToAllowances?: boolean | null;
+  fullTimeSeniorityAllowancePerYear?: unknown;
+  partTimeSeniorityAllowancePerYear?: unknown;
   fullTimeAllowedOffDays?: number | null;
   fullTimeAttendanceBonus?: unknown;
   fullTimeMinShiftRatioForAttendanceDay?: unknown;
@@ -238,6 +242,9 @@ export function defaultEmploymentTypePolicy(
     roundingMode,
     probationRate: toFiniteNumber(payroll?.probationRate, 80),
     probationAppliesToAllowances: payroll?.probationAppliesToAllowances ?? true,
+    seniorityAllowancePerYear: isPartTime
+      ? toFiniteNumber(payroll?.partTimeSeniorityAllowancePerYear, 0)
+      : toFiniteNumber(payroll?.fullTimeSeniorityAllowancePerYear, 0),
     attendanceBonusAmount: isPartTime
       ? toFiniteNumber(payroll?.partTimeAttendanceBonus, 0)
       : toFiniteNumber(payroll?.fullTimeAttendanceBonus, 0),
@@ -327,6 +334,10 @@ export function serializeEmploymentTypePolicyRecord(
         : 'NEAREST',
     probationRate: toFiniteNumber(record.probationRate, 80),
     probationAppliesToAllowances: record.probationAppliesToAllowances !== false,
+    seniorityAllowancePerYear: Math.max(
+      0,
+      toFiniteNumber(record.seniorityAllowancePerYear, 0),
+    ),
     attendanceBonusAmount: toFiniteNumber(record.attendanceBonusAmount, 0),
     allowedOffDaysPerMonth: Math.max(
       0,

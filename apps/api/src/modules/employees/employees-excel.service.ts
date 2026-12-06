@@ -224,7 +224,13 @@ export class EmployeesExcelService {
     for (const field of ['basicSalary', 'spaBonusPercent', 'probationDays']) {
       const value = values[field] ?? '';
       if (isUpdate && value.trim() === '') continue;
-      if (value.trim() !== '') payload[field] = Number(value.replace(/,/g, ''));
+      if (value.trim() !== '') {
+        const num = Number(value.replace(/,/g, ''));
+        payload[field] =
+          field === 'spaBonusPercent' && num > 0 && num < 1
+            ? Math.round(num * 10000) / 100
+            : num;
+      }
     }
     if (values.username) payload.username = values.username.toLowerCase();
     if (values.email) payload.email = values.email.toLowerCase();

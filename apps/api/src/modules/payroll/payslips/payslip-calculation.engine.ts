@@ -19,6 +19,11 @@ import {
   normalizeSignedAmount,
 } from './payslip-carryover.util';
 import {
+  computeSeniorityFromPaidMonths,
+  computeWorkScheduleHours,
+  extractOnLeaveIntervalsFromHistory,
+} from '../seniority-and-shift.util';
+import {
   DailyAttendanceDayResult,
   GracePoolSummary,
   PayrollRoundingMode,
@@ -118,6 +123,9 @@ export class PayslipCalculationEngine {
       policyRow,
       companyCalendar,
       holidayRows,
+      activeScheduleAssignment,
+      historyRows,
+      priorPayslips,
     ] = await Promise.all([
       this.payrollSettings.get(),
       this.prisma.employeeCompensation.findMany({
@@ -224,6 +232,44 @@ export class PayslipCalculationEngine {
             },
           })
         : Promise.resolve([]),
+      this.prisma.employeeWorkScheduleAssignment?.findFirst
+        ? this.prisma.employeeWorkScheduleAssignment.findFirst({
+            where: { employeeId, effectiveTo: null },
+            include: {
+              workSchedule: {
+                select: {
+                  startTime: true,
+                  endTime: true,
+                  secondStartTime: true,
+                  secondEndTime: true,
+                },
+              },
+            },
+            orderBy: [{ priority: 'desc' }, { effectiveFrom: 'desc' }],
+          })
+        : Promise.resolve(null),
+      this.prisma.employmentHistory?.findMany
+        ? this.prisma.employmentHistory.findMany({
+            where: { employeeId },
+            select: { effectiveDate: true, changeType: true, changes: true },
+            orderBy: [{ effectiveDate: 'asc' }, { createdAt: 'asc' }],
+          })
+        : Promise.resolve([]),
+      this.prisma.payslip?.findMany
+        ? this.prisma.payslip.findMany({
+            where: {
+              employeeId,
+              status: { not: 'DRAFT' },
+              payrollMonth: { lt: payrollMonth },
+            },
+            select: {
+              payrollMonth: true,
+              actualWorkUnits: true,
+              totalHours: true,
+              netPay: true,
+            },
+          })
+        : Promise.resolve([]),
     ]);
 
     const manualInputs: PayslipEngineInputOverride[] =
@@ -258,6 +304,35 @@ export class PayslipCalculationEngine {
     const policy = policyRow
       ? serializeEmploymentTypePolicyRecord(policyRow as unknown as Record<string, unknown>)
       : null;
+    const fixedShiftHours = computeWorkScheduleHours(
+      activeScheduleAssignment?.workSchedule ?? null,
+    );
+    const resolvedPolicyForSeniority =
+      policy ?? defaultEmploymentTypePolicy(employee.employmentType, null, settings);
+    const unpaidPayslipMonths = new Set<string>();
+    for (const p of priorPayslips) {
+      if (
+        Number(p.actualWorkUnits) <= 0 &&
+        Number(p.totalHours) <= 0 &&
+        Number(p.netPay) <= 0
+      ) {
+        unpaidPayslipMonths.add(p.payrollMonth);
+      }
+    }
+    const autoSeniorityAllowance = computeSeniorityFromPaidMonths({
+      joinDateIso: this.isoDayFromDate(employee.joinDate),
+      targetDateIso: monthEndIso,
+      exitDateIso: employee.exitDate ? this.isoDayFromDate(employee.exitDate) : null,
+      terminatedAtIso: employee.terminatedAt
+        ? this.isoDayFromDate(employee.terminatedAt)
+        : null,
+      onLeaveIntervals: extractOnLeaveIntervalsFromHistory(
+        historyRows,
+        employee.workStatus,
+      ),
+      unpaidPayslipMonths,
+      seniorityAllowancePerYear: resolvedPolicyForSeniority.seniorityAllowancePerYear,
+    }).seniorityAllowance;
     const holidays: PayslipEngineHolidayInput[] = (
       holidayRows as Array<{
         date: Date;
@@ -299,6 +374,10 @@ export class PayslipCalculationEngine {
         id: comp.id,
         effectiveFrom: this.isoDayFromDate(comp.effectiveFrom),
         hourlyRate: Number(comp.hourlyRate),
+        monthlySalary:
+          comp.monthlySalary !== null && comp.monthlySalary !== undefined
+            ? Number(comp.monthlySalary)
+            : null,
         hoursPerWorkUnit: Number(comp.hoursPerWorkUnit),
         seniorityAllowance: Number(comp.seniorityAllowance),
         responsibilityAllowance: Number(comp.responsibilityAllowance),
@@ -313,6 +392,8 @@ export class PayslipCalculationEngine {
       lineItems,
       policy,
       holidays,
+      fixedShiftHours,
+      autoSeniorityAllowance,
       weekendDays: Array.isArray(companyCalendar?.weekendDays)
         ? companyCalendar.weekendDays
         : undefined,
@@ -511,9 +592,11 @@ export class PayslipCalculationEngine {
       const isProbation = officialDateIso !== null && dateIso < officialDateIso;
       const dayProbationRate = isProbation ? effectivePolicy.probationRate : 100;
       const compHoursPerWorkUnit =
-        comp && comp.hoursPerWorkUnit > 0
-          ? comp.hoursPerWorkUnit
-          : defaultHoursPerWorkUnit;
+        input.fixedShiftHours && input.fixedShiftHours > 0
+          ? input.fixedShiftHours
+          : comp && comp.hoursPerWorkUnit > 0
+            ? comp.hoursPerWorkUnit
+            : defaultHoursPerWorkUnit;
 
       // Priority: Holiday > Weekend (configurable weekendDays) > Weekday
       const otMultiplier = isHoliday
@@ -564,8 +647,28 @@ export class PayslipCalculationEngine {
       let dayHolidayBonusRaw = 0;
 
       if (comp) {
-        compBaseSalary = comp.hourlyRate * compHoursPerWorkUnit * standardWorkUnits;
-        const allowances = comp.seniorityAllowance + comp.responsibilityAllowance;
+        compBaseSalary =
+          employee.employmentType === 'FULL_TIME' &&
+          comp.monthlySalary !== null &&
+          comp.monthlySalary !== undefined &&
+          comp.monthlySalary > 0
+            ? comp.monthlySalary
+            : comp.hourlyRate * compHoursPerWorkUnit * standardWorkUnits;
+        const resolvedSeniority =
+          input.autoSeniorityAllowance !== undefined &&
+          input.autoSeniorityAllowance !== null
+            ? input.autoSeniorityAllowance
+            : effectivePolicy.seniorityAllowancePerYear > 0
+              ? computeSeniorityFromPaidMonths({
+                  joinDateIso: employee.joinDate,
+                  targetDateIso: monthEndIso,
+                  exitDateIso: employee.exitDate,
+                  terminatedAtIso: employee.terminatedAt,
+                  seniorityAllowancePerYear:
+                    effectivePolicy.seniorityAllowancePerYear,
+                }).seniorityAllowance
+              : comp.seniorityAllowance;
+        const allowances = resolvedSeniority + comp.responsibilityAllowance;
         compTotalBaseSalary = compBaseSalary + allowances;
 
         const rateFactor = isProbation ? effectivePolicy.probationRate / 100 : 1;
@@ -684,7 +787,21 @@ export class PayslipCalculationEngine {
           hoursRaw: payableHours,
           hourlyRate: comp?.hourlyRate ?? 0,
           hoursPerWorkUnit: compHoursPerWorkUnit,
-          seniorityAllowance: comp?.seniorityAllowance ?? 0,
+          seniorityAllowance: comp
+            ? input.autoSeniorityAllowance !== undefined &&
+              input.autoSeniorityAllowance !== null
+              ? input.autoSeniorityAllowance
+              : effectivePolicy.seniorityAllowancePerYear > 0
+                ? computeSeniorityFromPaidMonths({
+                    joinDateIso: employee.joinDate,
+                    targetDateIso: monthEndIso,
+                    exitDateIso: employee.exitDate,
+                    terminatedAtIso: employee.terminatedAt,
+                    seniorityAllowancePerYear:
+                      effectivePolicy.seniorityAllowancePerYear,
+                  }).seniorityAllowance
+                : comp.seniorityAllowance
+            : 0,
           responsibilityAllowance: comp?.responsibilityAllowance ?? 0,
           baseSalary: Math.round(compBaseSalary),
           totalBaseSalary: Math.round(compTotalBaseSalary),
@@ -766,12 +883,35 @@ export class PayslipCalculationEngine {
 
     const latestComp = this.findEffectiveCompensation(sortedComps, monthEndIso);
     const hoursPerWorkUnit =
-      latestComp && latestComp.hoursPerWorkUnit > 0
-        ? latestComp.hoursPerWorkUnit
-        : defaultHoursPerWorkUnit;
+      input.fixedShiftHours && input.fixedShiftHours > 0
+        ? input.fixedShiftHours
+        : latestComp && latestComp.hoursPerWorkUnit > 0
+          ? latestComp.hoursPerWorkUnit
+          : defaultHoursPerWorkUnit;
     const hourlyRate = latestComp?.hourlyRate ?? 0;
-    const baseSalary = Math.round(hourlyRate * hoursPerWorkUnit * standardWorkUnits);
-    const seniorityAllowance = latestComp?.seniorityAllowance ?? 0;
+    const baseSalary = Math.round(
+      employee.employmentType === 'FULL_TIME' &&
+        latestComp?.monthlySalary !== null &&
+        latestComp?.monthlySalary !== undefined &&
+        latestComp.monthlySalary > 0
+        ? latestComp.monthlySalary
+        : hourlyRate * hoursPerWorkUnit * standardWorkUnits,
+    );
+    const seniorityAllowance = latestComp
+      ? input.autoSeniorityAllowance !== undefined &&
+        input.autoSeniorityAllowance !== null
+        ? input.autoSeniorityAllowance
+        : effectivePolicy.seniorityAllowancePerYear > 0
+          ? computeSeniorityFromPaidMonths({
+              joinDateIso: employee.joinDate,
+              targetDateIso: monthEndIso,
+              exitDateIso: employee.exitDate,
+              terminatedAtIso: employee.terminatedAt,
+              seniorityAllowancePerYear:
+                effectivePolicy.seniorityAllowancePerYear,
+            }).seniorityAllowance
+          : latestComp.seniorityAllowance
+      : 0;
     const responsibilityAllowance = latestComp?.responsibilityAllowance ?? 0;
     const totalBaseSalary = baseSalary + seniorityAllowance + responsibilityAllowance;
 

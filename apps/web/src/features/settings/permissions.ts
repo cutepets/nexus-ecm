@@ -28,6 +28,26 @@ export function isAdminUser(user: AuthUser | null | undefined): boolean {
   );
 }
 
+const DIRECTOR_ROLE_CODES = new Set([
+  "admin",
+  "director",
+  "giam-doc",
+  "giam_doc",
+  "giám đốc",
+]);
+
+/**
+ * Chỉ Quản trị viên (admin) hoặc Giám đốc (director) mới được phép sử dụng các thao tác điều chỉnh lương.
+ */
+export function isAdminOrDirector(user: AuthUser | null | undefined): boolean {
+  if (isAdminUser(user)) return true;
+  return Boolean(
+    user?.roles?.some((role) =>
+      DIRECTOR_ROLE_CODES.has(role.trim().toLowerCase()),
+    ),
+  );
+}
+
 /**
  * Kiểm tra người dùng có sở hữu một khóa quyền bất kể phạm vi (ALL/BRANCH/SELF).
  */

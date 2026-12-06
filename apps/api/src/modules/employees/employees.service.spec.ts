@@ -102,6 +102,12 @@ describe('EmployeesService officialDate lifecycle', () => {
       employmentHistory: {
         create: jest.fn().mockResolvedValue({ id: 'hist-1' }),
       },
+      employeeCompensation: {
+        create: jest.fn().mockResolvedValue({ id: 'comp-1' }),
+      },
+      payrollSettings: {
+        findUnique: jest.fn().mockResolvedValue({ defaultHoursPerWorkUnit: 5 }),
+      },
     };
 
     const prisma = {
@@ -382,5 +388,43 @@ describe('EmployeesService officialDate lifecycle', () => {
     const expectedFallback = 'Nv@1234567';
     expect(validatePasswordAgainstPolicy(expectedFallback, strictPolicy)).toEqual([]);
     await expect(argon2.verify(createdUserData.passwordHash, expectedFallback)).resolves.toBe(true);
+  });
+
+  it('creates an effective EmployeeCompensation record when initial compensation is provided on create', async () => {
+    const h = makeLifecycleHarness();
+    await h.service.create(
+      {
+        fullName: 'Nhân Viên Mới',
+        email: 'nvmoi@example.com',
+        username: 'nvmoi',
+        primaryBranchId: 'branch-1',
+        joinDate: '2026-12-06',
+        workStatus: 'PROBATION',
+        hourlyRate: 45000,
+        hoursPerWorkUnit: 5,
+        seniorityAllowance: 300000,
+        responsibilityAllowance: 500000,
+        salesBonusRate: 2,
+        spaBonusRate: 10,
+        socialInsuranceApplies: true,
+        socialInsuranceSalary: 5500000,
+      },
+      { actorId: 'admin-1' },
+      true,
+    );
+
+    expect(h.tx.employeeCompensation.create).toHaveBeenCalledTimes(1);
+    const compArg = h.tx.employeeCompensation.create.mock.calls[0][0] as {
+      data: Record<string, unknown>;
+    };
+    expect(compArg.data.employeeId).toBe('emp-created');
+    expect(String(compArg.data.hourlyRate)).toBe('45000');
+    expect(String(compArg.data.hoursPerWorkUnit)).toBe('5');
+    expect(String(compArg.data.seniorityAllowance)).toBe('300000');
+    expect(String(compArg.data.responsibilityAllowance)).toBe('500000');
+    expect(String(compArg.data.salesBonusRate)).toBe('2');
+    expect(String(compArg.data.spaBonusRate)).toBe('10');
+    expect(compArg.data.socialInsuranceApplies).toBe(true);
+    expect(String(compArg.data.socialInsuranceSalary)).toBe('5500000');
   });
 });

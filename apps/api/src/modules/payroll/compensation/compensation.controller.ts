@@ -56,6 +56,9 @@ export class CompensationController {
     @CurrentUser() user: RequestUser,
     @Req() req?: Request,
   ) {
+    if (!this.isAdminOrDirector(user)) {
+      throw new ForbiddenException('Chỉ quản trị viên hoặc giám đốc mới được điều chỉnh lương');
+    }
     if (permissionScope(user, 'payroll:create') !== 'ALL') {
       throw new ForbiddenException('Cần quyền payroll:create phạm vi toàn công ty để tạo hồ sơ lương');
     }
@@ -71,10 +74,22 @@ export class CompensationController {
     @CurrentUser() user: RequestUser,
     @Req() req?: Request,
   ) {
+    if (!this.isAdminOrDirector(user)) {
+      throw new ForbiddenException('Chỉ quản trị viên hoặc giám đốc mới được điều chỉnh lương');
+    }
     if (permissionScope(user, 'payroll:update') !== 'ALL') {
       throw new ForbiddenException('Cần quyền payroll:update phạm vi toàn công ty để sửa hồ sơ lương');
     }
     return this.compensations.update(id, dto, this.auditContext(user, req));
+  }
+
+  private isAdminOrDirector(user: RequestUser): boolean {
+    if (user.isSuperAdmin) return true;
+    return user.roles.some((role) =>
+      ['admin', 'director', 'giam-doc', 'giam_doc', 'giám đốc'].includes(
+        role.trim().toLowerCase(),
+      ),
+    );
   }
 
   private resolveReadableEmployeeId(user: RequestUser, requestedEmployeeId?: string): string | undefined {
