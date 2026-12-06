@@ -35,7 +35,10 @@ import {
   useReturnEmployeeAsset,
 } from '@/features/employees/api';
 import { useFaceStatus, usePurgeFace } from '@/features/attendance/api';
-import { EmploymentUpdateDialog } from '@/features/employees/employment-update-dialog';
+import {
+  canFullEmploymentHistoryUpdate,
+  EmploymentUpdateDialog,
+} from '@/features/employees/employment-update-dialog';
 import { SelfProfileActions } from '@/features/users/self-profile-actions';
 import { useMyProfile } from '@/features/users/self-profile';
 import { EmployeeCompensationTab } from '@/features/payroll/employee-compensation-tab';
@@ -179,6 +182,8 @@ function EmployeeDetailPageContent() {
   const del = useDeleteEmployee();
   const updateEmployee = useUpdateEmployee(id);
   const canUpdate = hasPermission('employee:manage:update');
+  const canUpdateEmployment = canUpdate || hasPermission('employee-history:update');
+  const canFullEmployment = canFullEmploymentHistoryUpdate(user);
   const canResetPassword = hasPermission('user:reset-password');
   const payrollReadScope = getPayrollPermissionScope(user, 'payroll:read');
   const canReadPayroll =
@@ -508,7 +513,7 @@ function EmployeeDetailPageContent() {
             </Button>}
             {!isOwnProfile && canResetPassword && data.user && <Button variant="secondary" aria-label="Đặt lại mật khẩu" title="Đặt lại mật khẩu" onClick={() => setResetPasswordOpen(true)}><KeyRound /></Button>}
             {canManageFace && faceStatus?.enrolled && <Button size="sm" variant="danger" onClick={() => setDeleteFaceOpen(true)}><ScanFace /> Xóa</Button>}
-            {canUpdate && <Button onClick={() => setEmploymentUpdateOpen(true)}><Clock3 /></Button>}
+            {canUpdateEmployment && <Button aria-label="Cập nhật quá trình làm việc" title="Cập nhật quá trình làm việc" onClick={() => setEmploymentUpdateOpen(true)}><Clock3 /></Button>}
             {canPermanentlyDelete && (
               <Button variant="danger" onClick={() => setPermanentDeleteOpen(true)} disabled={del.isPending}><Trash2 /></Button>
             )}
@@ -604,7 +609,7 @@ function EmployeeDetailPageContent() {
                         {data.officialDate ? formatVnDate(data.officialDate) : 'Chưa có'}
                       </span>
                     </div>
-                    {canUpdate ? (
+                    {canUpdate && canFullEmployment ? (
                       <Button
                         type="button"
                         variant="ghost"
@@ -906,7 +911,7 @@ function EmployeeDetailPageContent() {
           </form>
         </DialogContent>
       </Dialog>
-      <EmploymentUpdateDialog employeeId={id} currentStatus={data.workStatus} probationDays={data.probationDays ?? 20} onOpen={employmentUpdateOpen} onClose={() => setEmploymentUpdateOpen(false)} onSaved={() => {}} />
+      <EmploymentUpdateDialog employeeId={id} currentStatus={data.workStatus} probationDays={data.probationDays ?? 20} onOpen={employmentUpdateOpen} onClose={() => setEmploymentUpdateOpen(false)} onSaved={() => { void refetch(); }} />
     </div>
   );
 }

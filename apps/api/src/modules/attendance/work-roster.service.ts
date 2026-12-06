@@ -89,16 +89,26 @@ export class WorkRosterService {
     return { ...roster, generated: created };
   }
 
-  async list(month: string, employeeId: string | null | undefined, canManage: boolean, selfOnly = false, includeBranchCoworkers = false) {
+  async list(
+    month: string,
+    employeeId: string | null | undefined,
+    canManage: boolean,
+    selfOnly = false,
+    includeBranchCoworkers = false,
+    managedBranchIds?: string[],
+  ) {
     const monthStart = this.monthStart(month);
     const roster = await this.prisma.workRosterMonth.findUnique({ where: { monthStart } });
     if (!roster) return { month: this.dateKey(monthStart), branches: [], entries: [] };
     const visibleBranchIds = canManage
       ? null
-      : [...new Set((await this.prisma.employeeDailySchedule.findMany({
-          where: { rosterMonthId: roster.id, employeeId: employeeId ?? '__none__' },
-          select: { segments: { select: { branchId: true } } },
-        })).flatMap((schedule) => schedule.segments.map((segment) => segment.branchId)))];
+      : [...new Set([
+          ...(selfOnly ? [] : (managedBranchIds ?? [])),
+          ...(await this.prisma.employeeDailySchedule.findMany({
+            where: { rosterMonthId: roster.id, employeeId: employeeId ?? '__none__' },
+            select: { segments: { select: { branchId: true } } },
+          })).flatMap((schedule) => schedule.segments.map((segment) => segment.branchId)),
+        ])];
     const allowedBranchIds = visibleBranchIds ?? [];
     if (!canManage && !allowedBranchIds.length)
       return { month: this.dateKey(monthStart), rosterId: roster.id, branches: [], entries: [] };

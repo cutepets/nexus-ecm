@@ -2253,8 +2253,8 @@ export class AttendanceService {
       throw new BadRequestException("Số phút làm thêm được duyệt không hợp lệ");
     const items = priorItems.map((item) => {
       if (!dto.decision || isCorrectionShadowItem(item)) return item;
-      const changes =
-        item.type === "MISSED_PUNCH"
+      const proposedTimesChanges =
+        item.type !== "LATE_ARRIVAL"
           ? {
               ...(dto.proposedCheckIn
                 ? { proposedCheckIn: dto.proposedCheckIn }
@@ -2268,12 +2268,19 @@ export class AttendanceService {
               ...(dto.proposedCheckOut2
                 ? { proposedCheckOut2: dto.proposedCheckOut2 }
                 : {}),
+            }
+          : {};
+      const changes =
+        item.type === "MISSED_PUNCH"
+          ? {
+              ...proposedTimesChanges,
               ...(dto.missingPunchPenalty !== undefined
                 ? { missingPunchPenalty: dto.missingPunchPenalty }
                 : {}),
             }
           : item.type === "WRONG_SCHEDULE"
             ? {
+                ...proposedTimesChanges,
                 ...(dto.workScheduleId
                   ? { workScheduleId: dto.workScheduleId }
                   : {}),
@@ -2286,13 +2293,16 @@ export class AttendanceService {
                   "GPS_PERMISSION_DENIED",
                   "OUTSIDE_GEOFENCE",
                 ].includes(item.type) && dto.branchLocationId
-              ? { branchLocationId: dto.branchLocationId }
+              ? { ...proposedTimesChanges, branchLocationId: dto.branchLocationId }
               : item.type === "FACE_UNRECOGNIZED" && dto.targetEmployeeId
-                ? { targetEmployeeId: dto.targetEmployeeId }
+                ? { ...proposedTimesChanges, targetEmployeeId: dto.targetEmployeeId }
                 : item.type === "OVERTIME" &&
                     approvedOvertimeMinutes !== undefined
-                  ? { overtimeApprovedMinutes: approvedOvertimeMinutes }
-                  : {};
+                  ? {
+                      ...proposedTimesChanges,
+                      overtimeApprovedMinutes: approvedOvertimeMinutes,
+                    }
+                  : proposedTimesChanges;
       return {
         ...item,
         ...changes,
@@ -2352,17 +2362,34 @@ export class AttendanceService {
     const workScheduleBranchIds =
       approvedItem("WRONG_SCHEDULE")?.workScheduleBranchIds ??
       approvalUpdate.workScheduleBranchIds;
+    const nonLateApprovedWithTimes = items.find(
+      (item) =>
+        item.decision === "APPROVED" &&
+        item.type !== "LATE_ARRIVAL" &&
+        Boolean(
+          item.proposedCheckIn ||
+            item.proposedCheckOut ||
+            item.proposedCheckIn2 ||
+            item.proposedCheckOut2,
+        ),
+    );
     const proposedCheckIn =
       approvedItem("MISSED_PUNCH")?.proposedCheckIn ??
-      approvalUpdate.proposedCheckIn;
+      nonLateApprovedWithTimes?.proposedCheckIn ??
+      (approvedReasons.has("LATE_ARRIVAL")
+        ? undefined
+        : approvalUpdate.proposedCheckIn);
     const proposedCheckOut =
       approvedItem("MISSED_PUNCH")?.proposedCheckOut ??
+      nonLateApprovedWithTimes?.proposedCheckOut ??
       approvalUpdate.proposedCheckOut;
     const proposedCheckIn2 =
       approvedItem("MISSED_PUNCH")?.proposedCheckIn2 ??
+      nonLateApprovedWithTimes?.proposedCheckIn2 ??
       approvalUpdate.proposedCheckIn2;
     const proposedCheckOut2 =
       approvedItem("MISSED_PUNCH")?.proposedCheckOut2 ??
+      nonLateApprovedWithTimes?.proposedCheckOut2 ??
       approvalUpdate.proposedCheckOut2;
     const reviewedApprovalUpdate: AttendanceApprovalUpdate = {
       ...approvalUpdate,
@@ -2475,8 +2502,18 @@ export class AttendanceService {
           });
         }
 
+        const shouldApplyProposedPunches =
+          approvedReasons.has("MISSED_PUNCH") ||
+          Boolean(nonLateApprovedWithTimes) ||
+          (!approvedReasons.has("LATE_ARRIVAL") &&
+            Boolean(
+              proposedCheckIn ||
+                proposedCheckOut ||
+                proposedCheckIn2 ||
+                proposedCheckOut2,
+            ));
         if (
-          approvedReasons.has("MISSED_PUNCH") &&
+          shouldApplyProposedPunches &&
           (proposedCheckIn ||
             proposedCheckOut ||
             proposedCheckIn2 ||
@@ -7669,19 +7706,58 @@ export class AttendanceService {
           ? { in: queryEmployeeIds }
           : queryEmployeeIds[0];
     }
+    const andFilters: Prisma.AttendanceWhereInput[] = [];
     if (branchIds) {
       if (!branchIds.length) return [];
       const from = branchPeriod?.from ?? new Date();
       const to = branchPeriod?.to ?? new Date();
-      where.employee = {
-        branchAssignments: {
-          some: {
-            branchId: { in: branchIds },
-            effectiveFrom: { lte: to },
-            OR: [{ effectiveTo: null }, { effectiveTo: { gte: from } }],
+      const scopedLocations = await this.prisma.branchLocation.findMany({
+        where: { branchId: { in: branchIds } },
+        select: { id: true },
+      });
+      const scopedLocationIds = scopedLocations.map((location) => location.id);
+      const scheduleWorkDateFilter: Prisma.DateTimeFilter | Date = query.date
+        ? workDateFromIsoDate(query.date)
+        : {
+            ...(query.from ? { gte: workDateFromIsoDate(query.from) } : { gte: from }),
+            ...(query.to ? { lte: workDateFromIsoDate(query.to) } : { lte: to }),
+          };
+      andFilters.push({
+        OR: [
+          {
+            employee: {
+              OR: [
+                { primaryBranchId: { in: branchIds } },
+                {
+                  branchAssignments: {
+                    some: {
+                      branchId: { in: branchIds },
+                      effectiveFrom: { lte: to },
+                      OR: [{ effectiveTo: null }, { effectiveTo: { gte: from } }],
+                    },
+                  },
+                },
+                {
+                  dailySchedules: {
+                    some: {
+                      workDate: scheduleWorkDateFilter,
+                      segments: { some: { branchId: { in: branchIds } } },
+                    },
+                  },
+                },
+              ],
+            },
           },
-        },
-      };
+          ...(scopedLocationIds.length
+            ? [
+                { checkInLocationId: { in: scopedLocationIds } },
+                { checkOutLocationId: { in: scopedLocationIds } },
+                { sessions: { some: { checkInLocationId: { in: scopedLocationIds } } } },
+                { sessions: { some: { checkOutLocationId: { in: scopedLocationIds } } } },
+              ]
+            : []),
+        ],
+      });
     }
     if (query.branchId) {
       const locations = await this.prisma.branchLocation.findMany({
@@ -7690,15 +7766,20 @@ export class AttendanceService {
       });
       const locationIds = locations.map((location) => location.id);
       if (locationIds.length) {
-        where.OR = [
-          { checkInLocationId: { in: locationIds } },
-          { checkOutLocationId: { in: locationIds } },
-          { sessions: { some: { checkInLocationId: { in: locationIds } } } },
-          { sessions: { some: { checkOutLocationId: { in: locationIds } } } },
-        ];
+        andFilters.push({
+          OR: [
+            { checkInLocationId: { in: locationIds } },
+            { checkOutLocationId: { in: locationIds } },
+            { sessions: { some: { checkInLocationId: { in: locationIds } } } },
+            { sessions: { some: { checkOutLocationId: { in: locationIds } } } },
+          ],
+        });
       } else {
         where.id = "__no_attendance_location__";
       }
+    }
+    if (andFilters.length) {
+      where.AND = andFilters;
     }
     if (
       query.status &&

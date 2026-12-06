@@ -39,6 +39,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       permissions: user.permissions,
       permissionScopes: user.permissionScopes,
       branchAssignments: user.branchAssignments,
+      primaryBranchId: user.primaryBranchId,
       employeeId: user.employeeId,
       isSuperAdmin: user.isSuperAdmin,
       sessionId: payload.sid ?? null,

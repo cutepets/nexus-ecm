@@ -24,6 +24,7 @@ import {
   type ApprovalRequestPayload,
   useAttendanceBranchOptions,
   useAttendanceDetail,
+  useAttendanceHistory,
   useAttendanceApprovalHistory,
   useCreateAttendanceApprovalRequest,
   useDeleteAttendanceApprovalRequest,
@@ -49,6 +50,8 @@ import {
 } from "@/features/approvals/unified-approvals-adapter";
 import {
   canManagerEditWorkApproval,
+  extractActualPunchTimes,
+  formatActualShiftHint,
   formatHistoryChangeLine,
   useUpdateWorkApprovalRequest,
   type WorkApprovalEditHistoryMeta,
@@ -369,8 +372,63 @@ export function ApprovalRequestDialog({
   const isRemovingAttendance =
     withdrawAttendance.isPending || deleteAttendance.isPending;
   const submittingRef = useRef(false);
+  const editedTimeFieldsRef = useRef({
+    in1: false,
+    out1: false,
+    in2: false,
+    out2: false,
+  });
   const firstItem =
     attendanceDetail?.approvalItems?.[0] ?? displayAttendance?.approvalItems?.[0];
+  const originalAttWorkDate = displayAttendance
+    ? displayAttendance.workDate.slice(0, 10)
+    : "";
+  const activePunchDate = managerEditing
+    ? attWorkDate || originalAttWorkDate
+    : originalAttWorkDate;
+  const isDifferentPunchDate = Boolean(
+    activePunchDate &&
+      originalAttWorkDate &&
+      activePunchDate !== originalAttWorkDate,
+  );
+  const dayAttendanceQuery = useAttendanceHistory(
+    {
+      employeeId: displayAttendance?.employee.id,
+      from: activePunchDate || undefined,
+      to: activePunchDate || undefined,
+    },
+    Boolean(
+      open &&
+        (managerEditing || editing) &&
+        canReadAttendance &&
+        displayAttendance?.employee.id &&
+        activePunchDate &&
+        isDifferentPunchDate,
+    ),
+  );
+  const matchedDayRecord = useMemo(() => {
+    if (!displayAttendance) return null;
+    if (!isDifferentPunchDate) {
+      return attendanceDetail ?? displayAttendance;
+    }
+    return (
+      (dayAttendanceQuery.data ?? []).find(
+        (record) =>
+          record.employee.id === displayAttendance.employee.id &&
+          !record.isScheduledPlaceholder &&
+          !record.id.startsWith("scheduled:"),
+      ) ?? null
+    );
+  }, [
+    attendanceDetail,
+    dayAttendanceQuery.data,
+    displayAttendance,
+    isDifferentPunchDate,
+  ]);
+  const actualTimes = useMemo(
+    () => extractActualPunchTimes(matchedDayRecord),
+    [matchedDayRecord],
+  );
   const { data: schedules } = useManualAttendanceWorkSchedules(
     Boolean(open && (editing || managerEditing) && displayAttendance),
   );
@@ -529,6 +587,12 @@ export function ApprovalRequestDialog({
     setEditNote("");
     setConfirmDeleteAttendanceOpen(false);
     setAttendanceDetailOpen(false);
+    editedTimeFieldsRef.current = {
+      in1: false,
+      out1: false,
+      in2: false,
+      out2: false,
+    };
     submittingRef.current = false;
   }, [
     open,
@@ -536,19 +600,73 @@ export function ApprovalRequestDialog({
     attendanceDetail?.approvalItems,
     leaveData,
   ]);
+  useEffect(() => {
+    if (!open || (!managerEditing && !editing) || !displayAttendance) return;
+    if (isDifferentPunchDate && dayAttendanceQuery.isLoading) return;
+
+    const item = firstItem;
+    const savedIn1 = isDifferentPunchDate ? "" : requestedTime(item?.proposedCheckIn);
+    const savedOut1 = isDifferentPunchDate ? "" : requestedTime(item?.proposedCheckOut);
+    const savedIn2 = isDifferentPunchDate ? "" : requestedTime(item?.proposedCheckIn2);
+    const savedOut2 = isDifferentPunchDate ? "" : requestedTime(item?.proposedCheckOut2);
+
+    if (!editedTimeFieldsRef.current.in1) {
+      setCheckIn(savedIn1 || actualTimes.in1);
+    }
+    if (!editedTimeFieldsRef.current.out1) {
+      setCheckOut(savedOut1 || actualTimes.out1);
+    }
+    if (!editedTimeFieldsRef.current.in2) {
+      setCheckIn2(savedIn2 || actualTimes.in2);
+    }
+    if (!editedTimeFieldsRef.current.out2) {
+      setCheckOut2(savedOut2 || actualTimes.out2);
+    }
+    if (
+      !editedTimeFieldsRef.current.in2 &&
+      !editedTimeFieldsRef.current.out2 &&
+      (savedIn2 || savedOut2 || actualTimes.hasShift2)
+    ) {
+      setAttShowShift2(true);
+    }
+  }, [
+    actualTimes.hasShift2,
+    actualTimes.in1,
+    actualTimes.in2,
+    actualTimes.out1,
+    actualTimes.out2,
+    dayAttendanceQuery.isLoading,
+    displayAttendance,
+    editing,
+    firstItem,
+    isDifferentPunchDate,
+    managerEditing,
+    open,
+  ]);
   const openManagerEdit = () => {
     setEditNote("");
+    editedTimeFieldsRef.current = {
+      in1: false,
+      out1: false,
+      in2: false,
+      out2: false,
+    };
     if (displayAttendance) {
       const item = firstItem;
+      const currentActual = extractActualPunchTimes(
+        attendanceDetail ?? displayAttendance,
+      );
+      const nextIn1 = requestedTime(item?.proposedCheckIn) || currentActual.in1;
+      const nextOut1 = requestedTime(item?.proposedCheckOut) || currentActual.out1;
+      const nextIn2 = requestedTime(item?.proposedCheckIn2) || currentActual.in2;
+      const nextOut2 = requestedTime(item?.proposedCheckOut2) || currentActual.out2;
       setRequestType(item?.type ?? displayAttendance.exceptionType ?? "OTHER");
       setAttWorkDate(displayAttendance.workDate.slice(0, 10));
-      setCheckIn(requestedTime(item?.proposedCheckIn));
-      setCheckOut(requestedTime(item?.proposedCheckOut));
-      setCheckIn2(requestedTime(item?.proposedCheckIn2));
-      setCheckOut2(requestedTime(item?.proposedCheckOut2));
-      setAttShowShift2(
-        Boolean(item?.proposedCheckIn2 || item?.proposedCheckOut2),
-      );
+      setCheckIn(nextIn1);
+      setCheckOut(nextOut1);
+      setCheckIn2(nextIn2);
+      setCheckOut2(nextOut2);
+      setAttShowShift2(Boolean(nextIn2 || nextOut2));
       setOvertimeMinutes(
         item?.overtimeMinutes !== undefined && item?.overtimeMinutes !== null
           ? String(item.overtimeMinutes)
@@ -619,14 +737,35 @@ export function ApprovalRequestDialog({
       payload.targetEmployeeId = null;
     }
 
+    const anyTimeEdited =
+      editedTimeFieldsRef.current.in1 ||
+      editedTimeFieldsRef.current.out1 ||
+      editedTimeFieldsRef.current.in2 ||
+      editedTimeFieldsRef.current.out2;
+    const prevHadProposedTimes = Boolean(
+      prevItem?.proposedCheckIn ||
+        prevItem?.proposedCheckOut ||
+        prevItem?.proposedCheckIn2 ||
+        prevItem?.proposedCheckOut2,
+    );
+    const shouldIncludeProposedTimes =
+      anyTimeEdited ||
+      prevHadProposedTimes ||
+      requestType === "MISSED_PUNCH" ||
+      (attShowShift2 &&
+        (isCompleteTime(checkIn2) || isCompleteTime(checkOut2)) &&
+        !actualTimes.hasShift2);
+
     if (requestType === "LATE_ARRIVAL") {
-      payload.proposedCheckIn = isCompleteTime(checkIn)
-        ? (requestedDateTime(attWorkDate, checkIn) ?? null)
-        : null;
+      if (editedTimeFieldsRef.current.in1 || prevItem?.proposedCheckIn) {
+        payload.proposedCheckIn = isCompleteTime(checkIn)
+          ? (requestedDateTime(attWorkDate, checkIn) ?? null)
+          : null;
+      }
       payload.proposedCheckOut = null;
       payload.proposedCheckIn2 = null;
       payload.proposedCheckOut2 = null;
-    } else {
+    } else if (shouldIncludeProposedTimes) {
       payload.proposedCheckIn = isCompleteTime(checkIn)
         ? (requestedDateTime(attWorkDate, checkIn) ?? null)
         : null;
@@ -772,14 +911,26 @@ export function ApprovalRequestDialog({
         id: displayAttendance.id,
         ...(decision === "CANCEL_APPROVAL" ? { cancelApproval: true } : { decision }),
         note: reviewNote.trim() || undefined,
-        ...(decision === "APPROVED" && firstItem?.type === "MISSED_PUNCH"
+        ...(decision === "APPROVED" &&
+        firstItem?.type !== "LATE_ARRIVAL" &&
+        (firstItem?.type === "MISSED_PUNCH" ||
+          firstItem?.proposedCheckIn ||
+          firstItem?.proposedCheckOut ||
+          firstItem?.proposedCheckIn2 ||
+          firstItem?.proposedCheckOut2)
           ? {
-            proposedCheckIn: firstItem.proposedCheckIn,
-            proposedCheckOut: firstItem.proposedCheckOut,
-            proposedCheckIn2: firstItem.proposedCheckIn2,
-            proposedCheckOut2: firstItem.proposedCheckOut2,
-            missingPunchPenalty:
-              firstItem.missingPunchPenalty ?? displayAttendance.missingPunchPenalty ?? 0,
+            proposedCheckIn: firstItem?.proposedCheckIn,
+            proposedCheckOut: firstItem?.proposedCheckOut,
+            proposedCheckIn2: firstItem?.proposedCheckIn2,
+            proposedCheckOut2: firstItem?.proposedCheckOut2,
+            ...(firstItem?.type === "MISSED_PUNCH"
+              ? {
+                  missingPunchPenalty:
+                    firstItem.missingPunchPenalty ??
+                    displayAttendance.missingPunchPenalty ??
+                    0,
+                }
+              : {}),
           }
           : {}),
         ...(decision === "APPROVED" && firstItem?.type === "WRONG_SCHEDULE"
@@ -933,7 +1084,15 @@ export function ApprovalRequestDialog({
                           type="date"
                           className="mt-1"
                           value={attWorkDate}
-                          onChange={(event) => setAttWorkDate(event.target.value)}
+                          onChange={(event) => {
+                            editedTimeFieldsRef.current = {
+                              in1: false,
+                              out1: false,
+                              in2: false,
+                              out2: false,
+                            };
+                            setAttWorkDate(event.target.value);
+                          }}
                         />
                       </div>
                     </div>
@@ -1073,22 +1232,39 @@ export function ApprovalRequestDialog({
 
                     {requestType === "LATE_ARRIVAL" ? (
                       <div className="text-sm">
-                        <Label htmlFor="att-mgr-late-in">Giờ vào dự kiến</Label>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <Label htmlFor="att-mgr-late-in">Giờ vào dự kiến</Label>
+                          {actualTimes.in1 ? (
+                            <span className="text-xs tabular-nums text-ink-muted">
+                              Chấm thật: {actualTimes.in1}
+                            </span>
+                          ) : null}
+                        </div>
                         <TimeInput
                           id="att-mgr-late-in"
                           className="mt-1"
                           aria-label="Giờ vào dự kiến"
                           showSeconds={false}
                           value={checkIn}
-                          onChange={setCheckIn}
+                          onChange={(val) => {
+                            editedTimeFieldsRef.current.in1 = true;
+                            setCheckIn(val);
+                          }}
                         />
                       </div>
                     ) : (
                       <div className="space-y-2.5">
                         <div className="rounded-xl border border-border bg-canvas/30 p-3">
-                          <p className="mb-2 text-xs font-medium text-ink-muted">
-                            Giờ vào / ra Ca 1
-                          </p>
+                          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs font-medium text-ink-muted">
+                              Giờ vào / ra Ca 1
+                            </p>
+                            {formatActualShiftHint(actualTimes.in1, actualTimes.out1) ? (
+                              <span className="text-xs tabular-nums text-ink-muted">
+                                {formatActualShiftHint(actualTimes.in1, actualTimes.out1)}
+                              </span>
+                            ) : null}
+                          </div>
                           <div className="grid gap-3 sm:grid-cols-2">
                             <div className="text-sm">
                               <Label htmlFor="att-mgr-in1">Giờ vào 1</Label>
@@ -1098,7 +1274,10 @@ export function ApprovalRequestDialog({
                                 aria-label="Giờ vào 1"
                                 showSeconds={false}
                                 value={checkIn}
-                                onChange={setCheckIn}
+                                onChange={(val) => {
+                                  editedTimeFieldsRef.current.in1 = true;
+                                  setCheckIn(val);
+                                }}
                               />
                             </div>
                             <div className="text-sm">
@@ -1109,7 +1288,10 @@ export function ApprovalRequestDialog({
                                 aria-label="Giờ ra 1"
                                 showSeconds={false}
                                 value={checkOut}
-                                onChange={setCheckOut}
+                                onChange={(val) => {
+                                  editedTimeFieldsRef.current.out1 = true;
+                                  setCheckOut(val);
+                                }}
                               />
                             </div>
                           </div>
@@ -1118,15 +1300,24 @@ export function ApprovalRequestDialog({
                         {attShowShift2 ? (
                           <div className="rounded-xl border border-dashed border-border bg-canvas/20 p-3">
                             <div className="mb-2 flex items-center justify-between gap-2">
-                              <p className="text-xs font-medium text-ink-muted">
-                                Giờ vào / ra Ca 2
-                              </p>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="text-xs font-medium text-ink-muted">
+                                  Giờ vào / ra Ca 2
+                                </p>
+                                {formatActualShiftHint(actualTimes.in2, actualTimes.out2) ? (
+                                  <span className="text-xs tabular-nums text-ink-muted">
+                                    {formatActualShiftHint(actualTimes.in2, actualTimes.out2)}
+                                  </span>
+                                ) : null}
+                              </div>
                               <Button
                                 type="button"
                                 size="sm"
                                 variant="ghost"
                                 className="h-7 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
                                 onClick={() => {
+                                  editedTimeFieldsRef.current.in2 = true;
+                                  editedTimeFieldsRef.current.out2 = true;
                                   setAttShowShift2(false);
                                   setCheckIn2("");
                                   setCheckOut2("");
@@ -1144,7 +1335,10 @@ export function ApprovalRequestDialog({
                                   aria-label="Giờ vào 2"
                                   showSeconds={false}
                                   value={checkIn2}
-                                  onChange={setCheckIn2}
+                                  onChange={(val) => {
+                                    editedTimeFieldsRef.current.in2 = true;
+                                    setCheckIn2(val);
+                                  }}
                                 />
                               </div>
                               <div className="text-sm">
@@ -1155,7 +1349,10 @@ export function ApprovalRequestDialog({
                                   aria-label="Giờ ra 2"
                                   showSeconds={false}
                                   value={checkOut2}
-                                  onChange={setCheckOut2}
+                                  onChange={(val) => {
+                                    editedTimeFieldsRef.current.out2 = true;
+                                    setCheckOut2(val);
+                                  }}
                                 />
                               </div>
                             </div>
@@ -1330,7 +1527,34 @@ export function ApprovalRequestDialog({
                     <Button
                       type="button"
                       variant="secondary"
-                      onClick={() => setEditing(true)}
+                      onClick={() => {
+                        editedTimeFieldsRef.current = {
+                          in1: false,
+                          out1: false,
+                          in2: false,
+                          out2: false,
+                        };
+                        const currentActual = extractActualPunchTimes(
+                          attendanceDetail ?? displayAttendance,
+                        );
+                        setCheckIn(
+                          requestedTime(firstItem?.proposedCheckIn) ||
+                            currentActual.in1,
+                        );
+                        setCheckOut(
+                          requestedTime(firstItem?.proposedCheckOut) ||
+                            currentActual.out1,
+                        );
+                        setCheckIn2(
+                          requestedTime(firstItem?.proposedCheckIn2) ||
+                            currentActual.in2,
+                        );
+                        setCheckOut2(
+                          requestedTime(firstItem?.proposedCheckOut2) ||
+                            currentActual.out2,
+                        );
+                        setEditing(true);
+                      }}
                     >
                       <Pencil /> Sửa phiếu
                     </Button>
@@ -1359,26 +1583,72 @@ export function ApprovalRequestDialog({
                         <div className="grid gap-3 sm:grid-cols-2">
                           <div className="text-sm">
                             <span className="block">Giờ vào 1</span>
-                            <TimeInput className="mt-1" aria-label="Giờ vào 1" showSeconds={false} value={checkIn} onChange={setCheckIn} />
+                            <TimeInput
+                              className="mt-1"
+                              aria-label="Giờ vào 1"
+                              showSeconds={false}
+                              value={checkIn}
+                              onChange={(val) => {
+                                editedTimeFieldsRef.current.in1 = true;
+                                setCheckIn(val);
+                              }}
+                            />
                           </div>
                           <div className="text-sm">
                             <span className="block">Giờ ra 1</span>
-                            <TimeInput className="mt-1" aria-label="Giờ ra 1" showSeconds={false} value={checkOut} onChange={setCheckOut} />
+                            <TimeInput
+                              className="mt-1"
+                              aria-label="Giờ ra 1"
+                              showSeconds={false}
+                              value={checkOut}
+                              onChange={(val) => {
+                                editedTimeFieldsRef.current.out1 = true;
+                                setCheckOut(val);
+                              }}
+                            />
                           </div>
                           <div className="text-sm">
                             <span className="block">Giờ vào 2</span>
-                            <TimeInput className="mt-1" aria-label="Giờ vào 2" showSeconds={false} value={checkIn2} onChange={setCheckIn2} />
+                            <TimeInput
+                              className="mt-1"
+                              aria-label="Giờ vào 2"
+                              showSeconds={false}
+                              value={checkIn2}
+                              onChange={(val) => {
+                                editedTimeFieldsRef.current.in2 = true;
+                                setCheckIn2(val);
+                              }}
+                            />
                           </div>
                           <div className="text-sm">
                             <span className="block">Giờ ra 2</span>
-                            <TimeInput className="mt-1" aria-label="Giờ ra 2" showSeconds={false} value={checkOut2} onChange={setCheckOut2} />
+                            <TimeInput
+                              className="mt-1"
+                              aria-label="Giờ ra 2"
+                              showSeconds={false}
+                              value={checkOut2}
+                              onChange={(val) => {
+                                editedTimeFieldsRef.current.out2 = true;
+                                setCheckOut2(val);
+                              }}
+                            />
                           </div>
                         </div>
                       ) : null}
                       {requestType === "LATE_ARRIVAL" ? (
                         <div className="text-sm">
                           <span className="block">Giờ dự kiến đến *</span>
-                          <TimeInput className="mt-1" aria-label="Giờ dự kiến đến" showSeconds={false} required value={checkIn} onChange={setCheckIn} />
+                          <TimeInput
+                            className="mt-1"
+                            aria-label="Giờ dự kiến đến"
+                            showSeconds={false}
+                            required
+                            value={checkIn}
+                            onChange={(val) => {
+                              editedTimeFieldsRef.current.in1 = true;
+                              setCheckIn(val);
+                            }}
+                          />
                         </div>
                       ) : null}
                       {requestType === "WRONG_SCHEDULE" ? (

@@ -778,13 +778,18 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     if (access.scope === 'SELF') return { id: access.employeeId ?? '__no_employee__' };
     if (access.scope === 'NONE' || !access.branchIds.length) return { id: '__no_employee__' };
     return {
-      branchAssignments: {
-        some: {
-          branchId: { in: access.branchIds },
-          effectiveFrom: { lte: access.to },
-          OR: [{ effectiveTo: null }, { effectiveTo: { gte: access.from } }],
+      OR: [
+        { primaryBranchId: { in: access.branchIds } },
+        {
+          branchAssignments: {
+            some: {
+              branchId: { in: access.branchIds },
+              effectiveFrom: { lte: access.to },
+              OR: [{ effectiveTo: null }, { effectiveTo: { gte: access.from } }],
+            },
+          },
         },
-      },
+      ],
     };
   }
 

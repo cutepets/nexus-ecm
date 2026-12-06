@@ -110,11 +110,29 @@ export class LeaveService {
     return this.storage.presignedUpload(key);
   }
 
+  private branchEmployeeFilter(branchIds: string[], from: Date, to: Date): Prisma.LeaveRequestWhereInput {
+    if (!branchIds.length) return { employeeId: '__no_employee__' };
+    return {
+      employee: {
+        OR: [
+          { primaryBranchId: { in: branchIds } },
+          {
+            branchAssignments: {
+              some: {
+                branchId: { in: branchIds },
+                effectiveFrom: { lte: to },
+                OR: [{ effectiveTo: null }, { effectiveTo: { gte: from } }],
+              },
+            },
+          },
+        ],
+      },
+    };
+  }
+
   async list(query: LeaveQueryDto, branchScope?: { branchIds: string[]; from: Date; to: Date }) {
     const branchFilter = branchScope
-      ? branchScope.branchIds.length
-        ? { employee: { branchAssignments: { some: { branchId: { in: branchScope.branchIds }, effectiveFrom: { lte: branchScope.to }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: branchScope.from } }] } } } }
-        : { employeeId: '__no_employee__' }
+      ? this.branchEmployeeFilter(branchScope.branchIds, branchScope.from, branchScope.to)
       : {};
     const requests = await this.prisma.leaveRequest.findMany({
       where: {
@@ -131,9 +149,7 @@ export class LeaveService {
   /** Manager inbox includes fresh requests and requests awaiting employee supplementation. */
   async inbox(branchScope?: { branchIds: string[]; from: Date; to: Date }) {
     const branchFilter = branchScope
-      ? branchScope.branchIds.length
-        ? { employee: { branchAssignments: { some: { branchId: { in: branchScope.branchIds }, effectiveFrom: { lte: branchScope.to }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: branchScope.from } }] } } } }
-        : { employeeId: '__no_employee__' }
+      ? this.branchEmployeeFilter(branchScope.branchIds, branchScope.from, branchScope.to)
       : {};
     const requests = await this.prisma.leaveRequest.findMany({
       where: { status: { in: ['PENDING', 'NEEDS_MORE_INFO'] }, ...branchFilter },
@@ -145,9 +161,7 @@ export class LeaveService {
 
   async getById(id: string, scope?: { employeeId?: string; branchIds?: string[]; from?: Date; to?: Date }) {
     const branchFilter = scope?.branchIds
-      ? scope.branchIds.length
-        ? { employee: { branchAssignments: { some: { branchId: { in: scope.branchIds }, effectiveFrom: { lte: scope.to! }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: scope.from! } }] } } } }
-        : { employeeId: '__no_employee__' }
+      ? this.branchEmployeeFilter(scope.branchIds, scope.from!, scope.to!)
       : {};
     const request = await this.prisma.leaveRequest.findFirst({
       where: {

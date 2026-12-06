@@ -127,13 +127,16 @@ export class TimesheetsService {
           period.startDate,
           period.endDate,
         );
-        const allowedBranchIds = periodBranches.length
+        const baseBranchIds = periodBranches.length
           ? periodBranches
           : [
               ...new Set(
                 (user.branchAssignments ?? []).map((item) => item.branchId),
               ),
             ];
+        const allowedBranchIds = user.primaryBranchId
+          ? [...new Set([...baseBranchIds, user.primaryBranchId])]
+          : baseBranchIds;
         if (!allowedBranchIds.length) {
           if (employeeId) {
             throw new ForbiddenException(
@@ -321,7 +324,10 @@ export class TimesheetsService {
         );
       }
     } else if (scope === "BRANCH") {
-      const allowedBranchIds = branchIdsForPeriod(user, workDateDb, workDateEnd);
+      const periodBranchIds = branchIdsForPeriod(user, workDateDb, workDateEnd);
+      const allowedBranchIds = user.primaryBranchId
+        ? [...new Set([...periodBranchIds, user.primaryBranchId])]
+        : periodBranchIds;
       const employeeBranchIds = new Set<string>([
         ...(entry.employee.primaryBranchId
           ? [entry.employee.primaryBranchId]

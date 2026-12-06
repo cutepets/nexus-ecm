@@ -474,7 +474,51 @@ function makeEditHarness() {
       }),
     },
     attendanceSession: {
-      findUnique: jest.fn().mockResolvedValue(null),
+      findUnique: jest.fn(
+        async ({
+          where,
+        }: {
+          where: {
+            id?: string;
+            attendanceId_sequence?: { attendanceId: string; sequence: number };
+          };
+        }) => {
+          for (const row of attendanceRows) {
+            const sessions = (row.sessions as Array<MutableRecord>) ?? [];
+            const found = sessions.find((s) =>
+              where.id
+                ? s.id === where.id
+                : s.attendanceId === where.attendanceId_sequence?.attendanceId &&
+                  s.sequence === where.attendanceId_sequence?.sequence,
+            );
+            if (found) return found;
+          }
+          return null;
+        },
+      ),
+      findMany: jest.fn(async ({ where }: { where: { attendanceId: string } }) => {
+        const row = attendanceRows.find((r) => r.id === where.attendanceId);
+        const sessions = ((row?.sessions as Array<MutableRecord>) ?? []).slice();
+        return sessions.sort((a, b) => Number(a.sequence) - Number(b.sequence));
+      }),
+      create: jest.fn(async ({ data }: { data: MutableRecord }) => {
+        const row = attendanceRows.find((r) => r.id === data.attendanceId);
+        if (!row) throw new Error('Attendance not found');
+        const created: MutableRecord = { id: `sess-${++idSeq}`, ...data };
+        row.sessions = [...((row.sessions as Array<MutableRecord>) ?? []), created];
+        return created;
+      }),
+      update: jest.fn(async ({ where, data }: { where: { id: string }; data: MutableRecord }) => {
+        for (const row of attendanceRows) {
+          const sessions = (row.sessions as Array<MutableRecord>) ?? [];
+          const idx = sessions.findIndex((s) => s.id === where.id);
+          if (idx >= 0) {
+            sessions[idx] = { ...sessions[idx], ...data };
+            return sessions[idx];
+          }
+        }
+        throw new Error('Session not found');
+      }),
     },
     attendance: {
       findUnique: jest.fn(async ({ where }: { where: { id?: string; employeeId_workDate?: { employeeId: string; workDate: Date } } }) => {
@@ -699,6 +743,8 @@ function makeEditHarness() {
         throw new ConflictException(`Phiếu lương tháng ${blocked} đã chốt`);
       }
     }),
+    ensureDraft: jest.fn().mockResolvedValue(undefined),
+    markNeedsRecalc: jest.fn().mockResolvedValue(undefined),
   };
 
   const leaveService = new LeaveService(
@@ -708,13 +754,19 @@ function makeEditHarness() {
     notify as never,
     payslipSync as never,
   );
+  const workRoster = {
+    upsertDay: jest.fn().mockResolvedValue(undefined),
+  };
+  const scheduleResolver = {
+    resolve: jest.fn().mockResolvedValue(null),
+  };
   const attendanceService = new AttendanceService(
     prisma as never,
     storage as never,
     audit as never,
     {} as never,
-    {} as never,
-    {} as never,
+    scheduleResolver as never,
+    workRoster as never,
     notify as never,
     payslipSync as never,
   );
@@ -1228,6 +1280,89 @@ describe('PUT /attendance/work-approval-requests/:source/:id (Item 160 Stage 2a)
           h.adminUser,
         ),
       ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('reviewApproval punch application', () => {
+    it('applies edited Ca 1 and newly added Ca 2 punch times when approving WRONG_SCHEDULE', async () => {
+      const h = makeEditHarness();
+
+      await h.controller.updateWorkApprovalRequest(
+        'attendance',
+        'att-1',
+        {
+          exceptionType: 'WRONG_SCHEDULE',
+          workScheduleId: 'sched-split',
+          proposedCheckIn: '2026-12-02T08:05:00+07:00',
+          proposedCheckOut: '2026-12-02T12:00:00+07:00',
+          proposedCheckIn2: '2026-12-02T13:30:00+07:00',
+          proposedCheckOut2: '2026-12-02T17:35:00+07:00',
+          editNote: 'Cập nhật đủ giờ vào ra thực tế 2 ca',
+        },
+        h.managerA,
+      );
+
+      await h.attendanceService.reviewApproval(
+        'att-1',
+        {
+          decision: 'APPROVED',
+          workScheduleId: 'sched-split',
+          proposedCheckIn: '2026-12-02T08:05:00+07:00',
+          proposedCheckOut: '2026-12-02T12:00:00+07:00',
+          proposedCheckIn2: '2026-12-02T13:30:00+07:00',
+          proposedCheckOut2: '2026-12-02T17:35:00+07:00',
+        },
+        { actorId: h.managerA.id },
+      );
+
+      const updated = h.attendanceRows.find((r) => r.id === 'att-1')!;
+      const sessions = updated.sessions as Array<MutableRecord>;
+      expect(updated.approvalStatus).toBe('APPROVED');
+      expect(sessions).toHaveLength(2);
+      expect((sessions[0].checkInAt as Date).toISOString()).toBe('2026-12-02T01:05:00.000Z');
+      expect((sessions[0].checkOutAt as Date).toISOString()).toBe('2026-12-02T05:00:00.000Z');
+      expect((sessions[1].checkInAt as Date).toISOString()).toBe('2026-12-02T06:30:00.000Z');
+      expect((sessions[1].checkOutAt as Date).toISOString()).toBe('2026-12-02T10:35:00.000Z');
+      expect((updated.checkOutAt as Date).toISOString()).toBe('2026-12-02T10:35:00.000Z');
+    });
+
+    it('does not overwrite actual session checkInAt when approving LATE_ARRIVAL', async () => {
+      const h = makeEditHarness();
+      const lateRow = h.attendanceRows.find((r) => r.id === 'att-conflict')!;
+      lateRow.checkInAt = new Date('2026-12-08T01:25:00.000Z');
+      lateRow.sessions = [
+        {
+          id: 'sess-late-1',
+          attendanceId: 'att-conflict',
+          sequence: 1,
+          checkInAt: new Date('2026-12-08T01:25:00.000Z'),
+          checkOutAt: new Date('2026-12-08T10:00:00.000Z'),
+        },
+      ];
+      lateRow.approvalUpdate = {
+        proposedCheckIn: '2026-12-08T01:00:00.000Z',
+        items: [
+          {
+            type: 'LATE_ARRIVAL',
+            decision: 'PENDING',
+            proposedCheckIn: '2026-12-08T01:00:00.000Z',
+          },
+        ],
+      };
+
+      await h.attendanceService.reviewApproval(
+        'att-conflict',
+        {
+          decision: 'APPROVED',
+          proposedCheckIn: '2026-12-08T01:00:00.000Z',
+        },
+        { actorId: h.managerA.id },
+      );
+
+      const updatedLate = h.attendanceRows.find((r) => r.id === 'att-conflict')!;
+      const sessions = updatedLate.sessions as Array<MutableRecord>;
+      expect(updatedLate.latePenaltyWaived).toBe(true);
+      expect((sessions[0].checkInAt as Date).toISOString()).toBe('2026-12-08T01:25:00.000Z');
     });
   });
 });

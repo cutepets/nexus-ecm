@@ -20,7 +20,7 @@ import {
 
 const userWithRoles = {
   roles: { include: { role: { include: { permissions: { include: { permission: true } } } } } },
-  employee: { select: { id: true, employeeNo: true, branchAssignments: { select: { branchId: true, effectiveFrom: true, effectiveTo: true } } } },
+  employee: { select: { id: true, employeeNo: true, primaryBranchId: true, branchAssignments: { select: { branchId: true, effectiveFrom: true, effectiveTo: true } } } },
 } as const;
 
 type UserWithRoles = Prisma.UserGetPayload<{ include: typeof userWithRoles }>;
@@ -47,6 +47,7 @@ export interface ResolvedUser {
   permissions: string[];
   permissionScopes: Record<string, 'ALL' | 'BRANCH' | 'SELF'>;
   branchAssignments: { branchId: string; effectiveFrom: Date; effectiveTo: Date | null }[];
+  primaryBranchId?: string | null;
   employeeId: string | null;
   isSuperAdmin: boolean;
 }
@@ -426,6 +427,7 @@ export class UsersService {
       permissions,
       permissionScopes,
       branchAssignments: user.employee?.branchAssignments ?? [],
+      primaryBranchId: user.employee?.primaryBranchId ?? null,
       employeeId: user.employee?.id ?? null,
       isSuperAdmin,
     };

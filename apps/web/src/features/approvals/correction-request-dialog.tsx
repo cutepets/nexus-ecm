@@ -18,6 +18,8 @@ import {
 import { unifiedItemToCorrectionRequest } from "@/features/approvals/unified-approvals-adapter";
 import {
   canManagerEditWorkApproval,
+  extractActualPunchTimes,
+  formatActualShiftHint,
   formatHistoryChangeLine,
   useUpdateWorkApprovalRequest,
   type WorkApprovalEditHistoryMeta,
@@ -44,6 +46,8 @@ import {
   type AttendanceCorrectionRequest,
   useAttendanceBranchOptions,
   useAttendanceCorrectionDetail,
+  useAttendanceDetail,
+  useAttendanceHistory,
   useCreateAttendanceCorrection,
   useDeleteAttendanceCorrection,
   useManualAttendanceWorkSchedules,
@@ -103,6 +107,7 @@ export function CorrectionRequestDialog({
   const employeeId = user?.employeeId;
   const canReview = hasPermission("attendance:review");
   const canCreate = hasPermission("attendance:create");
+  const canReadAttendance = hasPermission("attendance:read");
   const canViewDailyTimesheet =
     hasPermission("attendance:update") ||
     canReview ||
@@ -194,6 +199,69 @@ export function CorrectionRequestDialog({
   const deleteCorrection = useDeleteAttendanceCorrection();
   const reviewCorrection = useReviewAttendanceCorrection();
   const submittingRef = useRef(false);
+  const editedTimeFieldsRef = useRef({
+    in1: false,
+    out1: false,
+    in2: false,
+    out2: false,
+  });
+
+  const originalCorrectionDate = detailed ? detailed.workDate.slice(0, 10) : "";
+  const activePunchDate = managerEditing
+    ? editWorkDate || originalCorrectionDate
+    : originalCorrectionDate;
+  const isDifferentPunchDate = Boolean(
+    activePunchDate &&
+      originalCorrectionDate &&
+      activePunchDate !== originalCorrectionDate,
+  );
+  const linkedAttendanceDetailQuery = useAttendanceDetail(
+    open &&
+      (managerEditing || editing) &&
+      canReadAttendance &&
+      !isDifferentPunchDate &&
+      detailed?.attendanceId
+      ? detailed.attendanceId
+      : "",
+  );
+  const dayAttendanceQuery = useAttendanceHistory(
+    {
+      employeeId: ownerEmployeeId || undefined,
+      from: activePunchDate || undefined,
+      to: activePunchDate || undefined,
+    },
+    Boolean(
+      open &&
+        (managerEditing || editing) &&
+        canReadAttendance &&
+        ownerEmployeeId &&
+        activePunchDate &&
+        (isDifferentPunchDate || !detailed?.attendanceId),
+    ),
+  );
+  const matchedActualRecord = useMemo(() => {
+    if (!isDifferentPunchDate && linkedAttendanceDetailQuery.data) {
+      return linkedAttendanceDetailQuery.data;
+    }
+    if (!ownerEmployeeId) return null;
+    return (
+      (dayAttendanceQuery.data ?? []).find(
+        (record) =>
+          record.employee.id === ownerEmployeeId &&
+          !record.isScheduledPlaceholder &&
+          !record.id.startsWith("scheduled:"),
+      ) ?? null
+    );
+  }, [
+    dayAttendanceQuery.data,
+    isDifferentPunchDate,
+    linkedAttendanceDetailQuery.data,
+    ownerEmployeeId,
+  ]);
+  const actualTimes = useMemo(
+    () => extractActualPunchTimes(matchedActualRecord),
+    [matchedActualRecord],
+  );
 
   const existingPhotos = useMemo(() => {
     if (!detailed) return [];
@@ -267,7 +335,72 @@ export function CorrectionRequestDialog({
     setApprovedOvertimeMinutes(
       detailed.overtimeMinutes ? String(detailed.overtimeMinutes) : "",
     );
+    editedTimeFieldsRef.current = {
+      in1: false,
+      out1: false,
+      in2: false,
+      out2: false,
+    };
   }, [detailed, open]);
+
+  useEffect(() => {
+    if (!open || (!managerEditing && !editing) || !detailed) return;
+    if (
+      (!isDifferentPunchDate &&
+        detailed.attendanceId &&
+        linkedAttendanceDetailQuery.isLoading) ||
+      ((isDifferentPunchDate || !detailed.attendanceId) &&
+        dayAttendanceQuery.isLoading)
+    ) {
+      return;
+    }
+
+    const savedIn1 = isDifferentPunchDate
+      ? ""
+      : formatVnTime(detailed.proposedCheckIn, { seconds: false });
+    const savedOut1 = isDifferentPunchDate
+      ? ""
+      : formatVnTime(detailed.proposedCheckOut, { seconds: false });
+    const savedIn2 = isDifferentPunchDate
+      ? ""
+      : formatVnTime(detailed.proposedCheckIn2, { seconds: false });
+    const savedOut2 = isDifferentPunchDate
+      ? ""
+      : formatVnTime(detailed.proposedCheckOut2, { seconds: false });
+
+    if (!editedTimeFieldsRef.current.in1) {
+      setCheckIn1(savedIn1 || actualTimes.in1);
+    }
+    if (!editedTimeFieldsRef.current.out1) {
+      setCheckOut1(savedOut1 || actualTimes.out1);
+    }
+    if (!editedTimeFieldsRef.current.in2) {
+      setCheckIn2(savedIn2 || actualTimes.in2);
+    }
+    if (!editedTimeFieldsRef.current.out2) {
+      setCheckOut2(savedOut2 || actualTimes.out2);
+    }
+    if (
+      !editedTimeFieldsRef.current.in2 &&
+      !editedTimeFieldsRef.current.out2 &&
+      (savedIn2 || savedOut2 || actualTimes.hasShift2)
+    ) {
+      setShowShift2(true);
+    }
+  }, [
+    actualTimes.hasShift2,
+    actualTimes.in1,
+    actualTimes.in2,
+    actualTimes.out1,
+    actualTimes.out2,
+    dayAttendanceQuery.isLoading,
+    detailed,
+    editing,
+    isDifferentPunchDate,
+    linkedAttendanceDetailQuery.isLoading,
+    managerEditing,
+    open,
+  ]);
 
   const editTimeError = useMemo(() => {
     if (!editing && !managerEditing) return "";
@@ -396,6 +529,24 @@ export function CorrectionRequestDialog({
         Number(overtimeMinutes) <= 1440));
 
   const openManagerEdit = () => {
+    editedTimeFieldsRef.current = {
+      in1: false,
+      out1: false,
+      in2: false,
+      out2: false,
+    };
+    const nextIn1 =
+      formatVnTime(detailed.proposedCheckIn, { seconds: false }) ||
+      actualTimes.in1;
+    const nextOut1 =
+      formatVnTime(detailed.proposedCheckOut, { seconds: false }) ||
+      actualTimes.out1;
+    const nextIn2 =
+      formatVnTime(detailed.proposedCheckIn2, { seconds: false }) ||
+      actualTimes.in2;
+    const nextOut2 =
+      formatVnTime(detailed.proposedCheckOut2, { seconds: false }) ||
+      actualTimes.out2;
     setEditNote("");
     setEditWorkDate(detailed.workDate.slice(0, 10));
     setWorkScheduleId(detailed.workScheduleId ?? detailed.workSchedule?.id ?? "");
@@ -403,18 +554,18 @@ export function CorrectionRequestDialog({
     setSecondBranchId(detailed.secondBranchId ?? detailed.secondBranch?.id ?? "");
     setShowShift2(
       Boolean(
-        detailed.proposedCheckIn2 ||
-          detailed.proposedCheckOut2 ||
+        nextIn2 ||
+          nextOut2 ||
           detailed.secondBranchId ||
           detailed.secondBranch?.id ||
           (detailed.workSchedule?.secondStartTime &&
             detailed.workSchedule?.secondEndTime),
       ),
     );
-    setCheckIn1(formatVnTime(detailed.proposedCheckIn, { seconds: false }));
-    setCheckOut1(formatVnTime(detailed.proposedCheckOut, { seconds: false }));
-    setCheckIn2(formatVnTime(detailed.proposedCheckIn2, { seconds: false }));
-    setCheckOut2(formatVnTime(detailed.proposedCheckOut2, { seconds: false }));
+    setCheckIn1(nextIn1);
+    setCheckOut1(nextOut1);
+    setCheckIn2(nextIn2);
+    setCheckOut2(nextOut2);
     setOvertimeMinutes(
       detailed.overtimeMinutes !== null && detailed.overtimeMinutes !== undefined
         ? String(detailed.overtimeMinutes)
@@ -434,6 +585,22 @@ export function CorrectionRequestDialog({
       overtimeMinutes.trim() !== "" && !Number.isNaN(Number(overtimeMinutes))
         ? Number(overtimeMinutes)
         : null;
+    const anyTimeEdited =
+      editedTimeFieldsRef.current.in1 ||
+      editedTimeFieldsRef.current.out1 ||
+      editedTimeFieldsRef.current.in2 ||
+      editedTimeFieldsRef.current.out2;
+    const prevHadProposedTimes = Boolean(
+      detailed.proposedCheckIn ||
+        detailed.proposedCheckOut ||
+        detailed.proposedCheckIn2 ||
+        detailed.proposedCheckOut2,
+    );
+    const shouldIncludeProposedTimes =
+      anyTimeEdited ||
+      prevHadProposedTimes ||
+      ["MISSED_PUNCH", "LATE_ARRIVAL", "EARLY_LEAVE"].includes(requestType) ||
+      (showShift2 && Boolean(nextIn2 || nextOut2) && !actualTimes.hasShift2);
 
     const payload: UpdateWorkApprovalRequestInput = {
       requestType,
@@ -441,18 +608,22 @@ export function CorrectionRequestDialog({
       workScheduleId: workScheduleId || null,
       branchId: branchId || null,
       secondBranchId: showShift2 && secondBranchId ? secondBranchId : null,
-      proposedCheckIn: nextIn1
-        ? (vnIsoFromWorkDateAndTime(editWorkDate, nextIn1) ?? null)
-        : null,
-      proposedCheckOut: nextOut1
-        ? (vnIsoFromWorkDateAndTime(editWorkDate, nextOut1) ?? null)
-        : null,
-      proposedCheckIn2: nextIn2
-        ? (vnIsoFromWorkDateAndTime(editWorkDate, nextIn2) ?? null)
-        : null,
-      proposedCheckOut2: nextOut2
-        ? (vnIsoFromWorkDateAndTime(editWorkDate, nextOut2) ?? null)
-        : null,
+      ...(shouldIncludeProposedTimes
+        ? {
+            proposedCheckIn: nextIn1
+              ? (vnIsoFromWorkDateAndTime(editWorkDate, nextIn1) ?? null)
+              : null,
+            proposedCheckOut: nextOut1
+              ? (vnIsoFromWorkDateAndTime(editWorkDate, nextOut1) ?? null)
+              : null,
+            proposedCheckIn2: nextIn2
+              ? (vnIsoFromWorkDateAndTime(editWorkDate, nextIn2) ?? null)
+              : null,
+            proposedCheckOut2: nextOut2
+              ? (vnIsoFromWorkDateAndTime(editWorkDate, nextOut2) ?? null)
+              : null,
+          }
+        : {}),
       overtimeMinutes: nextOt,
       reason: reason.trim(),
       editNote: editNote.trim() || null,
@@ -632,7 +803,15 @@ export function CorrectionRequestDialog({
                           type="date"
                           className="mt-1 min-h-11"
                           value={editWorkDate}
-                          onChange={(event) => setEditWorkDate(event.target.value)}
+                          onChange={(event) => {
+                            editedTimeFieldsRef.current = {
+                              in1: false,
+                              out1: false,
+                              in2: false,
+                              out2: false,
+                            };
+                            setEditWorkDate(event.target.value);
+                          }}
                         />
                       </div>
                       <div>
@@ -708,9 +887,16 @@ export function CorrectionRequestDialog({
                     </div>
 
                     <div className="space-y-2.5 rounded-xl border border-border bg-canvas/30 p-3">
-                      <p className="text-xs font-medium text-ink-muted">
-                        Giờ vào / ra Ca 1
-                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-medium text-ink-muted">
+                          Giờ vào / ra Ca 1
+                        </p>
+                        {formatActualShiftHint(actualTimes.in1, actualTimes.out1) ? (
+                          <span className="text-xs tabular-nums text-ink-muted">
+                            {formatActualShiftHint(actualTimes.in1, actualTimes.out1)}
+                          </span>
+                        ) : null}
+                      </div>
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div>
                           <Label htmlFor="cr-mgr-in1">Giờ vào 1</Label>
@@ -720,7 +906,10 @@ export function CorrectionRequestDialog({
                             showSeconds={false}
                             className="mt-1 h-11"
                             value={checkIn1}
-                            onChange={setCheckIn1}
+                            onChange={(val) => {
+                              editedTimeFieldsRef.current.in1 = true;
+                              setCheckIn1(val);
+                            }}
                           />
                         </div>
                         <div>
@@ -731,7 +920,10 @@ export function CorrectionRequestDialog({
                             showSeconds={false}
                             className="mt-1 h-11"
                             value={checkOut1}
-                            onChange={setCheckOut1}
+                            onChange={(val) => {
+                              editedTimeFieldsRef.current.out1 = true;
+                              setCheckOut1(val);
+                            }}
                           />
                         </div>
                       </div>
@@ -740,15 +932,24 @@ export function CorrectionRequestDialog({
                     {showShift2 ? (
                       <div className="space-y-2.5 rounded-xl border border-dashed border-border bg-canvas/20 p-3">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="text-xs font-medium text-ink-muted">
-                            Ca 2 (tùy chọn)
-                          </p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-xs font-medium text-ink-muted">
+                              Ca 2 (tùy chọn)
+                            </p>
+                            {formatActualShiftHint(actualTimes.in2, actualTimes.out2) ? (
+                              <span className="text-xs tabular-nums text-ink-muted">
+                                {formatActualShiftHint(actualTimes.in2, actualTimes.out2)}
+                              </span>
+                            ) : null}
+                          </div>
                           <Button
                             type="button"
                             size="sm"
                             variant="ghost"
                             className="h-7 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
                             onClick={() => {
+                              editedTimeFieldsRef.current.in2 = true;
+                              editedTimeFieldsRef.current.out2 = true;
                               setShowShift2(false);
                               setSecondBranchId("");
                               setCheckIn2("");
@@ -793,7 +994,10 @@ export function CorrectionRequestDialog({
                               showSeconds={false}
                               className="mt-1 h-11"
                               value={checkIn2}
-                              onChange={setCheckIn2}
+                              onChange={(val) => {
+                                editedTimeFieldsRef.current.in2 = true;
+                                setCheckIn2(val);
+                              }}
                             />
                           </div>
                           <div>
@@ -804,7 +1008,10 @@ export function CorrectionRequestDialog({
                               showSeconds={false}
                               className="mt-1 h-11"
                               value={checkOut2}
-                              onChange={setCheckOut2}
+                              onChange={(val) => {
+                                editedTimeFieldsRef.current.out2 = true;
+                                setCheckOut2(val);
+                              }}
                             />
                           </div>
                         </div>
@@ -1009,7 +1216,15 @@ export function CorrectionRequestDialog({
                         <Button
                           type="button"
                           variant="secondary"
-                          onClick={() => setEditing(true)}
+                          onClick={() => {
+                            editedTimeFieldsRef.current = {
+                              in1: false,
+                              out1: false,
+                              in2: false,
+                              out2: false,
+                            };
+                            setEditing(true);
+                          }}
                         >
                           <Pencil className="size-4" /> Sửa
                         </Button>
@@ -1085,7 +1300,14 @@ export function CorrectionRequestDialog({
                       </div>
 
                       <div className="space-y-3 rounded-xl border border-border bg-canvas/30 p-3.5">
-                        <p className="text-sm font-medium text-ink">Ca 1</p>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-sm font-medium text-ink">Ca 1</p>
+                          {formatActualShiftHint(actualTimes.in1, actualTimes.out1) ? (
+                            <span className="text-xs tabular-nums text-ink-muted">
+                              {formatActualShiftHint(actualTimes.in1, actualTimes.out1)}
+                            </span>
+                          ) : null}
+                        </div>
                         <div className="grid gap-3 sm:grid-cols-2">
                           <div>
                             <Label htmlFor="cr-edit-in1">Giờ vào 1</Label>
@@ -1095,7 +1317,10 @@ export function CorrectionRequestDialog({
                               showSeconds={false}
                               className="mt-1 h-11"
                               value={checkIn1}
-                              onChange={setCheckIn1}
+                              onChange={(val) => {
+                                editedTimeFieldsRef.current.in1 = true;
+                                setCheckIn1(val);
+                              }}
                             />
                           </div>
                           <div>
@@ -1106,7 +1331,10 @@ export function CorrectionRequestDialog({
                               showSeconds={false}
                               className="mt-1 h-11"
                               value={checkOut1}
-                              onChange={setCheckOut1}
+                              onChange={(val) => {
+                                editedTimeFieldsRef.current.out1 = true;
+                                setCheckOut1(val);
+                              }}
                             />
                           </div>
                         </div>
@@ -1115,15 +1343,24 @@ export function CorrectionRequestDialog({
                       {showShift2 ? (
                         <div className="space-y-3 rounded-xl border border-dashed border-border bg-canvas/20 p-3.5">
                           <div className="flex items-center justify-between gap-2">
-                            <p className="text-sm font-medium text-ink">
-                              Ca 2 (tùy chọn)
-                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-sm font-medium text-ink">
+                                Ca 2 (tùy chọn)
+                              </p>
+                              {formatActualShiftHint(actualTimes.in2, actualTimes.out2) ? (
+                                <span className="text-xs tabular-nums text-ink-muted">
+                                  {formatActualShiftHint(actualTimes.in2, actualTimes.out2)}
+                                </span>
+                              ) : null}
+                            </div>
                             <Button
                               type="button"
                               size="sm"
                               variant="ghost"
                               className="h-8 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
                               onClick={() => {
+                                editedTimeFieldsRef.current.in2 = true;
+                                editedTimeFieldsRef.current.out2 = true;
                                 setShowShift2(false);
                                 setSecondBranchId("");
                                 setCheckIn2("");
@@ -1162,7 +1399,10 @@ export function CorrectionRequestDialog({
                                 showSeconds={false}
                                 className="mt-1 h-11"
                                 value={checkIn2}
-                                onChange={setCheckIn2}
+                                onChange={(val) => {
+                                  editedTimeFieldsRef.current.in2 = true;
+                                  setCheckIn2(val);
+                                }}
                               />
                             </div>
                             <div>
@@ -1173,7 +1413,10 @@ export function CorrectionRequestDialog({
                                 showSeconds={false}
                                 className="mt-1 h-11"
                                 value={checkOut2}
-                                onChange={setCheckOut2}
+                                onChange={(val) => {
+                                  editedTimeFieldsRef.current.out2 = true;
+                                  setCheckOut2(val);
+                                }}
                               />
                             </div>
                           </div>

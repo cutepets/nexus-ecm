@@ -200,7 +200,10 @@ function optionsForPermission(key: string) {
   ) {
     return allOrNone;
   }
-  if (key === "employee:manage:update") {
+  if (
+    key === "employee:manage:update" ||
+    key === "employee-history:update"
+  ) {
     return scopeOptions.filter(
       (option) =>
         option.value === "ALL" ||

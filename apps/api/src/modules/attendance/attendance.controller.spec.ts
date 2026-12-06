@@ -52,3 +52,107 @@ describe('AttendanceController.summary', () => {
     expect(attendance.summary).toHaveBeenCalledWith('2026-12-04');
   });
 });
+
+describe('AttendanceController.list & AttendanceService.list branch visibility', () => {
+  it('resolves manager primaryBranchId + branchAssignments and queries employees by primaryBranchId, assignments, dailySchedules, and check-in locations', async () => {
+    const prisma = {
+      branchLocation: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ id: 'loc-nk', branch: { name: 'Nguyễn Khang' } }]),
+      },
+      attendance: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      attendanceCorrectionRequest: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      employeeWorkScheduleAssignment: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      employeeDailySchedule: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      employeeScheduleOverride: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      companySetting: {
+        findUnique: jest.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }),
+      },
+      employmentTypePolicy: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+    };
+    const workRoster = {
+      list: jest.fn().mockResolvedValue({ entries: [] }),
+    };
+    const service = new AttendanceService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      workRoster as never,
+      {} as never,
+    );
+    const controller = new AttendanceController(
+      service,
+      {} as unknown as SchedulesService,
+      workRoster as unknown as WorkRosterService,
+    );
+
+    const managerUser: RequestUser = {
+      id: 'user-mgr',
+      email: 'mgr@nexus.local',
+      roles: ['manager'],
+      employeeId: 'emp-mgr',
+      primaryBranchId: 'branch-ct',
+      branchAssignments: [
+        {
+          branchId: 'branch-nk',
+          effectiveFrom: new Date('2026-12-06T03:00:00.000Z'),
+          effectiveTo: null,
+        },
+      ],
+      permissions: ['attendance:read', 'attendance:review'],
+      permissionScopes: {
+        'attendance:read': 'BRANCH',
+        'attendance:review': 'BRANCH',
+      },
+    };
+
+    await controller.list({ date: '2026-12-06' }, managerUser);
+
+    expect(prisma.branchLocation.findMany).toHaveBeenCalledWith({
+      where: { branchId: { in: ['branch-nk', 'branch-ct'] } },
+      select: { id: true },
+    });
+    expect(prisma.attendance.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          AND: [
+            expect.objectContaining({
+              OR: expect.arrayContaining([
+                expect.objectContaining({
+                  employee: expect.objectContaining({
+                    OR: expect.arrayContaining([
+                      { primaryBranchId: { in: ['branch-nk', 'branch-ct'] } },
+                      expect.objectContaining({
+                        branchAssignments: expect.any(Object),
+                      }),
+                      expect.objectContaining({
+                        dailySchedules: expect.any(Object),
+                      }),
+                    ]),
+                  }),
+                }),
+                { checkInLocationId: { in: ['loc-nk'] } },
+                { sessions: { some: { checkInLocationId: { in: ['loc-nk'] } } } },
+              ]),
+            }),
+          ],
+        }),
+      }),
+    );
+  });
+});

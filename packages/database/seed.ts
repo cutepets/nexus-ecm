@@ -256,6 +256,7 @@ async function main() {
         "company:read",
         "dashboard:read",
         "employee:read",
+        "employee-history:update",
         "integration:read",
         "notification:read",
         "payroll:read",

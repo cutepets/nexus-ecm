@@ -31,6 +31,106 @@ import { EmployeesExcelService } from './employees-excel.service';
 export class EmployeesController {
   constructor(private readonly employees: EmployeesService, private readonly excel: EmployeesExcelService) {}
 
+  private resolveUserBranchIds(user: RequestUser, from: Date, to: Date): string[] {
+    const ids = branchIdsForPeriod(user, from, to);
+    if (user.primaryBranchId && !ids.includes(user.primaryBranchId)) {
+      return [...ids, user.primaryBranchId];
+    }
+    return ids;
+  }
+
+  private effectiveScope(
+    user: RequestUser,
+    permissions: string[],
+  ): 'ALL' | 'BRANCH' | 'SELF' | 'NONE' {
+    if (user.isSuperAdmin) return 'ALL';
+    const rank = { NONE: 0, SELF: 1, BRANCH: 2, ALL: 3 } as const;
+    let best: 'ALL' | 'BRANCH' | 'SELF' | 'NONE' = 'NONE';
+    for (const key of permissions) {
+      const current = permissionScope(user, key);
+      if (rank[current] > rank[best]) best = current;
+    }
+    return best;
+  }
+
+  private canFullEmploymentUpdate(user: RequestUser): boolean {
+    if (
+      user.isSuperAdmin ||
+      user.roles.some((role) => role.toLowerCase() === 'admin')
+    ) {
+      return true;
+    }
+    const isHrOnly =
+      user.roles.some((role) => role.toLowerCase() === 'hr') &&
+      !user.roles.some((role) => role.toLowerCase() === 'manager');
+    return isHrOnly && permissionScope(user, 'employee:manage:update') === 'ALL';
+  }
+
+  private assertManagerEmploymentUpdateAllowed(
+    dto: UpdateEmployeeDto,
+    user: RequestUser,
+  ): void {
+    if (this.canFullEmploymentUpdate(user)) return;
+
+    const restrictedEmploymentFields: Array<keyof UpdateEmployeeDto> = [
+      'basicSalary',
+      'spaBonusPercent',
+      'departmentId',
+      'positionId',
+      'jobTitle',
+      'primaryBranchId',
+      'branchIds',
+      'workScheduleId',
+      'employmentType',
+      'probationDays',
+      'officialDate',
+    ];
+    if (restrictedEmploymentFields.some((field) => dto[field] !== undefined)) {
+      throw new ForbiddenException(
+        'Quản lý chỉ được cập nhật trạng thái tạm nghỉ hoặc cho thôi việc',
+      );
+    }
+    if (dto.workStatus !== undefined && dto.workStatus !== 'ON_LEAVE') {
+      throw new ForbiddenException(
+        'Quản lý chỉ được chuyển trạng thái sang Tạm nghỉ hoặc thực hiện Cho thôi việc',
+      );
+    }
+
+    const manageScope = permissionScope(user, 'employee:manage:update');
+    if (manageScope === 'NONE') {
+      const profileFields: Array<keyof UpdateEmployeeDto> = [
+        'employeeNo',
+        'username',
+        'password',
+        'fullName',
+        'email',
+        'phone',
+        'address',
+        'gender',
+        'dateOfBirth',
+        'identityCode',
+        'emergencyContactName',
+        'emergencyContactPhone',
+        'taxCode',
+        'salaryBankName',
+        'salaryBankAccount',
+        'photoUrl',
+        'identityCardFrontUrl',
+        'identityCardBackUrl',
+        'joinDate',
+        'exitDate',
+      ];
+      if (profileFields.some((field) => dto[field] !== undefined)) {
+        throw new ForbiddenException('Không có quyền chỉnh sửa thông tin hồ sơ nhân viên');
+      }
+      if (dto.workStatus !== 'ON_LEAVE') {
+        throw new ForbiddenException(
+          'Quản lý chỉ được chuyển trạng thái sang Tạm nghỉ hoặc thực hiện Cho thôi việc',
+        );
+      }
+    }
+  }
+
   @Get('options/branches')
   @RequirePermissions('employee:read')
   listBranches(@CurrentUser() user: RequestUser) {
@@ -41,7 +141,7 @@ export class EmployeesController {
     return this.employees.listBranchesForEmployeeAccess({
       scope: permissionScope(user, 'employee:read'),
       employeeId: user.employeeId,
-      branchIds: branchIdsForPeriod(user, start, end),
+      branchIds: this.resolveUserBranchIds(user, start, end),
       from: start,
       to: end,
     });
@@ -61,7 +161,7 @@ export class EmployeesController {
     return this.employees.list(query, includeCompensation, {
       scope: employeeScope,
       employeeId: user.employeeId,
-      branchIds: branchIdsForPeriod(user, start, end),
+      branchIds: this.resolveUserBranchIds(user, start, end),
       from: start,
       to: end,
     });
@@ -128,7 +228,7 @@ export class EmployeesController {
     return this.employees.getById(id, includeCompensation, {
       scope: permissionScope(user, 'employee:read'),
       employeeId: user.employeeId,
-      branchIds: branchIdsForPeriod(user, start, end),
+      branchIds: this.resolveUserBranchIds(user, start, end),
       from: start,
       to: end,
     });
@@ -163,15 +263,18 @@ export class EmployeesController {
   }
 
   @Put(':id')
-  @RequirePermissions('employee:manage:update')
   @ApiOperation({ summary: 'Update an employee' })
   async update(@Param('id') id: string, @Body() dto: UpdateEmployeeDto, @CurrentUser() user: RequestUser) {
-    const scope = permissionScope(user, 'employee:manage:update');
+    const scope = this.effectiveScope(user, ['employee:manage:update', 'employee-history:update']);
+    if (scope === 'NONE') {
+      throw new ForbiddenException('Không có quyền cập nhật thông tin nhân viên');
+    }
+    this.assertManagerEmploymentUpdateAllowed(dto, user);
     if (scope === 'SELF' && id !== user.employeeId) throw new ForbiddenException('Chỉ được cập nhật hồ sơ của chính mình');
     if (scope === 'SELF' && (dto.primaryBranchId !== undefined || dto.branchIds !== undefined)) throw new ForbiddenException('Không thể thay đổi chi nhánh trong phạm vi cá nhân');
     if (scope === 'BRANCH') {
       const { from, to } = this.currentMonth();
-      const branchIds = branchIdsForPeriod(user, from, to);
+      const branchIds = this.resolveUserBranchIds(user, from, to);
       await this.employees.getById(id, false, { scope, employeeId: user.employeeId, branchIds, from, to });
       if ([dto.primaryBranchId, ...(dto.branchIds ?? [])].filter(Boolean).some((branchId) => !branchIds.includes(branchId!))) {
         throw new ForbiddenException('Chỉ được chuyển nhân viên trong các chi nhánh được phân quyền');
@@ -209,19 +312,25 @@ export class EmployeesController {
   }
 
   @Post(':id/terminate')
-  @RequirePermissions('employee:manage:update')
   @ApiOperation({ summary: 'Terminate an employee while retaining all history' })
-  terminate(
+  async terminate(
     @Param('id') id: string,
     @Body() dto: TerminateEmployeeDto,
     @CurrentUser() user: RequestUser,
   ) {
-    if (permissionScope(user, 'employee:manage:update') === 'BRANCH') {
+    const scope = this.effectiveScope(user, ['employee:manage:update', 'employee-history:update']);
+    if (scope === 'NONE' || scope === 'SELF') {
+      throw new ForbiddenException('Không có quyền cho thôi việc nhân viên');
+    }
+    if (scope === 'BRANCH') {
       const { from, to } = this.currentMonth();
-      return this.employees.getById(id, false, {
-        scope: 'BRANCH', employeeId: user.employeeId,
-        branchIds: branchIdsForPeriod(user, from, to), from, to,
-      }).then(() => this.employees.terminate(id, dto, { actorId: user.id }));
+      await this.employees.getById(id, false, {
+        scope: 'BRANCH',
+        employeeId: user.employeeId,
+        branchIds: this.resolveUserBranchIds(user, from, to),
+        from,
+        to,
+      });
     }
     return this.employees.terminate(id, dto, { actorId: user.id });
   }
@@ -234,7 +343,7 @@ export class EmployeesController {
       const { from, to } = this.currentMonth();
       await this.employees.getById(id, false, {
         scope: 'BRANCH', employeeId: user.employeeId,
-        branchIds: branchIdsForPeriod(user, from, to), from, to,
+        branchIds: this.resolveUserBranchIds(user, from, to), from, to,
       });
     }
     return this.employees.restore(id, { actorId: user.id });
@@ -246,6 +355,9 @@ export class EmployeesController {
   @RequirePermissions('employee-history:update')
   @ApiOperation({ summary: 'Add a job-history entry' })
   async addJobHistory(@Param('id') id: string, @Body() dto: CreateJobHistoryDto, @CurrentUser() user: RequestUser) {
+    if (!this.canFullEmploymentUpdate(user)) {
+      throw new ForbiddenException('Quản lý chỉ được cập nhật trạng thái tạm nghỉ hoặc cho thôi việc');
+    }
     await this.assertBranchPermissionTarget(id, user, 'employee-history:update');
     return this.employees.addJobHistory(id, dto, { actorId: user.id });
   }
@@ -301,10 +413,26 @@ export class EmployeesController {
   }
 
   @Post(':id/uploads')
-  @RequirePermissions('employee-assets:update')
   @ApiOperation({ summary: 'Get a presigned URL to upload a photo/document' })
   async presign(@Param('id') id: string, @Body() dto: PresignUploadDto, @CurrentUser() user: RequestUser) {
-    await this.assertBranchPermissionTarget(id, user, 'employee-assets:update');
+    const allowedPerms =
+      dto.kind === 'document'
+        ? ['employee-assets:update', 'employee-history:update', 'employee:manage:update']
+        : ['employee-assets:update'];
+    const scope = this.effectiveScope(user, allowedPerms);
+    if (scope === 'NONE' || scope === 'SELF') {
+      throw new ForbiddenException('Không có quyền tải tài liệu cho nhân viên này');
+    }
+    if (scope === 'BRANCH') {
+      const { from, to } = this.currentMonth();
+      await this.employees.getById(id, false, {
+        scope: 'BRANCH',
+        employeeId: user.employeeId,
+        branchIds: this.resolveUserBranchIds(user, from, to),
+        from,
+        to,
+      });
+    }
     return this.employees.presignUpload(id, dto);
   }
 
@@ -338,7 +466,7 @@ export class EmployeesController {
     await this.employees.getById(employeeId, false, {
       scope: 'BRANCH',
       employeeId: user.employeeId,
-      branchIds: branchIdsForPeriod(user, from, to),
+      branchIds: this.resolveUserBranchIds(user, from, to),
       from,
       to,
     });

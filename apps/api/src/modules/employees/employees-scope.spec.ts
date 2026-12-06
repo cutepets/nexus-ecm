@@ -84,11 +84,16 @@ describe('Employees read scope enforcement (excel/export & :id/assets)', () => {
             deletedAt: null,
             AND: [
               expect.objectContaining({
-                branchAssignments: {
-                  some: expect.objectContaining({
-                    branchId: { in: ['branch-1'] },
-                  }),
-                },
+                OR: [
+                  { primaryBranchId: { in: ['branch-1'] } },
+                  {
+                    branchAssignments: {
+                      some: expect.objectContaining({
+                        branchId: { in: ['branch-1'] },
+                      }),
+                    },
+                  },
+                ],
               }),
             ],
           },
@@ -161,11 +166,16 @@ describe('Employees read scope enforcement (excel/export & :id/assets)', () => {
             AND: [
               { id: 'emp-b1', deletedAt: null },
               expect.objectContaining({
-                branchAssignments: {
-                  some: expect.objectContaining({
-                    branchId: { in: ['branch-1'] },
-                  }),
-                },
+                OR: [
+                  { primaryBranchId: { in: ['branch-1'] } },
+                  {
+                    branchAssignments: {
+                      some: expect.objectContaining({
+                        branchId: { in: ['branch-1'] },
+                      }),
+                    },
+                  },
+                ],
               }),
             ],
           },
@@ -190,6 +200,108 @@ describe('Employees read scope enforcement (excel/export & :id/assets)', () => {
         NotFoundException,
       );
       expect(prisma.employeeAsset.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Manager employment update restrictions (EmployeesController.update & terminate)', () => {
+    it('allows manager with employee-history:update = ALL to set ON_LEAVE and terminate any employee', async () => {
+      const { controller, employees } = makeHarness();
+      const updateSpy = jest
+        .spyOn(employees, 'update')
+        .mockResolvedValue({ id: 'emp-any', workStatus: 'ON_LEAVE' } as never);
+      const terminateSpy = jest
+        .spyOn(employees, 'terminate')
+        .mockResolvedValue({ success: true });
+
+      const managerUser: RequestUser = {
+        id: 'u-mgr',
+        email: 'mgr@demo.local',
+        roles: ['manager'],
+        employeeId: 'emp-mgr',
+        permissions: ['employee-history:update'],
+        permissionScopes: { 'employee-history:update': 'ALL' },
+      };
+
+      await expect(
+        controller.update(
+          'emp-any',
+          { workStatus: 'ON_LEAVE', effectiveDate: '2026-12-06', changeReason: 'Tạm nghỉ cá nhân' },
+          managerUser,
+        ),
+      ).resolves.toMatchObject({ id: 'emp-any', workStatus: 'ON_LEAVE' });
+      expect(updateSpy).toHaveBeenCalledWith(
+        'emp-any',
+        expect.objectContaining({ workStatus: 'ON_LEAVE' }),
+        { actorId: 'u-mgr' },
+        false,
+        false,
+      );
+
+      await expect(
+        controller.terminate(
+          'emp-any',
+          { terminationDate: '2026-12-06', terminationReason: 'Cho thôi việc' },
+          managerUser,
+        ),
+      ).resolves.toEqual({ success: true });
+      expect(terminateSpy).toHaveBeenCalledWith(
+        'emp-any',
+        expect.objectContaining({ terminationReason: 'Cho thôi việc' }),
+        { actorId: 'u-mgr' },
+      );
+    });
+
+    it('rejects promotion, schedule, salary, employmentType, or non-ON_LEAVE workStatus from manager even with employee:manage:update', async () => {
+      const { controller, employees } = makeHarness();
+      const updateSpy = jest.spyOn(employees, 'update');
+
+      const managerWithManagePerm: RequestUser = {
+        id: 'u-mgr',
+        email: 'mgr@demo.local',
+        roles: ['manager'],
+        employeeId: 'emp-mgr',
+        permissions: ['employee:manage:update', 'employee-history:update'],
+        permissionScopes: {
+          'employee:manage:update': 'ALL',
+          'employee-history:update': 'ALL',
+        },
+      };
+
+      await expect(
+        controller.update(
+          'emp-any',
+          { positionId: 'pos-2', changeReason: 'Bổ nhiệm' },
+          managerWithManagePerm,
+        ),
+      ).rejects.toThrow('Quản lý chỉ được cập nhật trạng thái tạm nghỉ hoặc cho thôi việc');
+
+      await expect(
+        controller.update(
+          'emp-any',
+          { workScheduleId: 'sched-2', changeReason: 'Đổi ca' },
+          managerWithManagePerm,
+        ),
+      ).rejects.toThrow('Quản lý chỉ được cập nhật trạng thái tạm nghỉ hoặc cho thôi việc');
+
+      await expect(
+        controller.update(
+          'emp-any',
+          { employmentType: 'PART_TIME', changeReason: 'Đổi loại hình' },
+          managerWithManagePerm,
+        ),
+      ).rejects.toThrow('Quản lý chỉ được cập nhật trạng thái tạm nghỉ hoặc cho thôi việc');
+
+      await expect(
+        controller.update(
+          'emp-any',
+          { workStatus: 'PERMANENT', changeReason: 'Quay lại làm việc' },
+          managerWithManagePerm,
+        ),
+      ).rejects.toThrow(
+        'Quản lý chỉ được chuyển trạng thái sang Tạm nghỉ hoặc thực hiện Cho thôi việc',
+      );
+
+      expect(updateSpy).not.toHaveBeenCalled();
     });
   });
 });

@@ -110,20 +110,28 @@ export class AttendanceController {
     );
   }
 
+  private parseBoundaryDate(
+    value: string | undefined,
+    endOfDay: boolean,
+  ): Date | undefined {
+    if (!value) return undefined;
+    const trimmed = value.trim();
+    const parsed = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+      ? new Date(
+          `${trimmed}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}Z`,
+        )
+      : new Date(trimmed);
+    return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+  }
+
   private async resolveManagerBranchIds(
     user: RequestUser,
     fromStr?: string,
     toStr?: string,
   ): Promise<string[]> {
     const assignments = user.branchAssignments ?? [];
-    const parsedFrom = fromStr ? new Date(fromStr) : undefined;
-    const parsedTo = toStr ? new Date(toStr) : undefined;
-    const validFrom =
-      parsedFrom && !Number.isNaN(parsedFrom.getTime())
-        ? parsedFrom
-        : undefined;
-    const validTo =
-      parsedTo && !Number.isNaN(parsedTo.getTime()) ? parsedTo : undefined;
+    const validFrom = this.parseBoundaryDate(fromStr, false);
+    const validTo = this.parseBoundaryDate(toStr, true);
 
     let ids: string[];
     if (validFrom && validTo) {
@@ -151,14 +159,18 @@ export class AttendanceController {
       ids = [...new Set(assignments.map((item) => item.branchId))];
     }
 
-    const directBranchId = (
-      user as RequestUser & { branchId?: string | null }
-    ).branchId;
+    const directBranchId =
+      user.primaryBranchId ??
+      (user as RequestUser & { branchId?: string | null }).branchId;
     if (directBranchId && !ids.includes(directBranchId)) {
       ids.push(directBranchId);
     }
 
-    if (ids.length === 0 && user.employeeId) {
+    if (
+      ids.length === 0 &&
+      user.employeeId &&
+      typeof this.attendance.getEmployeePrimaryBranchId === "function"
+    ) {
       const primaryBranchId =
         await this.attendance.getEmployeePrimaryBranchId(user.employeeId);
       if (primaryBranchId) {
@@ -482,13 +494,45 @@ export class AttendanceController {
   @Get("roster")
   @RequirePermissions("attendance:read")
   @ApiOperation({ summary: "Monthly work roster, grouped by store in the client" })
-  roster(
+  async roster(
     @Query("month") month: string,
     @Query("coworkers") coworkers: string | undefined,
     @CurrentUser() user: RequestUser,
   ) {
-    const selfOnly = permissionScope(user, "attendance:read") === "SELF";
-    return this.rosters.list(month, user.employeeId, isPrivileged(user, "attendance:update"), selfOnly, selfOnly && coworkers === "true");
+    const readScope = this.effectiveScope(user, [
+      "attendance:read",
+      "attendance:review",
+      "attendance:update",
+    ]);
+    const selfOnly = readScope === "SELF";
+    const canViewAll =
+      readScope === "ALL" ||
+      isPrivileged(user, "attendance:update") ||
+      isPrivileged(user, "attendance-policy:update");
+    let managedBranchIds: string[] | undefined;
+    if (readScope === "BRANCH") {
+      const match = /^(\d{4})-(\d{2})$/.exec((month ?? "").trim());
+      if (match) {
+        const year = Number(match[1]);
+        const monthNum = Number(match[2]);
+        const lastDay = new Date(Date.UTC(year, monthNum, 0)).getUTCDate();
+        managedBranchIds = await this.resolveManagerBranchIds(
+          user,
+          `${match[1]}-${match[2]}-01`,
+          `${match[1]}-${match[2]}-${String(lastDay).padStart(2, "0")}`,
+        );
+      } else {
+        managedBranchIds = await this.resolveManagerBranchIds(user);
+      }
+    }
+    return this.rosters.list(
+      month,
+      user.employeeId,
+      canViewAll,
+      selfOnly,
+      selfOnly && coworkers === "true",
+      managedBranchIds,
+    );
   }
 
   @Post("roster/generate")
@@ -1512,16 +1556,45 @@ export class AttendanceController {
   @ApiOperation({
     summary: "List attendance records (employees see only their own)",
   })
-  list(@Query() query: AttendanceQueryDto, @CurrentUser() user: RequestUser) {
+  async list(
+    @Query() query: AttendanceQueryDto,
+    @CurrentUser() user: RequestUser,
+  ) {
     const canManage = isPrivileged(user, "attendance:update");
-    const readScope = permissionScope(user, "attendance:read");
+    const readScope = this.effectiveScope(user, [
+      "attendance:read",
+      "attendance:review",
+      "attendance:update",
+    ]);
     const reference = query.date ?? query.from ?? query.to;
     const referenceDate = reference ? new Date(reference) : new Date();
-    const from = query.from ? new Date(query.from) : new Date(referenceDate.getFullYear(), referenceDate.getMonth(), 1);
-    const to = query.to ? new Date(query.to) : query.date ? new Date(query.date) : new Date(referenceDate.getFullYear(), referenceDate.getMonth() + 1, 0, 23, 59, 59, 999);
-    const scopeEmployeeId = readScope === "ALL" ? null : readScope === "SELF" ? (user.employeeId ?? "__none__") : undefined;
-    const branchIds = readScope === "BRANCH" ? branchIdsForPeriod(user, from, to) : undefined;
-    return this.attendance.list(query, scopeEmployeeId, canManage, branchIds, { from, to });
+    const safeRef = Number.isNaN(referenceDate.getTime())
+      ? new Date()
+      : referenceDate;
+    const from =
+      this.parseBoundaryDate(query.from ?? query.date, false) ??
+      new Date(safeRef.getFullYear(), safeRef.getMonth(), 1);
+    const to =
+      this.parseBoundaryDate(query.to ?? query.date, true) ??
+      new Date(safeRef.getFullYear(), safeRef.getMonth() + 1, 0, 23, 59, 59, 999);
+    const scopeEmployeeId =
+      readScope === "ALL"
+        ? null
+        : readScope === "SELF"
+          ? (user.employeeId ?? "__none__")
+          : undefined;
+    const branchIds =
+      readScope === "BRANCH"
+        ? await this.resolveManagerBranchIds(
+            user,
+            from.toISOString(),
+            to.toISOString(),
+          )
+        : undefined;
+    return this.attendance.list(query, scopeEmployeeId, canManage, branchIds, {
+      from,
+      to,
+    });
   }
 
   @Get("export")
@@ -1534,14 +1607,25 @@ export class AttendanceController {
   ) {
     if (!query.from || !query.to)
       throw new BadRequestException("Vui lòng chọn ngày bắt đầu và ngày kết thúc");
-    const from = new Date(query.from);
-    const to = new Date(query.to);
+    const from = this.parseBoundaryDate(query.from, false) ?? new Date(query.from);
+    const to = this.parseBoundaryDate(query.to, true) ?? new Date(query.to);
     if (from > to)
       throw new BadRequestException("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc");
-    const readScope = permissionScope(user, "attendance:read");
+    const readScope = this.effectiveScope(user, [
+      "attendance:read",
+      "attendance:review",
+      "attendance:update",
+    ]);
     const scopeEmployeeId =
       readScope === "ALL" ? null : readScope === "SELF" ? (user.employeeId ?? "__none__") : undefined;
-    const branchIds = readScope === "BRANCH" ? branchIdsForPeriod(user, from, to) : undefined;
+    const branchIds =
+      readScope === "BRANCH"
+        ? await this.resolveManagerBranchIds(
+            user,
+            from.toISOString(),
+            to.toISOString(),
+          )
+        : undefined;
     const buffer = await this.attendance.exportExcel(query, scopeEmployeeId, branchIds, { from, to });
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", `attachment; filename="attendance-${query.from}-to-${query.to}.xlsx"`);

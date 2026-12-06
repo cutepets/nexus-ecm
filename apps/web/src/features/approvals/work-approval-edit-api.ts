@@ -10,6 +10,56 @@ import type {
   WorkApprovalSource,
 } from "@nexus/shared";
 import { api } from "@/lib/api-client";
+import type { AttendanceRecord } from "@/features/attendance/api";
+import { formatVnTime } from "@/lib/vn-time";
+
+export interface ActualAttendanceShiftTimes {
+  in1: string;
+  out1: string;
+  in2: string;
+  out2: string;
+  hasAny: boolean;
+  hasShift2: boolean;
+}
+
+export function extractActualPunchTimes(
+  record?: Pick<AttendanceRecord, "checkInAt" | "checkOutAt" | "sessions"> | null,
+): ActualAttendanceShiftTimes {
+  if (!record) {
+    return {
+      in1: "",
+      out1: "",
+      in2: "",
+      out2: "",
+      hasAny: false,
+      hasShift2: false,
+    };
+  }
+  const ordered = [...(record.sessions ?? [])].sort(
+    (a, b) => a.sequence - b.sequence,
+  );
+  const s1 = ordered.find((s) => s.sequence === 1) ?? ordered[0];
+  const s2 =
+    ordered.find((s) => s.sequence === 2) ??
+    (ordered.length > 1 ? ordered[1] : undefined);
+
+  const in1 = formatVnTime(s1?.checkInAt ?? record.checkInAt, {
+    seconds: false,
+  });
+  const out1 = formatVnTime(s1 ? s1.checkOutAt : record.checkOutAt, {
+    seconds: false,
+  });
+  const in2 = formatVnTime(s2?.checkInAt, { seconds: false });
+  const out2 = formatVnTime(s2?.checkOutAt, { seconds: false });
+  const hasShift2 = Boolean(in2 || out2);
+  const hasAny = Boolean(in1 || out1 || hasShift2);
+  return { in1, out1, in2, out2, hasAny, hasShift2 };
+}
+
+export function formatActualShiftHint(inTime: string, outTime: string): string {
+  if (!inTime && !outTime) return "";
+  return `Chấm thật: ${inTime || "--:--"} – ${outTime || "--:--"}`;
+}
 
 export interface WorkApprovalEditHistoryMeta {
   editedByManager?: boolean;
