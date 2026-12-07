@@ -69,12 +69,25 @@ model User {
   rewardPenaltyReasonsCreated      RewardPenaltyReason[]     @relation("RewardPenaltyReasonCreatedBy")
   rewardPenaltyReasonsUpdated      RewardPenaltyReason[]     @relation("RewardPenaltyReasonUpdatedBy")
   payslipsConfirmed                Payslip[]                 @relation("PayslipConfirmedBy")
+  payslipsEmployeeConfirmed        Payslip[]                 @relation("PayslipEmployeeConfirmedBy")
   payslipsPaid                     Payslip[]                 @relation("PayslipPaidBy")
+  payslipsNotPaid                  Payslip[]                 @relation("PayslipNotPaidBy")
+  payslipsDebtMarked               Payslip[]                 @relation("PayslipDebtMarkedBy")
+  payslipsFeedback                 Payslip[]                 @relation("PayslipFeedbackBy")
   payslipsReopened                 Payslip[]                 @relation("PayslipReopenedBy")
   payslipInputsUpdated             PayslipInput[]            @relation("PayslipInputUpdatedBy")
   payslipLineItemsCreated          PayslipLineItem[]         @relation("PayslipLineItemCreatedBy")
-  payslipLineItemsUpdated          PayslipLineItem[]             @relation("PayslipLineItemUpdatedBy")
-  payslipHistories                 PayslipHistory[]              @relation("PayslipHistoryActor")
+  payslipLineItemsUpdated          PayslipLineItem[]         @relation("PayslipLineItemUpdatedBy")
+  payslipHistories                 PayslipHistory[]          @relation("PayslipHistoryActor")
+  payslipDisputesOpened            PayslipDispute[]          @relation("PayslipDisputeOpenedBy")
+  payslipDisputesResolved          PayslipDispute[]          @relation("PayslipDisputeResolvedBy")
+  payslipDisputesClosed            PayslipDispute[]          @relation("PayslipDisputeClosedBy")
+  payslipDisputeMessagesSent       PayslipDisputeMessage[]   @relation("PayslipDisputeMessageSender")
+  salaryAdvancesCreated            SalaryAdvance[]           @relation("SalaryAdvanceCreatedBy")
+  salaryAdvancesUpdated            SalaryAdvance[]           @relation("SalaryAdvanceUpdatedBy")
+  salaryAdvancesCancelled          SalaryAdvance[]           @relation("SalaryAdvanceCancelledBy")
+  payrollPeriodsLocked             PayrollPeriod[]           @relation("PayrollPeriodLockedBy")
+  payrollPeriodsUnlocked           PayrollPeriod[]           @relation("PayrollPeriodUnlockedBy")
   correctionRequestsReviewed       AttendanceCorrectionRequest[] @relation("CorrectionReviewedBy")
   ipAllowlistEntriesCreated        IpAllowlistEntry[]            @relation("IpAllowlistCreatedBy")
   companyHolidaysCreated           CompanyHoliday[]              @relation("CompanyHolidayCreatedBy")
@@ -629,6 +642,7 @@ model Branch {
   candidatePreferences CandidateBranchPreference[]
   rewardPenaltySlips       RewardPenaltySlip[]
   payslips                 Payslip[]
+  salaryAdvances           SalaryAdvance[]
   correctionRequests       AttendanceCorrectionRequest[]  @relation("CorrectionPrimaryBranch")
   secondCorrectionRequests AttendanceCorrectionRequest[]  @relation("CorrectionSecondBranch")
 
@@ -805,6 +819,8 @@ model Employee {
   compensations                EmployeeCompensation[]
   rewardPenaltyLines           RewardPenaltyLine[]
   payslips                     Payslip[]
+  payslipDisputes              PayslipDispute[]
+  salaryAdvances               SalaryAdvance[]
 
   @@index([departmentId])
   @@index([primaryBranchId])
@@ -1409,6 +1425,11 @@ model PayrollSettings {
   partTimeAttendanceBonus                   Decimal             @default(0) @db.Decimal(18, 2)
   noWeekendOffCondition                     Boolean             @default(true)
   approvedLeaveOnScheduledWeekendLosesBonus Boolean             @default(true)
+  maxSalaryAdvancePercent                   Decimal?            @default(50.00) @db.Decimal(5, 2)
+  autoConfirmEnabled                        Boolean             @default(true)
+  autoConfirmDays                           Int                 @default(3)
+  confirmRemindAfterDays                    Int                 @default(1)
+  confirmRemindIntervalHours                Int                 @default(24)
   updatedBy                                 String?
   createdAt                                 DateTime            @default(now())
   updatedAt                                 DateTime            @updatedAt
@@ -1612,7 +1633,25 @@ model RewardPenaltySlipEvent {
 enum PayslipStatus {
   DRAFT
   PENDING_CONFIRM
+  CONFIRMED
   PAID
+  DEBT
+  NOT_PAID
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+}
+
+enum SalaryAdvanceStatus {
+  ACTIVE
+  CANCELLED
+}
+
+enum PayrollPeriodStatus {
+  OPEN
+  LOCKED
 }
 
 enum PayslipFieldSource {
@@ -1626,9 +1665,32 @@ enum PayslipHistoryAction {
   RECALCULATED
   MANUAL_EDIT
   CONFIRMED
+  EMPLOYEE_CONFIRMED
+  AUTO_CONFIRMED
+  CONFIRM_REMINDED
+  FEEDBACK
+  DISPUTE_OPENED
+  DISPUTE_REPLIED
+  DISPUTE_STATUS_CHANGED
   PAID
+  PARTIAL_PAID
+  MARKED_DEBT
+  MARKED_NOT_PAID
   REOPENED
   PRINT_BATCH
+  SALARY_ADVANCE_SYNC
+}
+
+enum PayslipDisputeStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum PayslipDisputeSenderRole {
+  EMPLOYEE
+  MANAGER
 }
 
 enum PayslipLineItemType {
@@ -1718,6 +1780,10 @@ model Payslip {
   // Final result (netPay may be < 0)
   netPay                   Decimal        @default(0) @db.Decimal(18, 2)
   paidAmount               Decimal?       @db.Decimal(18, 2)
+  remainingDebtAmount      Decimal        @default(0) @db.Decimal(18, 2)
+  isPartialPayment         Boolean        @default(false)
+  paymentMethod            PaymentMethod?
+  paymentNote              String?
   note                     String?
 
   // Snapshots, daily breakdown & warnings
@@ -1731,8 +1797,26 @@ model Payslip {
   // Lifecycle audit fields
   timesheetConfirmedAt     DateTime?
   timesheetConfirmedById   String?
+  confirmedAt              DateTime?
+  confirmedById            String?
+  confirmedOnBehalf        Boolean        @default(false)
+  confirmReason            String?
+  autoConfirmDueAt         DateTime?
+  autoConfirmed            Boolean        @default(false)
+  lastConfirmReminderAt    DateTime?
+  confirmReminderCount     Int            @default(0)
+  disputeStatus            PayslipDisputeStatus?
   paidAt                   DateTime?
   paidById                 String?
+  debtMarkedAt             DateTime?
+  debtMarkedById           String?
+  debtNote                 String?
+  notPaidAt                DateTime?
+  notPaidById              String?
+  notPaidReason            String?
+  feedbackAt               DateTime?
+  feedbackById             String?
+  feedbackNote             String?
   reopenedAt               DateTime?
   reopenedById             String?
   reopenReason             String?
@@ -1751,17 +1835,24 @@ model Payslip {
   employee             Employee         @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   branch               Branch?          @relation(fields: [branchId], references: [id], onDelete: SetNull)
   timesheetConfirmedBy User?            @relation("PayslipConfirmedBy", fields: [timesheetConfirmedById], references: [id], onDelete: SetNull)
+  confirmedBy          User?            @relation("PayslipEmployeeConfirmedBy", fields: [confirmedById], references: [id], onDelete: SetNull)
   paidBy               User?            @relation("PayslipPaidBy", fields: [paidById], references: [id], onDelete: SetNull)
+  debtMarkedBy         User?            @relation("PayslipDebtMarkedBy", fields: [debtMarkedById], references: [id], onDelete: SetNull)
+  notPaidBy            User?            @relation("PayslipNotPaidBy", fields: [notPaidById], references: [id], onDelete: SetNull)
+  feedbackBy           User?            @relation("PayslipFeedbackBy", fields: [feedbackById], references: [id], onDelete: SetNull)
   reopenedBy           User?            @relation("PayslipReopenedBy", fields: [reopenedById], references: [id], onDelete: SetNull)
   inputs               PayslipInput[]
   lineItems            PayslipLineItem[]
   histories            PayslipHistory[]
+  disputes             PayslipDispute[]
+  salaryAdvances       SalaryAdvance[]
 
   @@unique([employeeId, payrollMonth])
   @@index([payrollMonth, status])
   @@index([branchId, payrollMonth])
   @@index([employeeId, payrollMonth])
   @@index([status, needsRecalc, recalcUpdatedAt])
+  @@index([status, autoConfirmDueAt])
   @@map("payslips")
 }
 
@@ -1793,21 +1884,23 @@ model PayslipInput {
 /// - OTHER_PENALTY -> sums into payslip.otherDeduction (requires non-empty reason, advanceDate = null)
 /// - SALARY_ADVANCE -> sums into payslip.advanceDeduction (requires advanceDate, reason optional)
 model PayslipLineItem {
-  id          String              @id @default(cuid())
-  payslipId   String              @map("payslip_id")
-  type        PayslipLineItemType
-  amount      Int
-  reason      String?             @db.VarChar(500)
-  advanceDate DateTime?           @map("advance_date") @db.Date
-  sortOrder   Int                 @default(0) @map("sort_order")
-  createdById String?             @map("created_by_id")
-  updatedById String?             @map("updated_by_id")
-  createdAt   DateTime            @default(now()) @map("created_at")
-  updatedAt   DateTime            @updatedAt @map("updated_at")
+  id              String              @id @default(cuid())
+  payslipId       String              @map("payslip_id")
+  salaryAdvanceId String?             @unique @map("salary_advance_id")
+  type            PayslipLineItemType
+  amount          Int
+  reason          String?             @db.VarChar(500)
+  advanceDate     DateTime?           @map("advance_date") @db.Date
+  sortOrder       Int                 @default(0) @map("sort_order")
+  createdById     String?             @map("created_by_id")
+  updatedById     String?             @map("updated_by_id")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @updatedAt @map("updated_at")
 
-  payslip   Payslip @relation(fields: [payslipId], references: [id], onDelete: Cascade)
-  createdBy User?   @relation("PayslipLineItemCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  updatedBy User?   @relation("PayslipLineItemUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  payslip       Payslip        @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+  salaryAdvance SalaryAdvance? @relation(fields: [salaryAdvanceId], references: [id], onDelete: Cascade)
+  createdBy     User?          @relation("PayslipLineItemCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy     User?          @relation("PayslipLineItemUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
 
   @@index([payslipId, type])
   @@index([payslipId, sortOrder, createdAt])
@@ -1825,7 +1918,10 @@ model PayslipHistory {
   beforeValue Json?
   afterValue  Json?
   paidAmount  Decimal?             @db.Decimal(18, 2)
+  isOnBehalf  Boolean              @default(false)
   reason      String?
+  note        String?
+  changes     Json?
   metadata    Json?
   actorId     String?
   createdAt   DateTime             @default(now())
@@ -1837,6 +1933,117 @@ model PayslipHistory {
   @@index([actorId])
   @@index([action, createdAt])
   @@map("payslip_histories")
+}
+
+/// Multi-turn employee/manager dispute conversation attached to a payslip (Payroll Stage 2b).
+model PayslipDispute {
+  id              String               @id @default(cuid())
+  payslipId       String
+  employeeId      String
+  status          PayslipDisputeStatus @default(OPEN)
+  subject         String?              @db.VarChar(200)
+  revertedToDraft Boolean              @default(false)
+  openedById      String?
+  resolvedById    String?
+  resolvedAt      DateTime?
+  resolutionNote  String?
+  closedById      String?
+  closedAt        DateTime?
+  lastMessageAt   DateTime             @default(now())
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  payslip    Payslip                 @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+  employee   Employee                @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  openedBy   User?                   @relation("PayslipDisputeOpenedBy", fields: [openedById], references: [id], onDelete: SetNull)
+  resolvedBy User?                   @relation("PayslipDisputeResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  closedBy   User?                   @relation("PayslipDisputeClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+  messages   PayslipDisputeMessage[]
+
+  @@index([payslipId, createdAt])
+  @@index([employeeId, status])
+  @@index([status, lastMessageAt])
+  @@map("payslip_disputes")
+}
+
+/// Individual message turn in a PayslipDispute thread.
+model PayslipDisputeMessage {
+  id         String                   @id @default(cuid())
+  disputeId  String
+  senderId   String?
+  senderRole PayslipDisputeSenderRole
+  content    String                   @db.Text
+  createdAt  DateTime                 @default(now())
+
+  dispute PayslipDispute @relation(fields: [disputeId], references: [id], onDelete: Cascade)
+  sender  User?          @relation("PayslipDisputeMessageSender", fields: [senderId], references: [id], onDelete: SetNull)
+
+  @@index([disputeId, createdAt])
+  @@map("payslip_dispute_messages")
+}
+
+/// Independent salary advance record managed directly by HR/Manager/Admin.
+/// Automatically syncs 1-to-1 into a DRAFT payslip's SALARY_ADVANCE line item.
+model SalaryAdvance {
+  id            String              @id @default(cuid())
+  employeeId    String
+  branchId      String?
+  year          Int
+  month         Int
+  payrollMonth  String
+  amount        Decimal             @db.Decimal(18, 2)
+  reason        String
+  advanceDate   DateTime            @db.Date
+  paymentMethod PaymentMethod       @default(CASH)
+  note          String?
+  status        SalaryAdvanceStatus @default(ACTIVE)
+  payslipId     String?
+  createdById   String?
+  updatedById   String?
+  cancelledById String?
+  cancelReason  String?
+  cancelledAt   DateTime?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  employee        Employee         @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  branch          Branch?          @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  payslip         Payslip?         @relation(fields: [payslipId], references: [id], onDelete: SetNull)
+  payslipLineItem PayslipLineItem?
+  createdBy       User?            @relation("SalaryAdvanceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy       User?            @relation("SalaryAdvanceUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  cancelledBy     User?            @relation("SalaryAdvanceCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, payrollMonth, status])
+  @@index([payrollMonth, status])
+  @@index([branchId, payrollMonth])
+  @@index([payslipId])
+  @@index([year, month])
+  @@map("salary_advances")
+}
+
+/// Monthly payroll period lock state (OPEN -> LOCKED; unlock requires Admin + reason).
+model PayrollPeriod {
+  id           String              @id @default(cuid())
+  year         Int
+  month        Int
+  payrollMonth String              @unique
+  status       PayrollPeriodStatus @default(OPEN)
+  lockedAt     DateTime?
+  lockedById   String?
+  lockNote     String?
+  unlockedAt   DateTime?
+  unlockedById String?
+  unlockReason String?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  lockedBy   User? @relation("PayrollPeriodLockedBy", fields: [lockedById], references: [id], onDelete: SetNull)
+  unlockedBy User? @relation("PayrollPeriodUnlockedBy", fields: [unlockedById], references: [id], onDelete: SetNull)
+
+  @@index([year, month])
+  @@index([status, payrollMonth])
+  @@map("payroll_periods")
 }
 
 /// A scoped credential for a system-to-system integration. The plaintext key

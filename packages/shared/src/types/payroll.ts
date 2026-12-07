@@ -89,6 +89,11 @@ export interface PayrollCalculationSettings {
   partTimeAttendanceBonus: number;
   noWeekendOffCondition: boolean;
   approvedLeaveOnScheduledWeekendLosesBonus: boolean;
+  maxSalaryAdvancePercent?: number | null;
+  autoConfirmEnabled?: boolean;
+  autoConfirmDays?: number;
+  confirmRemindAfterDays?: number;
+  confirmRemindIntervalHours?: number;
   updatedBy: string | null;
   createdAt: string;
   updatedAt: string;
@@ -111,6 +116,11 @@ export interface UpdatePayrollCalculationSettingsPayload {
   partTimeAttendanceBonus?: number;
   noWeekendOffCondition?: boolean;
   approvedLeaveOnScheduledWeekendLosesBonus?: boolean;
+  maxSalaryAdvancePercent?: number | null;
+  autoConfirmEnabled?: boolean;
+  autoConfirmDays?: number;
+  confirmRemindAfterDays?: number;
+  confirmRemindIntervalHours?: number;
 }
 
 export type {

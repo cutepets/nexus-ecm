@@ -4,6 +4,7 @@ export * from './types/employee';
 export * from './types/payroll';
 export * from './types/reward-penalty';
 export * from './types/payslip';
+export * from './types/salary-advance';
 export * from './types/settings-phase2';
 export * from './types/settings-phase3';
 export * from './types/work-approval';
