@@ -93,6 +93,22 @@ export class CheckDto {
   attemptKey?: string;
 }
 
+export class ManualScheduleTimesDto {
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/)
+  startTime!: string;
+
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/)
+  endTime!: string;
+
+  @IsOptional()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/)
+  secondStartTime?: string;
+
+  @IsOptional()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/)
+  secondEndTime?: string;
+}
+
 export class CreateAttendanceApprovalRequestDto {
   @IsString()
   employeeId!: string;
@@ -139,6 +155,12 @@ export class CreateAttendanceApprovalRequestDto {
   @Min(1)
   @Max(1440)
   overtimeMinutes?: number;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ManualScheduleTimesDto)
+  manualScheduleTimes?: ManualScheduleTimesDto;
 
   @IsString()
   @MinLength(5)
@@ -327,6 +349,12 @@ export class ReviewAttendanceDto {
   overtimeApprovedMinutes?: number;
 
   @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ManualScheduleTimesDto)
+  manualScheduleTimes?: ManualScheduleTimesDto;
+
+  @IsOptional()
   @IsNumber()
   missingPunchPenalty?: number;
 
@@ -369,22 +397,6 @@ export class CreateAttendanceSessionDto {
   @IsOptional()
   @IsString()
   checkOutLocationId?: string;
-}
-
-export class ManualScheduleTimesDto {
-  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/)
-  startTime!: string;
-
-  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/)
-  endTime!: string;
-
-  @IsOptional()
-  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/)
-  secondStartTime?: string;
-
-  @IsOptional()
-  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/)
-  secondEndTime?: string;
 }
 
 export class UpdateAttendanceAdjustmentDto {
@@ -648,6 +660,12 @@ export interface UnifiedAttendanceApprovalDetailItem {
   targetEmployeeId?: string | null;
   overtimeMinutes?: number | null;
   overtimeApprovedMinutes?: number | null;
+  manualScheduleTimes?: {
+    startTime: string;
+    endTime: string;
+    secondStartTime?: string | null;
+    secondEndTime?: string | null;
+  } | null;
   missingPunchPenalty?: number | null;
   fromCorrectionId?: string | null;
 }
@@ -673,6 +691,12 @@ export interface UnifiedAttendanceApprovalMeta {
   checkOutAt: string | null;
   manualWorkScheduleId: string | null;
   manualWorkScheduleName: string | null;
+  manualScheduleTimes?: {
+    startTime: string;
+    endTime: string;
+    secondStartTime?: string | null;
+    secondEndTime?: string | null;
+  } | null;
   attendanceBranchName: string | null;
   sessions: Array<{
     id: string;
@@ -781,6 +805,12 @@ export interface UnifiedWorkApprovalItem {
   proposedCheckOut2: string | null;
   overtimeMinutes: number | null;
   overtimeApprovedMinutes: number | null;
+  manualScheduleTimes?: {
+    startTime: string;
+    endTime: string;
+    secondStartTime?: string | null;
+    secondEndTime?: string | null;
+  } | null;
   reason: string;
   reviewNote: string | null;
   reviewedById: string | null;
@@ -893,6 +923,12 @@ export class CreateAttendanceCorrectionDto {
   @Min(1)
   @Max(1440)
   overtimeMinutes?: number;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ManualScheduleTimesDto)
+  manualScheduleTimes?: ManualScheduleTimesDto;
 
   @ApiProperty()
   @IsString()
@@ -1027,6 +1063,12 @@ export class ReviewAttendanceCorrectionDto {
   @Min(0)
   @Max(1440)
   overtimeApprovedMinutes?: number;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ManualScheduleTimesDto)
+  manualScheduleTimes?: ManualScheduleTimesDto;
 }
 
 export class AttendanceCorrectionQueryDto {
@@ -1272,6 +1314,12 @@ export class CreateWorkApprovalRequestDto {
   @Max(1440)
   overtimeMinutes?: number;
 
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ManualScheduleTimesDto)
+  manualScheduleTimes?: ManualScheduleTimesDto;
+
   @ApiPropertyOptional({ enum: ["CHECK_IN", "CHECK_OUT"] })
   @IsOptional()
   @IsIn(["CHECK_IN", "CHECK_OUT"])
@@ -1317,6 +1365,12 @@ export class ReviewWorkApprovalRequestDto {
   @Min(0)
   @Max(1440)
   overtimeApprovedMinutes?: number;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ManualScheduleTimesDto)
+  manualScheduleTimes?: ManualScheduleTimesDto;
 }
 
 export const MANAGER_EDIT_ATTENDANCE_EXCEPTION_TYPE_VALUES = [
@@ -1428,6 +1482,13 @@ export class UpdateWorkApprovalRequestDto {
   @Min(0)
   @Max(1440)
   overtimeMinutes?: number | null;
+
+  @ApiPropertyOptional({ type: () => ManualScheduleTimesDto })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ManualScheduleTimesDto)
+  manualScheduleTimes?: ManualScheduleTimesDto | null;
 
   // ---- Leave specific ----
   @ApiPropertyOptional()

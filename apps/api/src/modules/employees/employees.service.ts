@@ -657,6 +657,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           : dto.workStatus === 'PROBATION' && before.workStatus !== 'PROBATION'
             ? null
             : undefined;
+    let purgedFaceSampleKeys: string[] = [];
     const employee = await this.prisma.$transaction(async (tx) => {
       const [previousBranches, previousSchedules] = await Promise.all([
         tx.employeeBranchAssignment.findMany({ where: { employeeId: id, effectiveTo: null }, select: { branchId: true } }),
@@ -782,8 +783,40 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           });
         }
       }
+      const nextStatus = employeeData.workStatus ?? before.workStatus;
+      if (
+        (nextStatus === 'INACTIVE' || nextStatus === 'ABANDONED') &&
+        before.workStatus !== nextStatus &&
+        typeof tx.faceProfile?.findMany === 'function' &&
+        typeof tx.faceProfile?.deleteMany === 'function'
+      ) {
+        const faceProfiles = await tx.faceProfile.findMany({
+          where: { employeeId: id },
+          select: { sampleImageUrl: true },
+        });
+        purgedFaceSampleKeys = faceProfiles
+          .map((profile) => profile.sampleImageUrl)
+          .filter(
+            (key): key is string =>
+              typeof key === 'string' &&
+              key.length > 0 &&
+              !key.startsWith('data:') &&
+              !key.startsWith('http'),
+          );
+        if (faceProfiles.length) {
+          await tx.faceProfile.deleteMany({ where: { employeeId: id } });
+        }
+      }
       return employee;
     });
+
+    if (purgedFaceSampleKeys.length) {
+      if (this.storageCleanup) {
+        await this.storageCleanup.enqueueMany(purgedFaceSampleKeys, 'EMPLOYEE_OFFBOARDED_FACE_PURGE');
+      } else if (typeof this.storage?.remove === 'function') {
+        await Promise.all(purgedFaceSampleKeys.map((key) => this.storage.remove(key)));
+      }
+    }
 
     if (this.storageCleanup && employeeData.photoUrl !== undefined && before.photoUrl && before.photoUrl !== employee.photoUrl) {
       await this.storageCleanup.enqueue(before.photoUrl, 'EMPLOYEE_PHOTO_REPLACED', ctx.actorId);
@@ -1048,7 +1081,29 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     const terminationDate = this.dateOnly(new Date(dto.terminationDate));
     const lastActiveDate = new Date(terminationDate);
     lastActiveDate.setUTCDate(lastActiveDate.getUTCDate() - 1);
+    let purgedFaceSampleKeys: string[] = [];
     await this.prisma.$transaction(async (tx) => {
+      if (
+        typeof tx.faceProfile?.findMany === 'function' &&
+        typeof tx.faceProfile?.deleteMany === 'function'
+      ) {
+        const faceProfiles = await tx.faceProfile.findMany({
+          where: { employeeId: id },
+          select: { sampleImageUrl: true },
+        });
+        purgedFaceSampleKeys = faceProfiles
+          .map((profile) => profile.sampleImageUrl)
+          .filter(
+            (key): key is string =>
+              typeof key === 'string' &&
+              key.length > 0 &&
+              !key.startsWith('data:') &&
+              !key.startsWith('http'),
+          );
+        if (faceProfiles.length) {
+          await tx.faceProfile.deleteMany({ where: { employeeId: id } });
+        }
+      }
       await tx.employee.update({
         where: { id },
         data: {
@@ -1105,6 +1160,13 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         await tx.refreshToken.updateMany({ where: { userId: before.userId, revokedAt: null }, data: { revokedAt: new Date() } });
       }
     });
+    if (purgedFaceSampleKeys.length) {
+      if (this.storageCleanup) {
+        await this.storageCleanup.enqueueMany(purgedFaceSampleKeys, 'EMPLOYEE_TERMINATED_FACE_PURGE');
+      } else if (typeof this.storage?.remove === 'function') {
+        await Promise.all(purgedFaceSampleKeys.map((key) => this.storage.remove(key)));
+      }
+    }
     await this.audit.record({
       action: 'UPDATE', entity: 'Employee', entityId: id, before,
       after: { terminated: true, terminationDate: dto.terminationDate, terminationReason: dto.terminationReason.trim() }, ctx,

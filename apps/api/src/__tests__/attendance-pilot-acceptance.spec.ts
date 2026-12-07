@@ -135,6 +135,7 @@ export interface FakeCompanySetting {
   requireGps: boolean;
   livenessMode: string;
   faceRecognitionEnabled: boolean;
+  faceMatchThreshold: number;
   faceDuplicateThreshold: number;
   attendanceMovementSensitivity: number;
   attendancePhotoEnhancementEnabled: boolean;
@@ -493,6 +494,7 @@ export function createSeededPilotStore(): PilotStore {
       requireGps: true,
       livenessMode: "TURN_HEAD",
       faceRecognitionEnabled: true,
+      faceMatchThreshold: 0.55,
       faceDuplicateThreshold: 0.43,
       attendanceMovementSensitivity: 2,
       attendancePhotoEnhancementEnabled: false,
@@ -789,14 +791,39 @@ export function createFakePrisma(store: PilotStore) {
     },
     faceProfile: {
       findMany: async ({ where }: { where?: Record<string, unknown> } = {}) =>
-        store.faceProfiles.filter((fp) => {
-          if (!where?.employeeId) return true;
-          if (typeof where.employeeId === "string")
-            return fp.employeeId === where.employeeId;
-          const notFilter = (where.employeeId as { not?: string }).not;
-          if (notFilter) return fp.employeeId !== notFilter;
-          return true;
-        }),
+        store.faceProfiles
+          .filter((fp) => {
+            if (where?.employeeId) {
+              if (typeof where.employeeId === "string" && fp.employeeId !== where.employeeId)
+                return false;
+              const notFilter = (where.employeeId as { not?: string }).not;
+              if (notFilter && fp.employeeId === notFilter) return false;
+            }
+            const empWhere = where?.employee as
+              | { deletedAt?: null; workStatus?: { notIn?: string[] } }
+              | undefined;
+            if (empWhere) {
+              const emp = store.employees.find((e) => e.id === fp.employeeId);
+              if (!emp) return false;
+              if (empWhere.deletedAt === null && emp.deletedAt !== null)
+                return false;
+              if (
+                empWhere.workStatus?.notIn &&
+                empWhere.workStatus.notIn.includes(emp.workStatus)
+              )
+                return false;
+            }
+            return true;
+          })
+          .map((fp) => {
+            const emp = store.employees.find((e) => e.id === fp.employeeId);
+            return {
+              ...fp,
+              employee: emp
+                ? { employeeNo: emp.employeeNo, fullName: emp.fullName }
+                : null,
+            };
+          }),
       count: async ({ where }: { where: { employeeId: string } }) =>
         store.faceProfiles.filter((fp) => fp.employeeId === where.employeeId)
           .length,

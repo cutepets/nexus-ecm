@@ -101,6 +101,12 @@ export interface TimesheetEntryApprovalItem {
   workScheduleName?: string | null;
   overtimeMinutes?: number | null;
   overtimeApprovedMinutes?: number | null;
+  manualScheduleTimes?: {
+    startTime: string;
+    endTime: string;
+    secondStartTime?: string | null;
+    secondEndTime?: string | null;
+  } | null;
   missingPunchPenalty?: number | null;
   manualLatePenalty?: number | null;
 }

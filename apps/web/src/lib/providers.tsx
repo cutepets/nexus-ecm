@@ -19,6 +19,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <Toaster
         position="top-center"
         closeButton
+        style={{ zIndex: 10000 }}
         toastOptions={{
           classNames: {
             toast: 'rounded-xl border border-border bg-card text-ink shadow-card',

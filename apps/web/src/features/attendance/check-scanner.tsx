@@ -68,6 +68,8 @@ export function CheckScanner({
   approvalEmployeeId,
   initialLocation,
   preflightLocation,
+  compactReceipt = false,
+  onReceiptVisibleChange,
   onPunchCompleted,
   onManualRequired,
   onOpenIncidentApproval,
@@ -78,6 +80,8 @@ export function CheckScanner({
   approvalEmployeeId?: string;
   initialLocation?: AttendanceLocationFix | null;
   preflightLocation?: PreferredAttendanceLocation | null;
+  compactReceipt?: boolean;
+  onReceiptVisibleChange?: (visible: boolean) => void;
   onPunchCompleted?: () => void;
   onManualRequired: (
     data: {
@@ -929,6 +933,11 @@ export function CheckScanner({
       .catch(() => undefined);
   };
 
+  const isReceiptVisible = phase === "done" && Boolean(checkedRecord);
+  useEffect(() => {
+    onReceiptVisibleChange?.(isReceiptVisible);
+  }, [isReceiptVisible, onReceiptVisibleChange]);
+
   if (phase === "done" && checkedRecord) {
     const receiptKind = completedKind ?? kind;
     const punchedAt =
@@ -945,9 +954,14 @@ export function CheckScanner({
       checkedRecord.latePenalty == null
         ? null
         : formatCurrency(checkedRecord.latePenalty);
-    return (
-      <div className="flex h-full min-h-0 w-full items-center justify-center overflow-y-auto bg-canvas p-4 sm:p-6">
-      <section className="mx-auto w-full max-w-md rounded-card border border-emerald-200 bg-emerald-50 p-6 text-center shadow-card">
+    const receiptCard = (
+      <section
+        className={
+          compactReceipt
+            ? "w-full p-6 text-center"
+            : "mx-auto w-full max-w-md rounded-card border border-emerald-200 bg-emerald-50 p-6 text-center shadow-card"
+        }
+      >
         <CheckCircle2 className="mx-auto size-16 text-emerald-600" />
         <h2 className="mt-3 text-xl font-semibold text-emerald-950">
           {isPendingApproval
@@ -1051,6 +1065,13 @@ export function CheckScanner({
           />
         ) : null}
       </section>
+    );
+    if (compactReceipt) {
+      return receiptCard;
+    }
+    return (
+      <div className="flex h-full min-h-0 w-full items-center justify-center overflow-y-auto bg-canvas p-4 sm:p-6">
+        {receiptCard}
       </div>
     );
   }

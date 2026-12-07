@@ -103,12 +103,13 @@ describe('WorkRosterService bulk roster actions', () => {
     });
   });
 
-  it('copies a source day to selected target days and counts replacements', async () => {
+  it('copies a source day to selected target days, removes stale shifts in that branch, and counts replacements', async () => {
     const source = [{ employeeId: 'employee-1', workScheduleId: 'schedule-1', note: null, segments: [{ branchId: 'branch-1' }] }];
     const tx = {
       companySetting: { findUnique: jest.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }) },
       employeeDailySchedule: {
         findMany: jest.fn().mockResolvedValue(source),
+        deleteMany: jest.fn().mockResolvedValue({ count: 2 }),
         findUnique: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'existing' }),
         findFirst: jest.fn().mockResolvedValue(null),
       },
@@ -120,7 +121,14 @@ describe('WorkRosterService bulk roster actions', () => {
 
     const result = await service.copyDay({ sourceDate: '2099-11-24', targetDates: ['2099-11-25', '2099-11-26'], branchId: 'branch-1' }, { actorId: 'manager-1' });
 
-    expect(result).toEqual({ sourceDate: '2099-11-24', sourceEntries: 1, targetDays: 2, created: 1, replaced: 1 });
+    expect(result).toEqual({ sourceDate: '2099-11-24', sourceEntries: 1, targetDays: 2, created: 1, replaced: 1, removed: 2 });
+    expect(tx.employeeDailySchedule.deleteMany).toHaveBeenCalledWith({
+      where: {
+        workDate: { in: [new Date('2099-11-25T00:00:00.000Z'), new Date('2099-11-26T00:00:00.000Z')] },
+        segments: { some: { branchId: 'branch-1' } },
+        employeeId: { notIn: ['employee-1'] },
+      },
+    });
     expect(service.upsertDay).toHaveBeenCalledTimes(2);
   });
 

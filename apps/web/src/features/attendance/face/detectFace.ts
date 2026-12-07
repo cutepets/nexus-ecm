@@ -29,6 +29,26 @@ export async function detectSingleFace(
   return results[0] as unknown as FaceDetection;
 }
 
+export type FaceFrameInspection =
+  | { status: 'none' }
+  | { status: 'multiple'; count: number }
+  | { status: 'single'; detection: FaceDetection };
+
+/**
+ * Inspect a frame for enrollment so the UI can distinguish between no face
+ * and multiple faces in the background.
+ */
+export async function inspectFaceFrame(
+  input: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement,
+): Promise<FaceFrameInspection> {
+  const faceapi = await getFaceApi();
+  const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.35 });
+  const results = await faceapi.detectAllFaces(input, options).withFaceLandmarks().withFaceDescriptors();
+  if (results.length === 0) return { status: 'none' };
+  if (results.length > 1) return { status: 'multiple', count: results.length };
+  return { status: 'single', detection: results[0] as unknown as FaceDetection };
+}
+
 /** Convenience: descriptor (128-d) as a plain number[] ready to POST. */
 export function descriptorToArray(detection: FaceDetection): number[] {
   return Array.from(detection.descriptor);

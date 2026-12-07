@@ -306,6 +306,7 @@ export interface CompanyConfigBackupDto {
   requireGps: boolean;
   livenessMode: string;
   faceRecognitionEnabled: boolean;
+  faceMatchThreshold?: number;
   faceDuplicateThreshold: number;
   attendanceMovementSensitivity: number;
   attendancePhotoEnhancementEnabled: boolean;
@@ -639,6 +640,7 @@ export interface UpdateIpSecuritySettingsPayload {
 export interface AttendancePolicySettingsResponse {
   requireGps: boolean;
   livenessMode: 'NONE' | 'TURN_HEAD' | 'SMILE' | 'NOD' | 'RANDOM' | string;
+  faceMatchThreshold: number;
   faceDuplicateThreshold: number;
   faceRecognitionEnabled: boolean;
   attendanceMovementSensitivity: number;
@@ -652,6 +654,7 @@ export interface AttendancePolicySettingsResponse {
 
 export interface UpdateAttendancePolicySettingsPayload {
   livenessMode?: 'NONE' | 'TURN_HEAD' | 'SMILE' | 'NOD' | 'RANDOM';
+  faceMatchThreshold?: number;
   faceDuplicateThreshold?: number;
   faceRecognitionEnabled?: boolean;
   attendanceMovementSensitivity?: number;

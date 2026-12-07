@@ -30,7 +30,7 @@ export class FaceController {
     const isSelf = user.employeeId === dto.employeeId;
     const mayManage = user.roles.includes("admin") || user.permissions.includes("attendance:face:enroll");
     if (!isSelf && !mayManage) {
-      throw new ForbiddenException("Only the employee or a face manager may enroll this face");
+      throw new ForbiddenException("Bạn không có quyền đăng ký khuôn mặt cho nhân viên này");
     }
     return this.face.enroll(dto, { actorId: user.id });
   }
@@ -64,7 +64,7 @@ export class FaceController {
     @CurrentUser() user: RequestUser,
   ) {
     if (user.employeeId === employeeId && !user.roles.includes("admin")) {
-      throw new ForbiddenException("Employees cannot delete their own enrolled face");
+      throw new ForbiddenException("Nhân viên không thể tự xóa khuôn mặt đã đăng ký của mình");
     }
     return this.face.purge(employeeId, { actorId: user.id });
   }

@@ -107,6 +107,7 @@ function PolicyPanel() {
   const [form, setForm] = useState<AttendancePolicy>({
     requireGps: true,
     livenessMode: "RANDOM",
+    faceMatchThreshold: 0.55,
     faceDuplicateThreshold: 0.43,
     faceRecognitionEnabled: true,
     attendanceMovementSensitivity: 2,
@@ -125,6 +126,7 @@ function PolicyPanel() {
         if (!canUpdate) return;
         update.mutate({
           livenessMode: form.livenessMode,
+          faceMatchThreshold: form.faceMatchThreshold ?? 0.55,
           faceDuplicateThreshold: form.faceDuplicateThreshold,
           faceRecognitionEnabled: form.faceRecognitionEnabled,
           attendanceMovementSensitivity: form.attendanceMovementSensitivity,
@@ -222,12 +224,37 @@ function PolicyPanel() {
       </label>
       <label className="space-y-1.5">
         <span className="text-sm font-medium text-ink">
-          Độ nhạy phát hiện trùng khuôn mặt
+          Ngưỡng nhận diện khi chấm công
         </span>
         <div className="flex items-center gap-2">
           <Input
             type="number"
-            min={35}
+            min={40}
+            max={70}
+            step={1}
+            className="w-24"
+            value={Math.round((form.faceMatchThreshold ?? 0.55) * 100)}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                faceMatchThreshold: Number(e.target.value) / 100,
+              })
+            }
+          />
+          <span className="text-sm text-ink-muted">%</span>
+        </div>
+        <span className="block text-xs text-ink-muted">
+          Mặc định 55%.
+        </span>
+      </label>
+      <label className="space-y-1.5">
+        <span className="text-sm font-medium text-ink">
+          Ngưỡng chống trùng khi đăng ký
+        </span>
+        <div className="flex items-center gap-2">
+          <Input
+            type="number"
+            min={30}
             max={65}
             step={1}
             className="w-24"
@@ -242,7 +269,7 @@ function PolicyPanel() {
           <span className="text-sm text-ink-muted">%</span>
         </div>
         <span className="block text-xs text-ink-muted">
-          Dùng chung cho kiểm tra trùng khi đăng ký và xác minh khi chấm công. Giá trị thấp hơn sẽ giảm nhận nhầm nhưng có thể tăng số lần xác minh thất bại. Mặc định 43%.
+          Mặc định 43%.
         </span>
       </label>
       <label className="space-y-1.5">

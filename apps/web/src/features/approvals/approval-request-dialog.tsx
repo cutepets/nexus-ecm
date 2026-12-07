@@ -114,8 +114,15 @@ function attendanceItemDetail(
       : "Thay đổi ca làm";
     return times ? `${base} · ${times}` : base;
   }
-  if (item.type === "OVERTIME")
+  if (item.type === "OVERTIME") {
+    if (item.manualScheduleTimes?.startTime && item.manualScheduleTimes?.endTime) {
+      const m = item.manualScheduleTimes;
+      return m.secondStartTime && m.secondEndTime
+        ? `Ca 1: ${m.startTime}–${m.endTime} · Ca 2: ${m.secondStartTime}–${m.secondEndTime}`
+        : `Ca thủ công: ${m.startTime}–${m.endTime}`;
+    }
     return `Xin ${item.overtimeMinutes ?? 0} phút${item.decision === "APPROVED" ? ` · Duyệt ${item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 0} phút` : ""}`;
+  }
   if (item.type === "MISSED_PUNCH")
     return [
       item.proposedCheckIn && `Vào 1: ${requestedTime(item.proposedCheckIn)}`,
@@ -323,6 +330,10 @@ export function ApprovalRequestDialog({
   const [checkOut2, setCheckOut2] = useState("");
   const [overtimeMinutes, setOvertimeMinutes] = useState("");
   const [overtimeApprovedMinutes, setOvertimeApprovedMinutes] = useState("");
+  const [otManualStart1, setOtManualStart1] = useState("");
+  const [otManualEnd1, setOtManualEnd1] = useState("");
+  const [otManualStart2, setOtManualStart2] = useState("");
+  const [otManualEnd2, setOtManualEnd2] = useState("");
   const [workScheduleId, setWorkScheduleId] = useState("");
   const [workScheduleBranchIds, setWorkScheduleBranchIds] = useState<string[]>([]);
   const [branchLocationId, setBranchLocationId] = useState("");
@@ -455,6 +466,41 @@ export function ApprovalRequestDialog({
   );
   const selectedSchedule = schedules?.find((schedule) => schedule.id === workScheduleId);
   const scheduleSegmentCount = selectedSchedule?.secondStartTime && selectedSchedule.secondEndTime ? 2 : 1;
+  const otHasTwoShifts = Boolean(
+    actualTimes.hasShift2 ||
+      firstItem?.manualScheduleTimes?.secondStartTime ||
+      firstItem?.manualScheduleTimes?.secondEndTime,
+  );
+  const isLegacyMinutesOt = Boolean(
+    firstItem?.type === "OVERTIME" &&
+      firstItem?.overtimeMinutes &&
+      !firstItem?.manualScheduleTimes,
+  );
+  const otManualTimesError = useMemo(() => {
+    const reqFields = otHasTwoShifts
+      ? [otManualStart1, otManualEnd1, otManualStart2, otManualEnd2]
+      : [otManualStart1, otManualEnd1];
+    if (reqFields.some((v) => !isCompleteTime(v))) {
+      return otHasTwoShifts
+        ? "Vui lòng điền đủ giờ đầu ca và cuối ca cho Ca 1 và Ca 2."
+        : "Vui lòng điền đủ giờ đầu ca và cuối ca (HH:mm).";
+    }
+    if (timeToMinutes(otManualEnd1) <= timeToMinutes(otManualStart1)) {
+      return otHasTwoShifts
+        ? "Giờ cuối Ca 1 phải sau giờ đầu Ca 1."
+        : "Giờ cuối ca phải sau giờ đầu ca.";
+    }
+    if (otHasTwoShifts) {
+      if (timeToMinutes(otManualEnd2) <= timeToMinutes(otManualStart2)) {
+        return "Giờ cuối Ca 2 phải sau giờ đầu Ca 2.";
+      }
+      if (timeToMinutes(otManualStart2) < timeToMinutes(otManualEnd1)) {
+        return "Giờ đầu Ca 2 không được trước giờ cuối Ca 1.";
+      }
+    }
+    return "";
+  }, [otHasTwoShifts, otManualEnd1, otManualEnd2, otManualStart1, otManualStart2]);
+
   const remainingEvidenceCount = (attendanceDetail?.approvalEvidencePhotos?.length ?? 0) - removedEvidencePhotoIndexes.length + evidencePhotos.length;
   const attendanceEditInvalid =
     note.trim().length < 5 ||
@@ -464,7 +510,10 @@ export function ApprovalRequestDialog({
     (requestType === "WRONG_SCHEDULE" && (!workScheduleId || workScheduleBranchIds.length !== scheduleSegmentCount || workScheduleBranchIds.some((id) => !id))) ||
     (["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(requestType) && !branchLocationId) ||
     (requestType === "FACE_UNRECOGNIZED" && !targetEmployeeId) ||
-    (requestType === "OVERTIME" && (Number(overtimeMinutes) < 1 || Number(overtimeMinutes) > 1440));
+    (requestType === "OVERTIME" &&
+      (isLegacyMinutesOt
+        ? Number(overtimeMinutes) < 1 || Number(overtimeMinutes) > 1440
+        : Boolean(otManualTimesError)));
   const managerAttendanceTimeError = useMemo(() => {
     if (!managerEditing || !displayAttendance) return "";
     const fields = [
@@ -497,8 +546,10 @@ export function ApprovalRequestDialog({
     note.trim().length < 5 ||
     Boolean(managerAttendanceTimeError) ||
     (requestType === "OVERTIME" &&
-      overtimeMinutes.trim() !== "" &&
-      (Number(overtimeMinutes) < 1 || Number(overtimeMinutes) > 1440));
+      (isLegacyMinutesOt
+        ? overtimeMinutes.trim() !== "" &&
+          (Number(overtimeMinutes) < 1 || Number(overtimeMinutes) > 1440)
+        : Boolean(otManualTimesError)));
   const managerLeaveDateError =
     managerEditing &&
     leaveData &&
@@ -565,6 +616,11 @@ export function ApprovalRequestDialog({
     setOvertimeApprovedMinutes(
       String(item?.overtimeApprovedMinutes ?? item?.overtimeMinutes ?? ""),
     );
+    const initialPunches = extractActualPunchTimes(attendanceDetail ?? activeAttendance);
+    setOtManualStart1(item?.manualScheduleTimes?.startTime ?? initialPunches.in1);
+    setOtManualEnd1(item?.manualScheduleTimes?.endTime ?? initialPunches.out1);
+    setOtManualStart2(item?.manualScheduleTimes?.secondStartTime ?? initialPunches.in2);
+    setOtManualEnd2(item?.manualScheduleTimes?.secondEndTime ?? initialPunches.out2);
     setWorkScheduleId(item?.workScheduleId ?? "");
     setWorkScheduleBranchIds(item?.workScheduleBranchIds ?? []);
     setBranchLocationId(item?.branchLocationId ?? "");
@@ -782,7 +838,19 @@ export function ApprovalRequestDialog({
           : null;
     }
 
-    if (nextOt !== null) {
+    if (requestType === "OVERTIME" && !isLegacyMinutesOt) {
+      payload.manualScheduleTimes = {
+        startTime: otManualStart1.trim(),
+        endTime: otManualEnd1.trim(),
+        ...(otHasTwoShifts
+          ? {
+              secondStartTime: otManualStart2.trim(),
+              secondEndTime: otManualEnd2.trim(),
+            }
+          : {}),
+      };
+      payload.overtimeMinutes = null;
+    } else if (nextOt !== null) {
       payload.overtimeMinutes = nextOt;
     } else if (prevItem?.overtimeMinutes != null) {
       payload.overtimeMinutes = null;
@@ -862,7 +930,11 @@ export function ApprovalRequestDialog({
     if (type === "WRONG_SCHEDULE" && (!workScheduleId || workScheduleBranchIds.some((id) => !id))) return;
     if (["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(type) && !branchLocationId) return;
     if (type === "FACE_UNRECOGNIZED" && !targetEmployeeId) return;
-    if (type === "OVERTIME" && Number(overtimeMinutes) < 1) return;
+    if (
+      type === "OVERTIME" &&
+      (isLegacyMinutesOt ? Number(overtimeMinutes) < 1 : Boolean(otManualTimesError))
+    )
+      return;
     const workDate = attendance.workDate.slice(0, 10);
     submittingRef.current = true;
     updateRequest.mutate(
@@ -889,7 +961,23 @@ export function ApprovalRequestDialog({
           type === "MISSED_PUNCH"
             ? requestedDateTime(workDate, checkOut2)
             : undefined,
-        overtimeMinutes: type === "OVERTIME" ? Number(overtimeMinutes) : undefined,
+        overtimeMinutes:
+          type === "OVERTIME" && isLegacyMinutesOt
+            ? Number(overtimeMinutes)
+            : undefined,
+        manualScheduleTimes:
+          type === "OVERTIME" && !isLegacyMinutesOt
+            ? {
+                startTime: otManualStart1.trim(),
+                endTime: otManualEnd1.trim(),
+                ...(otHasTwoShifts
+                  ? {
+                      secondStartTime: otManualStart2.trim(),
+                      secondEndTime: otManualEnd2.trim(),
+                    }
+                  : {}),
+              }
+            : undefined,
         workScheduleId: type === "WRONG_SCHEDULE" ? workScheduleId : undefined,
         workScheduleBranchIds: type === "WRONG_SCHEDULE" ? workScheduleBranchIds : undefined,
         branchLocationId: ["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(type) ? branchLocationId : undefined,
@@ -946,11 +1034,24 @@ export function ApprovalRequestDialog({
           ? { targetEmployeeId: firstItem.targetEmployeeId }
           : {}),
         ...(decision === "APPROVED" && firstItem?.type === "OVERTIME"
-          ? {
-            overtimeApprovedMinutes: Number(
-              overtimeApprovedMinutes || firstItem.overtimeMinutes || 0,
-            ),
-          }
+          ? isLegacyMinutesOt
+            ? {
+                overtimeApprovedMinutes: Number(
+                  overtimeApprovedMinutes || firstItem.overtimeMinutes || 0,
+                ),
+              }
+            : {
+                manualScheduleTimes: {
+                  startTime: otManualStart1.trim(),
+                  endTime: otManualEnd1.trim(),
+                  ...(otHasTwoShifts
+                    ? {
+                        secondStartTime: otManualStart2.trim(),
+                        secondEndTime: otManualEnd2.trim(),
+                      }
+                    : {}),
+                },
+              }
           : {}),
       },
       {
@@ -1372,19 +1473,99 @@ export function ApprovalRequestDialog({
                       </div>
                     )}
 
-                    {requestType === "OVERTIME" || overtimeMinutes !== "" ? (
-                      <div>
-                        <Label htmlFor="att-mgr-ot">Số phút tăng ca</Label>
-                        <Input
-                          id="att-mgr-ot"
-                          className="mt-1"
-                          type="number"
-                          min="0"
-                          max="1440"
-                          value={overtimeMinutes}
-                          onChange={(event) => setOvertimeMinutes(event.target.value)}
-                        />
-                      </div>
+                    {requestType === "OVERTIME" ? (
+                      isLegacyMinutesOt ? (
+                        <div>
+                          <Label htmlFor="att-mgr-ot">Số phút tăng ca</Label>
+                          <Input
+                            id="att-mgr-ot"
+                            className="mt-1"
+                            type="number"
+                            min="0"
+                            max="1440"
+                            value={overtimeMinutes}
+                            onChange={(event) => setOvertimeMinutes(event.target.value)}
+                          />
+                        </div>
+                      ) : otHasTwoShifts ? (
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <Label htmlFor="att-mgr-ot-s1-in">Đầu ca 1 *</Label>
+                              <TimeInput
+                                id="att-mgr-ot-s1-in"
+                                showSeconds={false}
+                                className="mt-1 h-10"
+                                value={otManualStart1}
+                                onChange={setOtManualStart1}
+                              />
+                            </div>
+                            <div>
+                              <Label htmlFor="att-mgr-ot-s1-out">Cuối ca 1 *</Label>
+                              <TimeInput
+                                id="att-mgr-ot-s1-out"
+                                showSeconds={false}
+                                className="mt-1 h-10"
+                                value={otManualEnd1}
+                                onChange={setOtManualEnd1}
+                              />
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <Label htmlFor="att-mgr-ot-s2-in">Đầu ca 2 *</Label>
+                              <TimeInput
+                                id="att-mgr-ot-s2-in"
+                                showSeconds={false}
+                                className="mt-1 h-10"
+                                value={otManualStart2}
+                                onChange={setOtManualStart2}
+                              />
+                            </div>
+                            <div>
+                              <Label htmlFor="att-mgr-ot-s2-out">Cuối ca 2 *</Label>
+                              <TimeInput
+                                id="att-mgr-ot-s2-out"
+                                showSeconds={false}
+                                className="mt-1 h-10"
+                                value={otManualEnd2}
+                                onChange={setOtManualEnd2}
+                              />
+                            </div>
+                          </div>
+                          {otManualTimesError ? (
+                            <p className="text-xs text-rose-600">{otManualTimesError}</p>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <Label htmlFor="att-mgr-ot-in">Đầu ca *</Label>
+                              <TimeInput
+                                id="att-mgr-ot-in"
+                                showSeconds={false}
+                                className="mt-1 h-10"
+                                value={otManualStart1}
+                                onChange={setOtManualStart1}
+                              />
+                            </div>
+                            <div>
+                              <Label htmlFor="att-mgr-ot-out">Cuối ca *</Label>
+                              <TimeInput
+                                id="att-mgr-ot-out"
+                                showSeconds={false}
+                                className="mt-1 h-10"
+                                value={otManualEnd1}
+                                onChange={setOtManualEnd1}
+                              />
+                            </div>
+                          </div>
+                          {otManualTimesError ? (
+                            <p className="text-xs text-rose-600">{otManualTimesError}</p>
+                          ) : null}
+                        </div>
+                      )
                     ) : null}
 
                     {managerAttendanceTimeError ? (
@@ -1692,7 +1873,47 @@ export function ApprovalRequestDialog({
                         </label>
                       ) : null}
                       {requestType === "OVERTIME" ? (
-                        <label className="block text-sm">Số phút xin làm thêm<Input className="mt-1" type="number" min="1" max="1440" value={overtimeMinutes} onChange={(event) => setOvertimeMinutes(event.target.value)} /></label>
+                        isLegacyMinutesOt ? (
+                          <label className="block text-sm">Số phút xin làm thêm<Input className="mt-1" type="number" min="1" max="1440" value={overtimeMinutes} onChange={(event) => setOvertimeMinutes(event.target.value)} /></label>
+                        ) : otHasTwoShifts ? (
+                          <div className="space-y-3">
+                            <div className="grid grid-cols-2 gap-3">
+                              <div>
+                                <Label htmlFor="att-self-ot-s1-in">Đầu ca 1 *</Label>
+                                <TimeInput id="att-self-ot-s1-in" showSeconds={false} className="mt-1 h-10" value={otManualStart1} onChange={setOtManualStart1} />
+                              </div>
+                              <div>
+                                <Label htmlFor="att-self-ot-s1-out">Cuối ca 1 *</Label>
+                                <TimeInput id="att-self-ot-s1-out" showSeconds={false} className="mt-1 h-10" value={otManualEnd1} onChange={setOtManualEnd1} />
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                              <div>
+                                <Label htmlFor="att-self-ot-s2-in">Đầu ca 2 *</Label>
+                                <TimeInput id="att-self-ot-s2-in" showSeconds={false} className="mt-1 h-10" value={otManualStart2} onChange={setOtManualStart2} />
+                              </div>
+                              <div>
+                                <Label htmlFor="att-self-ot-s2-out">Cuối ca 2 *</Label>
+                                <TimeInput id="att-self-ot-s2-out" showSeconds={false} className="mt-1 h-10" value={otManualEnd2} onChange={setOtManualEnd2} />
+                              </div>
+                            </div>
+                            {otManualTimesError ? <p className="text-xs text-rose-600">{otManualTimesError}</p> : null}
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            <div className="grid grid-cols-2 gap-3">
+                              <div>
+                                <Label htmlFor="att-self-ot-in">Đầu ca *</Label>
+                                <TimeInput id="att-self-ot-in" showSeconds={false} className="mt-1 h-10" value={otManualStart1} onChange={setOtManualStart1} />
+                              </div>
+                              <div>
+                                <Label htmlFor="att-self-ot-out">Cuối ca *</Label>
+                                <TimeInput id="att-self-ot-out" showSeconds={false} className="mt-1 h-10" value={otManualEnd1} onChange={setOtManualEnd1} />
+                              </div>
+                            </div>
+                            {otManualTimesError ? <p className="text-xs text-rose-600">{otManualTimesError}</p> : null}
+                          </div>
+                        )
                       ) : null}
                       <label className="block text-sm font-medium">
                         Nội dung
@@ -1774,20 +1995,96 @@ export function ApprovalRequestDialog({
               {canProcessAttendance ? (
                 <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
                   {firstItem?.type === "OVERTIME" && status !== "APPROVED" ? (
-                    <label className="mb-3 block text-sm font-medium text-amber-950">
-                      Số phút làm thêm được duyệt
-                      <Input
-                        className="mt-1 bg-white"
-                        type="number"
-                        min="0"
-                        max="1440"
-                        step="1"
-                        value={overtimeApprovedMinutes}
-                        onChange={(event) =>
-                          setOvertimeApprovedMinutes(event.target.value)
-                        }
-                      />
-                    </label>
+                    isLegacyMinutesOt ? (
+                      <label className="mb-3 block text-sm font-medium text-amber-950">
+                        Số phút làm thêm được duyệt
+                        <Input
+                          className="mt-1 bg-white"
+                          type="number"
+                          min="0"
+                          max="1440"
+                          step="1"
+                          value={overtimeApprovedMinutes}
+                          onChange={(event) =>
+                            setOvertimeApprovedMinutes(event.target.value)
+                          }
+                        />
+                      </label>
+                    ) : (
+                      <div className="mb-3 space-y-2">
+                        <span className="block text-sm font-medium text-amber-950">
+                          Khung giờ ca được duyệt
+                        </span>
+                        {otHasTwoShifts ? (
+                          <div className="space-y-2">
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <span className="text-xs text-amber-900">Đầu ca 1</span>
+                                <TimeInput
+                                  showSeconds={false}
+                                  className="mt-0.5 h-10 bg-white"
+                                  value={otManualStart1}
+                                  onChange={setOtManualStart1}
+                                />
+                              </div>
+                              <div>
+                                <span className="text-xs text-amber-900">Cuối ca 1</span>
+                                <TimeInput
+                                  showSeconds={false}
+                                  className="mt-0.5 h-10 bg-white"
+                                  value={otManualEnd1}
+                                  onChange={setOtManualEnd1}
+                                />
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <span className="text-xs text-amber-900">Đầu ca 2</span>
+                                <TimeInput
+                                  showSeconds={false}
+                                  className="mt-0.5 h-10 bg-white"
+                                  value={otManualStart2}
+                                  onChange={setOtManualStart2}
+                                />
+                              </div>
+                              <div>
+                                <span className="text-xs text-amber-900">Cuối ca 2</span>
+                                <TimeInput
+                                  showSeconds={false}
+                                  className="mt-0.5 h-10 bg-white"
+                                  value={otManualEnd2}
+                                  onChange={setOtManualEnd2}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <span className="text-xs text-amber-900">Đầu ca</span>
+                              <TimeInput
+                                showSeconds={false}
+                                className="mt-0.5 h-10 bg-white"
+                                value={otManualStart1}
+                                onChange={setOtManualStart1}
+                              />
+                            </div>
+                            <div>
+                              <span className="text-xs text-amber-900">Cuối ca</span>
+                              <TimeInput
+                                showSeconds={false}
+                                className="mt-0.5 h-10 bg-white"
+                                value={otManualEnd1}
+                                onChange={setOtManualEnd1}
+                              />
+                            </div>
+                          </div>
+                        )}
+                        {otManualTimesError ? (
+                          <p className="text-xs text-rose-600">{otManualTimesError}</p>
+                        ) : null}
+                      </div>
+                    )
                   ) : null}
                   <label className="block text-sm font-medium text-amber-950">
                     {status === "APPROVED" ? "Ghi chú hủy duyệt (không bắt buộc)" : "Ghi chú hoặc nội dung cần nhân viên bổ sung"}
@@ -1811,10 +2108,12 @@ export function ApprovalRequestDialog({
                         disabled={
                           reviewRequest.isPending ||
                           (firstItem?.type === "OVERTIME" &&
-                            ((overtimeApprovedMinutes === "" && !firstItem.overtimeMinutes) ||
-                              !Number.isInteger(Number(overtimeApprovedMinutes)) ||
-                              Number(overtimeApprovedMinutes) < 0 ||
-                              Number(overtimeApprovedMinutes) > 1440))
+                            (isLegacyMinutesOt
+                              ? (overtimeApprovedMinutes === "" && !firstItem.overtimeMinutes) ||
+                                !Number.isInteger(Number(overtimeApprovedMinutes)) ||
+                                Number(overtimeApprovedMinutes) < 0 ||
+                                Number(overtimeApprovedMinutes) > 1440
+                              : Boolean(otManualTimesError)))
                         }
                         onClick={() => decide("APPROVED")}
                       >Duyệt</Button>

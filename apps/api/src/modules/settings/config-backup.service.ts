@@ -623,6 +623,9 @@ export class ConfigBackupService {
           requireGps: c.requireGps,
           livenessMode: c.livenessMode as Prisma.EnumLivenessModeFieldUpdateOperationsInput['set'],
           faceRecognitionEnabled: c.faceRecognitionEnabled,
+          ...(c.faceMatchThreshold !== undefined
+            ? { faceMatchThreshold: c.faceMatchThreshold }
+            : {}),
           faceDuplicateThreshold: c.faceDuplicateThreshold,
           attendanceMovementSensitivity: c.attendanceMovementSensitivity,
           attendancePhotoEnhancementEnabled: c.attendancePhotoEnhancementEnabled,
@@ -668,6 +671,9 @@ export class ConfigBackupService {
             requireGps: c.requireGps,
             livenessMode: c.livenessMode as never,
             faceRecognitionEnabled: c.faceRecognitionEnabled,
+            ...(c.faceMatchThreshold !== undefined
+              ? { faceMatchThreshold: c.faceMatchThreshold }
+              : {}),
             faceDuplicateThreshold: c.faceDuplicateThreshold,
             attendanceMovementSensitivity: c.attendanceMovementSensitivity,
             attendancePhotoEnhancementEnabled: c.attendancePhotoEnhancementEnabled,
@@ -1269,6 +1275,9 @@ export class ConfigBackupService {
       requireGps: companyRow?.requireGps ?? true,
       livenessMode: companyRow?.livenessMode ?? 'RANDOM',
       faceRecognitionEnabled: companyRow?.faceRecognitionEnabled ?? true,
+      ...(companyRow?.faceMatchThreshold !== undefined
+        ? { faceMatchThreshold: companyRow.faceMatchThreshold }
+        : {}),
       faceDuplicateThreshold: companyRow?.faceDuplicateThreshold ?? 0.43,
       attendanceMovementSensitivity:
         companyRow?.attendanceMovementSensitivity ?? 2,
@@ -1922,10 +1931,22 @@ export class ConfigBackupService {
         raw.faceRecognitionEnabled,
         'company.faceRecognitionEnabled',
       ),
+      ...(raw.faceMatchThreshold !== undefined
+        ? {
+            faceMatchThreshold: assertNumberInRange(
+              raw.faceMatchThreshold,
+              'company.faceMatchThreshold',
+              0.4,
+              0.7,
+            ),
+          }
+        : current.faceMatchThreshold !== undefined
+          ? { faceMatchThreshold: current.faceMatchThreshold }
+          : {}),
       faceDuplicateThreshold: assertNumberInRange(
         raw.faceDuplicateThreshold,
         'company.faceDuplicateThreshold',
-        0.35,
+        0.3,
         0.65,
       ),
       attendanceMovementSensitivity:

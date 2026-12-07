@@ -22,10 +22,10 @@ export function checkQuality(detection: FaceDetection): QualityResult {
   const boxSize = Math.min(box.width, box.height);
 
   if (score < MIN_SCORE) {
-    return { ok: false, reason: 'Khuôn mặt chưa rõ — vui lòng cải thiện ánh sáng', score, boxSize };
+    return { ok: false, reason: 'Khuôn mặt chưa rõ (thiếu ánh sáng hoặc bị mờ) — vui lòng tăng ánh sáng', score, boxSize };
   }
   if (boxSize < MIN_BOX) {
-    return { ok: false, reason: 'Hãy tiến gần camera hơn', score, boxSize };
+    return { ok: false, reason: 'Khuôn mặt ở quá xa — hãy đưa camera lại gần hơn', score, boxSize };
   }
   return { ok: true, score, boxSize };
 }

@@ -233,6 +233,18 @@ function toRecordApprovalItems(
     targetEmployeeId: entry.targetEmployeeId ?? undefined,
     overtimeMinutes: entry.overtimeMinutes ?? undefined,
     overtimeApprovedMinutes: entry.overtimeApprovedMinutes ?? undefined,
+    manualScheduleTimes: entry.manualScheduleTimes
+      ? {
+          startTime: entry.manualScheduleTimes.startTime,
+          endTime: entry.manualScheduleTimes.endTime,
+          ...(entry.manualScheduleTimes.secondStartTime
+            ? { secondStartTime: entry.manualScheduleTimes.secondStartTime }
+            : {}),
+          ...(entry.manualScheduleTimes.secondEndTime
+            ? { secondEndTime: entry.manualScheduleTimes.secondEndTime }
+            : {}),
+        }
+      : undefined,
     missingPunchPenalty: entry.missingPunchPenalty ?? undefined,
   }));
 }
@@ -595,12 +607,21 @@ export function mapUnifiedWorkApprovalItem(
       if (entry.type === "WRONG_SCHEDULE" && entry.workScheduleName) {
         itemDetails.push(`Ca mới: ${entry.workScheduleName}`);
       } else if (entry.type === "OVERTIME") {
-        const mins = entry.overtimeMinutes ?? 0;
-        itemDetails.push(
-          entry.decision === "APPROVED" && entry.overtimeApprovedMinutes != null
-            ? `OT ${entry.overtimeApprovedMinutes}/${mins}p`
-            : `OT ${mins}p`,
-        );
+        if (entry.manualScheduleTimes?.startTime && entry.manualScheduleTimes?.endTime) {
+          const m = entry.manualScheduleTimes;
+          itemDetails.push(
+            m.secondStartTime && m.secondEndTime
+              ? `Ca 1: ${m.startTime}–${m.endTime} · Ca 2: ${m.secondStartTime}–${m.secondEndTime}`
+              : `Ca: ${m.startTime}–${m.endTime}`,
+          );
+        } else {
+          const mins = entry.overtimeMinutes ?? 0;
+          itemDetails.push(
+            entry.decision === "APPROVED" && entry.overtimeApprovedMinutes != null
+              ? `OT ${entry.overtimeApprovedMinutes}/${mins}p`
+              : `OT ${mins}p`,
+          );
+        }
       } else if (entry.type === "LATE_ARRIVAL" && entry.proposedCheckIn) {
         itemDetails.push(
           `Giờ vào: ${formatVnTime(entry.proposedCheckIn, { seconds: false })}`,

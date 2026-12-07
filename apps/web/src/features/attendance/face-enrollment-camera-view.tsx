@@ -1,7 +1,7 @@
 'use client';
 
 import type { RefObject } from 'react';
-import { CheckCircle2, Loader2, RefreshCw, SwitchCamera, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, SwitchCamera, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 type Phase = 'idle' | 'capturing' | 'done' | 'error';
@@ -66,8 +66,21 @@ export function FaceEnrollmentCameraView({
         <span className="rounded-full bg-purple-500/90 px-3 py-1 text-xs font-semibold tracking-wide">ĐĂNG KÝ</span>
       </div>
 
-      <div className="absolute inset-x-0 bottom-0 space-y-3 bg-gradient-to-t from-black/85 via-black/65 to-transparent px-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] pt-16 text-center md:px-6 md:pb-5">
-        <p className="mx-auto max-w-2xl text-base font-medium text-white md:text-lg">{statusMessage}</p>
+      <div className="absolute inset-x-0 bottom-0 space-y-3 bg-gradient-to-t from-black/90 via-black/70 to-transparent px-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] pt-16 text-center md:px-6 md:pb-5">
+        {phase === 'error' || hasCameraError ? (
+          <div
+            role="alert"
+            className="mx-auto flex max-w-xl items-start gap-2.5 rounded-2xl border border-rose-400/60 bg-rose-950/90 px-4 py-3 text-left text-sm text-rose-50 shadow-lg"
+          >
+            <AlertTriangle className="mt-0.5 size-5 shrink-0 text-rose-300" />
+            <div className="min-w-0">
+              <p className="font-semibold text-white">Không hoàn tất đăng ký khuôn mặt</p>
+              <p className="mt-0.5 leading-relaxed text-rose-100">{statusMessage}</p>
+            </div>
+          </div>
+        ) : (
+          <p className="mx-auto max-w-2xl text-base font-medium text-white md:text-lg">{statusMessage}</p>
+        )}
         {phase === 'capturing' ? (
           <p className="text-xs text-white/70">Đã ghi nhận {count}/{targetFrames} mẫu</p>
         ) : null}

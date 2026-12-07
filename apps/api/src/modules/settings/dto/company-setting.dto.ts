@@ -200,10 +200,17 @@ export class UpdateCompanySettingDto {
   @IsIn(["NONE", "TURN_HEAD", "SMILE", "NOD", "RANDOM"])
   livenessMode?: "NONE" | "TURN_HEAD" | "SMILE" | "NOD" | "RANDOM";
 
-  @ApiPropertyOptional({ minimum: 0.35, maximum: 0.65, default: 0.43 })
+  @ApiPropertyOptional({ minimum: 0.4, maximum: 0.7, default: 0.55 })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0.35)
+  @Min(0.4)
+  @Max(0.7)
+  faceMatchThreshold?: number;
+
+  @ApiPropertyOptional({ minimum: 0.3, maximum: 0.65, default: 0.43 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.3)
   @Max(0.65)
   faceDuplicateThreshold?: number;
 
@@ -257,7 +264,13 @@ export class UpdateAttendancePolicyDto {
 
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0.35)
+  @Min(0.4)
+  @Max(0.7)
+  faceMatchThreshold?: number;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.3)
   @Max(0.65)
   faceDuplicateThreshold?: number;
 

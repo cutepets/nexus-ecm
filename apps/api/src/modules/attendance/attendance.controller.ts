@@ -1088,6 +1088,7 @@ export class AttendanceController {
             decision: dto.decision,
             note: dto.note,
             overtimeApprovedMinutes: dto.overtimeApprovedMinutes,
+            manualScheduleTimes: dto.manualScheduleTimes,
           },
           { actorId: user.id },
           branchIds,

@@ -485,6 +485,7 @@ interface VerifyFormState {
   attendanceMovementSensitivity: number;
   faceRecognitionEnabled: boolean;
   attendancePhotoEnhancementEnabled: boolean;
+  faceMatchThreshold: number;
   faceDuplicateThreshold: number;
 }
 
@@ -493,6 +494,7 @@ const DEFAULT_VERIFY_FORM: VerifyFormState = {
   attendanceMovementSensitivity: 2,
   faceRecognitionEnabled: true,
   attendancePhotoEnhancementEnabled: false,
+  faceMatchThreshold: 0.55,
   faceDuplicateThreshold: 0.43,
 };
 
@@ -520,6 +522,7 @@ export function AttendanceVerifySettingsSection({
       attendanceMovementSensitivity: data.attendanceMovementSensitivity,
       faceRecognitionEnabled: data.faceRecognitionEnabled,
       attendancePhotoEnhancementEnabled: data.attendancePhotoEnhancementEnabled,
+      faceMatchThreshold: data.faceMatchThreshold ?? 0.55,
       faceDuplicateThreshold: data.faceDuplicateThreshold,
     };
     setForm(next);
@@ -534,6 +537,8 @@ export function AttendanceVerifySettingsSection({
       form.faceRecognitionEnabled !== savedForm.faceRecognitionEnabled ||
       form.attendancePhotoEnhancementEnabled !==
         savedForm.attendancePhotoEnhancementEnabled ||
+      Math.round(form.faceMatchThreshold * 100) !==
+        Math.round(savedForm.faceMatchThreshold * 100) ||
       Math.round(form.faceDuplicateThreshold * 100) !==
         Math.round(savedForm.faceDuplicateThreshold * 100),
     [form, savedForm],
@@ -545,9 +550,14 @@ export function AttendanceVerifySettingsSection({
   const handleSave = useCallback(() => {
     if (!canUpdate || isLoading || update.isPending) return;
     const current = formRef.current;
+    const matchPercent = Math.round(current.faceMatchThreshold * 100);
+    if (matchPercent < 40 || matchPercent > 70) {
+      toast.error("Ngưỡng nhận diện khi chấm công phải từ 40% đến 70%.");
+      return;
+    }
     const thresholdPercent = Math.round(current.faceDuplicateThreshold * 100);
-    if (thresholdPercent < 35 || thresholdPercent > 65) {
-      toast.error("Độ nhạy phát hiện trùng khuôn mặt phải từ 35% đến 65%.");
+    if (thresholdPercent < 30 || thresholdPercent > 65) {
+      toast.error("Ngưỡng chống trùng khi đăng ký phải từ 30% đến 65%.");
       return;
     }
     const payload = {
@@ -556,6 +566,7 @@ export function AttendanceVerifySettingsSection({
       faceRecognitionEnabled: current.faceRecognitionEnabled,
       attendancePhotoEnhancementEnabled:
         current.attendancePhotoEnhancementEnabled,
+      faceMatchThreshold: Number((matchPercent / 100).toFixed(2)),
       faceDuplicateThreshold: Number((thresholdPercent / 100).toFixed(2)),
     };
     update.mutate(payload, {
@@ -689,14 +700,36 @@ export function AttendanceVerifySettingsSection({
             </SettingsField>
 
             <SettingsField
-              label="Độ nhạy phát hiện trùng khuôn mặt"
-              hint="Dùng chung khi đăng ký và chấm công (35% – 65%). Mặc định 43%."
-              className="sm:col-span-2"
+              label="Ngưỡng nhận diện khi chấm công"
+              hint="Khoảng cách tối đa chấp nhận cùng 1 người (40% – 70%). Mặc định 55%."
             >
               <div className="flex items-center gap-2">
                 <Input
                   type="number"
-                  min={35}
+                  min={40}
+                  max={70}
+                  step={1}
+                  className="w-28"
+                  value={Math.round(form.faceMatchThreshold * 100)}
+                  onChange={(event) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      faceMatchThreshold: Number(event.target.value) / 100,
+                    }))
+                  }
+                />
+                <span className="text-sm text-ink-muted">%</span>
+              </div>
+            </SettingsField>
+
+            <SettingsField
+              label="Ngưỡng chống trùng khi đăng ký"
+              hint="Khoảng cách tối đa báo trùng nhân viên khác (30% – 65%). Mặc định 43%."
+            >
+              <div className="flex items-center gap-2">
+                <Input
+                  type="number"
+                  min={30}
                   max={65}
                   step={1}
                   className="w-28"

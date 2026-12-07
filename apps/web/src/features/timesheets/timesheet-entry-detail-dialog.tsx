@@ -755,11 +755,17 @@ export function TimesheetEntryDetailDialog({
                           ) : null}
                           {item.type === "OVERTIME" ? (
                             <p className="mt-1 text-xs tabular-nums text-ink-muted">
-                              Xin OT: {item.overtimeMinutes ?? 0}p
-                              {item.overtimeApprovedMinutes !== undefined &&
-                              item.overtimeApprovedMinutes !== null
-                                ? ` · Duyệt: ${item.overtimeApprovedMinutes}p`
-                                : ""}
+                              {item.manualScheduleTimes
+                                ? item.manualScheduleTimes.secondStartTime &&
+                                  item.manualScheduleTimes.secondEndTime
+                                  ? `Ca làm thêm · Ca 1: ${item.manualScheduleTimes.startTime}–${item.manualScheduleTimes.endTime} · Ca 2: ${item.manualScheduleTimes.secondStartTime}–${item.manualScheduleTimes.secondEndTime}`
+                                  : `Ca làm thêm: ${item.manualScheduleTimes.startTime}–${item.manualScheduleTimes.endTime}`
+                                : `Xin OT: ${item.overtimeMinutes ?? 0}p${
+                                    item.overtimeApprovedMinutes !== undefined &&
+                                    item.overtimeApprovedMinutes !== null
+                                      ? ` · Duyệt: ${item.overtimeApprovedMinutes}p`
+                                      : ""
+                                  }`}
                             </p>
                           ) : null}
                           {typeof item.missingPunchPenalty === "number" ? (

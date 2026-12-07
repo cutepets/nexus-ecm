@@ -165,9 +165,13 @@ export function WorkApprovalRequestDialog({
   const [checkIn2, setCheckIn2] = useState<string>("");
   const [checkOut2, setCheckOut2] = useState<string>("");
 
-  // Đi muộn / Tăng ca
+  // Đi muộn / Làm thêm giờ (ca thủ công)
   const [lateArrivalTime, setLateArrivalTime] = useState<string>("");
-  const [overtimeMinutes, setOvertimeMinutes] = useState<string>("");
+  const [otStart1, setOtStart1] = useState<string>("");
+  const [otEnd1, setOtEnd1] = useState<string>("");
+  const [otStart2, setOtStart2] = useState<string>("");
+  const [otEnd2, setOtEnd2] = useState<string>("");
+  const [submitError, setSubmitError] = useState<string>("");
 
   // Chế độ đơn sự cố chấm công điền sẵn (chỉ mở từ gợi ý sau 3 lần lỗi)
   const [incidentAppliesTo, setIncidentAppliesTo] =
@@ -182,6 +186,7 @@ export function WorkApprovalRequestDialog({
   const manualSecondBranchRef = useRef(false);
   const manualShift2Ref = useRef(false);
   const manualIncidentLocationRef = useRef(false);
+  const manualOtTimesKeyRef = useRef<string>("");
   const submittingRef = useRef(false);
 
   const isIncidentMode = Boolean(incidentPrefill);
@@ -278,6 +283,14 @@ export function WorkApprovalRequestDialog({
   const hasExistingSession2 = Boolean(
     dayRecord?.sessions?.some((session) => session.sequence === 2),
   );
+  const sortedDaySessions = useMemo(
+    () =>
+      [...(dayRecord?.sessions ?? [])].sort(
+        (left, right) => left.sequence - right.sequence,
+      ),
+    [dayRecord?.sessions],
+  );
+  const overtimeHasTwoShifts = sortedDaySessions.length >= 2;
 
   const selectedLeaveType = useMemo(
     () => leaveTypes?.find((item) => item.id === selectedLeaveTypeId),
@@ -318,6 +331,8 @@ export function WorkApprovalRequestDialog({
     manualSecondBranchRef.current = false;
     manualShift2Ref.current = false;
     manualIncidentLocationRef.current = false;
+    manualOtTimesKeyRef.current = "";
+    setSubmitError("");
 
     if (incidentPrefill) {
       const prefillDate = incidentPrefill.workDate || vnTodayIso();
@@ -353,7 +368,10 @@ export function WorkApprovalRequestDialog({
       setCheckIn2("");
       setCheckOut2("");
       setLateArrivalTime("");
-      setOvertimeMinutes("");
+      setOtStart1("");
+      setOtEnd1("");
+      setOtStart2("");
+      setOtEnd2("");
       setPickedEmployeeId(
         incidentPrefill.targetEmployeeId ?? lockedEmployeeId ?? ownEmployeeId,
       );
@@ -372,7 +390,10 @@ export function WorkApprovalRequestDialog({
     setCheckIn2("");
     setCheckOut2("");
     setLateArrivalTime("");
-    setOvertimeMinutes("");
+    setOtStart1("");
+    setOtEnd1("");
+    setOtStart2("");
+    setOtEnd2("");
     setIncidentAppliesTo("CHECK_IN");
     setIncidentTime("");
     setIncidentBranchLocationId("");
@@ -424,7 +445,49 @@ export function WorkApprovalRequestDialog({
     manualSecondBranchRef.current = false;
     manualShift2Ref.current = false;
     manualIncidentLocationRef.current = false;
+    manualOtTimesKeyRef.current = "";
   }, [open, targetEmployeeId]);
+
+  // Auto-prefill manual shift times from actual punches on selected workDate for OVERTIME
+  useEffect(() => {
+    if (!open || attendanceType !== "OVERTIME") return;
+    const dateKey = `${targetEmployeeId}:${workDate}:${dayRecord?.id ?? "none"}:${sortedDaySessions.length}`;
+    if (manualOtTimesKeyRef.current === dateKey) return;
+    manualOtTimesKeyRef.current = dateKey;
+    const s1 = sortedDaySessions[0];
+    const s2 = sortedDaySessions[1];
+    const in1 = s1?.checkInAt
+      ? formatVnTime(s1.checkInAt, { seconds: false })
+      : dayRecord?.checkInAt
+        ? formatVnTime(dayRecord.checkInAt, { seconds: false })
+        : suggestions?.startTime ?? "";
+    const out1 = s1?.checkOutAt
+      ? formatVnTime(s1.checkOutAt, { seconds: false })
+      : !s2 && dayRecord?.checkOutAt
+        ? formatVnTime(dayRecord.checkOutAt, { seconds: false })
+        : suggestions?.endTime ?? "";
+    const in2 = s2?.checkInAt
+      ? formatVnTime(s2.checkInAt, { seconds: false })
+      : "";
+    const out2 = s2?.checkOutAt
+      ? formatVnTime(s2.checkOutAt, { seconds: false })
+      : "";
+    setOtStart1(in1);
+    setOtEnd1(out1);
+    setOtStart2(in2);
+    setOtEnd2(out2);
+  }, [
+    attendanceType,
+    dayRecord?.checkInAt,
+    dayRecord?.checkOutAt,
+    dayRecord?.id,
+    open,
+    sortedDaySessions,
+    suggestions?.endTime,
+    suggestions?.startTime,
+    targetEmployeeId,
+    workDate,
+  ]);
 
   // Apply backend manual-suggestions?workDate=... for schedule, branch, and secondBranch
   useEffect(() => {
@@ -604,6 +667,39 @@ export function WorkApprovalRequestDialog({
       (showShift2 && (isCompleteTime(checkIn2) || isCompleteTime(checkOut2))),
   );
 
+  const overtimeTimeError = useMemo(() => {
+    if (attendanceType !== "OVERTIME") return "";
+    const requiredFields = overtimeHasTwoShifts
+      ? [otStart1, otEnd1, otStart2, otEnd2]
+      : [otStart1, otEnd1];
+    if (requiredFields.some((v) => !isCompleteTime(v))) {
+      return overtimeHasTwoShifts
+        ? "Vui lòng điền đủ giờ đầu ca và cuối ca cho cả Ca 1 và Ca 2."
+        : "Vui lòng điền đủ giờ đầu ca và cuối ca (HH:mm).";
+    }
+    if (timeToMinutes(otEnd1) <= timeToMinutes(otStart1)) {
+      return overtimeHasTwoShifts
+        ? "Giờ cuối Ca 1 phải sau giờ đầu Ca 1."
+        : "Giờ cuối ca phải sau giờ đầu ca.";
+    }
+    if (overtimeHasTwoShifts) {
+      if (timeToMinutes(otEnd2) <= timeToMinutes(otStart2)) {
+        return "Giờ cuối Ca 2 phải sau giờ đầu Ca 2.";
+      }
+      if (timeToMinutes(otStart2) < timeToMinutes(otEnd1)) {
+        return "Giờ đầu Ca 2 không được trước giờ cuối Ca 1.";
+      }
+    }
+    return "";
+  }, [
+    attendanceType,
+    otEnd1,
+    otEnd2,
+    otStart1,
+    otStart2,
+    overtimeHasTwoShifts,
+  ]);
+
   const lateDiffMinutes = useMemo(() => {
     if (
       attendanceType !== "LATE_ARRIVAL" ||
@@ -673,13 +769,10 @@ export function WorkApprovalRequestDialog({
     }
 
     if (attendanceType === "OVERTIME") {
-      const minutes = Number(overtimeMinutes);
       return (
         workDate > today ||
         !dayRecord?.checkOutAt ||
-        !Number.isInteger(minutes) ||
-        minutes < 1 ||
-        minutes > 1440
+        Boolean(overtimeTimeError)
       );
     }
 
@@ -701,7 +794,7 @@ export function WorkApprovalRequestDialog({
     leaveDays,
     leaveExceedsQuota,
     missedPunchTimeError,
-    overtimeMinutes,
+    overtimeTimeError,
     pending,
     reason,
     scheduleIsSplit,
@@ -717,6 +810,7 @@ export function WorkApprovalRequestDialog({
     event.preventDefault();
     if (submittingRef.current || isInvalid) return;
     submittingRef.current = true;
+    setSubmitError("");
     const trimmedReason = reason.trim();
 
     try {
@@ -845,7 +939,16 @@ export function WorkApprovalRequestDialog({
           workDate,
           action: "REVIEW",
           exceptionType: "OVERTIME",
-          overtimeMinutes: Number(overtimeMinutes),
+          manualScheduleTimes: {
+            startTime: otStart1.trim(),
+            endTime: otEnd1.trim(),
+            ...(overtimeHasTwoShifts
+              ? {
+                  secondStartTime: otStart2.trim(),
+                  secondEndTime: otEnd2.trim(),
+                }
+              : {}),
+          },
           note: trimmedReason,
           ...(evidencePhotos.length ? { evidencePhotos } : {}),
         });
@@ -853,8 +956,15 @@ export function WorkApprovalRequestDialog({
 
       onSuccess?.();
       onOpenChange(false);
-    } catch {
+    } catch (error) {
       submittingRef.current = false;
+      const msg = (
+        error as { response?: { data?: { message?: string | string[] } } }
+      )?.response?.data?.message;
+      const resolved = Array.isArray(msg)
+        ? msg.join(", ")
+        : msg || "Không thể gửi phiếu. Vui lòng kiểm tra lại thông tin và kết nối mạng.";
+      setSubmitError(resolved);
     }
   };
 
@@ -1550,51 +1660,163 @@ export function WorkApprovalRequestDialog({
             </div>
           ) : null}
 
-          {/* 2.4 LÀM THÊM GIỜ (OVERTIME) */}
+          {/* 2.4 LÀM THÊM GIỜ (OVERTIME — ĐIỀN CA THỦ CÔNG) */}
           {attendanceType === "OVERTIME" ? (
             <div className="space-y-3">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <Label htmlFor="wa-ot-date">Ngày làm thêm *</Label>
-                  <Input
-                    id="wa-ot-date"
-                    className="mt-1 min-h-11"
-                    type="date"
-                    required
-                    max={today}
-                    value={workDate}
-                    onChange={(event) => setWorkDate(event.target.value)}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="wa-ot-minutes">Số phút làm thêm *</Label>
-                  <Input
-                    id="wa-ot-minutes"
-                    className="mt-1 min-h-11"
-                    type="number"
-                    min={1}
-                    max={1440}
-                    step={1}
-                    required
-                    placeholder="VD: 60"
-                    value={overtimeMinutes}
-                    onChange={(event) => setOvertimeMinutes(event.target.value)}
-                  />
-                </div>
+              <div>
+                <Label htmlFor="wa-ot-date">Ngày làm thêm *</Label>
+                <Input
+                  id="wa-ot-date"
+                  className="mt-1 min-h-11"
+                  type="date"
+                  required
+                  max={today}
+                  value={workDate}
+                  onChange={(event) => {
+                    manualOtTimesKeyRef.current = "";
+                    setWorkDate(event.target.value);
+                  }}
+                />
               </div>
+
               {dayRecord?.checkOutAt ? (
-                <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-                  Đã chấm ra lúc{" "}
-                  {formatVnTime(dayRecord.checkOutAt, { seconds: false })}
-                  {suggestions?.endTime
-                    ? ` · Ca kết thúc ${suggestions.endTime}`
-                    : ""}
-                </p>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                  {overtimeHasTwoShifts ? (
+                    <span>
+                      Giờ chấm thực tế · Ca 1:{" "}
+                      {sortedDaySessions[0]?.checkInAt
+                        ? formatVnTime(sortedDaySessions[0].checkInAt, {
+                            seconds: false,
+                          })
+                        : "—"}{" "}
+                      –{" "}
+                      {sortedDaySessions[0]?.checkOutAt
+                        ? formatVnTime(sortedDaySessions[0].checkOutAt, {
+                            seconds: false,
+                          })
+                        : "—"}{" "}
+                      · Ca 2:{" "}
+                      {sortedDaySessions[1]?.checkInAt
+                        ? formatVnTime(sortedDaySessions[1].checkInAt, {
+                            seconds: false,
+                          })
+                        : "—"}{" "}
+                      –{" "}
+                      {sortedDaySessions[1]?.checkOutAt
+                        ? formatVnTime(sortedDaySessions[1].checkOutAt, {
+                            seconds: false,
+                          })
+                        : "—"}
+                    </span>
+                  ) : (
+                    <span>
+                      Giờ chấm thực tế:{" "}
+                      {dayRecord.checkInAt
+                        ? formatVnTime(dayRecord.checkInAt, { seconds: false })
+                        : "—"}{" "}
+                      –{" "}
+                      {formatVnTime(dayRecord.checkOutAt, { seconds: false })}
+                      {suggestions?.startTime && suggestions?.endTime
+                        ? ` · Ca gốc: ${suggestions.startTime} – ${suggestions.endTime}`
+                        : ""}
+                    </span>
+                  )}
+                </div>
               ) : (
                 <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                  Cần có lượt check-out trong ngày mới gửi được phiếu làm thêm.
+                  Cần hoàn tất chấm ra trong ngày mới gửi được phiếu làm thêm.
                 </p>
               )}
+
+              {overtimeHasTwoShifts ? (
+                <div className="space-y-3">
+                  <div className="space-y-2.5 rounded-xl border border-border bg-canvas/40 p-3.5">
+                    <span className="text-sm font-medium text-ink">Ca 1</span>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <Label htmlFor="wa-ot-s1-start">Đầu ca 1 *</Label>
+                        <TimeInput
+                          id="wa-ot-s1-start"
+                          aria-label="Đầu ca 1"
+                          showSeconds={false}
+                          className="mt-1 h-11"
+                          value={otStart1}
+                          onChange={setOtStart1}
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="wa-ot-s1-end">Cuối ca 1 *</Label>
+                        <TimeInput
+                          id="wa-ot-s1-end"
+                          aria-label="Cuối ca 1"
+                          showSeconds={false}
+                          className="mt-1 h-11"
+                          value={otEnd1}
+                          onChange={setOtEnd1}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="space-y-2.5 rounded-xl border border-border bg-canvas/40 p-3.5">
+                    <span className="text-sm font-medium text-ink">Ca 2</span>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <Label htmlFor="wa-ot-s2-start">Đầu ca 2 *</Label>
+                        <TimeInput
+                          id="wa-ot-s2-start"
+                          aria-label="Đầu ca 2"
+                          showSeconds={false}
+                          className="mt-1 h-11"
+                          value={otStart2}
+                          onChange={setOtStart2}
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="wa-ot-s2-end">Cuối ca 2 *</Label>
+                        <TimeInput
+                          id="wa-ot-s2-end"
+                          aria-label="Cuối ca 2"
+                          showSeconds={false}
+                          className="mt-1 h-11"
+                          value={otEnd2}
+                          onChange={setOtEnd2}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-border bg-canvas/40 p-3.5">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <Label htmlFor="wa-ot-start">Đầu ca *</Label>
+                      <TimeInput
+                        id="wa-ot-start"
+                        aria-label="Đầu ca"
+                        showSeconds={false}
+                        className="mt-1 h-11"
+                        value={otStart1}
+                        onChange={setOtStart1}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="wa-ot-end">Cuối ca *</Label>
+                      <TimeInput
+                        id="wa-ot-end"
+                        aria-label="Cuối ca"
+                        showSeconds={false}
+                        className="mt-1 h-11"
+                        value={otEnd1}
+                        onChange={setOtEnd1}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {overtimeTimeError ? (
+                <p className="text-xs text-rose-600">{overtimeTimeError}</p>
+              ) : null}
             </div>
           ) : null}
 
@@ -1693,6 +1915,15 @@ export function WorkApprovalRequestDialog({
               }
             />
           </div>
+
+          {submitError ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700"
+            >
+              {submitError}
+            </div>
+          ) : null}
 
           <div className="flex justify-end gap-2 border-t border-border pt-4">
             <Button

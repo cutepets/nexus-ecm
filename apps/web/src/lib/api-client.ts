@@ -77,6 +77,7 @@ export const api = axios.create({ baseURL: resolveClientApiBaseUrl(), withCreden
 
 const vietnameseApiMessages: Record<string, string> = {
   'This face is already enrolled to another employee': 'Khuôn mặt này đã được đăng ký cho một nhân viên khác',
+  'Employee already has an enrolled face; a manager must delete it before re-enrollment': 'Nhân viên này đã có dữ liệu khuôn mặt; quản lý cần xóa khuôn mặt cũ trước khi đăng ký lại',
   'Employee not found': 'Không tìm thấy nhân viên',
   'Employee has no enrolled face': 'Nhân viên chưa đăng ký khuôn mặt',
   'Face not recognized': 'Không nhận diện được khuôn mặt',

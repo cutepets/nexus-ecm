@@ -175,8 +175,15 @@ function approvalItemDetail(
     return item.proposedCheckIn
       ? `Giờ đến dự kiến: ${inputTimeOf(item.proposedCheckIn)}`
       : "Xin miễn phạt đi muộn";
-  if (item.type === "OVERTIME")
+  if (item.type === "OVERTIME") {
+    if (item.manualScheduleTimes?.startTime && item.manualScheduleTimes?.endTime) {
+      const m = item.manualScheduleTimes;
+      return m.secondStartTime && m.secondEndTime
+        ? `Ca thủ công · Ca 1: ${m.startTime}–${m.endTime} · Ca 2: ${m.secondStartTime}–${m.secondEndTime}`
+        : `Ca thủ công: ${m.startTime}–${m.endTime}`;
+    }
     return `Xin ${item.overtimeMinutes ?? 0} phút${item.decision === "APPROVED" ? ` · Duyệt ${item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 0} phút` : ""}`;
+  }
   if (
     ["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(
       item.type,
@@ -731,10 +738,12 @@ function ApprovalItemsReviewer({
         ? { targetEmployeeId: item.targetEmployeeId }
         : {}),
       ...(item.type === "OVERTIME"
-        ? {
-            overtimeApprovedMinutes:
-              item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 0,
-          }
+        ? item.manualScheduleTimes
+          ? { manualScheduleTimes: item.manualScheduleTimes }
+          : {
+              overtimeApprovedMinutes:
+                item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 0,
+            }
         : {}),
     });
   };
@@ -931,7 +940,7 @@ function ApprovalItemsReviewer({
                 ))}
               </Select>
             ) : null}
-            {item.type === "OVERTIME" ? (
+            {item.type === "OVERTIME" && !item.manualScheduleTimes ? (
               <label className="block text-sm font-medium">
                 Phút làm thêm được duyệt (nhân viên xin{" "}
                 {item.overtimeMinutes ?? 0})
@@ -993,6 +1002,7 @@ function ApprovalItemsReviewer({
           disabled={
             review.isPending ||
             (item.type === "OVERTIME" &&
+              !item.manualScheduleTimes &&
               (!Number.isInteger(
                 item.overtimeApprovedMinutes ?? item.overtimeMinutes,
               ) ||

@@ -564,6 +564,40 @@ function EmployeeDetailPageContent() {
                 </button>
               ))}
             </div>
+            {canManageFace && faceStatus?.enrolled && (
+              <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card">
+                <button
+                  type="button"
+                  disabled={!faceStatus.sampleImageUrl}
+                  onClick={() => faceStatus.sampleImageUrl && setFullImageUrl(faceStatus.sampleImageUrl)}
+                  className="block w-full text-left disabled:cursor-default"
+                >
+                  <div className="aspect-[4/3] w-full overflow-hidden bg-canvas">
+                    {faceStatus.sampleImageUrl ? (
+                      <img
+                        src={faceStatus.sampleImageUrl}
+                        alt={`Ảnh mẫu khuôn mặt của ${data.fullName}`}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-xs text-ink-muted">
+                        Đã đăng ký ({faceStatus.profiles} mẫu)
+                      </div>
+                    )}
+                  </div>
+                </button>
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                  <span className="text-xs text-ink-muted">Khuôn mặt chấm công</span>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteFaceOpen(true)}
+                    className="text-xs font-medium text-red-600 hover:underline"
+                  >
+                    Xóa
+                  </button>
+                </div>
+              </div>
+            )}
           </aside>
           <div className="space-y-5">
             <ProfileCard icon={<ContactIcon />} title="Thông tin liên hệ & cá nhân">
@@ -787,6 +821,15 @@ function EmployeeDetailPageContent() {
         <DialogContent className="p-6">
           <DialogTitle>Xóa khuôn mặt chấm công</DialogTitle>
           <DialogDescription className="mt-1 text-sm text-ink-muted">Xóa mẫu khuôn mặt của {data.fullName}. Nhân viên sẽ được mời đăng ký khuôn mặt mới ở lần mở trang chấm công tiếp theo.</DialogDescription>
+          {faceStatus?.sampleImageUrl && (
+            <div className="mt-4 overflow-hidden rounded-xl border border-border bg-canvas">
+              <img
+                src={faceStatus.sampleImageUrl}
+                alt={`Ảnh mẫu khuôn mặt của ${data.fullName}`}
+                className="mx-auto max-h-56 w-full object-contain"
+              />
+            </div>
+          )}
           <div className="mt-5 flex justify-end gap-2"><DialogClose asChild><Button type="button" variant="secondary">Hủy</Button></DialogClose><Button variant="danger" disabled={purgeFace.isPending} onClick={() => purgeFace.mutate(id, { onSuccess: () => setDeleteFaceOpen(false) })}>{purgeFace.isPending ? 'Đang xóa…' : 'Xóa'}</Button></div>
         </DialogContent>
       </Dialog>

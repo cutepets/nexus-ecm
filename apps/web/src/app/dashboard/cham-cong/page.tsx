@@ -132,6 +132,7 @@ function PunchCameraDialog({
     promise: Promise<AttendanceLocationFix>;
   } | null>(null);
   const [mode, setMode] = useState<"camera" | "manual">("camera");
+  const [receiptVisible, setReceiptVisible] = useState(false);
   const [manualSession, setManualSession] = useState<{
     photo?: string;
     coords: { lat: number; lng: number; accuracyMeters: number } | null;
@@ -179,11 +180,13 @@ function PunchCameraDialog({
     }
     setLockedKind(null);
     setMode("camera");
+    setReceiptVisible(false);
     setManualSession(null);
   }, [derivedKind, open]);
 
   const closePunch = () => {
     setMode("camera");
+    setReceiptVisible(false);
     setManualSession(null);
     onOpenChange(false);
   };
@@ -196,7 +199,13 @@ function PunchCameraDialog({
           if (!nextOpen) closePunch();
         }}
       >
-        <DialogContent className="left-0 top-0 h-[100dvh] max-h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 md:left-1/2 md:top-1/2 md:h-[min(88dvh,48rem)] md:max-h-[88dvh] md:w-[min(92vw,60rem)] md:max-w-[60rem] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl md:border">
+        <DialogContent
+          className={
+            receiptVisible
+              ? "w-[calc(100vw-2rem)] max-w-md rounded-card border border-emerald-200 bg-emerald-50 p-0 shadow-card-hover"
+              : "left-0 top-0 h-[100dvh] max-h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 md:left-1/2 md:top-1/2 md:h-[min(88dvh,48rem)] md:max-h-[88dvh] md:w-[min(92vw,60rem)] md:max-w-[60rem] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl md:border"
+          }
+        >
           <DialogTitle className="sr-only">Chấm công cá nhân</DialogTitle>
           <DialogDescription className="sr-only">
             Quét khuôn mặt và vị trí để ghi nhận lượt chấm công.
@@ -208,6 +217,8 @@ function PunchCameraDialog({
               approvalEmployeeId={employeeId}
               initialLocation={preflightCoords}
               preflightLocation={preflightLocation}
+              compactReceipt
+              onReceiptVisibleChange={setReceiptVisible}
               onPunchCompleted={closePunch}
               onOpenIncidentApproval={(prefill) => {
                 closePunch();

@@ -682,6 +682,7 @@ export class SettingsService {
     const [setting] = await this.prisma.$queryRaw<Array<{
       requireGps: boolean;
       livenessMode: string;
+      faceMatchThreshold?: number;
       faceDuplicateThreshold: number;
       faceRecognitionEnabled: boolean;
       attendanceMovementSensitivity: number;
@@ -694,6 +695,7 @@ export class SettingsService {
     }>>`SELECT
       "requireGps",
       "livenessMode"::text AS "livenessMode",
+      "faceMatchThreshold",
       "faceDuplicateThreshold",
       "faceRecognitionEnabled",
       "attendanceMovementSensitivity",
@@ -707,6 +709,7 @@ export class SettingsService {
     if (!setting) throw new NotFoundException("Company settings not found");
     return {
       ...setting,
+      faceMatchThreshold: setting.faceMatchThreshold ?? 0.55,
       attendanceIncidentThreshold: setting.attendanceIncidentThreshold ?? 3,
       retroactiveApprovalMaxDays: setting.retroactiveApprovalMaxDays ?? 0,
     };
@@ -2001,6 +2004,7 @@ export class SettingsService {
     weekStartsOn: number;
     requireGps: boolean;
     livenessMode: string;
+    faceMatchThreshold?: number;
     faceDuplicateThreshold: number;
     faceRecognitionEnabled: boolean;
     attendanceMovementSensitivity?: number;
@@ -2021,6 +2025,7 @@ export class SettingsService {
       weekStartsOn: setting.weekStartsOn,
       requireGps: setting.requireGps,
       livenessMode: setting.livenessMode,
+      faceMatchThreshold: setting.faceMatchThreshold ?? 0.55,
       faceDuplicateThreshold: setting.faceDuplicateThreshold,
       faceRecognitionEnabled: setting.faceRecognitionEnabled,
       attendanceMovementSensitivity: setting.attendanceMovementSensitivity ?? 2,
@@ -2034,6 +2039,7 @@ export class SettingsService {
   private attendancePolicySnapshot(setting: {
     requireGps: boolean;
     livenessMode: string;
+    faceMatchThreshold?: number;
     faceDuplicateThreshold: number;
     faceRecognitionEnabled: boolean;
     attendanceMovementSensitivity?: number;
@@ -2046,6 +2052,7 @@ export class SettingsService {
     return {
       requireGps: setting.requireGps,
       livenessMode: setting.livenessMode,
+      faceMatchThreshold: setting.faceMatchThreshold ?? 0.55,
       faceDuplicateThreshold: setting.faceDuplicateThreshold,
       faceRecognitionEnabled: setting.faceRecognitionEnabled,
       attendanceMovementSensitivity: setting.attendanceMovementSensitivity ?? 2,

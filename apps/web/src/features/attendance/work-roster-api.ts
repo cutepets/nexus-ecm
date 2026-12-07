@@ -79,10 +79,12 @@ export function useCopyWorkRosterDay() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (payload: { sourceDate: string; targetDates: string[]; branchId: string }) =>
-      (await api.post<{ sourceEntries: number; targetDays: number; created: number; replaced: number }>("/attendance/roster/copy-day", payload)).data,
+      (await api.post<{ sourceEntries: number; targetDays: number; created: number; replaced: number; removed?: number }>("/attendance/roster/copy-day", payload)).data,
     onSuccess: (result) => {
       client.invalidateQueries({ queryKey: ["attendance", "roster"] });
-      toast.success(`Đã sao chép ${result.sourceEntries} ca sang ${result.targetDays} ngày: thêm ${result.created}, ghi đè ${result.replaced}.`);
+      const removedText = result.removed ? `, gỡ ${result.removed} ca cũ` : "";
+      toast.success(`Đã sao chép ${result.sourceEntries} ca sang ${result.targetDays} ngày: thêm ${result.created}, ghi đè ${result.replaced}${removedText}.`);
     },
+    onError: (error) => toast.error(errorMessage(error, "Không thể sao chép lịch.")),
   });
 }

@@ -222,10 +222,6 @@ export function AttendanceCameraView({
                 <span className="font-medium">
                   {ATTENDANCE_INCIDENT_LABELS[activeIncident.exceptionType]}
                 </span>
-                <span className="text-amber-200/90">
-                  · Thử lại thêm {activeIncident.remainingAttempts} lần nếu vẫn
-                  lỗi sẽ gợi ý mở đơn duyệt.
-                </span>
               </div>
             ) : null}
 

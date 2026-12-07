@@ -304,6 +304,21 @@ export class WorkRosterService {
         where: { workDate: sourceDate, segments: { some: { branchId: dto.branchId } } },
         include: { segments: { orderBy: { sequence: 'asc' } } },
       });
+      const sourceEmployeeIds = [...new Set(source.map((entry) => entry.employeeId))];
+      const staleWhere: Prisma.EmployeeDailyScheduleWhereInput = {
+        workDate: { in: targetDates },
+        segments: { some: { branchId: dto.branchId } },
+        ...(sourceEmployeeIds.length ? { employeeId: { notIn: sourceEmployeeIds } } : {}),
+      };
+      const staleAffected = this.payslipSync
+        ? await tx.employeeDailySchedule.findMany({
+            where: staleWhere,
+            select: { employeeId: true },
+          })
+        : [];
+      const deletedStale = await tx.employeeDailySchedule.deleteMany({ where: staleWhere });
+      const removed = deletedStale.count;
+
       let created = 0;
       let replaced = 0;
       for (const targetDate of targetDates) {
@@ -327,14 +342,26 @@ export class WorkRosterService {
         }
       }
       return {
-        result: { sourceDate: dto.sourceDate, sourceEntries: source.length, targetDays: targetDates.length, created, replaced },
-        affectedEmployeeIds: [...new Set(source.map((entry) => entry.employeeId))],
+        result: {
+          sourceDate: dto.sourceDate,
+          sourceEntries: source.length,
+          targetDays: targetDates.length,
+          created,
+          replaced,
+          removed,
+        },
+        affectedEmployeeIds: [
+          ...new Set([
+            ...sourceEmployeeIds,
+            ...staleAffected.map((item) => item.employeeId),
+          ]),
+        ],
         affectedMonths: [...new Set(targetDates.map((date) => this.dateKey(date).slice(0, 7)))],
       };
     });
     await this.audit.record({ action: 'UPDATE', entity: 'EmployeeDailyScheduleCopy', entityId: dto.sourceDate, after: txResult.result, ctx });
     if (
-      (txResult.result.created > 0 || txResult.result.replaced > 0) &&
+      (txResult.result.created > 0 || txResult.result.replaced > 0 || txResult.result.removed > 0) &&
       txResult.affectedEmployeeIds.length > 0 &&
       txResult.affectedMonths.length > 0
     ) {

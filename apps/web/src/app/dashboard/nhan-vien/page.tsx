@@ -19,7 +19,7 @@ import { useEmployees, useDepartments, useEmployeeBranches } from '@/features/em
 import { useAuthStore } from '@/stores/auth-store';
 import type { EmployeeListItem } from '@nexus/shared';
 import { EmployeeExcelActions } from '@/features/employees/employee-excel-actions';
-import { usePurgeFace } from '@/features/attendance/api';
+import { useFaceStatus, usePurgeFace } from '@/features/attendance/api';
 import { employeeDateMarker } from '@/features/employees/employee-date-marker';
 import {
   formatVnd,
@@ -142,6 +142,7 @@ export default function KaryawanPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [faceEmployee, setFaceEmployee] = useState<EmployeeListItem | null>(null);
   const [faceDeleteEmployee, setFaceDeleteEmployee] = useState<EmployeeListItem | null>(null);
+  const { data: faceDeleteStatus } = useFaceStatus(faceDeleteEmployee?.id ?? '', Boolean(faceDeleteEmployee));
   const purgeFace = usePurgeFace();
   const user = useAuthStore((state) => state.user);
   const hasPermission = useAuthStore((state) => state.hasPermission);
@@ -517,6 +518,15 @@ export default function KaryawanPage() {
           <DialogDescription className="mt-1 text-sm text-ink-muted">
             Bạn có muốn xóa dữ liệu khuôn mặt của {faceDeleteEmployee?.fullName}? Sau khi xóa, nhân viên có thể tạo khuôn mặt mới.
           </DialogDescription>
+          {faceDeleteStatus?.sampleImageUrl && (
+            <div className="mt-4 overflow-hidden rounded-xl border border-border bg-canvas">
+              <img
+                src={faceDeleteStatus.sampleImageUrl}
+                alt={`Ảnh mẫu khuôn mặt của ${faceDeleteEmployee?.fullName ?? 'nhân viên'}`}
+                className="mx-auto max-h-56 w-full object-contain"
+              />
+            </div>
+          )}
           <div className="mt-5 flex justify-end gap-2">
             <DialogClose asChild><Button type="button" variant="secondary">Hủy</Button></DialogClose>
             <Button

@@ -33,6 +33,7 @@ export interface CompanyConfigBackupDto {
   requireGps: boolean;
   livenessMode: string;
   faceRecognitionEnabled: boolean;
+  faceMatchThreshold?: number;
   faceDuplicateThreshold: number;
   attendanceMovementSensitivity: number;
   attendancePhotoEnhancementEnabled: boolean;

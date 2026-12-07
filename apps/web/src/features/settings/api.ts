@@ -426,6 +426,7 @@ export interface AttendancePolicy {
   requireGps: boolean;
   attendanceMovementSensitivity: number;
   livenessMode: CompanySetting["livenessMode"];
+  faceMatchThreshold?: number;
   faceDuplicateThreshold: number;
   faceRecognitionEnabled: boolean;
   attendancePhotoEnhancementEnabled: boolean;

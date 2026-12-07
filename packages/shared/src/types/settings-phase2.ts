@@ -263,6 +263,7 @@ export interface CompanySettingResponse {
   weekendDays: number[];
   requireGps: boolean;
   livenessMode: 'NONE' | 'TURN_HEAD' | 'SMILE' | 'NOD' | 'RANDOM';
+  faceMatchThreshold?: number;
   faceDuplicateThreshold: number;
   faceRecognitionEnabled: boolean;
   auditRetentionDays: number;
@@ -289,6 +290,7 @@ export interface UpdateCompanySettingPayload {
   currency?: 'VND' | 'USD';
   weekStartsOn?: number;
   livenessMode?: 'NONE' | 'TURN_HEAD' | 'SMILE' | 'NOD' | 'RANDOM';
+  faceMatchThreshold?: number;
   faceDuplicateThreshold?: number;
   faceRecognitionEnabled?: boolean;
   auditRetentionDays?: number;

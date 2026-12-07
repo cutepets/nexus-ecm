@@ -489,7 +489,7 @@ function CopyDayDialog({ sourceDate, pending, onSave, onClose }: {
     <DialogContent className="p-6">
       <DialogTitle>Copy ngày {sourceDate}</DialogTitle>
       <DialogDescription>
-        Sao chép toàn bộ ca của chi nhánh đang xem sang từng ngày trong khoảng. Lịch của cùng nhân viên tại ngày đích sẽ được ghi đè.
+        Thay thế toàn bộ lịch ca của chi nhánh đang xem tại ngày đích bằng các ca của ngày {sourceDate}.
       </DialogDescription>
       <div className="mt-4 space-y-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

@@ -146,6 +146,12 @@ type AttendanceApprovalUpdate = {
     targetEmployeeId?: string;
     overtimeMinutes?: number;
     overtimeApprovedMinutes?: number;
+    manualScheduleTimes?: {
+      startTime: string;
+      endTime: string;
+      secondStartTime?: string;
+      secondEndTime?: string;
+    };
     missingPunchPenalty?: number;
     fromCorrectionId?: string;
     source?: "CORRECTION" | "ATTENDANCE";
@@ -406,7 +412,7 @@ export function workApprovalCategoryForType(
 @Injectable()
 export class AttendanceService {
   private readonly logger = new Logger(AttendanceService.name);
-  private readonly fallbackFaceThreshold = 0.43;
+  private readonly fallbackFaceMatchThreshold = 0.55;
   private readonly usedLivenessNonces = new Map<string, number>();
 
   constructor(
@@ -751,31 +757,37 @@ export class AttendanceService {
       throw new BadRequestException("Chưa đủ điều kiện tạo yêu cầu chấm ra");
 
     const exceptionType = dto.exceptionType;
+    const normalizedOvertimeManualTimes =
+      exceptionType === "OVERTIME" && dto.manualScheduleTimes
+        ? this.normalizeManualScheduleTimes(dto.manualScheduleTimes)
+        : undefined;
     if (exceptionType === "OVERTIME") {
       if (!existing?.checkOutAt)
         throw new BadRequestException(
           "Chỉ có thể xin làm thêm sau khi đã chấm ra",
         );
-      if (
-        !dto.overtimeMinutes ||
-        dto.overtimeMinutes < 1 ||
-        dto.overtimeMinutes > 1440
-      )
-        throw new BadRequestException(
-          "Số phút xin làm thêm phải từ 1 đến 1440",
+      if (!normalizedOvertimeManualTimes) {
+        if (
+          !dto.overtimeMinutes ||
+          dto.overtimeMinutes < 1 ||
+          dto.overtimeMinutes > 1440
+        )
+          throw new BadRequestException(
+            "Hãy điền khung giờ ca làm thêm hợp lệ",
+          );
+        const eligible = await this.overtimeEligibility(
+          employee.id,
+          workDate,
+          existing.checkOutAt,
         );
-      const eligible = await this.overtimeEligibility(
-        employee.id,
-        workDate,
-        existing.checkOutAt,
-      );
-      if (
-        !eligible.canRequest ||
-        dto.overtimeMinutes > eligible.eligibleMinutes
-      )
-        throw new BadRequestException(
-          "Số phút xin làm thêm vượt quá thời gian thực tế sau ca",
-        );
+        if (
+          !eligible.canRequest ||
+          dto.overtimeMinutes > eligible.eligibleMinutes
+        )
+          throw new BadRequestException(
+            "Số phút xin làm thêm vượt quá thời gian thực tế sau ca",
+          );
+      }
     }
     if (exceptionType === "FACE_UNRECOGNIZED") {
       if (!dto.targetEmployeeId)
@@ -941,9 +953,11 @@ export class AttendanceService {
               : {}),
           }
         : {}),
-      ...(exceptionType === "OVERTIME" && dto.overtimeMinutes
-        ? { overtimeMinutes: dto.overtimeMinutes }
-        : {}),
+      ...(exceptionType === "OVERTIME" && normalizedOvertimeManualTimes
+        ? { manualScheduleTimes: normalizedOvertimeManualTimes }
+        : exceptionType === "OVERTIME" && dto.overtimeMinutes
+          ? { overtimeMinutes: dto.overtimeMinutes }
+          : {}),
     };
     const approvalUpdate: AttendanceApprovalUpdate = {
       ...previousApprovalUpdate,
@@ -974,7 +988,11 @@ export class AttendanceService {
       ...(dto.proposedCheckOut2
         ? { proposedCheckOut2: dto.proposedCheckOut2 }
         : {}),
-      ...(dto.overtimeMinutes ? { overtimeMinutes: dto.overtimeMinutes } : {}),
+      ...(normalizedOvertimeManualTimes
+        ? {}
+        : dto.overtimeMinutes
+          ? { overtimeMinutes: dto.overtimeMinutes }
+          : {}),
     };
     const common = {
       approvalStatus: "PENDING" as const,
@@ -2168,11 +2186,23 @@ export class AttendanceService {
               decision: "PENDING" as const,
             },
       );
+      const hadManualOtSchedule = Boolean(
+        approvalUpdate.items?.some(
+          (item) =>
+            item.type === "OVERTIME" &&
+            !item.fromCorrectionId &&
+            item.source !== "CORRECTION" &&
+            Boolean(item.manualScheduleTimes),
+        ),
+      );
       const pendingUpdate: AttendanceApprovalUpdate = {
         ...approvalUpdate,
         ...(items ? { items } : {}),
       };
       delete pendingUpdate.reviewState;
+      if (hadManualOtSchedule) {
+        delete pendingUpdate.manualScheduleTimes;
+      }
       const record = await this.prisma.attendance.update({
         where: { id },
         data: {
@@ -2180,6 +2210,9 @@ export class AttendanceService {
           approvalReviewedAt: null,
           approvalReviewedById: null,
           approvalReviewNote: dto.note ?? null,
+          ...(hadManualOtSchedule && before.manualWorkScheduleName === "Thủ công"
+            ? { manualWorkScheduleName: null }
+            : {}),
           approvalUpdate: pendingUpdate as Prisma.InputJsonValue,
         },
       });
@@ -2222,7 +2255,7 @@ export class AttendanceService {
     const approvalReasons =
       approvalUpdate.items?.map((item) => item.type) ??
       (before.exceptionType ? [before.exceptionType] : []);
-    const priorItems =
+    const priorItems: NonNullable<AttendanceApprovalUpdate["items"]> =
       approvalUpdate.items ??
       approvalReasons.map((type) => ({
         type,
@@ -2236,15 +2269,23 @@ export class AttendanceService {
     const overtimeItem = priorItems.find(
       (item) => item.type === "OVERTIME" && !isCorrectionShadowItem(item),
     );
+    const resolvedOvertimeManualTimes =
+      overtimeItem && (dto.manualScheduleTimes || overtimeItem.manualScheduleTimes)
+        ? this.normalizeManualScheduleTimes(
+            dto.manualScheduleTimes ?? overtimeItem.manualScheduleTimes!,
+          )
+        : undefined;
     if (
       dto.decision === "APPROVED" &&
       overtimeItem &&
+      !resolvedOvertimeManualTimes &&
       dto.overtimeApprovedMinutes === undefined
     )
       throw new BadRequestException("Hãy nhập số phút làm thêm được duyệt");
     const approvedOvertimeMinutes = dto.overtimeApprovedMinutes;
     if (
       overtimeItem &&
+      !resolvedOvertimeManualTimes &&
       approvedOvertimeMinutes !== undefined &&
       (!Number.isInteger(approvedOvertimeMinutes) ||
         approvedOvertimeMinutes < 0 ||
@@ -2296,17 +2337,23 @@ export class AttendanceService {
               ? { ...proposedTimesChanges, branchLocationId: dto.branchLocationId }
               : item.type === "FACE_UNRECOGNIZED" && dto.targetEmployeeId
                 ? { ...proposedTimesChanges, targetEmployeeId: dto.targetEmployeeId }
-                : item.type === "OVERTIME" &&
-                    approvedOvertimeMinutes !== undefined
+                : item.type === "OVERTIME" && resolvedOvertimeManualTimes
                   ? {
                       ...proposedTimesChanges,
-                      overtimeApprovedMinutes: approvedOvertimeMinutes,
+                      manualScheduleTimes: resolvedOvertimeManualTimes,
                     }
-                  : proposedTimesChanges;
+                  : item.type === "OVERTIME" &&
+                      approvedOvertimeMinutes !== undefined
+                    ? {
+                        ...proposedTimesChanges,
+                        overtimeApprovedMinutes: approvedOvertimeMinutes,
+                      }
+                    : proposedTimesChanges;
       return {
         ...item,
         ...changes,
-        decision: dto.decision === "NEEDS_MORE_INFO" ? "PENDING" : dto.decision,
+        decision:
+          dto.decision === "NEEDS_MORE_INFO" ? ("PENDING" as const) : dto.decision,
         note: dto.note,
       };
     });
@@ -2391,9 +2438,14 @@ export class AttendanceService {
       approvedItem("MISSED_PUNCH")?.proposedCheckOut2 ??
       nonLateApprovedWithTimes?.proposedCheckOut2 ??
       approvalUpdate.proposedCheckOut2;
+    const approvedOvertimeManualTimes =
+      approvedItem("OVERTIME")?.manualScheduleTimes;
     const reviewedApprovalUpdate: AttendanceApprovalUpdate = {
       ...approvalUpdate,
       items,
+      ...(approvedOvertimeManualTimes
+        ? { manualScheduleTimes: approvedOvertimeManualTimes }
+        : {}),
     };
     if (dto.decision === "NEEDS_MORE_INFO")
       reviewedApprovalUpdate.reviewState = "NEEDS_MORE_INFO";
@@ -2566,6 +2618,12 @@ export class AttendanceService {
           approvalReviewedById: hasPendingItems ? null : ctx.actorId,
           approvalReviewNote: dto.note ?? null,
           approvalUpdate: reviewedApprovalUpdate as Prisma.InputJsonValue,
+          ...(approvedOvertimeManualTimes
+            ? {
+                manualWorkScheduleId: null,
+                manualWorkScheduleName: "Thủ công",
+              }
+            : {}),
           ...(approvedReasons.has("LATE_ARRIVAL")
             ? { latePenaltyWaived: true }
             : {}),
@@ -3119,6 +3177,58 @@ export class AttendanceService {
       "attendance:update-adjustment",
     );
     return this.withoutAuditPhotoKeys(record);
+  }
+
+  private normalizeManualScheduleTimes(input: {
+    startTime: string;
+    endTime: string;
+    secondStartTime?: string | null;
+    secondEndTime?: string | null;
+  }): {
+    startTime: string;
+    endTime: string;
+    secondStartTime?: string;
+    secondEndTime?: string;
+  } {
+    const isHhMm = (val?: string | null): val is string =>
+      Boolean(val && /^([01]\d|2[0-3]):[0-5]\d$/.test(val.trim()));
+    if (!isHhMm(input.startTime) || !isHhMm(input.endTime)) {
+      throw new BadRequestException("Giờ bắt đầu và kết thúc ca không hợp lệ");
+    }
+    const toMinutes = (val: string) => {
+      const [h, m] = val.trim().split(":").map(Number);
+      return h * 60 + m;
+    };
+    const startTime = input.startTime.trim();
+    const endTime = input.endTime.trim();
+    if (toMinutes(endTime) <= toMinutes(startTime)) {
+      throw new BadRequestException("Giờ cuối ca phải sau giờ đầu ca");
+    }
+    const rawSecondStart = input.secondStartTime?.trim() || "";
+    const rawSecondEnd = input.secondEndTime?.trim() || "";
+    const hasSecondStart = rawSecondStart.length > 0;
+    const hasSecondEnd = rawSecondEnd.length > 0;
+    if (hasSecondStart !== hasSecondEnd) {
+      throw new BadRequestException("Cần nhập đủ giờ đầu ca 2 và cuối ca 2");
+    }
+    if (hasSecondStart && hasSecondEnd) {
+      if (!isHhMm(rawSecondStart) || !isHhMm(rawSecondEnd)) {
+        throw new BadRequestException("Giờ ca 2 không hợp lệ");
+      }
+      if (toMinutes(rawSecondEnd) <= toMinutes(rawSecondStart)) {
+        throw new BadRequestException("Giờ cuối ca 2 phải sau giờ đầu ca 2");
+      }
+      if (toMinutes(rawSecondStart) < toMinutes(endTime)) {
+        throw new BadRequestException("Giờ đầu ca 2 không được trước giờ cuối ca 1");
+      }
+      return {
+        startTime,
+        endTime,
+        secondStartTime: rawSecondStart,
+        secondEndTime: rawSecondEnd,
+      };
+    }
+    return { startTime, endTime };
   }
 
   async removeSession(
@@ -6015,6 +6125,7 @@ export class AttendanceService {
               targetEmployeeId: it.targetEmployeeId ?? null,
               overtimeMinutes: it.overtimeMinutes ?? null,
               overtimeApprovedMinutes: it.overtimeApprovedMinutes ?? null,
+              manualScheduleTimes: it.manualScheduleTimes ?? null,
               missingPunchPenalty: it.missingPunchPenalty ?? null,
               fromCorrectionId: it.fromCorrectionId ?? null,
             }))
@@ -6065,6 +6176,10 @@ export class AttendanceService {
         manualWorkScheduleId: record.manualWorkScheduleId ?? null,
         manualWorkScheduleName:
           record.manualWorkScheduleName ?? resolvedSchedule?.name ?? null,
+        manualScheduleTimes:
+          firstItem?.manualScheduleTimes ??
+          approvalUpdate.manualScheduleTimes ??
+          null,
         attendanceBranchName,
         sessions: sessionViews,
       };
@@ -6123,6 +6238,10 @@ export class AttendanceService {
         overtimeMinutes:
           firstItem?.overtimeMinutes ?? approvalUpdate.overtimeMinutes ?? null,
         overtimeApprovedMinutes: firstItem?.overtimeApprovedMinutes ?? null,
+        manualScheduleTimes:
+          firstItem?.manualScheduleTimes ??
+          approvalUpdate.manualScheduleTimes ??
+          null,
         reason,
         reviewNote: record.approvalReviewNote ?? null,
         reviewedById: record.approvalReviewedById ?? null,
@@ -7023,13 +7142,29 @@ export class AttendanceService {
       throw new BadRequestException("Giờ ra ca 2 phải sau giờ vào ca 2");
     }
 
+    const prevManualScheduleTimes =
+      prevItem?.manualScheduleTimes ??
+      beforeApprovalUpdate.manualScheduleTimes ??
+      null;
+    const nextManualScheduleTimes =
+      dto.manualScheduleTimes !== undefined
+        ? dto.manualScheduleTimes
+          ? this.normalizeManualScheduleTimes(dto.manualScheduleTimes)
+          : null
+        : nextType === "OVERTIME"
+          ? prevManualScheduleTimes
+          : null;
+
     const prevOvertimeMinutes =
       prevItem?.overtimeMinutes ?? beforeApprovalUpdate.overtimeMinutes ?? null;
     const nextOvertimeMinutes =
-      dto.overtimeMinutes !== undefined
-        ? dto.overtimeMinutes
-        : prevOvertimeMinutes;
+      nextManualScheduleTimes !== null
+        ? null
+        : dto.overtimeMinutes !== undefined
+          ? dto.overtimeMinutes
+          : prevOvertimeMinutes;
     if (
+      nextManualScheduleTimes === null &&
       nextOvertimeMinutes !== null &&
       (!Number.isInteger(nextOvertimeMinutes) ||
         nextOvertimeMinutes < (nextType === "OVERTIME" ? 1 : 0) ||
@@ -7222,6 +7357,30 @@ export class AttendanceService {
           nextOvertimeMinutes !== null ? `${nextOvertimeMinutes} phút` : null,
       });
     }
+    const formatManualTimesLabel = (
+      val: {
+        startTime: string;
+        endTime: string;
+        secondStartTime?: string | null;
+        secondEndTime?: string | null;
+      } | null,
+    ) =>
+      val
+        ? val.secondStartTime && val.secondEndTime
+          ? `Ca 1: ${val.startTime}–${val.endTime} · Ca 2: ${val.secondStartTime}–${val.secondEndTime}`
+          : `${val.startTime}–${val.endTime}`
+        : null;
+    if (
+      formatManualTimesLabel(nextManualScheduleTimes) !==
+      formatManualTimesLabel(prevManualScheduleTimes)
+    ) {
+      changes.push({
+        field: "manualScheduleTimes",
+        label: "Khung giờ ca làm thêm",
+        before: formatManualTimesLabel(prevManualScheduleTimes),
+        after: formatManualTimesLabel(nextManualScheduleTimes),
+      });
+    }
     if (nextTargetEmployeeId !== prevTargetEmployeeId) {
       const prevTargetEmp = prevTargetEmployeeId
         ? await this.prisma.employee.findUnique({
@@ -7281,6 +7440,9 @@ export class AttendanceService {
       ...(nextTargetEmployeeId ? { targetEmployeeId: nextTargetEmployeeId } : {}),
       ...(nextOvertimeMinutes !== null
         ? { overtimeMinutes: nextOvertimeMinutes }
+        : {}),
+      ...(nextManualScheduleTimes !== null
+        ? { manualScheduleTimes: nextManualScheduleTimes }
         : {}),
       ...(prevItem?.missingPunchPenalty !== undefined
         ? { missingPunchPenalty: prevItem.missingPunchPenalty }
@@ -7929,17 +8091,37 @@ export class AttendanceService {
             item.employeeId === record.employeeId &&
             item.workDate.getTime() === record.workDate.getTime(),
         );
-        const schedule = daily
-          ? {
-              ...daily.workSchedule,
-              name: daily.scheduleName,
-              startTime:
-                daily.segments[0]?.startTime ?? daily.workSchedule.startTime,
-              endTime: daily.segments[0]?.endTime ?? daily.workSchedule.endTime,
-              secondStartTime: daily.segments[1]?.startTime ?? null,
-              secondEndTime: daily.segments[1]?.endTime ?? null,
-            }
-          : (override?.workSchedule ?? assignment?.workSchedule);
+        const approvalUpdate = (record.approvalUpdate ??
+          {}) as unknown as AttendanceApprovalUpdate;
+        const manualSchedule =
+          record.approvalStatus === "APPROVED" &&
+          approvalUpdate.manualScheduleTimes?.startTime &&
+          approvalUpdate.manualScheduleTimes?.endTime
+            ? {
+                id: "manual",
+                name: "Thủ công",
+                startTime: approvalUpdate.manualScheduleTimes.startTime,
+                endTime: approvalUpdate.manualScheduleTimes.endTime,
+                secondStartTime:
+                  approvalUpdate.manualScheduleTimes.secondStartTime ?? null,
+                secondEndTime:
+                  approvalUpdate.manualScheduleTimes.secondEndTime ?? null,
+              }
+            : null;
+        const schedule = manualSchedule
+          ? manualSchedule
+          : daily
+            ? {
+                ...daily.workSchedule,
+                name: daily.scheduleName,
+                startTime:
+                  daily.segments[0]?.startTime ?? daily.workSchedule.startTime,
+                endTime:
+                  daily.segments[0]?.endTime ?? daily.workSchedule.endTime,
+                secondStartTime: daily.segments[1]?.startTime ?? null,
+                secondEndTime: daily.segments[1]?.endTime ?? null,
+              }
+            : (override?.workSchedule ?? assignment?.workSchedule);
         const segments = schedule
           ? [
               { start: schedule.startTime, end: schedule.endTime },
@@ -7953,8 +8135,6 @@ export class AttendanceService {
                 : []),
             ]
           : [];
-        const approvalUpdate = (record.approvalUpdate ??
-          {}) as unknown as AttendanceApprovalUpdate;
         const approvalReasons =
           approvalUpdate.items?.map((item) => item.type) ??
           (record.exceptionType ? [record.exceptionType] : []);
@@ -8779,9 +8959,9 @@ export class AttendanceService {
     const dist = minDistance(dto.embedding, enrolled);
     const setting = await this.prisma.companySetting.findUnique({
       where: { id: "default" },
-      select: { faceDuplicateThreshold: true },
+      select: { faceMatchThreshold: true },
     });
-    if (dist > (setting?.faceDuplicateThreshold ?? this.fallbackFaceThreshold)) {
+    if (dist > (setting?.faceMatchThreshold ?? this.fallbackFaceMatchThreshold)) {
       const message = "Không nhận diện được khuôn mặt";
       const incident = await this.safeRecordServerIncident(employee.id, {
         incidentType: "FACE_UNRECOGNIZED",

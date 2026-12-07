@@ -1,9 +1,6 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createElement } from "react";
-import { createPortal } from "react-dom";
-import { CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   ATTENDANCE_CORRECTION_TYPES,
@@ -102,6 +99,12 @@ export interface AttendanceRecord {
     targetEmployeeId?: string;
     overtimeMinutes?: number;
     overtimeApprovedMinutes?: number;
+    manualScheduleTimes?: {
+      startTime: string;
+      endTime: string;
+      secondStartTime?: string;
+      secondEndTime?: string;
+    };
     missingPunchPenalty?: number;
   }>;
   approvalRequestNote?: string | null;
@@ -472,11 +475,19 @@ export function useAttendanceSummary(date?: string) {
   });
 }
 
+export interface FaceStatusResponse {
+  employeeId?: string;
+  enrolled: boolean;
+  profiles: number;
+  sampleImageUrl?: string | null;
+  enrolledAt?: string | null;
+}
+
 export function useFaceStatus(employeeId: string, enabled = true) {
   return useQuery({
     queryKey: keys.faceStatus(employeeId),
     queryFn: async () => {
-      const { data } = await api.get<{ enrolled: boolean; profiles: number }>(
+      const { data } = await api.get<FaceStatusResponse>(
         `/attendance/face/${employeeId}/status`,
       );
       return data;
@@ -604,6 +615,12 @@ export interface ApprovalRequestPayload {
   proposedCheckIn2?: string;
   proposedCheckOut2?: string;
   overtimeMinutes?: number;
+  manualScheduleTimes?: {
+    startTime: string;
+    endTime: string;
+    secondStartTime?: string;
+    secondEndTime?: string;
+  };
   missingPunchPenalty?: number;
   deviceInfo?: Record<string, unknown>;
 }
@@ -702,6 +719,7 @@ export function useReviewAttendanceApproval() {
       branchLocationId,
       targetEmployeeId,
       overtimeApprovedMinutes,
+      manualScheduleTimes,
       missingPunchPenalty,
     }: {
       id: string;
@@ -717,6 +735,12 @@ export function useReviewAttendanceApproval() {
       branchLocationId?: string;
       targetEmployeeId?: string;
       overtimeApprovedMinutes?: number;
+      manualScheduleTimes?: {
+        startTime: string;
+        endTime: string;
+        secondStartTime?: string;
+        secondEndTime?: string;
+      };
       missingPunchPenalty?: number;
     }) =>
       (
@@ -733,6 +757,7 @@ export function useReviewAttendanceApproval() {
           branchLocationId,
           targetEmployeeId,
           overtimeApprovedMinutes,
+          manualScheduleTimes,
           missingPunchPenalty,
         })
       ).data,
@@ -930,9 +955,8 @@ export function useEnrollFace() {
     onSuccess: (_d, v) => {
       qc.invalidateQueries({ queryKey: keys.faceStatus(v.employeeId) });
       qc.invalidateQueries({ queryKey: ["attendance", "me-summary"] });
-      toast.success("Đã đăng ký khuôn mặt");
+      qc.invalidateQueries({ queryKey: ["employees"] });
     },
-    onError: (e) => toast.error(errMsg(e, "Không thể đăng ký khuôn mặt")),
   });
 }
 
@@ -958,69 +982,8 @@ export function useCheck(kind: "check-in" | "check-out") {
       const { data } = await api.post(`/attendance/${kind}`, payload);
       return data as AttendanceCheckResult;
     },
-    onSuccess: (record) => {
+    onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["attendance"] });
-      const checkedAt =
-        kind === "check-in" ? record?.checkInAt : record?.checkOutAt;
-      const time = checkedAt
-        ? new Intl.DateTimeFormat("vi-VN", {
-            timeZone: "Asia/Ho_Chi_Minh",
-            hour: "2-digit",
-            minute: "2-digit",
-            second: "2-digit",
-            hourCycle: "h23",
-          }).format(new Date(checkedAt))
-        : "";
-      toast.custom(
-        (id) =>
-          createPortal(
-            createElement(
-              "div",
-              {
-                className:
-                  "pointer-events-auto fixed inset-0 z-[9999] flex items-center justify-center bg-black/35 p-4",
-                role: "status",
-                "aria-live": "assertive",
-                onClick: () => toast.dismiss(id),
-              },
-              createElement(
-                "div",
-                {
-                  className: `flex w-full max-w-lg items-center gap-5 rounded-3xl border-4 border-white px-6 py-7 text-white shadow-2xl sm:px-9 sm:py-9 ${kind === "check-in" ? "bg-emerald-600" : "bg-sky-700"}`,
-                },
-                createElement(CheckCircle2, {
-                  className: "size-14 shrink-0 sm:size-16",
-                  strokeWidth: 2.5,
-                }),
-                createElement(
-                  "div",
-                  { className: "min-w-0" },
-                  createElement(
-                    "p",
-                    {
-                      className:
-                        "text-2xl font-extrabold leading-tight sm:text-3xl",
-                    },
-                    kind === "check-in"
-                      ? "Check-in thành công"
-                      : "Check-out thành công",
-                  ),
-                  time
-                    ? createElement(
-                        "p",
-                        {
-                          className: `mt-2 text-lg font-medium sm:text-xl ${kind === "check-in" ? "text-emerald-50" : "text-sky-50"}`,
-                        },
-                        `Bạn vừa chấm lúc ${time}`,
-                      )
-                    : null,
-                ),
-              ),
-            ),
-            document.body,
-          ),
-        { duration: 1500 },
-      );
     },
     onError: (e) => toast.error(errMsg(e, "Xác minh không thành công")),
   });
@@ -1233,6 +1196,10 @@ export function useReviewAttendanceCorrection() {
     },
     onError: (e) => toast.error(errMsg(e, "Không thể xử lý yêu cầu")),
   });
+}
+
+export function extractAttendanceErrorMessage(e: unknown, fallback: string) {
+  return errMsg(e, fallback);
 }
 
 function errMsg(e: unknown, fallback: string) {

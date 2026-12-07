@@ -12,11 +12,12 @@ import { EnrollFaceDto } from "./dto/face.dto";
 import {
   bufferToEmbedding,
   embeddingToBuffer,
-  minDistance,
+  meanMinDistance,
 } from "./embedding.util";
 
 @Injectable()
 export class FaceService {
+  private readonly fallbackMatchThreshold = 0.55;
   private readonly fallbackDuplicateThreshold = 0.43;
 
   constructor(
@@ -52,25 +53,100 @@ export class FaceService {
       select: { sampleImageUrl: true },
     });
     if (existingProfiles.length) {
-      throw new ConflictException('Employee already has an enrolled face; a manager must delete it before re-enrollment');
+      throw new ConflictException(
+        "Nhân viên này đã có dữ liệu khuôn mặt; quản lý cần xóa khuôn mặt cũ trước khi đăng ký lại",
+      );
     }
 
-    // Deduplicate: reject if any embedding closely matches a DIFFERENT employee.
+    // Deduplicate against active employees only (exclude soft-deleted and offboarded records).
     const others = await this.prisma.faceProfile.findMany({
-      where: { employeeId: { not: dto.employeeId } },
-      select: { employeeId: true, embedding: true },
+      where: {
+        employeeId: { not: dto.employeeId },
+        employee: {
+          deletedAt: null,
+          workStatus: { notIn: ["INACTIVE", "ABANDONED"] },
+        },
+      },
+      select: {
+        employeeId: true,
+        embedding: true,
+        employee: {
+          select: {
+            employeeNo: true,
+            fullName: true,
+          },
+        },
+      },
     });
-    for (const probe of dto.embeddings) {
-      for (const o of others) {
-        const dist = minDistance(probe, [
-          bufferToEmbedding(this.crypto.decrypt(Buffer.from(o.embedding))),
-        ]);
-        if (dist < thresholds.duplicate) {
-          throw new ConflictException(
-            "Khuôn mặt này đã được đăng ký cho một nhân viên khác",
-          );
-        }
+    const candidatesByEmployee = new Map<
+      string,
+      {
+        embeddings: number[][];
+        employee?: { employeeNo: string; fullName: string } | null;
       }
+    >();
+    for (const o of others) {
+      const decrypted = bufferToEmbedding(
+        this.crypto.decrypt(Buffer.from(o.embedding)),
+      );
+      const existing = candidatesByEmployee.get(o.employeeId);
+      if (existing) {
+        existing.embeddings.push(decrypted);
+      } else {
+        candidatesByEmployee.set(o.employeeId, {
+          embeddings: [decrypted],
+          employee: (o as { employee?: { employeeNo: string; fullName: string } | null }).employee,
+        });
+      }
+    }
+
+    let closestMatch: {
+      employeeId: string;
+      distance: number;
+      employee?: { employeeNo: string; fullName: string } | null;
+    } | null = null;
+    for (const [candidateId, candidate] of candidatesByEmployee) {
+      const dist = meanMinDistance(dto.embeddings, candidate.embeddings);
+      if (
+        dist < thresholds.duplicate &&
+        (!closestMatch || dist < closestMatch.distance)
+      ) {
+        closestMatch = {
+          employeeId: candidateId,
+          distance: dist,
+          employee: candidate.employee,
+        };
+      }
+    }
+
+    if (closestMatch) {
+      const matchedEmployee =
+        closestMatch.employee ??
+        (await this.prisma.employee.findFirst({
+          where: { id: closestMatch.employeeId },
+          select: { employeeNo: true, fullName: true },
+        }));
+      const matchedLabel = matchedEmployee
+        ? matchedEmployee.employeeNo
+          ? `${matchedEmployee.fullName} (${matchedEmployee.employeeNo})`
+          : matchedEmployee.fullName
+        : null;
+      const message = matchedLabel
+        ? `Khuôn mặt này đã được đăng ký cho nhân viên ${matchedLabel}`
+        : "Khuôn mặt này đã được đăng ký cho một nhân viên khác";
+      throw new ConflictException({
+        statusCode: 409,
+        error: "Conflict",
+        code: "FACE_ALREADY_ENROLLED_OTHER",
+        message,
+        matchedEmployee: matchedEmployee
+          ? {
+              id: closestMatch.employeeId,
+              employeeNo: matchedEmployee.employeeNo,
+              fullName: matchedEmployee.fullName,
+            }
+          : undefined,
+      });
     }
 
     let sampleImageUrl: string | undefined;
@@ -119,21 +195,37 @@ export class FaceService {
   }
 
   async status(employeeId: string) {
-    const count = await this.prisma.faceProfile.count({
+    const profiles = await this.prisma.faceProfile.findMany({
       where: { employeeId },
+      orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+      select: { sampleImageUrl: true, createdAt: true },
     });
-    return { employeeId, enrolled: count > 0, profiles: count };
+    const rawSampleKey =
+      profiles.find((p) => Boolean(p.sampleImageUrl))?.sampleImageUrl ?? null;
+    const sampleImageUrl = rawSampleKey
+      ? /^(https?:|data:|signed:)/i.test(rawSampleKey) ||
+        typeof this.storage?.presignedDownload !== "function"
+        ? rawSampleKey
+        : await this.storage.presignedDownload(rawSampleKey, 3600)
+      : null;
+    return {
+      employeeId,
+      enrolled: profiles.length > 0,
+      profiles: profiles.length,
+      sampleImageUrl,
+      enrolledAt: profiles[0]?.createdAt ?? null,
+    };
   }
 
   private async faceThresholds() {
     const setting = await this.prisma.companySetting.findUnique({
       where: { id: "default" },
-      select: { faceDuplicateThreshold: true },
+      select: { faceMatchThreshold: true, faceDuplicateThreshold: true },
     });
-    const configuredThreshold = setting?.faceDuplicateThreshold ?? this.fallbackDuplicateThreshold;
     return {
-      match: configuredThreshold,
-      duplicate: configuredThreshold,
+      match: setting?.faceMatchThreshold ?? this.fallbackMatchThreshold,
+      duplicate:
+        setting?.faceDuplicateThreshold ?? this.fallbackDuplicateThreshold,
     };
   }
 

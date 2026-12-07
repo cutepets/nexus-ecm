@@ -33,6 +33,25 @@ export function minDistance(probe: number[], candidates: number[][]): number {
   return min;
 }
 
+/**
+ * Average across `probes` of each probe's nearest distance to `candidates`.
+ * Smooths single-frame camera/landmark jitter during multi-frame enrollment
+ * while remaining identical to `minDistance` when `probes.length === 1`.
+ */
+export function meanMinDistance(
+  probes: number[][],
+  candidates: number[][],
+): number {
+  if (!probes.length || !candidates.length) return Number.POSITIVE_INFINITY;
+  let total = 0;
+  for (const probe of probes) {
+    const d = minDistance(probe, candidates);
+    if (!Number.isFinite(d)) return Number.POSITIVE_INFINITY;
+    total += d;
+  }
+  return total / probes.length;
+}
+
 /** Map a distance to a 0..1 confidence (1 = identical). */
 export function distanceToConfidence(distance: number): number {
   if (!Number.isFinite(distance)) return 0;

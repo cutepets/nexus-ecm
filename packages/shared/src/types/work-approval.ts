@@ -161,6 +161,13 @@ export type UnifiedWorkApprovalStatus = (typeof WORK_APPROVAL_STATUSES)[number];
 
 export type WorkApprovalViewMode = 'all' | 'mine' | 'actionable';
 
+export interface ManualScheduleTimesPayload {
+  startTime: string;
+  endTime: string;
+  secondStartTime?: string | null;
+  secondEndTime?: string | null;
+}
+
 export interface UnifiedAttendanceApprovalDetailItem {
   type: string;
   decision: 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -176,6 +183,7 @@ export interface UnifiedAttendanceApprovalDetailItem {
   targetEmployeeId?: string | null;
   overtimeMinutes?: number | null;
   overtimeApprovedMinutes?: number | null;
+  manualScheduleTimes?: ManualScheduleTimesPayload | null;
   missingPunchPenalty?: number | null;
   fromCorrectionId?: string | null;
 }
@@ -201,6 +209,7 @@ export interface UnifiedAttendanceApprovalMeta {
   checkOutAt: string | null;
   manualWorkScheduleId: string | null;
   manualWorkScheduleName: string | null;
+  manualScheduleTimes?: ManualScheduleTimesPayload | null;
   attendanceBranchName: string | null;
   sessions: Array<{
     id: string;
@@ -309,6 +318,7 @@ export interface UnifiedWorkApprovalItem {
   proposedCheckOut2: string | null;
   overtimeMinutes: number | null;
   overtimeApprovedMinutes: number | null;
+  manualScheduleTimes?: ManualScheduleTimesPayload | null;
   reason: string;
   reviewNote: string | null;
   reviewedById: string | null;
@@ -342,6 +352,7 @@ export interface UpdateWorkApprovalRequestInput {
   requestType?: string;
   workScheduleId?: string | null;
   workScheduleBranchIds?: string[] | null;
+  manualScheduleTimes?: ManualScheduleTimesPayload | null;
   branchIds?: string[] | null;
   branchId?: string | null;
   branchLocationId?: string | null;
