@@ -21,11 +21,15 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
+  PAYMENT_METHODS,
+  PAYSLIP_DISPUTE_STATUSES,
   PAYSLIP_EDITABLE_FIELDS,
   PAYSLIP_EMPLOYMENT_KINDS,
   PAYSLIP_LINE_ITEM_TYPES,
   PAYSLIP_LIST_SORT_FIELDS,
   PAYSLIP_STATUSES,
+  type PaymentMethod,
+  type PayslipDisputeStatus,
   type PayslipEditableField,
   type PayslipEmploymentKind,
   type PayslipLineItemType,
@@ -352,7 +356,7 @@ export class UpdatePayslipInputsDto {
 export class ConfirmPayslipDto {
   @ApiPropertyOptional({
     maxLength: 500,
-    description: 'Ghi chú xác nhận công (không bắt buộc)',
+    description: 'Ghi chú chốt phiếu lương (không bắt buộc)',
   })
   @IsOptional()
   @IsString()
@@ -360,12 +364,113 @@ export class ConfirmPayslipDto {
   note?: string;
 }
 
+export class ConfirmBatchPayslipsDto {
+  @ApiPropertyOptional({
+    type: [String],
+    maxItems: 200,
+    description: 'Danh sách ID phiếu lương cần chốt hàng loạt (DRAFT -> PENDING_CONFIRM)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  payslipIds?: string[];
+
+  @ApiPropertyOptional({
+    example: '2026-12',
+    description: 'Chốt toàn bộ phiếu DRAFT trong kỳ lương YYYY-MM (khi không truyền payslipIds)',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  @Matches(PAYROLL_MONTH_PATTERN, {
+    message: 'payrollMonth phải có định dạng YYYY-MM (ví dụ 2026-12)',
+  })
+  payrollMonth?: string;
+
+  @ApiPropertyOptional({
+    description: 'Lọc theo chi nhánh khi chốt hàng loạt theo kỳ',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  branchId?: string;
+
+  @ApiPropertyOptional({
+    maxLength: 500,
+    description: 'Ghi chú chốt phiếu hàng loạt (không bắt buộc)',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+export class EmployeeConfirmPayslipDto {
+  @ApiPropertyOptional({
+    maxLength: 500,
+    description:
+      'Lý do xác nhận (tùy chọn khi nhân viên tự xác nhận; BẮT BUỘC tối thiểu 3 ký tự khi quản lý xác nhận thay)',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+
+  @ApiPropertyOptional({
+    maxLength: 500,
+    description: 'Ghi chú thêm (alias cho reason khi nhân viên tự xác nhận)',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+
+  @ApiPropertyOptional({
+    default: false,
+    description: 'Đặt true khi quản lý bấm xác nhận thay cho nhân viên',
+  })
+  @IsOptional()
+  @Transform(parseOptionalBoolean)
+  @IsBoolean()
+  onBehalf?: boolean;
+}
+
+export class PayslipFeedbackDto {
+  @ApiProperty({
+    minLength: 3,
+    maxLength: 1000,
+    example: 'Thiếu 2 giờ tăng ca ngày 15/12, nhờ quản lý kiểm tra lại',
+    description: 'Nội dung phản hồi / khiếu nại phiếu lương (bắt buộc, tối thiểu 3 ký tự)',
+  })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString({ message: 'Nội dung phản hồi (reason) là bắt buộc' })
+  @MinLength(3, { message: 'Nội dung phản hồi phải có ít nhất 3 ký tự' })
+  @MaxLength(1000, { message: 'Nội dung phản hồi không được vượt quá 1000 ký tự' })
+  reason!: string;
+}
+
 export class PayPayslipDto {
+  @ApiProperty({
+    enum: PAYMENT_METHODS,
+    example: 'BANK_TRANSFER',
+    description: 'Hình thức chi trả (CASH | BANK_TRANSFER; bắt buộc khi chi lương)',
+  })
+  @IsIn(PAYMENT_METHODS, {
+    message: 'Hình thức chi trả (paymentMethod) phải là CASH hoặc BANK_TRANSFER',
+  })
+  paymentMethod!: PaymentMethod;
+
   @ApiPropertyOptional({
     example: 7500000,
-    minimum: 0,
+    minimum: 1,
     description:
-      'Số tiền thực trả (VND, >= 0, cho phép truyền 0 để dồn toàn bộ thực nhận dương sang Dư kỳ trước tháng sau; mặc định = max(0, netPay) nếu không truyền)',
+      'Số tiền thực chi (VND, > 0; nếu 0 < paidAmount < netPay sẽ ghi nhận Chi một phần & đóng ở trạng thái DEBT; mặc định = netPay)',
   })
   @IsOptional()
   @Type(() => Number)
@@ -389,9 +494,114 @@ export class PayPayslipDto {
     description: 'Ghi chú chi trả (không bắt buộc)',
   })
   @IsOptional()
+  @Transform(trimOptionalString)
   @IsString()
   @MaxLength(500)
   note?: string;
+}
+
+export class MarkDebtPayslipDto {
+  @ApiPropertyOptional({
+    maxLength: 500,
+    description: 'Ghi chú / lý do chốt ghi nợ (không bắt buộc với lương âm)',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+
+  @ApiPropertyOptional({
+    maxLength: 500,
+    description: 'Lý do chốt ghi nợ (alias của note)',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+
+  @ApiPropertyOptional({
+    example: 3000000,
+    minimum: 0,
+    description:
+      'Số tiền chi trước (VND, mặc định 0; nếu 0 < paidAmount < netPay sẽ là chi một phần và bắt buộc paymentMethod)',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0, { message: 'paidAmount không được âm' })
+  paidAmount?: number;
+
+  @ApiPropertyOptional({
+    enum: PAYMENT_METHODS,
+    description: 'Hình thức chi trả (bắt buộc nếu paidAmount > 0)',
+  })
+  @IsOptional()
+  @IsIn(PAYMENT_METHODS, {
+    message: 'Hình thức chi trả (paymentMethod) phải là CASH hoặc BANK_TRANSFER',
+  })
+  paymentMethod?: PaymentMethod;
+
+  @ApiPropertyOptional({
+    example: '2026-12-10T09:00:00+07:00',
+    description: 'Thời điểm chi một phần (ISO 8601; mặc định hiện tại)',
+  })
+  @IsOptional()
+  @IsDateString({}, { message: 'paidAt phải là chuỗi thời gian ISO 8601 hợp lệ' })
+  paidAt?: string;
+}
+
+export class MarkNotPaidPayslipDto {
+  @ApiProperty({
+    minLength: 3,
+    maxLength: 500,
+    example: 'Nhân viên nghỉ việc ngang không bàn giao theo biên bản kỷ luật',
+    description: 'Lý do không thanh toán (bắt buộc, tối thiểu 3 ký tự)',
+  })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString({ message: 'Lý do không thanh toán (reason) là bắt buộc' })
+  @MinLength(3, { message: 'Lý do không thanh toán phải có ít nhất 3 ký tự' })
+  @MaxLength(500, { message: 'Lý do không thanh toán không được vượt quá 500 ký tự' })
+  reason!: string;
+}
+
+export class PreLockWarningsQueryDto {
+  @ApiPropertyOptional({
+    example: '2026-12',
+    description: 'Kỳ lương YYYY-MM (nếu không truyền thì truyền year & month)',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  @Matches(PAYROLL_MONTH_PATTERN, {
+    message: 'payrollMonth phải có định dạng YYYY-MM (ví dụ 2026-12)',
+  })
+  payrollMonth?: string;
+
+  @ApiPropertyOptional({ example: 2026, minimum: 2020, maximum: 2100 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(2020)
+  @Max(2100)
+  year?: number;
+
+  @ApiPropertyOptional({ example: 12, minimum: 1, maximum: 12 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  month?: number;
+
+  @ApiPropertyOptional({
+    description: 'Lọc theo chi nhánh (Manager chỉ được kiểm tra chi nhánh mình quản lý)',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  branchId?: string;
 }
 
 export class ReopenPayslipDto {
@@ -408,13 +618,14 @@ export class ReopenPayslipDto {
   reason!: string;
 
   @ApiPropertyOptional({
-    enum: ['DRAFT', 'PENDING_CONFIRM'],
+    enum: ['DRAFT', 'PENDING_CONFIRM', 'CONFIRMED'],
+    default: 'DRAFT',
     description:
-      'Trạng thái đích khi Admin mở lại phiếu PAID (mặc định PENDING_CONFIRM theo sơ đồ trạng thái Mục 6; có thể truyền DRAFT để đưa thẳng về Dự tính với needsRecalc=true)',
+      'Trạng thái đích khi mở lại phiếu (mặc định DRAFT để quản lý chỉnh sửa và tính lại)',
   })
   @IsOptional()
-  @IsIn(['DRAFT', 'PENDING_CONFIRM'])
-  targetStatus?: 'DRAFT' | 'PENDING_CONFIRM';
+  @IsIn(['DRAFT', 'PENDING_CONFIRM', 'CONFIRMED'])
+  targetStatus?: 'DRAFT' | 'PENDING_CONFIRM' | 'CONFIRMED';
 }
 
 export class CreatePayslipLineItemDto {
@@ -631,4 +842,374 @@ export class ReplacePayslipLineItemsDto {
   @ValidateNested({ each: true })
   @Type(() => ReplacePayslipLineItemEntryDto)
   items!: ReplacePayslipLineItemEntryDto[];
+}
+
+// =============================================================================
+// Payroll Stage 2b DTOs
+// =============================================================================
+
+export class RemindConfirmPayslipsDto {
+  @ApiPropertyOptional({
+    type: [String],
+    maxItems: 200,
+    description: 'Danh sách ID phiếu lương PENDING_CONFIRM cần nhắc xác nhận',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  payslipIds?: string[];
+
+  @ApiPropertyOptional({
+    example: '2026-12',
+    description: 'Nhắc toàn bộ phiếu PENDING_CONFIRM trong kỳ YYYY-MM (khi không truyền payslipIds)',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  @Matches(PAYROLL_MONTH_PATTERN, {
+    message: 'payrollMonth phải có định dạng YYYY-MM (ví dụ 2026-12)',
+  })
+  payrollMonth?: string;
+
+  @ApiPropertyOptional({
+    description: 'Lọc theo chi nhánh khi nhắc theo kỳ lương',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  branchId?: string;
+
+  @ApiPropertyOptional({
+    default: false,
+    description: 'Bỏ qua khoảng cách chống spam (chỉ dùng khi cần nhắc khẩn; mặc định false)',
+  })
+  @IsOptional()
+  @Transform(parseOptionalBoolean)
+  @IsBoolean()
+  force?: boolean;
+}
+
+export class CreatePayslipDisputeDto {
+  @ApiProperty({
+    minLength: 3,
+    maxLength: 2000,
+    example: 'Ngày 15/12 em làm tăng ca 2 giờ nhưng phiếu chưa cộng, nhờ anh/chị kiểm tra lại.',
+    description: 'Nội dung khiếu nại / thắc mắc phiếu lương (3..2000 ký tự)',
+  })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString({ message: 'Nội dung khiếu nại (content) là bắt buộc' })
+  @MinLength(3, { message: 'Nội dung khiếu nại phải có ít nhất 3 ký tự' })
+  @MaxLength(2000, { message: 'Nội dung khiếu nại không được vượt quá 2000 ký tự' })
+  content!: string;
+
+  @ApiPropertyOptional({
+    maxLength: 200,
+    example: 'Sai giờ tăng ca ngày 15/12',
+    description: 'Tiêu đề ngắn cho khiếu nại (không bắt buộc)',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  @MaxLength(200)
+  subject?: string;
+
+  @ApiPropertyOptional({
+    default: true,
+    description:
+      'Tự động đưa phiếu PENDING_CONFIRM về Dự tính (DRAFT) để quản lý chỉnh sửa (mặc định true)',
+  })
+  @IsOptional()
+  @Transform(parseOptionalBoolean)
+  @IsBoolean()
+  revertToDraft?: boolean;
+}
+
+export class ReplyPayslipDisputeDto {
+  @ApiProperty({
+    minLength: 1,
+    maxLength: 2000,
+    example: 'Anh đã kiểm tra bảng công và cập nhật bổ sung 2 giờ OT ngày 15/12.',
+    description: 'Nội dung tin nhắn trao đổi (1..2000 ký tự)',
+  })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString({ message: 'Nội dung trao đổi (content) là bắt buộc' })
+  @MinLength(1, { message: 'Nội dung trao đổi không được để trống' })
+  @MaxLength(2000, { message: 'Nội dung trao đổi không được vượt quá 2000 ký tự' })
+  content!: string;
+}
+
+export class UpdatePayslipDisputeStatusDto {
+  @ApiProperty({
+    enum: PAYSLIP_DISPUTE_STATUSES,
+    example: 'RESOLVED',
+    description: 'Trạng thái mới của khiếu nại (OPEN | IN_PROGRESS | RESOLVED | CLOSED)',
+  })
+  @IsIn(PAYSLIP_DISPUTE_STATUSES, {
+    message: `status phải thuộc: ${PAYSLIP_DISPUTE_STATUSES.join(', ')}`,
+  })
+  status!: PayslipDisputeStatus;
+
+  @ApiPropertyOptional({
+    maxLength: 1000,
+    example: 'Đã điều chỉnh 2 giờ tăng ca và tính lại phiếu lương.',
+    description: 'Ghi chú kết luận / hướng xử lý khiếu nại',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  @MaxLength(1000)
+  resolutionNote?: string;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Đặt true để đồng thời đưa phiếu lương (PENDING_CONFIRM/CONFIRMED) về Dự tính (DRAFT) để điều chỉnh số liệu',
+  })
+  @IsOptional()
+  @Transform(parseOptionalBoolean)
+  @IsBoolean()
+  revertToDraft?: boolean;
+}
+
+export class ListPayslipDisputesQueryDto {
+  @ApiPropertyOptional({ example: '2026-12' })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  @Matches(PAYROLL_MONTH_PATTERN, {
+    message: 'payrollMonth phải có định dạng YYYY-MM',
+  })
+  payrollMonth?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  branchId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  employeeId?: string;
+
+  @ApiPropertyOptional({ enum: PAYSLIP_DISPUTE_STATUSES })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsIn(PAYSLIP_DISPUTE_STATUSES)
+  status?: PayslipDisputeStatus;
+
+  @ApiPropertyOptional({ example: 1, minimum: 1, default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @ApiPropertyOptional({ example: 20, minimum: 1, maximum: 100, default: 20 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  pageSize?: number;
+}
+
+export class PayBatchPayslipsDto {
+  @ApiPropertyOptional({
+    type: [String],
+    maxItems: 200,
+    description: 'Danh sách ID phiếu lương cần chi hàng loạt (CONFIRMED -> PAID)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  payslipIds?: string[];
+
+  @ApiPropertyOptional({
+    example: '2026-12',
+    description: 'Chi toàn bộ phiếu CONFIRMED (netPay > 0) trong kỳ YYYY-MM (khi không truyền payslipIds)',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  @Matches(PAYROLL_MONTH_PATTERN, {
+    message: 'payrollMonth phải có định dạng YYYY-MM (ví dụ 2026-12)',
+  })
+  payrollMonth?: string;
+
+  @ApiPropertyOptional({
+    description: 'Lọc theo chi nhánh khi chi hàng loạt theo kỳ',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  branchId?: string;
+
+  @ApiProperty({
+    enum: PAYMENT_METHODS,
+    example: 'BANK_TRANSFER',
+    description: 'Hình thức chi trả hàng loạt (CASH | BANK_TRANSFER)',
+  })
+  @IsIn(PAYMENT_METHODS, {
+    message: 'Hình thức chi trả (paymentMethod) phải là CASH hoặc BANK_TRANSFER',
+  })
+  paymentMethod!: PaymentMethod;
+
+  @ApiPropertyOptional({
+    example: '2026-12-10T09:00:00+07:00',
+    description: 'Thời điểm chi trả (ISO 8601; mặc định hiện tại)',
+  })
+  @IsOptional()
+  @IsDateString({}, { message: 'paidAt phải là chuỗi thời gian ISO 8601 hợp lệ' })
+  paidAt?: string;
+
+  @ApiPropertyOptional({
+    maxLength: 500,
+    description: 'Ghi chú chi lương hàng loạt',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Nếu true, phiếu CONFIRMED có thực nhận <= 0 sẽ tự chốt Ghi nợ (DEBT) thay vì bỏ qua',
+  })
+  @IsOptional()
+  @Transform(parseOptionalBoolean)
+  @IsBoolean()
+  settleNegativeAsDebt?: boolean;
+}
+
+export class ExportBankCsvQueryDto {
+  @ApiPropertyOptional({
+    example: '2026-12',
+    description: 'Lọc theo kỳ lương YYYY-MM',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  @Matches(PAYROLL_MONTH_PATTERN, {
+    message: 'payrollMonth phải có định dạng YYYY-MM (ví dụ 2026-12)',
+  })
+  payrollMonth?: string;
+
+  @ApiPropertyOptional({
+    description: 'Lọc theo chi nhánh',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  branchId?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Lọc theo trạng thái (một hoặc nhiều trạng thái cách nhau bằng dấu phẩy, VD: CONFIRMED,PAID; mặc định CONFIRMED,PAID khi không truyền payslipIds)',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  status?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Danh sách ID phiếu lương cụ thể (mảng string hoặc chuỗi phân tách bởi dấu phẩy)',
+  })
+  @IsOptional()
+  @Allow()
+  payslipIds?: string | string[];
+
+  @ApiPropertyOptional({
+    default: false,
+    description: 'Bao gồm cả phiếu có số tiền chuyển <= 0 (mặc định false)',
+  })
+  @IsOptional()
+  @Transform(parseOptionalBoolean)
+  @IsBoolean()
+  includeZeroNetPay?: boolean;
+
+  @ApiPropertyOptional({
+    maxLength: 120,
+    example: 'Thanh toan luong',
+    description: 'Tiền tố nội dung chuyển khoản (mặc định "Thanh toan luong thang MM/YYYY")',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  @MaxLength(120)
+  transferNotePrefix?: string;
+}
+
+export class PayrollFundReportQueryDto {
+  @ApiPropertyOptional({
+    example: '2026-12',
+    description: 'Kỳ lương cần báo cáo (YYYY-MM; mặc định tháng hiện tại theo múi giờ công ty)',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  @Matches(PAYROLL_MONTH_PATTERN, {
+    message: 'payrollMonth phải có định dạng YYYY-MM (ví dụ 2026-12)',
+  })
+  payrollMonth?: string;
+
+  @ApiPropertyOptional({ example: 2026, minimum: 2020, maximum: 2100 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(2020)
+  @Max(2100)
+  year?: number;
+
+  @ApiPropertyOptional({ example: 12, minimum: 1, maximum: 12 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  month?: number;
+
+  @ApiPropertyOptional({
+    description: 'Lọc theo chi nhánh (Manager chỉ được lọc trong chi nhánh quản lý)',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsString()
+  branchId?: string;
+
+  @ApiPropertyOptional({
+    example: 6,
+    minimum: 1,
+    maximum: 12,
+    default: 6,
+    description: 'Số tháng gần nhất trong chuỗi xu hướng (1..12, mặc định 6)',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  months?: number;
+}
+
+export class DownloadPayslipPdfQueryDto {
+  @ApiPropertyOptional({
+    enum: ['attachment', 'inline'],
+    default: 'attachment',
+    description: 'attachment (tải file) hoặc inline (xem trực tiếp trên trình duyệt/mobile)',
+  })
+  @IsOptional()
+  @Transform(trimOptionalString)
+  @IsIn(['attachment', 'inline'])
+  disposition?: 'attachment' | 'inline';
 }

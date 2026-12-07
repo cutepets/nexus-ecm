@@ -27,9 +27,22 @@ export function permissionScope(user: RequestUser, permission: string): 'ALL' | 
 }
 
 export function branchIdsForPeriod(user: RequestUser, from: Date, to: Date): string[] {
-  return [...new Set((user.branchAssignments ?? [])
-    .filter((item) => item.effectiveFrom <= to && (!item.effectiveTo || item.effectiveTo >= from))
-    .map((item) => item.branchId))];
+  const assignments = user.branchAssignments ?? [];
+  const periodIds = [
+    ...new Set(
+      assignments
+        .filter((item) => item.effectiveFrom <= to && (!item.effectiveTo || item.effectiveTo >= from))
+        .map((item) => item.branchId),
+    ),
+  ];
+  if (periodIds.length > 0) {
+    return periodIds;
+  }
+  const fallbackBranchId = user.primaryBranchId?.trim();
+  if (assignments.length === 0 && fallbackBranchId) {
+    return [fallbackBranchId];
+  }
+  return [];
 }
 
 /** Injects the authenticated user (set by JwtStrategy) into a handler param. */

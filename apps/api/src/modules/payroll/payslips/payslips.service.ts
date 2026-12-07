@@ -27,22 +27,32 @@ import { NotificationService } from '../../../core/notification/notification.ser
 import { PrismaService } from '../../../core/prisma/prisma.service';
 import { StorageService } from '../../../core/storage/storage.service';
 import {
+  ConfirmBatchPayslipsDto,
   ConfirmPayslipDto,
   CreatePayslipLineItemDto,
+  EmployeeConfirmPayslipDto,
   EnsurePayslipDto,
+  ExportBankCsvQueryDto,
   ExportPayslipsQueryDto,
   ListMyPayslipsQueryDto,
   ListPayslipsQueryDto,
+  MarkDebtPayslipDto,
+  MarkNotPaidPayslipDto,
+  PAYMENT_METHOD_LABELS,
   PAYSLIP_EDITABLE_FIELDS,
   PAYSLIP_EDITABLE_FIELD_LABELS,
   PAYSLIP_HISTORY_ACTION_LABELS,
   PAYSLIP_LINE_ITEM_TYPES,
   PAYSLIP_LINE_ITEM_TYPE_LABELS,
   PAYSLIP_PERMISSIONS,
+  PAYSLIP_STATUSES,
   PAYSLIP_STATUS_LABELS,
+  PayBatchPayslipsDto,
   PayPayslipDto,
+  PayslipFeedbackDto,
   PayslipFilterQueryDto,
   PayslipInputEditItemDto,
+  PreLockWarningsQueryDto,
   PrintBatchPayslipsDto,
   REWARD_PENALTY_TYPE_LABELS,
   RecalculatePayslipDto,
@@ -51,7 +61,12 @@ import {
   UpdatePayslipInputsDto,
   UpdatePayslipLineItemDto,
   isRewardPenaltyBonusType,
+  type ConfirmBatchPayslipsResponse,
+  type ConfirmBatchSkippedItem,
   type GracePoolSummary,
+  type PayBatchPayslipsResponse,
+  type PaymentMethod,
+  type PayrollPeriodStatus,
   type PayslipAttendanceBonusDetail,
   type PayslipBonusBreakdownItem,
   type PayslipCompanyInfoDto,
@@ -59,9 +74,11 @@ import {
   type PayslipDailyBreakdownItem,
   type PayslipDeductionBreakdownItem,
   type PayslipDetailResponse,
+  type PayslipDisputeRecord,
   type PayslipEditableField,
   type PayslipFieldSource,
   type PayslipHistoryAction,
+  type PayslipHistoryChangeItem,
   type PayslipHistoryItem,
   type PayslipHistoryResponse,
   type PayslipInputItem,
@@ -78,20 +95,27 @@ import {
   type PayslipSelfListResponse,
   type PayslipStatus,
   type PayslipWarning,
+  type PreLockWarningEmployeeItem,
+  type PreLockWarningGroup,
+  type PreLockWarningsResponse,
   type PrintBatchPayslipsResponse,
   type RewardPenaltyType,
 } from './dto';
+import type { EmployeeAdvanceDebtSummary } from '../salary-advances/dto/salary-advance.dto';
 import { PayslipCalculationEngine } from './payslip-calculation.engine';
 import {
   buildCarryoverAutoReason,
   computePreviousPeriodCarryover,
+  formatVndAmount,
   normalizeSignedAmount,
 } from './payslip-carryover.util';
+import { PayslipDisputesService } from './payslip-disputes.service';
 import type {
   PayslipCalculationResult,
   PayslipEngineInputOverride,
   PayslipEngineLineItemInput,
 } from './payslip-engine.types';
+import { PayslipPdfService } from './payslip-pdf.service';
 import { PayslipSyncService } from './payslip-sync.service';
 
 const PAYROLL_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -154,6 +178,7 @@ const PAYSLIP_LIST_INCLUDE = {
   lineItems: {
     select: {
       id: true,
+      salaryAdvanceId: true,
       type: true,
       amount: true,
       reason: true,
@@ -167,7 +192,15 @@ const PAYSLIP_LIST_INCLUDE = {
     orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
     take: 1,
     include: {
-      actor: { select: { id: true, fullName: true } },
+      actor: {
+        select: {
+          id: true,
+          fullName: true,
+          roles: {
+            select: { role: { select: { code: true, name: true } } },
+          },
+        },
+      },
     },
   },
 } satisfies Prisma.PayslipInclude;
@@ -185,6 +218,7 @@ const PAYSLIP_SUMMARY_SELECT = {
   previousDebt: true,
   netPay: true,
   paidAmount: true,
+  remainingDebtAmount: true,
   warnings: true,
 } satisfies Prisma.PayslipSelect;
 
@@ -220,13 +254,19 @@ const PAYSLIP_DETAIL_INCLUDE = {
       userId: true,
       primaryBranchId: true,
       jobTitle: true,
+      salaryBankName: true,
+      salaryBankAccount: true,
       department: { select: { id: true, name: true } },
       position: { select: { id: true, title: true } },
     },
   },
   branch: { select: { id: true, code: true, name: true } },
   timesheetConfirmedBy: { select: { id: true, fullName: true } },
+  confirmedBy: { select: { id: true, fullName: true } },
   paidBy: { select: { id: true, fullName: true } },
+  debtMarkedBy: { select: { id: true, fullName: true } },
+  notPaidBy: { select: { id: true, fullName: true } },
+  feedbackBy: { select: { id: true, fullName: true } },
   reopenedBy: { select: { id: true, fullName: true } },
   inputs: {
     orderBy: [{ fieldKey: 'asc' as const }],
@@ -243,7 +283,15 @@ const PAYSLIP_DETAIL_INCLUDE = {
   histories: {
     orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
     include: {
-      actor: { select: { id: true, fullName: true } },
+      actor: {
+        select: {
+          id: true,
+          fullName: true,
+          roles: {
+            select: { role: { select: { code: true, name: true } } },
+          },
+        },
+      },
     },
   },
 } satisfies Prisma.PayslipInclude;
@@ -275,6 +323,8 @@ export class PayslipsService {
     private readonly audit: AuditService,
     @Optional() private readonly notifications?: NotificationService,
     @Optional() private readonly storage?: StorageService,
+    @Optional() private readonly disputes?: PayslipDisputesService,
+    @Optional() private readonly pdfService?: PayslipPdfService,
   ) {}
 
   /**
@@ -820,7 +870,7 @@ export class PayslipsService {
       where.status = query.status;
     }
 
-    const [total, rows, companyInfo] = await Promise.all([
+    const [total, rows, companyInfo, advanceDebtSummary] = await Promise.all([
       this.prisma.payslip.count({ where }),
       this.prisma.payslip.findMany({
         where,
@@ -852,6 +902,18 @@ export class PayslipsService {
           previousDebt: true,
           netPay: true,
           paidAmount: true,
+          remainingDebtAmount: true,
+          isPartialPayment: true,
+          paymentMethod: true,
+          paymentNote: true,
+          confirmedAt: true,
+          confirmedOnBehalf: true,
+          confirmReason: true,
+          autoConfirmDueAt: true,
+          autoConfirmed: true,
+          disputeStatus: true,
+          notPaidReason: true,
+          feedbackNote: true,
           warnings: true,
           needsRecalc: true,
           calculatedAt: true,
@@ -862,10 +924,20 @@ export class PayslipsService {
         },
       }),
       this.loadPayslipCompanyInfo(),
+      this.loadPersonalAdvanceSummarySafe(user.employeeId),
+    ]);
+
+    const rowIds = rows.map((r) => r.id);
+    const rowMonths = [...new Set(rows.map((r) => r.payrollMonth))];
+    const [lockedMonths, openDisputeCountMap] = await Promise.all([
+      this.loadLockedPayrollMonthsSafe(rowMonths),
+      this.loadOpenDisputeCountsSafe(rowIds),
     ]);
 
     const items: PayslipSelfListItem[] = rows.map((row) => {
       const grossPay = this.toNumber(row.grossPay);
+      const isLocked = lockedMonths.has(row.payrollMonth);
+      const openDisputeCount = openDisputeCountMap.get(row.id) ?? 0;
       return {
         id: row.id,
         idLabel: row.idLabel,
@@ -893,6 +965,26 @@ export class PayslipsService {
         previousBalance: this.toNumber(row.previousDebt),
         netPay: this.toNumber(row.netPay),
         paidAmount: row.paidAmount !== null ? this.toNumber(row.paidAmount) : null,
+        remainingDebtAmount: this.toNumber(row.remainingDebtAmount),
+        isPartialPayment: this.computeIsPartialPayment(row),
+        paymentMethod: row.paymentMethod ?? null,
+        paymentNote: row.paymentNote ?? null,
+        confirmedAt: row.confirmedAt?.toISOString() ?? null,
+        confirmedOnBehalf: Boolean(row.confirmedOnBehalf),
+        confirmReason: row.confirmReason ?? null,
+        autoConfirmDueAt: row.autoConfirmDueAt?.toISOString() ?? null,
+        autoConfirmed: Boolean(row.autoConfirmed),
+        disputeStatus: row.disputeStatus ?? null,
+        openDisputeCount,
+        canSelfConfirm: !isLocked && row.status === 'PENDING_CONFIRM',
+        canSubmitDispute:
+          !isLocked &&
+          (row.status === 'PENDING_CONFIRM' ||
+            row.status === 'DRAFT' ||
+            row.status === 'CONFIRMED'),
+        pdfDownloadUrl: `/api/v1/payroll/payslips/me/${row.id}/pdf`,
+        notPaidReason: row.notPaidReason ?? null,
+        feedbackNote: row.feedbackNote ?? null,
         warnings: this.parseJsonArray<PayslipWarning>(row.warnings),
         needsRecalc: row.needsRecalc,
         calculatedAt: row.calculatedAt?.toISOString() ?? null,
@@ -910,6 +1002,520 @@ export class PayslipsService {
       pageSize,
       totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
       companyInfo,
+      ...(advanceDebtSummary !== undefined ? { advanceDebtSummary } : {}),
+    };
+  }
+
+  /**
+   * P4 SELF Detail API (`GET /api/v1/payroll/payslips/me/:id`).
+   * Strictly verifies `record.employeeId === user.employeeId`.
+   */
+  async getMyPayslipDetail(
+    id: string,
+    user: RequestUser,
+  ): Promise<PayslipDetailResponse> {
+    const scope = permissionScope(user, PAYSLIP_PERMISSIONS.READ);
+    if (scope === 'NONE') {
+      throw new ForbiddenException('Không có quyền xem phiếu lương');
+    }
+    if (!user.employeeId) {
+      throw new ForbiddenException('Tài khoản hiện tại không gắn với hồ sơ nhân viên');
+    }
+    const record = await this.loadDetailOrThrow(id);
+    if (record.employeeId !== user.employeeId) {
+      throw new ForbiddenException('Chỉ được xem phiếu lương của chính mình');
+    }
+    return this.buildDetailResponse(record);
+  }
+
+  /**
+   * Pre-lock & pre-confirm warnings aggregation (`GET /api/v1/payroll/payslips/pre-lock-warnings`).
+   * Aggregates:
+   * 1. Timesheet period not locked
+   * 2. Pending attendance / leave / attendance correction approval requests
+   * 3. Active employees missing effective EmployeeCompensation
+   * 4. Payslips with negative netPay (< 0)
+   * 5. Employees whose active salary advances exceed configured limit or estimated salary
+   * 6. Unfinalized payslips (DRAFT / PENDING_CONFIRM / CONFIRMED) before period lock
+   */
+  async getPreLockWarnings(
+    query: PreLockWarningsQueryDto,
+    user: RequestUser,
+  ): Promise<PreLockWarningsResponse> {
+    const scope = permissionScope(user, PAYSLIP_PERMISSIONS.READ);
+    if (scope === 'NONE' || scope === 'SELF') {
+      throw new ForbiddenException(
+        'Chỉ quản lý, Nhân sự hoặc Admin mới có quyền xem cảnh báo trước chốt bảng lương',
+      );
+    }
+
+    const { payrollMonth, year, month } = this.resolvePayrollMonthFromQuery(query);
+    const { monthStartDb, monthEndDb } = this.monthRangeDb(payrollMonth);
+
+    let scopedBranchIds: string[] | null = null;
+    if (scope === 'BRANCH') {
+      const allowedBranchIds = this.resolveManagedBranchIds(user, payrollMonth);
+      if (query.branchId) {
+        if (!allowedBranchIds.includes(query.branchId)) {
+          throw new ForbiddenException(
+            'Không có quyền xem cảnh báo chốt lương ngoài chi nhánh quản lý',
+          );
+        }
+        scopedBranchIds = [query.branchId];
+      } else {
+        scopedBranchIds = allowedBranchIds;
+      }
+    } else if (query.branchId) {
+      scopedBranchIds = [query.branchId];
+    }
+
+    const employeeBranchWhere: Prisma.EmployeeWhereInput =
+      scopedBranchIds !== null
+        ? { primaryBranchId: { in: scopedBranchIds } }
+        : {};
+    const payslipBranchWhere: Prisma.PayslipWhereInput =
+      scopedBranchIds !== null
+        ? {
+            OR: [
+              { branchId: { in: scopedBranchIds } },
+              {
+                branchId: null,
+                employee: { primaryBranchId: { in: scopedBranchIds } },
+              },
+            ],
+          }
+        : {};
+
+    const [
+      payrollPeriod,
+      timesheetPeriods,
+      activeEmployees,
+      payslips,
+      pendingAttendances,
+      pendingLeaves,
+      pendingCorrections,
+      activeAdvances,
+      payrollSettings,
+    ] = await Promise.all([
+      this.prisma.payrollPeriod?.findUnique
+        ? this.prisma.payrollPeriod.findUnique({
+            where: { payrollMonth },
+            select: { status: true },
+          })
+        : Promise.resolve(null),
+      this.prisma.timesheetPeriod?.findMany
+        ? this.prisma.timesheetPeriod.findMany({
+            where: {
+              startDate: { lte: monthEndDb },
+              endDate: { gte: monthStartDb },
+            },
+            orderBy: [{ startDate: 'desc' }],
+            select: { id: true, status: true, startDate: true, endDate: true },
+          })
+        : Promise.resolve([]),
+      this.prisma.employee?.findMany
+        ? this.prisma.employee.findMany({
+            where: {
+              deletedAt: null,
+              workStatus: { notIn: ['INACTIVE', 'ABANDONED'] },
+              joinDate: { lte: monthEndDb },
+              AND: [
+                { OR: [{ exitDate: null }, { exitDate: { gte: monthStartDb } }] },
+                {
+                  OR: [
+                    { terminatedAt: null },
+                    { terminatedAt: { gte: monthStartDb } },
+                  ],
+                },
+              ],
+              ...employeeBranchWhere,
+            },
+            select: {
+              id: true,
+              employeeNo: true,
+              fullName: true,
+              employmentType: true,
+              compensations: {
+                where: { effectiveFrom: { lte: monthEndDb } },
+                orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
+                take: 1,
+                select: {
+                  id: true,
+                  hourlyRate: true,
+                  monthlySalary: true,
+                  hoursPerWorkUnit: true,
+                  seniorityAllowance: true,
+                  responsibilityAllowance: true,
+                },
+              },
+            },
+            orderBy: [{ employeeNo: 'asc' }],
+          })
+        : Promise.resolve([]),
+      this.prisma.payslip.findMany({
+        where: {
+          payrollMonth,
+          ...payslipBranchWhere,
+        },
+        select: {
+          id: true,
+          employeeId: true,
+          employeeNoSnapshot: true,
+          fullNameSnapshot: true,
+          status: true,
+          grossPay: true,
+          salaryByWorkUnits: true,
+          netPay: true,
+          advanceDeduction: true,
+        },
+        orderBy: [{ employeeNoSnapshot: 'asc' }],
+      }),
+      this.prisma.attendance?.findMany
+        ? this.prisma.attendance.findMany({
+            where: {
+              workDate: { gte: monthStartDb, lte: monthEndDb },
+              approvalStatus: 'PENDING',
+              employee: { deletedAt: null, ...employeeBranchWhere },
+            },
+            select: {
+              id: true,
+              employeeId: true,
+              workDate: true,
+              employee: { select: { employeeNo: true, fullName: true } },
+            },
+          })
+        : Promise.resolve([]),
+      this.prisma.leaveRequest?.findMany
+        ? this.prisma.leaveRequest.findMany({
+            where: {
+              status: { in: ['PENDING', 'NEEDS_MORE_INFO'] },
+              startDate: { lte: monthEndDb },
+              endDate: { gte: monthStartDb },
+              employee: { deletedAt: null, ...employeeBranchWhere },
+            },
+            select: {
+              id: true,
+              employeeId: true,
+              status: true,
+              startDate: true,
+              endDate: true,
+              employee: { select: { employeeNo: true, fullName: true } },
+            },
+          })
+        : Promise.resolve([]),
+      this.prisma.attendanceCorrectionRequest?.findMany
+        ? this.prisma.attendanceCorrectionRequest.findMany({
+            where: {
+              status: { in: ['PENDING', 'NEEDS_MORE_INFO'] },
+              workDate: { gte: monthStartDb, lte: monthEndDb },
+              employee: { deletedAt: null, ...employeeBranchWhere },
+            },
+            select: {
+              id: true,
+              employeeId: true,
+              status: true,
+              workDate: true,
+              employee: { select: { employeeNo: true, fullName: true } },
+            },
+          })
+        : Promise.resolve([]),
+      this.prisma.salaryAdvance?.findMany
+        ? this.prisma.salaryAdvance.findMany({
+            where: {
+              payrollMonth,
+              status: 'ACTIVE',
+              ...(scopedBranchIds !== null
+                ? {
+                    OR: [
+                      { branchId: { in: scopedBranchIds } },
+                      {
+                        branchId: null,
+                        employee: { primaryBranchId: { in: scopedBranchIds } },
+                      },
+                    ],
+                  }
+                : {}),
+            },
+            select: {
+              id: true,
+              employeeId: true,
+              amount: true,
+              employee: { select: { employeeNo: true, fullName: true } },
+            },
+          })
+        : Promise.resolve([]),
+      this.prisma.payrollSettings?.findUnique
+        ? this.prisma.payrollSettings.findUnique({
+            where: { id: 'default' },
+            select: { maxSalaryAdvancePercent: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const periodStatus: PayrollPeriodStatus =
+      payrollPeriod?.status === 'LOCKED' ? 'LOCKED' : 'OPEN';
+    const timesheetPeriodStatus: 'NONE' | 'DRAFT' | 'REVIEW' | 'LOCKED' =
+      timesheetPeriods.some((p) => p.status === 'LOCKED')
+        ? 'LOCKED'
+        : timesheetPeriods.some((p) => p.status === 'REVIEW')
+          ? 'REVIEW'
+          : timesheetPeriods.length > 0
+            ? 'DRAFT'
+            : 'NONE';
+
+    const warnings: PreLockWarningGroup[] = [];
+
+    // 1. Timesheet period not locked
+    if (timesheetPeriodStatus !== 'LOCKED') {
+      const detail =
+        timesheetPeriodStatus === 'NONE'
+          ? `Chưa tạo bảng công cho tháng ${this.formatMonthVn(payrollMonth)}`
+          : `Bảng công tháng ${this.formatMonthVn(payrollMonth)} đang ở trạng thái ${timesheetPeriodStatus} (chưa khóa)`;
+      warnings.push({
+        code: 'TIMESHEET_NOT_LOCKED',
+        severity: 'HIGH',
+        title: 'Bảng công kỳ chưa khóa',
+        message: detail,
+        count: 1,
+        items: [
+          {
+            employeeId: null,
+            employeeCode: null,
+            fullName: null,
+            detail,
+          },
+        ],
+      });
+    }
+
+    // 2. Pending approval requests (attendance / leave / correction)
+    const pendingApprovalItems: PreLockWarningEmployeeItem[] = [];
+    for (const row of pendingAttendances) {
+      pendingApprovalItems.push({
+        employeeId: row.employeeId,
+        employeeCode: row.employee?.employeeNo ?? null,
+        fullName: row.employee?.fullName ?? null,
+        detail: `Chấm công ngày ${this.isoDayFromDate(row.workDate)} đang chờ duyệt (PENDING)`,
+      });
+    }
+    for (const row of pendingLeaves) {
+      pendingApprovalItems.push({
+        employeeId: row.employeeId,
+        employeeCode: row.employee?.employeeNo ?? null,
+        fullName: row.employee?.fullName ?? null,
+        detail: `Đơn nghỉ phép ${this.isoDayFromDate(row.startDate)} → ${this.isoDayFromDate(row.endDate)} (${row.status})`,
+      });
+    }
+    for (const row of pendingCorrections) {
+      pendingApprovalItems.push({
+        employeeId: row.employeeId,
+        employeeCode: row.employee?.employeeNo ?? null,
+        fullName: row.employee?.fullName ?? null,
+        detail: `Đơn chỉnh công ngày ${this.isoDayFromDate(row.workDate)} (${row.status})`,
+      });
+    }
+    if (pendingApprovalItems.length > 0) {
+      warnings.push({
+        code: 'PENDING_APPROVAL_REQUESTS',
+        severity: 'HIGH',
+        title: 'Còn đơn duyệt công / nghỉ phép / chỉnh công chưa xử lý',
+        message: `Còn ${pendingApprovalItems.length} đơn đang chờ duyệt hoặc cần bổ sung thông tin trong tháng ${this.formatMonthVn(payrollMonth)}`,
+        count: pendingApprovalItems.length,
+        items: pendingApprovalItems,
+      });
+    }
+
+    // 3. Active employees missing compensation profile
+    const missingCompItems: PreLockWarningEmployeeItem[] = [];
+    type ActiveEmpWarnRow = {
+      id: string;
+      employeeNo: string;
+      fullName: string;
+      employmentType: 'FULL_TIME' | 'PART_TIME';
+      compensations: Array<{
+        id: string;
+        hourlyRate: Prisma.Decimal | number;
+        monthlySalary: Prisma.Decimal | number | null;
+        hoursPerWorkUnit: Prisma.Decimal | number;
+        seniorityAllowance: Prisma.Decimal | number;
+        responsibilityAllowance: Prisma.Decimal | number;
+      }>;
+    };
+    const typedActiveEmployees = activeEmployees as ActiveEmpWarnRow[];
+    const empById = new Map<string, ActiveEmpWarnRow>(
+      typedActiveEmployees.map((e) => [e.id, e]),
+    );
+    for (const emp of typedActiveEmployees) {
+      if (!emp.compensations || emp.compensations.length === 0) {
+        missingCompItems.push({
+          employeeId: emp.id,
+          employeeCode: emp.employeeNo,
+          fullName: emp.fullName,
+          detail: `Thiếu hồ sơ lương có hiệu lực trong tháng ${this.formatMonthVn(payrollMonth)}`,
+        });
+      }
+    }
+    if (missingCompItems.length > 0) {
+      warnings.push({
+        code: 'MISSING_COMPENSATION',
+        severity: 'HIGH',
+        title: 'Nhân viên thiếu hồ sơ lương',
+        message: `Có ${missingCompItems.length} nhân viên đang hoạt động chưa có hồ sơ lương có hiệu lực`,
+        count: missingCompItems.length,
+        items: missingCompItems,
+      });
+    }
+
+    // 4. Negative netPay payslips
+    const negativeItems: PreLockWarningEmployeeItem[] = [];
+    const payslipByEmployee = new Map(payslips.map((p) => [p.employeeId, p]));
+    for (const p of payslips) {
+      const net = this.toNumber(p.netPay);
+      if (net < 0) {
+        negativeItems.push({
+          employeeId: p.employeeId,
+          employeeCode: p.employeeNoSnapshot,
+          fullName: p.fullNameSnapshot,
+          payslipId: p.id,
+          detail: `Thực nhận âm (${this.formatVnd(net)}) — gợi ý chốt sang trạng thái Ghi nợ (DEBT)`,
+        });
+      }
+    }
+    if (negativeItems.length > 0) {
+      warnings.push({
+        code: 'NEGATIVE_NET_PAY',
+        severity: 'MEDIUM',
+        title: 'Phiếu lương có thực nhận âm',
+        message: `Có ${negativeItems.length} phiếu lương có thực nhận âm cần xem xét ghi nợ sang kỳ sau`,
+        count: negativeItems.length,
+        items: negativeItems,
+      });
+    }
+
+    // 5. Salary advance exceeds configured % or estimated salary
+    const maxPercent =
+      payrollSettings?.maxSalaryAdvancePercent !== undefined &&
+      payrollSettings?.maxSalaryAdvancePercent !== null
+        ? Number(payrollSettings.maxSalaryAdvancePercent)
+        : 50;
+    const advanceTotalsByEmployee = new Map<
+      string,
+      { total: number; employeeCode: string | null; fullName: string | null }
+    >();
+    for (const adv of activeAdvances) {
+      const cur = advanceTotalsByEmployee.get(adv.employeeId) ?? {
+        total: 0,
+        employeeCode: adv.employee?.employeeNo ?? null,
+        fullName: adv.employee?.fullName ?? null,
+      };
+      cur.total += Math.round(this.toNumber(adv.amount));
+      advanceTotalsByEmployee.set(adv.employeeId, cur);
+    }
+    const monthDays = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const advanceLimitItems: PreLockWarningEmployeeItem[] = [];
+    for (const [employeeId, info] of advanceTotalsByEmployee.entries()) {
+      const slip = payslipByEmployee.get(employeeId);
+      let estimatedSalary = slip
+        ? Math.max(
+            this.toNumber(slip.grossPay),
+            this.toNumber(slip.salaryByWorkUnits),
+          )
+        : 0;
+      if (estimatedSalary <= 0) {
+        const emp = empById.get(employeeId);
+        const comp = emp?.compensations?.[0];
+        if (comp) {
+          const base =
+            emp.employmentType === 'FULL_TIME' &&
+            comp.monthlySalary !== null &&
+            comp.monthlySalary !== undefined &&
+            Number(comp.monthlySalary) > 0
+              ? Number(comp.monthlySalary)
+              : Number(comp.hourlyRate) *
+                Number(comp.hoursPerWorkUnit) *
+                monthDays;
+          estimatedSalary = Math.round(
+            base +
+              Number(comp.seniorityAllowance) +
+              Number(comp.responsibilityAllowance),
+          );
+        }
+      }
+      if (estimatedSalary > 0 && info.total > estimatedSalary) {
+        advanceLimitItems.push({
+          employeeId,
+          employeeCode: info.employeeCode,
+          fullName: info.fullName,
+          payslipId: slip?.id ?? null,
+          detail: `Tổng ứng lương ${this.formatVnd(info.total)} vượt lương tạm tính ${this.formatVnd(estimatedSalary)}`,
+        });
+      } else if (
+        estimatedSalary > 0 &&
+        maxPercent > 0 &&
+        info.total > (estimatedSalary * maxPercent) / 100
+      ) {
+        const limitAmount = Math.round((estimatedSalary * maxPercent) / 100);
+        advanceLimitItems.push({
+          employeeId,
+          employeeCode: info.employeeCode,
+          fullName: info.fullName,
+          payslipId: slip?.id ?? null,
+          detail: `Tổng ứng lương ${this.formatVnd(info.total)} vượt hạn mức ${maxPercent}% (${this.formatVnd(limitAmount)})`,
+        });
+      }
+    }
+    if (advanceLimitItems.length > 0) {
+      warnings.push({
+        code: 'SALARY_ADVANCE_EXCEEDS_LIMIT',
+        severity: 'MEDIUM',
+        title: 'Ứng lương vượt hạn mức / lương tạm tính',
+        message: `Có ${advanceLimitItems.length} nhân viên có tổng ứng lương vượt hạn mức quy định`,
+        count: advanceLimitItems.length,
+        items: advanceLimitItems,
+      });
+    }
+
+    // 6. Unfinalized payslips (DRAFT / PENDING_CONFIRM / CONFIRMED)
+    const unfinalizedItems: PreLockWarningEmployeeItem[] = [];
+    for (const p of payslips) {
+      if (
+        p.status === 'DRAFT' ||
+        p.status === 'PENDING_CONFIRM' ||
+        p.status === 'CONFIRMED'
+      ) {
+        const label = PAYSLIP_STATUS_LABELS[p.status] ?? p.status;
+        unfinalizedItems.push({
+          employeeId: p.employeeId,
+          employeeCode: p.employeeNoSnapshot,
+          fullName: p.fullNameSnapshot,
+          payslipId: p.id,
+          detail: `Phiếu lương đang ở trạng thái ${label} (${p.status}), chưa chốt hoàn tất (Đã chi / Ghi nợ / Không thanh toán)`,
+        });
+      }
+    }
+    if (unfinalizedItems.length > 0) {
+      warnings.push({
+        code: 'UNFINALIZED_PAYSLIPS',
+        severity: 'LOW',
+        title: 'Còn phiếu lương chưa hoàn tất',
+        message: `Còn ${unfinalizedItems.length} phiếu lương ở trạng thái Dự tính / Chờ xác nhận / Đã xác nhận`,
+        count: unfinalizedItems.length,
+        items: unfinalizedItems,
+      });
+    }
+
+    const totalWarningCount = warnings.reduce((sum, g) => sum + g.count, 0);
+
+    return {
+      payrollMonth,
+      year,
+      month,
+      branchId: query.branchId ?? null,
+      periodStatus,
+      timesheetPeriodStatus,
+      hasWarnings: warnings.length > 0,
+      totalWarningCount,
+      warnings,
     };
   }
 
@@ -1033,7 +1639,15 @@ export class PayslipsService {
       where: { payslipId: id },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: {
-        actor: { select: { id: true, fullName: true } },
+        actor: {
+          select: {
+            id: true,
+            fullName: true,
+            roles: {
+              select: { role: { select: { code: true, name: true } } },
+            },
+          },
+        },
       },
     });
 
@@ -1058,6 +1672,11 @@ export class PayslipsService {
     const existing = await this.loadDetailOrThrow(id);
     this.assertCanWrite(existing, user, PAYSLIP_PERMISSIONS.UPDATE);
     await this.assertPayslipEditable(existing, 'tính lại phiếu lương');
+    await this.reconcileSalaryAdvanceLineItems(
+      existing.id,
+      existing.employeeId,
+      existing.payrollMonth,
+    );
 
     const result = await this.engine.calculateForEmployeeMonth(
       existing.employeeId,
@@ -1454,6 +2073,16 @@ export class PayslipsService {
               source: afterSource,
             } as Prisma.InputJsonValue,
             reason: edit.reason,
+            note: edit.reason,
+            changes: [
+              {
+                field: edit.fieldKey,
+                label:
+                  PAYSLIP_EDITABLE_FIELD_LABELS[edit.fieldKey] ?? edit.fieldKey,
+                before: beforeValue,
+                after: afterValue,
+              },
+            ] as Prisma.InputJsonValue,
             metadata: {
               resetToAuto: edit.resetToAuto,
               ...(lineOp
@@ -1630,6 +2259,14 @@ export class PayslipsService {
             item: itemSummary,
           } as Prisma.InputJsonValue,
           reason: `Thêm dòng ${typeLabel}: ${this.formatVnd(normalized.amount)}${detailText} (Tổng ${this.formatVnd(beforeTotal)} -> ${this.formatVnd(afterTotal)})`,
+          changes: [
+            {
+              field: fieldKey,
+              label: typeLabel,
+              before: beforeTotal,
+              after: afterTotal,
+            },
+          ] as Prisma.InputJsonValue,
           metadata: {
             lineItemAction: 'ADD',
             lineItemType: normalized.type,
@@ -1687,6 +2324,11 @@ export class PayslipsService {
     if (!targetItem) {
       throw new NotFoundException(
         'Không tìm thấy dòng điều chỉnh trên phiếu lương này',
+      );
+    }
+    if (targetItem.salaryAdvanceId) {
+      throw new BadRequestException(
+        'Dòng tạm ứng này được đồng bộ tự động từ bản ghi Ứng lương; vui lòng cập nhật trực tiếp tại mục Ứng lương.',
       );
     }
 
@@ -1833,6 +2475,14 @@ export class PayslipsService {
             item: afterItemSummary,
           } as Prisma.InputJsonValue,
           reason: `Sửa dòng ${typeLabel}: ${this.formatVnd(beforeItemSummary.amount)} -> ${this.formatVnd(normalized.amount)}${detailText} (Tổng ${this.formatVnd(beforeTotal)} -> ${this.formatVnd(afterTotal)})`,
+          changes: [
+            {
+              field: afterFieldKey,
+              label: typeLabel,
+              before: beforeTotal,
+              after: afterTotal,
+            },
+          ] as Prisma.InputJsonValue,
           metadata: {
             lineItemAction: 'UPDATE',
             lineItemType: normalized.type,
@@ -1886,6 +2536,11 @@ export class PayslipsService {
     if (!targetItem) {
       throw new NotFoundException(
         'Không tìm thấy dòng điều chỉnh trên phiếu lương này',
+      );
+    }
+    if (targetItem.salaryAdvanceId) {
+      throw new BadRequestException(
+        'Dòng tạm ứng này được đồng bộ tự động từ bản ghi Ứng lương; vui lòng hủy trực tiếp tại mục Ứng lương.',
       );
     }
 
@@ -1991,6 +2646,14 @@ export class PayslipsService {
             netPay: result.netPay,
           } as Prisma.InputJsonValue,
           reason: `Xóa dòng ${typeLabel}: ${this.formatVnd(deletedSummary.amount)}${detailText} (Tổng ${this.formatVnd(beforeTotal)} -> ${this.formatVnd(afterTotal)})`,
+          changes: [
+            {
+              field: fieldKey,
+              label: typeLabel,
+              before: beforeTotal,
+              after: afterTotal,
+            },
+          ] as Prisma.InputJsonValue,
           metadata: {
             lineItemAction: 'DELETE',
             lineItemType: targetItem.type,
@@ -2080,9 +2743,11 @@ export class PayslipsService {
     });
 
     const existingItems = existing.lineItems ?? [];
-    const preservedItems = rootType
-      ? existingItems.filter((item) => item.type !== rootType)
-      : [];
+    const preservedItems = existingItems.filter(
+      (item) =>
+        Boolean(item.salaryAdvanceId) ||
+        (rootType ? item.type !== rootType : false),
+    );
 
     const projectedLineItems: PayslipEngineLineItemInput[] = [
       ...preservedItems.map((item) => this.toEngineLineItem(item)),
@@ -2153,8 +2818,8 @@ export class PayslipsService {
 
       await tx.payslipLineItem.deleteMany({
         where: rootType
-          ? { payslipId: existing.id, type: rootType }
-          : { payslipId: existing.id },
+          ? { payslipId: existing.id, type: rootType, salaryAdvanceId: null }
+          : { payslipId: existing.id, salaryAdvanceId: null },
       });
 
       for (const item of normalizedNewItems) {
@@ -2211,6 +2876,14 @@ export class PayslipsService {
               })),
             } as Prisma.InputJsonValue,
             reason: `Cập nhật danh sách ${typeLabel}: ${beforeOfType.length} dòng (${this.formatVnd(beforeTotal)}) -> ${afterOfType.length} dòng (${this.formatVnd(afterTotal)})${summaryNote}`,
+            changes: [
+              {
+                field: fieldKey,
+                label: typeLabel,
+                before: beforeTotal,
+                after: afterTotal,
+              },
+            ] as Prisma.InputJsonValue,
             metadata: {
               lineItemAction: 'REPLACE',
               lineItemType: itemType,
@@ -2264,12 +2937,22 @@ export class PayslipsService {
   ): Promise<PayslipDetailResponse> {
     const existing = await this.loadDetailOrThrow(id);
     this.assertCanWrite(existing, user, PAYSLIP_PERMISSIONS.CONFIRM);
+    await this.assertPayrollPeriodNotLocked(
+      existing.payrollMonth,
+      'chốt phiếu lương',
+    );
 
     if (existing.status !== 'DRAFT') {
       throw new ConflictException(
         'Chỉ được xác nhận công khi phiếu lương đang ở trạng thái Dự tính (DRAFT)',
       );
     }
+
+    await this.reconcileSalaryAdvanceLineItems(
+      existing.id,
+      existing.employeeId,
+      existing.payrollMonth,
+    );
 
     let freshResult: PayslipCalculationResult | null = null;
     if (existing.needsRecalc || existing.calculatedAt === null) {
@@ -2297,6 +2980,10 @@ export class PayslipsService {
     }
 
     const now = new Date();
+    const autoConfirmConfig = await this.loadAutoConfirmSettingsSafe();
+    const autoConfirmDueAt = autoConfirmConfig.autoConfirmEnabled
+      ? new Date(now.getTime() + autoConfirmConfig.autoConfirmDays * 86_400_000)
+      : null;
     const finalNetPay = freshResult
       ? freshResult.netPay
       : this.toNumber(existing.netPay);
@@ -2318,6 +3005,10 @@ export class PayslipsService {
           status: 'PENDING_CONFIRM',
           timesheetConfirmedAt: now,
           timesheetConfirmedById: user.id,
+          autoConfirmDueAt,
+          autoConfirmed: false,
+          lastConfirmReminderAt: null,
+          confirmReminderCount: 0,
           needsRecalc: false,
           dirtySince: null,
           recalcLockedAt: null,
@@ -2340,6 +3031,15 @@ export class PayslipsService {
           beforeValue: beforeAudit as Prisma.InputJsonValue,
           afterValue: afterAudit as Prisma.InputJsonValue,
           reason: confirmNote,
+          note: confirmNote,
+          changes: [
+            {
+              field: 'status',
+              label: 'Trạng thái',
+              before: 'DRAFT',
+              after: 'PENDING_CONFIRM',
+            },
+          ] as Prisma.InputJsonValue,
           metadata: {
             recalculatedBeforeConfirm: Boolean(freshResult),
             previousBalanceCarryover: finalNetPay,
@@ -2369,15 +3069,28 @@ export class PayslipsService {
       ctx,
     });
 
+    const dueHint = autoConfirmDueAt
+      ? ` Phiếu sẽ tự động xác nhận sau ${autoConfirmConfig.autoConfirmDays} ngày nếu bạn không phản hồi.`
+      : '';
     await this.notifyOwnerEmployee(existing, {
       type: 'PAYSLIP_CONFIRMED',
-      title: `Phiếu lương tháng ${this.formatMonthVn(existing.payrollMonth)} đã xác nhận công`,
-      body: `Phiếu lương ${existing.idLabel} kỳ ${this.formatMonthVn(existing.payrollMonth)} đã được xác nhận công và chuyển sang Chờ xác nhận trả lương.`,
+      eventKey: 'PAYSLIP_PUBLISHED',
+      preserveCallerWhenDefault: true,
+      templateVars: {
+        employeeName: existing.fullNameSnapshot,
+        payrollMonth: this.formatMonthVn(existing.payrollMonth),
+        idLabel: existing.idLabel,
+        netPay: this.formatVnd(finalNetPay),
+      },
+      title: `Phiếu lương tháng ${this.formatMonthVn(existing.payrollMonth)} đang chờ xác nhận`,
+      body: `Phiếu lương ${existing.idLabel} kỳ ${this.formatMonthVn(existing.payrollMonth)} đã được chốt và chuyển sang Chờ xác nhận. Vui lòng kiểm tra và xác nhận phiếu lương.${dueHint}`,
       data: {
         payslipId: existing.id,
         idLabel: existing.idLabel,
         payrollMonth: existing.payrollMonth,
         status: 'PENDING_CONFIRM',
+        autoConfirmDueAt: autoConfirmDueAt?.toISOString() ?? null,
+        autoConfirmDays: autoConfirmConfig.autoConfirmDays,
         actionUrl: this.employeePayslipActionUrl(existing.employeeId, existing.id),
       },
     });
@@ -2387,68 +3100,240 @@ export class PayslipsService {
   }
 
   /**
-   * Marks a PENDING_CONFIRM payslip as PAID (`PENDING_CONFIRM -> PAID`).
-   * - Allowed: ONLY admin & hr (`ALL` scope for `payslip:pay`). Manager & employee -> 403.
-   * - Conditional `updateMany` (`count === 0` -> `409 ConflictException`).
-   * - Post-commit: AuditLog + 1 private notification to the owning employee.
+   * Batch confirm DRAFT payslips (`DRAFT -> PENDING_CONFIRM`).
+   * Accepts either explicit `payslipIds` (1..200) or `payrollMonth` (+ optional `branchId`).
+   * Returns confirmed IDs, skipped items with reasons, and pre-lock warnings for the month.
    */
-  async markPaid(
-    id: string,
-    dto: PayPayslipDto | undefined,
+  async confirmBatch(
+    dto: ConfirmBatchPayslipsDto,
     user: RequestUser,
     ctx: AuditContext,
-  ): Promise<PayslipDetailResponse> {
-    const scope = permissionScope(user, PAYSLIP_PERMISSIONS.PAY);
-    if (scope !== 'ALL') {
-      throw new ForbiddenException(
-        'Chỉ Admin hoặc Nhân sự (HR) mới có quyền ghi nhận đã trả lương',
+  ): Promise<ConfirmBatchPayslipsResponse> {
+    const scope = permissionScope(user, PAYSLIP_PERMISSIONS.CONFIRM);
+    if (scope === 'NONE' || scope === 'SELF') {
+      throw new ForbiddenException('Không có quyền chốt hàng loạt phiếu lương');
+    }
+
+    let targets: Array<{
+      id: string;
+      employeeNoSnapshot: string;
+      fullNameSnapshot: string;
+      payrollMonth: string;
+      status: PayslipStatus;
+      branchId: string | null;
+      employeeId: string;
+      employee?: { primaryBranchId: string | null } | null;
+    }> = [];
+
+    if (Array.isArray(dto?.payslipIds) && dto.payslipIds.length > 0) {
+      const uniqueIds = [...new Set(dto.payslipIds.map((id) => id.trim()).filter(Boolean))];
+      targets = await this.prisma.payslip.findMany({
+        where: { id: { in: uniqueIds } },
+        select: {
+          id: true,
+          employeeNoSnapshot: true,
+          fullNameSnapshot: true,
+          payrollMonth: true,
+          status: true,
+          branchId: true,
+          employeeId: true,
+          employee: { select: { primaryBranchId: true } },
+        },
+      });
+      for (const target of targets) {
+        this.assertCanWrite(target, user, PAYSLIP_PERMISSIONS.CONFIRM);
+      }
+    } else if (dto?.payrollMonth) {
+      if (!PAYROLL_MONTH_PATTERN.test(dto.payrollMonth)) {
+        throw new BadRequestException('payrollMonth phải có định dạng YYYY-MM');
+      }
+      const filterResult = this.buildListWhere(
+        {
+          payrollMonth: dto.payrollMonth,
+          branchId: dto.branchId,
+          status: 'DRAFT',
+        },
+        user,
+        scope,
+      );
+      if (!filterResult.empty) {
+        targets = await this.prisma.payslip.findMany({
+          where: filterResult.where,
+          orderBy: [{ employeeNoSnapshot: 'asc' }],
+          take: 200,
+          select: {
+            id: true,
+            employeeNoSnapshot: true,
+            fullNameSnapshot: true,
+            payrollMonth: true,
+            status: true,
+            branchId: true,
+            employeeId: true,
+            employee: { select: { primaryBranchId: true } },
+          },
+        });
+      }
+    } else {
+      throw new BadRequestException(
+        'Cần truyền payslipIds hoặc payrollMonth để chốt phiếu hàng loạt',
       );
     }
 
+    const months = [...new Set(targets.map((t) => t.payrollMonth))];
+    for (const m of months) {
+      await this.assertPayrollPeriodNotLocked(m, 'chốt phiếu lương hàng loạt');
+    }
+
+    const confirmedIds: string[] = [];
+    const skipped: ConfirmBatchSkippedItem[] = [];
+
+    for (const target of targets) {
+      if (target.status !== 'DRAFT') {
+        skipped.push({
+          payslipId: target.id,
+          employeeNo: target.employeeNoSnapshot,
+          fullName: target.fullNameSnapshot,
+          reason: `Phiếu đang ở trạng thái ${PAYSLIP_STATUS_LABELS[target.status] ?? target.status}`,
+        });
+        continue;
+      }
+      try {
+        await this.confirm(target.id, { note: dto.note }, user, ctx);
+        confirmedIds.push(target.id);
+      } catch (error) {
+        skipped.push({
+          payslipId: target.id,
+          employeeNo: target.employeeNoSnapshot,
+          fullName: target.fullNameSnapshot,
+          reason:
+            error instanceof Error
+              ? error.message
+              : 'Không thể chốt phiếu lương',
+        });
+      }
+    }
+
+    const singleMonth =
+      dto.payrollMonth ?? (months.length === 1 ? months[0] : null);
+    const preLockWarnings = singleMonth
+      ? await this.getPreLockWarnings(
+          { payrollMonth: singleMonth, branchId: dto.branchId },
+          user,
+        )
+      : null;
+
+    return {
+      confirmedIds,
+      confirmedCount: confirmedIds.length,
+      skippedCount: skipped.length,
+      skipped,
+      preLockWarnings,
+    };
+  }
+
+  /**
+   * Employee self-confirm OR Manager/HR/Admin on-behalf confirm (`PENDING_CONFIRM -> CONFIRMED`).
+   * - Self-confirm: `user.employeeId === record.employeeId`, `confirmedOnBehalf = false`, reason optional.
+   * - On-behalf confirm: requires `payslip:confirm` (`ALL | BRANCH` matching branch),
+   *   `reason` MANDATORY (>= 3 chars), sets `confirmedOnBehalf = true`.
+   */
+  async employeeConfirm(
+    id: string,
+    dto: EmployeeConfirmPayslipDto | undefined,
+    user: RequestUser,
+    ctx: AuditContext,
+    options?: { selfOnly?: boolean },
+  ): Promise<PayslipDetailResponse> {
     const existing = await this.loadDetailOrThrow(id);
+    await this.assertPayrollPeriodNotLocked(
+      existing.payrollMonth,
+      'xác nhận phiếu lương',
+    );
+
+    const isOwner = Boolean(user.employeeId && existing.employeeId === user.employeeId);
+    const selfOnly = options?.selfOnly === true;
+
+    let isOnBehalf = false;
+    if (selfOnly) {
+      const readScope = permissionScope(user, PAYSLIP_PERMISSIONS.READ);
+      if (readScope === 'NONE' || !isOwner) {
+        throw new ForbiddenException('Chỉ được xác nhận phiếu lương của chính mình');
+      }
+      isOnBehalf = false;
+    } else if (isOwner && dto?.onBehalf !== true) {
+      const readScope = permissionScope(user, PAYSLIP_PERMISSIONS.READ);
+      if (readScope === 'NONE') {
+        throw new ForbiddenException('Không có quyền xác nhận phiếu lương');
+      }
+      isOnBehalf = false;
+    } else {
+      this.assertCanWrite(existing, user, PAYSLIP_PERMISSIONS.CONFIRM);
+      isOnBehalf = true;
+    }
+
     if (existing.status !== 'PENDING_CONFIRM') {
       throw new ConflictException(
-        'Chỉ được ghi nhận đã trả khi phiếu lương đang ở trạng thái Chờ xác nhận (PENDING_CONFIRM)',
+        'Chỉ được xác nhận khi phiếu lương đang ở trạng thái Chờ xác nhận (PENDING_CONFIRM)',
       );
     }
 
-    const netPay = this.toNumber(existing.netPay);
-    const resolvedPaidAmount =
-      dto?.paidAmount !== undefined && dto?.paidAmount !== null
-        ? dto.paidAmount
-        : Math.max(0, netPay);
-    if (!Number.isFinite(resolvedPaidAmount) || resolvedPaidAmount < 0) {
-      throw new BadRequestException('paidAmount phải là số không âm hợp lệ');
+    const rawReason = (dto?.reason ?? dto?.note ?? '').trim();
+    if (isOnBehalf && rawReason.length < MIN_REASON_LENGTH) {
+      throw new BadRequestException(
+        `Quản lý xác nhận phiếu lương thay nhân viên bắt buộc phải nhập lý do (tối thiểu ${MIN_REASON_LENGTH} ký tự)`,
+      );
     }
 
-    const resolvedPaidAt = dto?.paidAt ? new Date(dto.paidAt) : new Date();
-    if (Number.isNaN(resolvedPaidAt.getTime())) {
-      throw new BadRequestException('paidAt không đúng định dạng thời gian hợp lệ');
-    }
-
-    const payNote = dto?.note?.trim() || 'Ghi nhận đã trả lương';
-    const difference = Math.round((resolvedPaidAmount - netPay) * 100) / 100;
-    const nextMonthCarryover = computePreviousPeriodCarryover({
-      status: 'PAID',
-      netPay,
-      paidAmount: resolvedPaidAmount,
-    });
+    const now = new Date();
+    const confirmReason =
+      rawReason.length > 0
+        ? rawReason
+        : isOnBehalf
+          ? null
+          : 'Nhân viên xác nhận phiếu lương';
     const beforeAudit = this.extractAuditSummary(existing);
     const afterAudit = {
       ...beforeAudit,
-      status: 'PAID' as PayslipStatus,
-      paidAmount: resolvedPaidAmount,
-      paidAt: resolvedPaidAt.toISOString(),
+      status: 'CONFIRMED' as PayslipStatus,
+      confirmedAt: now.toISOString(),
+      confirmedOnBehalf: isOnBehalf,
+      confirmReason,
     };
+
+    const changes: PayslipHistoryChangeItem[] = [
+      {
+        field: 'status',
+        label: 'Trạng thái',
+        before: 'PENDING_CONFIRM',
+        after: 'CONFIRMED',
+      },
+      {
+        field: 'confirmedOnBehalf',
+        label: 'Xác nhận thay',
+        before: Boolean(existing.confirmedOnBehalf),
+        after: isOnBehalf,
+      },
+    ];
+    if (confirmReason) {
+      changes.push({
+        field: 'confirmReason',
+        label: 'Lý do xác nhận',
+        before: existing.confirmReason ?? null,
+        after: confirmReason,
+      });
+    }
 
     await this.prisma.$transaction(async (tx) => {
       const updated = await tx.payslip.updateMany({
         where: { id: existing.id, status: 'PENDING_CONFIRM' },
         data: {
-          status: 'PAID',
-          paidAmount: new Prisma.Decimal(resolvedPaidAmount),
-          paidAt: resolvedPaidAt,
-          paidById: user.id,
+          status: 'CONFIRMED',
+          confirmedAt: now,
+          confirmedById: user.id,
+          confirmedOnBehalf: isOnBehalf,
+          confirmReason,
+          autoConfirmed: false,
+          autoConfirmDueAt: null,
         },
       });
       if (updated.count === 0) {
@@ -2460,15 +3345,401 @@ export class PayslipsService {
       await tx.payslipHistory.create({
         data: {
           payslipId: existing.id,
-          action: 'PAID',
+          action: 'EMPLOYEE_CONFIRMED',
           fromStatus: 'PENDING_CONFIRM',
-          toStatus: 'PAID',
+          toStatus: 'CONFIRMED',
+          isOnBehalf,
+          beforeValue: beforeAudit as Prisma.InputJsonValue,
+          afterValue: afterAudit as Prisma.InputJsonValue,
+          reason: confirmReason,
+          note: confirmReason,
+          changes: changes as unknown as Prisma.InputJsonValue,
+          metadata: {
+            confirmedOnBehalf: isOnBehalf,
+            confirmedAt: now.toISOString(),
+          } as Prisma.InputJsonValue,
+          actorId: user.id,
+        },
+      });
+    });
+
+    await this.audit.record({
+      action: 'APPROVE',
+      entity: 'Payslip',
+      entityId: existing.id,
+      before: beforeAudit,
+      after: afterAudit,
+      ctx,
+    });
+
+    if (isOnBehalf) {
+      await this.notifyOwnerEmployee(existing, {
+        type: 'PAYSLIP_EMPLOYEE_CONFIRMED',
+        title: `Phiếu lương tháng ${this.formatMonthVn(existing.payrollMonth)} đã được xác nhận thay`,
+        body: `Quản lý đã xác nhận phiếu lương ${existing.idLabel} kỳ ${this.formatMonthVn(existing.payrollMonth)} thay bạn. Lý do: ${confirmReason}`,
+        data: {
+          payslipId: existing.id,
+          idLabel: existing.idLabel,
+          payrollMonth: existing.payrollMonth,
+          status: 'CONFIRMED',
+          confirmedOnBehalf: true,
+          actionUrl: this.employeePayslipActionUrl(existing.employeeId, existing.id),
+        },
+      });
+    }
+
+    const refreshed = await this.loadDetailOrThrow(existing.id);
+    return this.buildDetailResponse(refreshed);
+  }
+
+  /**
+   * Employee or Manager submits feedback/dispute on a PENDING_CONFIRM payslip (`PENDING_CONFIRM -> DRAFT`).
+   * Mandatory `reason` (>= 3 chars); unlocks payslip back to DRAFT for manager review/edit.
+   */
+  async submitFeedback(
+    id: string,
+    dto: PayslipFeedbackDto,
+    user: RequestUser,
+    ctx: AuditContext,
+    options?: { selfOnly?: boolean },
+  ): Promise<PayslipDetailResponse> {
+    const existing = await this.loadDetailOrThrow(id);
+    await this.assertPayrollPeriodNotLocked(
+      existing.payrollMonth,
+      'gửi phản hồi phiếu lương',
+    );
+
+    const isOwner = Boolean(user.employeeId && existing.employeeId === user.employeeId);
+    const selfOnly = options?.selfOnly === true;
+    if (selfOnly) {
+      const readScope = permissionScope(user, PAYSLIP_PERMISSIONS.READ);
+      if (readScope === 'NONE' || !isOwner) {
+        throw new ForbiddenException('Chỉ được gửi phản hồi cho phiếu lương của chính mình');
+      }
+    } else if (!isOwner) {
+      const updateScope = permissionScope(user, PAYSLIP_PERMISSIONS.UPDATE);
+      const confirmScope = permissionScope(user, PAYSLIP_PERMISSIONS.CONFIRM);
+      if (
+        (updateScope === 'NONE' || updateScope === 'SELF') &&
+        (confirmScope === 'NONE' || confirmScope === 'SELF')
+      ) {
+        throw new ForbiddenException('Không có quyền gửi phản hồi phiếu lương này');
+      }
+      if (updateScope !== 'ALL' && confirmScope !== 'ALL') {
+        this.assertWithinManagedBranch(existing, user, 'gửi phản hồi');
+      }
+    } else {
+      const readScope = permissionScope(user, PAYSLIP_PERMISSIONS.READ);
+      if (readScope === 'NONE') {
+        throw new ForbiddenException('Không có quyền gửi phản hồi phiếu lương');
+      }
+    }
+
+    if (existing.status !== 'PENDING_CONFIRM') {
+      throw new ConflictException(
+        'Chỉ được gửi phản hồi khi phiếu lương đang ở trạng thái Chờ xác nhận (PENDING_CONFIRM)',
+      );
+    }
+
+    const reason = (dto?.reason ?? '').trim();
+    if (reason.length < MIN_REASON_LENGTH) {
+      throw new BadRequestException(
+        `Nội dung phản hồi phải có ít nhất ${MIN_REASON_LENGTH} ký tự`,
+      );
+    }
+
+    const now = new Date();
+    const beforeAudit = this.extractAuditSummary(existing);
+    const afterAudit = {
+      ...beforeAudit,
+      status: 'DRAFT' as PayslipStatus,
+      feedbackNote: reason,
+    };
+    const changes: PayslipHistoryChangeItem[] = [
+      {
+        field: 'status',
+        label: 'Trạng thái',
+        before: 'PENDING_CONFIRM',
+        after: 'DRAFT',
+      },
+      {
+        field: 'feedbackNote',
+        label: 'Nội dung phản hồi',
+        before: existing.feedbackNote ?? null,
+        after: reason,
+      },
+    ];
+
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.payslip.updateMany({
+        where: { id: existing.id, status: 'PENDING_CONFIRM' },
+        data: {
+          status: 'DRAFT',
+          timesheetConfirmedAt: null,
+          timesheetConfirmedById: null,
+          autoConfirmDueAt: null,
+          autoConfirmed: false,
+          feedbackAt: now,
+          feedbackById: user.id,
+          feedbackNote: reason,
+          needsRecalc: true,
+          dirtySince: now,
+          recalcUpdatedAt: now,
+          recalcLockedAt: null,
+          recalcError: null,
+          recalcVersion: { increment: 1 },
+        },
+      });
+      if (updated.count === 0) {
+        throw new ConflictException(
+          'Phiếu lương không còn ở trạng thái Chờ xác nhận (PENDING_CONFIRM)',
+        );
+      }
+
+      await tx.payslipHistory.create({
+        data: {
+          payslipId: existing.id,
+          action: 'FEEDBACK',
+          fromStatus: 'PENDING_CONFIRM',
+          toStatus: 'DRAFT',
+          beforeValue: beforeAudit as Prisma.InputJsonValue,
+          afterValue: afterAudit as Prisma.InputJsonValue,
+          reason,
+          note: reason,
+          changes: changes as unknown as Prisma.InputJsonValue,
+          metadata: {
+            byEmployee: isOwner,
+            feedbackAt: now.toISOString(),
+          } as Prisma.InputJsonValue,
+          actorId: user.id,
+        },
+      });
+    });
+
+    await this.disputes?.syncFromLegacyFeedback({
+      payslipId: existing.id,
+      employeeId: existing.employeeId,
+      actorId: user.id,
+      isOwner,
+      reason,
+      now,
+    });
+
+    await this.syncNextMonthDraftPreviousBalance({
+      employeeId: existing.employeeId,
+      payrollMonth: existing.payrollMonth,
+      newStatus: 'DRAFT',
+      netPay: this.toNumber(existing.netPay),
+      paidAmount: null,
+      reason: 'payslip:feedback-clear-carryover',
+      actorId: user.id,
+    });
+
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'Payslip',
+      entityId: existing.id,
+      before: beforeAudit,
+      after: afterAudit,
+      ctx,
+    });
+
+    // Notify manager who confirmed timesheet if different from actor
+    if (
+      this.notifications &&
+      existing.timesheetConfirmedById &&
+      existing.timesheetConfirmedById !== user.id
+    ) {
+      try {
+        await this.notifications.notifyUser(existing.timesheetConfirmedById, {
+          type: 'PAYSLIP_FEEDBACK',
+          title: `Phản hồi phiếu lương ${existing.idLabel}`,
+          body: `${existing.fullNameSnapshot} đã gửi phản hồi phiếu lương tháng ${this.formatMonthVn(existing.payrollMonth)}: ${reason}`,
+          data: {
+            payslipId: existing.id,
+            idLabel: existing.idLabel,
+            payrollMonth: existing.payrollMonth,
+            status: 'DRAFT',
+            feedbackNote: reason,
+            actionUrl: `/dashboard/bang-luong?payslipId=${existing.id}`,
+          },
+        });
+      } catch (error) {
+        this.logger.warn(
+          `Failed to notify manager on payslip feedback ${existing.id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+
+    const refreshed = await this.loadDetailOrThrow(existing.id);
+    return this.buildDetailResponse(refreshed);
+  }
+
+  /**
+   * Records full or partial salary payment (`CONFIRMED -> PAID` or partial `CONFIRMED -> DEBT`).
+   * - Allowed: ONLY admin & hr (`ALL` scope for `payslip:pay`). Manager & employee -> 403.
+   * - Requires `status === 'CONFIRMED'`, `netPay > 0`, and valid `paymentMethod` (`CASH | BANK_TRANSFER`).
+   * - Full payment (`paidAmount === netPay` or omitted): closes as `PAID`, `remainingDebtAmount = 0`, `isPartialPayment = false`.
+   * - Partial payment (`0 < paidAmount < netPay`): closes as `DEBT`, `remainingDebtAmount = netPay - paidAmount`,
+   *   `isPartialPayment = true`, and carries over `+remainingDebtAmount` to next month's `previousDebt`.
+   */
+  async markPaid(
+    id: string,
+    dto: PayPayslipDto | undefined,
+    user: RequestUser,
+    ctx: AuditContext,
+  ): Promise<PayslipDetailResponse> {
+    const scope = permissionScope(user, PAYSLIP_PERMISSIONS.PAY);
+    if (scope !== 'ALL') {
+      throw new ForbiddenException(
+        'Chỉ Admin hoặc Nhân sự (HR) mới có quyền ghi nhận chi lương',
+      );
+    }
+
+    const existing = await this.loadDetailOrThrow(id);
+    await this.assertPayrollPeriodNotLocked(
+      existing.payrollMonth,
+      'ghi nhận chi lương',
+    );
+
+    if (existing.status !== 'CONFIRMED') {
+      throw new ConflictException(
+        'Chỉ được ghi nhận chi lương khi phiếu đã ở trạng thái Đã xác nhận (CONFIRMED)',
+      );
+    }
+
+    const paymentMethod = dto?.paymentMethod;
+    if (paymentMethod !== 'CASH' && paymentMethod !== 'BANK_TRANSFER') {
+      throw new BadRequestException(
+        'Hình thức chi trả (paymentMethod) là bắt buộc và phải là CASH hoặc BANK_TRANSFER',
+      );
+    }
+
+    const netPay = this.toNumber(existing.netPay);
+    if (netPay <= 0) {
+      throw new BadRequestException(
+        'Phiếu lương có thực nhận <= 0; vui lòng dùng thao tác Ghi nợ (DEBT) hoặc Không thanh toán (NOT_PAID)',
+      );
+    }
+
+    const resolvedPaidAmount =
+      dto?.paidAmount !== undefined && dto?.paidAmount !== null
+        ? normalizeSignedAmount(dto.paidAmount)
+        : netPay;
+    if (!Number.isFinite(resolvedPaidAmount) || resolvedPaidAmount <= 0) {
+      throw new BadRequestException(
+        'Số tiền chi trả (paidAmount) phải lớn hơn 0; nếu chưa chi được vui lòng dùng thao tác Ghi nợ',
+      );
+    }
+    if (resolvedPaidAmount > netPay) {
+      throw new BadRequestException(
+        `Số tiền chi trả (${this.formatVnd(resolvedPaidAmount)}) không được vượt quá lương thực nhận (${this.formatVnd(netPay)})`,
+      );
+    }
+
+    const resolvedPaidAt = dto?.paidAt ? new Date(dto.paidAt) : new Date();
+    if (Number.isNaN(resolvedPaidAt.getTime())) {
+      throw new BadRequestException('paidAt không đúng định dạng thời gian hợp lệ');
+    }
+
+    const isPartialPayment = resolvedPaidAmount < netPay;
+    const toStatus: PayslipStatus = isPartialPayment ? 'DEBT' : 'PAID';
+    const remainingDebtAmount = isPartialPayment
+      ? normalizeSignedAmount(netPay - resolvedPaidAmount)
+      : 0;
+    const historyAction: PayslipHistoryAction = isPartialPayment
+      ? 'PARTIAL_PAID'
+      : 'PAID';
+    const payNote =
+      dto?.note?.trim() ||
+      (isPartialPayment
+        ? `Chi một phần (${PAYMENT_METHOD_LABELS[paymentMethod]}): ${this.formatVnd(resolvedPaidAmount)}, còn lại ${this.formatVnd(remainingDebtAmount)} chuyển nợ sang kỳ sau`
+        : `Ghi nhận đã chi lương (${PAYMENT_METHOD_LABELS[paymentMethod]})`);
+
+    const nextMonthCarryover = computePreviousPeriodCarryover({
+      status: toStatus,
+      netPay,
+      paidAmount: resolvedPaidAmount,
+    });
+    const beforeAudit = this.extractAuditSummary(existing);
+    const afterAudit = {
+      ...beforeAudit,
+      status: toStatus,
+      paidAmount: resolvedPaidAmount,
+      remainingDebtAmount,
+      isPartialPayment,
+      paymentMethod,
+      paidAt: resolvedPaidAt.toISOString(),
+    };
+    const changes: PayslipHistoryChangeItem[] = [
+      { field: 'status', label: 'Trạng thái', before: 'CONFIRMED', after: toStatus },
+      {
+        field: 'paidAmount',
+        label: 'Số tiền đã chi',
+        before: existing.paidAmount !== null ? this.toNumber(existing.paidAmount) : null,
+        after: resolvedPaidAmount,
+      },
+      {
+        field: 'paymentMethod',
+        label: 'Hình thức chi trả',
+        before: existing.paymentMethod ?? null,
+        after: paymentMethod,
+      },
+      {
+        field: 'remainingDebtAmount',
+        label: 'Còn nợ chuyển kỳ sau',
+        before: this.toNumber(existing.remainingDebtAmount),
+        after: remainingDebtAmount,
+      },
+    ];
+
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.payslip.updateMany({
+        where: { id: existing.id, status: 'CONFIRMED' },
+        data: {
+          status: toStatus,
+          paidAmount: new Prisma.Decimal(resolvedPaidAmount),
+          remainingDebtAmount: new Prisma.Decimal(remainingDebtAmount),
+          isPartialPayment,
+          paymentMethod,
+          paymentNote: dto?.note?.trim() || null,
+          paidAt: resolvedPaidAt,
+          paidById: user.id,
+          ...(isPartialPayment
+            ? {
+                debtMarkedAt: resolvedPaidAt,
+                debtMarkedById: user.id,
+                debtNote: payNote,
+              }
+            : {
+                debtMarkedAt: null,
+                debtMarkedById: null,
+                debtNote: null,
+              }),
+        },
+      });
+      if (updated.count === 0) {
+        throw new ConflictException(
+          'Phiếu lương không còn ở trạng thái Đã xác nhận (CONFIRMED)',
+        );
+      }
+
+      await tx.payslipHistory.create({
+        data: {
+          payslipId: existing.id,
+          action: historyAction,
+          fromStatus: 'CONFIRMED',
+          toStatus,
           paidAmount: new Prisma.Decimal(resolvedPaidAmount),
           beforeValue: beforeAudit as Prisma.InputJsonValue,
           afterValue: afterAudit as Prisma.InputJsonValue,
           reason: payNote,
+          note: dto?.note?.trim() || null,
+          changes: changes as unknown as Prisma.InputJsonValue,
           metadata: {
-            difference,
+            paymentMethod,
+            isPartialPayment,
+            remainingDebtAmount,
             nextMonthCarryover,
             paidAt: resolvedPaidAt.toISOString(),
           } as Prisma.InputJsonValue,
@@ -2480,10 +3751,12 @@ export class PayslipsService {
     await this.syncNextMonthDraftPreviousBalance({
       employeeId: existing.employeeId,
       payrollMonth: existing.payrollMonth,
-      newStatus: 'PAID',
+      newStatus: toStatus,
       netPay,
       paidAmount: resolvedPaidAmount,
-      reason: 'payslip:paid-carryover',
+      reason: isPartialPayment
+        ? 'payslip:partial-paid-carryover'
+        : 'payslip:paid-carryover',
       actorId: user.id,
     });
 
@@ -2497,14 +3770,22 @@ export class PayslipsService {
     });
 
     await this.notifyOwnerEmployee(existing, {
-      type: 'PAYSLIP_PAID',
-      title: `Đã chi trả lương tháng ${this.formatMonthVn(existing.payrollMonth)}`,
-      body: `Phiếu lương ${existing.idLabel} kỳ ${this.formatMonthVn(existing.payrollMonth)} đã được ghi nhận đã trả.`,
+      type: isPartialPayment ? 'PAYSLIP_PARTIAL_PAID' : 'PAYSLIP_PAID',
+      title: isPartialPayment
+        ? `Đã chi một phần lương tháng ${this.formatMonthVn(existing.payrollMonth)}`
+        : `Đã chi trả lương tháng ${this.formatMonthVn(existing.payrollMonth)}`,
+      body: isPartialPayment
+        ? `Phiếu lương ${existing.idLabel} đã được chi trước ${this.formatVnd(resolvedPaidAmount)}; phần còn lại ${this.formatVnd(remainingDebtAmount)} chuyển sang kỳ sau.`
+        : `Phiếu lương ${existing.idLabel} kỳ ${this.formatMonthVn(existing.payrollMonth)} đã được ghi nhận đã chi đủ ${this.formatVnd(resolvedPaidAmount)}.`,
       data: {
         payslipId: existing.id,
         idLabel: existing.idLabel,
         payrollMonth: existing.payrollMonth,
-        status: 'PAID',
+        status: toStatus,
+        paidAmount: resolvedPaidAmount,
+        remainingDebtAmount,
+        isPartialPayment,
+        paymentMethod,
         paidAt: resolvedPaidAt.toISOString(),
         actionUrl: this.employeePayslipActionUrl(existing.employeeId, existing.id),
       },
@@ -2515,12 +3796,380 @@ export class PayslipsService {
   }
 
   /**
-   * Reopens a PENDING_CONFIRM or PAID payslip with mandatory reason.
-   * - PENDING_CONFIRM -> DRAFT (`needsRecalc = true`): admin & hr (`ALL`). Manager & employee -> 403.
-   * - PAID -> PENDING_CONFIRM (default per Plan Mục 6 & UI sketch; optional `targetStatus = 'DRAFT'`
-   *   with `needsRecalc = true`): ONLY admin. HR -> 403 Forbidden!
-   * - Atomic conditional `updateMany` (`count === 0` -> `409 ConflictException`).
-   * - Syncs next month's DRAFT `previousDebt` when moving back to `DRAFT`.
+   * Marks a payslip as DEBT (`PENDING_CONFIRM | CONFIRMED -> DEBT`):
+   * - When `netPay <= 0` (from `PENDING_CONFIRM` or `CONFIRMED`): closes as `DEBT`,
+   *   `paidAmount = 0`, `remainingDebtAmount = netPay` (signed <= 0 matching `previousDebt` convention).
+   * - When `netPay > 0` (from `CONFIRMED`): supports `paidAmount = 0` (full unpaid carry-over `+netPay`)
+   *   or `0 < paidAmount < netPay` (partial payment, requires `paymentMethod`, `isPartialPayment = true`).
+   */
+  async markDebt(
+    id: string,
+    dto: MarkDebtPayslipDto | undefined,
+    user: RequestUser,
+    ctx: AuditContext,
+  ): Promise<PayslipDetailResponse> {
+    const scope = permissionScope(user, PAYSLIP_PERMISSIONS.PAY);
+    if (scope !== 'ALL') {
+      throw new ForbiddenException(
+        'Chỉ Admin hoặc Nhân sự (HR) mới có quyền chốt ghi nợ phiếu lương',
+      );
+    }
+
+    const existing = await this.loadDetailOrThrow(id);
+    await this.assertPayrollPeriodNotLocked(
+      existing.payrollMonth,
+      'chốt ghi nợ phiếu lương',
+    );
+
+    const netPay = this.toNumber(existing.netPay);
+    const fromStatus = existing.status;
+
+    if (netPay <= 0) {
+      if (fromStatus !== 'PENDING_CONFIRM' && fromStatus !== 'CONFIRMED') {
+        throw new ConflictException(
+          'Phiếu lương thực nhận <= 0 chỉ được chốt Ghi nợ từ trạng thái Chờ xác nhận hoặc Đã xác nhận',
+        );
+      }
+    } else {
+      if (fromStatus !== 'CONFIRMED') {
+        throw new ConflictException(
+          'Phiếu lương thực nhận dương chỉ được chuyển Ghi nợ / Chi một phần từ trạng thái Đã xác nhận (CONFIRMED)',
+        );
+      }
+    }
+
+    const resolvedPaidAmount =
+      dto?.paidAmount !== undefined && dto?.paidAmount !== null
+        ? normalizeSignedAmount(dto.paidAmount)
+        : 0;
+    if (!Number.isFinite(resolvedPaidAmount) || resolvedPaidAmount < 0) {
+      throw new BadRequestException('paidAmount phải là số không âm hợp lệ');
+    }
+
+    if (netPay <= 0 && resolvedPaidAmount > 0) {
+      throw new BadRequestException(
+        'Phiếu lương có thực nhận <= 0 không thể có số tiền chi trả > 0',
+      );
+    }
+    if (netPay > 0 && resolvedPaidAmount >= netPay) {
+      throw new BadRequestException(
+        'Số tiền chi trả bằng hoặc vượt lương thực nhận; vui lòng dùng thao tác Đã chi (PAID)',
+      );
+    }
+
+    const isPartialPayment = netPay > 0 && resolvedPaidAmount > 0;
+    let paymentMethod: PaymentMethod | null = null;
+    if (isPartialPayment) {
+      if (dto?.paymentMethod !== 'CASH' && dto?.paymentMethod !== 'BANK_TRANSFER') {
+        throw new BadRequestException(
+          'Khi chi một phần (paidAmount > 0), bắt buộc chọn hình thức chi trả CASH hoặc BANK_TRANSFER',
+        );
+      }
+      paymentMethod = dto.paymentMethod;
+    }
+
+    const resolvedAt = dto?.paidAt ? new Date(dto.paidAt) : new Date();
+    if (Number.isNaN(resolvedAt.getTime())) {
+      throw new BadRequestException('paidAt không đúng định dạng thời gian hợp lệ');
+    }
+
+    const remainingDebtAmount = normalizeSignedAmount(netPay - resolvedPaidAmount);
+    const rawNote = (dto?.note ?? dto?.reason ?? '').trim();
+    const debtNote =
+      rawNote ||
+      (isPartialPayment
+        ? `Chi một phần ${this.formatVnd(resolvedPaidAmount)}, còn lại ${this.formatVnd(remainingDebtAmount)} chuyển nợ sang kỳ sau`
+        : netPay <= 0
+          ? `Chốt ghi nợ lương âm (${this.formatVnd(netPay)}) sang kỳ sau`
+          : `Chưa chi lương, chuyển dư ${this.formatVnd(remainingDebtAmount)} sang kỳ sau`);
+
+    const historyAction: PayslipHistoryAction = isPartialPayment
+      ? 'PARTIAL_PAID'
+      : 'MARKED_DEBT';
+    const beforeAudit = this.extractAuditSummary(existing);
+    const afterAudit = {
+      ...beforeAudit,
+      status: 'DEBT' as PayslipStatus,
+      paidAmount: resolvedPaidAmount,
+      remainingDebtAmount,
+      isPartialPayment,
+      paymentMethod,
+      debtNote,
+    };
+    const changes: PayslipHistoryChangeItem[] = [
+      { field: 'status', label: 'Trạng thái', before: fromStatus, after: 'DEBT' },
+      {
+        field: 'paidAmount',
+        label: 'Số tiền đã chi',
+        before: existing.paidAmount !== null ? this.toNumber(existing.paidAmount) : null,
+        after: resolvedPaidAmount,
+      },
+      {
+        field: 'remainingDebtAmount',
+        label: 'Công nợ chuyển kỳ sau',
+        before: this.toNumber(existing.remainingDebtAmount),
+        after: remainingDebtAmount,
+      },
+    ];
+    if (paymentMethod) {
+      changes.push({
+        field: 'paymentMethod',
+        label: 'Hình thức chi trả',
+        before: existing.paymentMethod ?? null,
+        after: paymentMethod,
+      });
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.payslip.updateMany({
+        where: { id: existing.id, status: fromStatus },
+        data: {
+          status: 'DEBT',
+          paidAmount: new Prisma.Decimal(resolvedPaidAmount),
+          remainingDebtAmount: new Prisma.Decimal(remainingDebtAmount),
+          isPartialPayment,
+          paymentMethod,
+          paymentNote: isPartialPayment ? rawNote || null : null,
+          paidAt: isPartialPayment ? resolvedAt : null,
+          paidById: isPartialPayment ? user.id : null,
+          debtMarkedAt: resolvedAt,
+          debtMarkedById: user.id,
+          debtNote,
+        },
+      });
+      if (updated.count === 0) {
+        throw new ConflictException(
+          'Trạng thái phiếu lương đã thay đổi đồng thời, vui lòng tải lại',
+        );
+      }
+
+      await tx.payslipHistory.create({
+        data: {
+          payslipId: existing.id,
+          action: historyAction,
+          fromStatus,
+          toStatus: 'DEBT',
+          paidAmount: new Prisma.Decimal(resolvedPaidAmount),
+          beforeValue: beforeAudit as Prisma.InputJsonValue,
+          afterValue: afterAudit as Prisma.InputJsonValue,
+          reason: debtNote,
+          note: rawNote || null,
+          changes: changes as unknown as Prisma.InputJsonValue,
+          metadata: {
+            isPartialPayment,
+            paymentMethod,
+            remainingDebtAmount,
+            nextMonthCarryover: remainingDebtAmount,
+          } as Prisma.InputJsonValue,
+          actorId: user.id,
+        },
+      });
+    });
+
+    await this.syncNextMonthDraftPreviousBalance({
+      employeeId: existing.employeeId,
+      payrollMonth: existing.payrollMonth,
+      newStatus: 'DEBT',
+      netPay,
+      paidAmount: resolvedPaidAmount,
+      reason: isPartialPayment
+        ? 'payslip:partial-paid-carryover'
+        : 'payslip:debt-carryover',
+      actorId: user.id,
+    });
+
+    await this.audit.record({
+      action: 'APPROVE',
+      entity: 'Payslip',
+      entityId: existing.id,
+      before: beforeAudit,
+      after: afterAudit,
+      ctx,
+    });
+
+    await this.notifyOwnerEmployee(existing, {
+      type: 'PAYSLIP_DEBT',
+      title: `Phiếu lương tháng ${this.formatMonthVn(existing.payrollMonth)} chuyển Ghi nợ`,
+      body: `Phiếu lương ${existing.idLabel} kỳ ${this.formatMonthVn(existing.payrollMonth)}: ${debtNote}.`,
+      data: {
+        payslipId: existing.id,
+        idLabel: existing.idLabel,
+        payrollMonth: existing.payrollMonth,
+        status: 'DEBT',
+        paidAmount: resolvedPaidAmount,
+        remainingDebtAmount,
+        isPartialPayment,
+        actionUrl: this.employeePayslipActionUrl(existing.employeeId, existing.id),
+      },
+    });
+
+    const refreshed = await this.loadDetailOrThrow(existing.id);
+    return this.buildDetailResponse(refreshed);
+  }
+
+  /**
+   * Marks a payslip as NOT_PAID (`DRAFT | PENDING_CONFIRM | CONFIRMED -> NOT_PAID`).
+   * - Mandatory `reason` (>= 3 chars).
+   * - `paidAmount = 0`, `remainingDebtAmount = 0`, `isPartialPayment = false`.
+   * - Creates NO carry-over debt to next month (clears any existing AUTO carry-over in next month's DRAFT).
+   */
+  async markNotPaid(
+    id: string,
+    dto: MarkNotPaidPayslipDto,
+    user: RequestUser,
+    ctx: AuditContext,
+  ): Promise<PayslipDetailResponse> {
+    const scope = permissionScope(user, PAYSLIP_PERMISSIONS.PAY);
+    if (scope !== 'ALL') {
+      throw new ForbiddenException(
+        'Chỉ Admin hoặc Nhân sự (HR) mới có quyền đánh dấu Không thanh toán phiếu lương',
+      );
+    }
+
+    const reason = (dto?.reason ?? '').trim();
+    if (reason.length < MIN_REASON_LENGTH) {
+      throw new BadRequestException(
+        `Lý do không thanh toán phải có ít nhất ${MIN_REASON_LENGTH} ký tự`,
+      );
+    }
+
+    const existing = await this.loadDetailOrThrow(id);
+    await this.assertPayrollPeriodNotLocked(
+      existing.payrollMonth,
+      'đánh dấu không thanh toán phiếu lương',
+    );
+
+    const fromStatus = existing.status;
+    if (
+      fromStatus !== 'DRAFT' &&
+      fromStatus !== 'PENDING_CONFIRM' &&
+      fromStatus !== 'CONFIRMED'
+    ) {
+      throw new ConflictException(
+        `Không thể chuyển Không thanh toán từ trạng thái ${PAYSLIP_STATUS_LABELS[fromStatus] ?? fromStatus} (${fromStatus})`,
+      );
+    }
+
+    const now = new Date();
+    const beforeAudit = this.extractAuditSummary(existing);
+    const afterAudit = {
+      ...beforeAudit,
+      status: 'NOT_PAID' as PayslipStatus,
+      paidAmount: 0,
+      remainingDebtAmount: 0,
+      notPaidReason: reason,
+    };
+    const changes: PayslipHistoryChangeItem[] = [
+      { field: 'status', label: 'Trạng thái', before: fromStatus, after: 'NOT_PAID' },
+      {
+        field: 'notPaidReason',
+        label: 'Lý do không thanh toán',
+        before: existing.notPaidReason ?? null,
+        after: reason,
+      },
+      {
+        field: 'remainingDebtAmount',
+        label: 'Công nợ chuyển kỳ sau',
+        before: this.toNumber(existing.remainingDebtAmount),
+        after: 0,
+      },
+    ];
+
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.payslip.updateMany({
+        where: { id: existing.id, status: fromStatus },
+        data: {
+          status: 'NOT_PAID',
+          paidAmount: new Prisma.Decimal(0),
+          remainingDebtAmount: new Prisma.Decimal(0),
+          isPartialPayment: false,
+          paymentMethod: null,
+          paymentNote: null,
+          paidAt: null,
+          paidById: null,
+          debtMarkedAt: null,
+          debtMarkedById: null,
+          debtNote: null,
+          notPaidAt: now,
+          notPaidById: user.id,
+          notPaidReason: reason,
+          needsRecalc: false,
+          dirtySince: null,
+          recalcLockedAt: null,
+        },
+      });
+      if (updated.count === 0) {
+        throw new ConflictException(
+          'Trạng thái phiếu lương đã thay đổi đồng thời, vui lòng tải lại',
+        );
+      }
+
+      await tx.payslipHistory.create({
+        data: {
+          payslipId: existing.id,
+          action: 'MARKED_NOT_PAID',
+          fromStatus,
+          toStatus: 'NOT_PAID',
+          paidAmount: new Prisma.Decimal(0),
+          beforeValue: beforeAudit as Prisma.InputJsonValue,
+          afterValue: afterAudit as Prisma.InputJsonValue,
+          reason,
+          note: reason,
+          changes: changes as unknown as Prisma.InputJsonValue,
+          metadata: {
+            notPaidAt: now.toISOString(),
+            nextMonthCarryover: 0,
+          } as Prisma.InputJsonValue,
+          actorId: user.id,
+        },
+      });
+    });
+
+    await this.syncNextMonthDraftPreviousBalance({
+      employeeId: existing.employeeId,
+      payrollMonth: existing.payrollMonth,
+      newStatus: 'NOT_PAID',
+      netPay: this.toNumber(existing.netPay),
+      paidAmount: 0,
+      reason: 'payslip:not-paid-clear-carryover',
+      actorId: user.id,
+    });
+
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'Payslip',
+      entityId: existing.id,
+      before: beforeAudit,
+      after: afterAudit,
+      ctx,
+    });
+
+    await this.notifyOwnerEmployee(existing, {
+      type: 'PAYSLIP_NOT_PAID',
+      title: `Phiếu lương tháng ${this.formatMonthVn(existing.payrollMonth)} — Không thanh toán`,
+      body: `Phiếu lương ${existing.idLabel} kỳ ${this.formatMonthVn(existing.payrollMonth)} đã được đóng ở trạng thái Không thanh toán. Lý do: ${reason}`,
+      data: {
+        payslipId: existing.id,
+        idLabel: existing.idLabel,
+        payrollMonth: existing.payrollMonth,
+        status: 'NOT_PAID',
+        notPaidReason: reason,
+        actionUrl: this.employeePayslipActionUrl(existing.employeeId, existing.id),
+      },
+    });
+
+    const refreshed = await this.loadDetailOrThrow(existing.id);
+    return this.buildDetailResponse(refreshed);
+  }
+
+  /**
+   * Reopens a finalized or pending payslip with mandatory reason.
+   * - `PENDING_CONFIRM | CONFIRMED`: Admin & HR (`payslip:reopen` ALL).
+   * - `PAID | DEBT | NOT_PAID`: ONLY Admin (`isSuperAdmin` or admin role with ALL scope). HR -> 403.
+   * - Checks payroll period is NOT LOCKED.
+   * - Safety check: blocks reopening if next month's payslip is already finalized (non-DRAFT)
+   *   and depended on carry-over balance from this payslip.
+   * - Default target status is `DRAFT` (`needsRecalc = true`).
    */
   async reopen(
     id: string,
@@ -2543,16 +4192,66 @@ export class PayslipsService {
     }
 
     const existing = await this.loadDetailOrThrow(id);
+    await this.assertPayrollPeriodNotLocked(
+      existing.payrollMonth,
+      'mở lại phiếu lương',
+    );
+
     if (existing.status === 'DRAFT') {
       throw new ConflictException(
         'Phiếu lương đang ở trạng thái Dự tính (DRAFT), không cần mở lại',
       );
     }
 
-    if (existing.status === 'PAID' && !this.isAdminForPaidReopen(user)) {
+    const isClosedFinalStatus =
+      existing.status === 'PAID' ||
+      existing.status === 'DEBT' ||
+      existing.status === 'NOT_PAID';
+    if (isClosedFinalStatus && !this.isAdminForPaidReopen(user)) {
       throw new ForbiddenException(
-        'Chỉ Admin mới có quyền mở lại phiếu lương đã ghi nhận Đã trả (PAID)',
+        `Chỉ Admin mới có quyền mở lại phiếu lương đã đóng ở trạng thái ${PAYSLIP_STATUS_LABELS[existing.status]} (${existing.status})`,
       );
+    }
+
+    // Safety check: block reopening if next month's payslip is already finalized on carry-over from this payslip
+    const nextMonth = this.getNextPayrollMonth(existing.payrollMonth);
+    const nextPayslip = await this.prisma.payslip.findUnique({
+      where: {
+        employeeId_payrollMonth: {
+          employeeId: existing.employeeId,
+          payrollMonth: nextMonth,
+        },
+      },
+      select: {
+        id: true,
+        status: true,
+        previousDebt: true,
+        inputs: {
+          where: { fieldKey: 'previousDebt' },
+          select: { source: true },
+        },
+      },
+    });
+    const currentCarryover = computePreviousPeriodCarryover({
+      status: existing.status,
+      netPay: existing.netPay,
+      paidAmount: existing.paidAmount,
+    });
+    if (nextPayslip && nextPayslip.status !== 'DRAFT') {
+      const nextHasManualOverride = (nextPayslip.inputs ?? []).some(
+        (i) => i.source === 'MANUAL' || i.source === 'API',
+      );
+      const nextPrevDebt = this.toNumber(nextPayslip.previousDebt);
+      if (
+        currentCarryover !== 0 ||
+        (!nextHasManualOverride && nextPrevDebt !== 0)
+      ) {
+        const nextStatusLabel =
+          PAYSLIP_STATUS_LABELS[nextPayslip.status] ?? nextPayslip.status;
+        throw new ConflictException(
+          `Không thể mở lại phiếu lương tháng ${this.formatMonthVn(existing.payrollMonth)} vì phiếu lương tháng kế tiếp (${this.formatMonthVn(nextMonth)}) đã chốt (${nextStatusLabel}) dựa trên công nợ kỳ trước mang sang. Vui lòng mở lại phiếu lương tháng ${this.formatMonthVn(nextMonth)} trước.`,
+        );
+      }
     }
 
     const fromStatus = existing.status;
@@ -2564,8 +4263,19 @@ export class PayslipsService {
         );
       }
       toStatus = 'DRAFT';
+    } else if (fromStatus === 'CONFIRMED') {
+      if (
+        dto.targetStatus &&
+        dto.targetStatus !== 'DRAFT' &&
+        dto.targetStatus !== 'PENDING_CONFIRM'
+      ) {
+        throw new BadRequestException(
+          'Mở lại phiếu từ Đã xác nhận chỉ hỗ trợ chuyển về DRAFT hoặc PENDING_CONFIRM',
+        );
+      }
+      toStatus = dto.targetStatus ?? 'DRAFT';
     } else {
-      toStatus = dto.targetStatus ?? 'PENDING_CONFIRM';
+      toStatus = dto.targetStatus ?? 'DRAFT';
     }
 
     const now = new Date();
@@ -2577,6 +4287,15 @@ export class PayslipsService {
       needsRecalc: movingToDraft ? true : existing.needsRecalc,
       reopenReason: reason,
     };
+    const changes: PayslipHistoryChangeItem[] = [
+      { field: 'status', label: 'Trạng thái', before: fromStatus, after: toStatus },
+      {
+        field: 'reopenReason',
+        label: 'Lý do mở lại',
+        before: existing.reopenReason ?? null,
+        after: reason,
+      },
+    ];
 
     await this.prisma.$transaction(async (tx) => {
       const updateData: Prisma.PayslipUncheckedUpdateManyInput = {
@@ -2586,15 +4305,36 @@ export class PayslipsService {
         reopenReason: reason,
       };
 
-      if (fromStatus === 'PAID') {
+      if (isClosedFinalStatus) {
         updateData.paidAt = null;
         updateData.paidById = null;
         updateData.paidAmount = null;
+        updateData.paymentMethod = null;
+        updateData.paymentNote = null;
+        updateData.remainingDebtAmount = new Prisma.Decimal(0);
+        updateData.isPartialPayment = false;
+        updateData.debtMarkedAt = null;
+        updateData.debtMarkedById = null;
+        updateData.debtNote = null;
+        updateData.notPaidAt = null;
+        updateData.notPaidById = null;
+        updateData.notPaidReason = null;
+      }
+
+      if (toStatus === 'PENDING_CONFIRM' || movingToDraft) {
+        updateData.confirmedAt = null;
+        updateData.confirmedById = null;
+        updateData.confirmedOnBehalf = false;
+        updateData.confirmReason = null;
+        updateData.autoConfirmed = false;
       }
 
       if (movingToDraft) {
         updateData.timesheetConfirmedAt = null;
         updateData.timesheetConfirmedById = null;
+        updateData.autoConfirmDueAt = null;
+        updateData.lastConfirmReminderAt = null;
+        updateData.confirmReminderCount = 0;
         updateData.needsRecalc = true;
         updateData.dirtySince = now;
         updateData.recalcUpdatedAt = now;
@@ -2622,11 +4362,16 @@ export class PayslipsService {
           beforeValue: beforeAudit as Prisma.InputJsonValue,
           afterValue: afterAudit as Prisma.InputJsonValue,
           reason,
+          note: reason,
+          changes: changes as unknown as Prisma.InputJsonValue,
           metadata: {
             previousPaidAmount:
               existing.paidAmount !== null
                 ? this.toNumber(existing.paidAmount)
                 : null,
+            previousRemainingDebtAmount: this.toNumber(
+              existing.remainingDebtAmount,
+            ),
             markedNeedsRecalc: movingToDraft,
           } as Prisma.InputJsonValue,
           actorId: user.id,
@@ -2900,11 +4645,17 @@ export class PayslipsService {
       totalCount: 0,
       draftCount: 0,
       pendingConfirmCount: 0,
+      confirmedCount: 0,
       paidCount: 0,
+      debtCount: 0,
+      notPaidCount: 0,
       byStatus: {
         DRAFT: 0,
         PENDING_CONFIRM: 0,
+        CONFIRMED: 0,
         PAID: 0,
+        DEBT: 0,
+        NOT_PAID: 0,
       },
       negativeNetPayCount: 0,
       warningCount: 0,
@@ -2917,6 +4668,7 @@ export class PayslipsService {
       totalPreviousBalance: 0,
       totalNetPay: 0,
       totalPaidAmount: 0,
+      totalRemainingDebtAmount: 0,
     };
   }
 
@@ -2927,7 +4679,10 @@ export class PayslipsService {
     for (const row of rows) {
       if (row.status === 'DRAFT') summary.draftCount += 1;
       else if (row.status === 'PENDING_CONFIRM') summary.pendingConfirmCount += 1;
+      else if (row.status === 'CONFIRMED') summary.confirmedCount += 1;
       else if (row.status === 'PAID') summary.paidCount += 1;
+      else if (row.status === 'DEBT') summary.debtCount += 1;
+      else if (row.status === 'NOT_PAID') summary.notPaidCount += 1;
 
       const netPay = this.toNumber(row.netPay);
       const grossPay = this.toNumber(row.grossPay);
@@ -2945,12 +4700,16 @@ export class PayslipsService {
       if (row.paidAmount !== null && row.paidAmount !== undefined) {
         summary.totalPaidAmount += this.toNumber(row.paidAmount);
       }
+      summary.totalRemainingDebtAmount += this.toNumber(row.remainingDebtAmount);
     }
 
     summary.byStatus = {
       DRAFT: summary.draftCount,
       PENDING_CONFIRM: summary.pendingConfirmCount,
+      CONFIRMED: summary.confirmedCount,
       PAID: summary.paidCount,
+      DEBT: summary.debtCount,
+      NOT_PAID: summary.notPaidCount,
     };
     summary.totalSalaryByWorkUnits = this.round2(summary.totalSalaryByWorkUnits);
     summary.totalBonus = this.round2(summary.totalBonus);
@@ -2961,6 +4720,9 @@ export class PayslipsService {
     summary.totalPreviousBalance = summary.totalPreviousDebt;
     summary.totalNetPay = this.round2(summary.totalNetPay);
     summary.totalPaidAmount = this.round2(summary.totalPaidAmount);
+    summary.totalRemainingDebtAmount = this.round2(
+      summary.totalRemainingDebtAmount,
+    );
 
     return summary;
   }
@@ -3062,6 +4824,19 @@ export class PayslipsService {
       netPay: this.toNumber(row.netPay),
       paidAmount:
         row.paidAmount !== null ? this.toNumber(row.paidAmount) : null,
+      remainingDebtAmount: this.toNumber(row.remainingDebtAmount),
+      isPartialPayment: this.computeIsPartialPayment(row),
+      paymentMethod: row.paymentMethod ?? null,
+      paymentNote: row.paymentNote ?? null,
+      confirmedAt: row.confirmedAt?.toISOString() ?? null,
+      confirmedOnBehalf: Boolean(row.confirmedOnBehalf),
+      confirmReason: row.confirmReason ?? null,
+      autoConfirmDueAt: row.autoConfirmDueAt?.toISOString() ?? null,
+      autoConfirmed: Boolean(row.autoConfirmed),
+      disputeStatus: row.disputeStatus ?? null,
+      notPaidReason: row.notPaidReason ?? null,
+      debtNote: row.debtNote ?? null,
+      feedbackNote: row.feedbackNote ?? null,
       note: row.note,
 
       warnings,
@@ -3225,6 +5000,15 @@ export class PayslipsService {
     const histories: PayslipHistoryItem[] = record.histories.map((row) =>
       this.serializeHistory(row),
     );
+    const [disputes, personalAdvanceSummary, periodStatus] = await Promise.all([
+      this.loadPayslipDisputesSafe(record.id),
+      this.loadPersonalAdvanceSummarySafe(record.employeeId),
+      this.loadPayrollPeriodStatusSafe(record.payrollMonth),
+    ]);
+    const empBank = record.employee as
+      | { salaryBankName?: string | null; salaryBankAccount?: string | null }
+      | null
+      | undefined;
 
     return {
       id: record.id,
@@ -3333,6 +5117,10 @@ export class PayslipsService {
       netPay: this.toNumber(record.netPay),
       paidAmount:
         record.paidAmount !== null ? this.toNumber(record.paidAmount) : null,
+      remainingDebtAmount: this.toNumber(record.remainingDebtAmount),
+      isPartialPayment: this.computeIsPartialPayment(record),
+      paymentMethod: record.paymentMethod ?? null,
+      paymentNote: record.paymentNote ?? null,
       note: record.note,
 
       fieldSources,
@@ -3342,9 +5130,40 @@ export class PayslipsService {
       timesheetConfirmedAt: record.timesheetConfirmedAt?.toISOString() ?? null,
       timesheetConfirmedById: record.timesheetConfirmedById,
       timesheetConfirmedByName: record.timesheetConfirmedBy?.fullName ?? null,
+      confirmedAt: record.confirmedAt?.toISOString() ?? null,
+      confirmedById: record.confirmedById ?? null,
+      confirmedByName: record.confirmedBy?.fullName ?? null,
+      confirmedOnBehalf: Boolean(record.confirmedOnBehalf),
+      confirmReason: record.confirmReason ?? null,
+      autoConfirmDueAt:
+        (record as { autoConfirmDueAt?: Date | null }).autoConfirmDueAt?.toISOString() ??
+        null,
+      autoConfirmed: Boolean((record as { autoConfirmed?: boolean }).autoConfirmed),
+      lastConfirmReminderAt:
+        (
+          record as { lastConfirmReminderAt?: Date | null }
+        ).lastConfirmReminderAt?.toISOString() ?? null,
+      confirmReminderCount: Number(
+        (record as { confirmReminderCount?: number }).confirmReminderCount ?? 0,
+      ),
+      disputeStatus:
+        (record as { disputeStatus?: PayslipDetailResponse['disputeStatus'] })
+          .disputeStatus ?? null,
       paidAt: record.paidAt?.toISOString() ?? null,
       paidById: record.paidById,
       paidByName: record.paidBy?.fullName ?? null,
+      debtMarkedAt: record.debtMarkedAt?.toISOString() ?? null,
+      debtMarkedById: record.debtMarkedById ?? null,
+      debtMarkedByName: record.debtMarkedBy?.fullName ?? null,
+      debtNote: record.debtNote ?? null,
+      notPaidAt: record.notPaidAt?.toISOString() ?? null,
+      notPaidById: record.notPaidById ?? null,
+      notPaidByName: record.notPaidBy?.fullName ?? null,
+      notPaidReason: record.notPaidReason ?? null,
+      feedbackAt: record.feedbackAt?.toISOString() ?? null,
+      feedbackById: record.feedbackById ?? null,
+      feedbackByName: record.feedbackBy?.fullName ?? null,
+      feedbackNote: record.feedbackNote ?? null,
       reopenedAt: record.reopenedAt?.toISOString() ?? null,
       reopenedById: record.reopenedById,
       reopenedByName: record.reopenedBy?.fullName ?? null,
@@ -3364,6 +5183,13 @@ export class PayslipsService {
       salaryAdvanceItems,
       rewardPenalties,
       histories,
+      disputes,
+      bankInfo: {
+        bankName: empBank?.salaryBankName ?? null,
+        bankAccount: empBank?.salaryBankAccount ?? null,
+      },
+      personalAdvanceSummary,
+      periodStatus,
     };
   }
 
@@ -3507,6 +5333,24 @@ export class PayslipsService {
   }
 
   private serializeHistory(row: PayslipHistoryRow): PayslipHistoryItem {
+    const actorWithRoles = row.actor as
+      | {
+          id: string;
+          fullName: string;
+          roles?: Array<{ role?: { code?: string; name?: string } | null }>;
+        }
+      | null
+      | undefined;
+    const actorRole =
+      actorWithRoles?.roles
+        ?.map((r) => r.role?.name || r.role?.code || '')
+        .filter(Boolean)
+        .join(', ') || null;
+    const rawChanges = (row as { changes?: unknown }).changes;
+    const changes = Array.isArray(rawChanges)
+      ? (rawChanges as PayslipHistoryChangeItem[])
+      : null;
+
     return {
       id: row.id,
       action: row.action,
@@ -3517,10 +5361,14 @@ export class PayslipsService {
       beforeValue: row.beforeValue ?? null,
       afterValue: row.afterValue ?? null,
       paidAmount: row.paidAmount !== null ? this.toNumber(row.paidAmount) : null,
+      isOnBehalf: Boolean((row as { isOnBehalf?: boolean }).isOnBehalf),
       reason: row.reason,
+      note: (row as { note?: string | null }).note ?? null,
+      changes,
       metadata: row.metadata ?? null,
       actorId: row.actorId,
       actorName: row.actor?.fullName ?? null,
+      actorRole,
       createdAt: row.createdAt.toISOString(),
     };
   }
@@ -3529,6 +5377,7 @@ export class PayslipsService {
     action: PayslipHistoryAction;
     fieldKey: string | null;
     toStatus: PayslipStatus | null;
+    isOnBehalf?: boolean;
     metadata: unknown;
   }): string {
     if (row.action === 'MANUAL_EDIT' && row.fieldKey) {
@@ -3559,9 +5408,15 @@ export class PayslipsService {
         ? `Khôi phục tự động ${fieldLabel}`
         : `Sửa tay ${fieldLabel}`;
     }
+    if (row.action === 'EMPLOYEE_CONFIRMED') {
+      return row.isOnBehalf
+        ? 'Quản lý xác nhận phiếu thay nhân viên'
+        : 'Nhân viên xác nhận phiếu lương';
+    }
     if (row.action === 'REOPENED') {
       if (row.toStatus === 'DRAFT') return 'Mở lại về Dự tính';
       if (row.toStatus === 'PENDING_CONFIRM') return 'Mở lại về Chờ xác nhận';
+      if (row.toStatus === 'CONFIRMED') return 'Mở lại về Đã xác nhận';
     }
     return PAYSLIP_HISTORY_ACTION_LABELS[row.action] ?? row.action;
   }
@@ -3913,6 +5768,9 @@ export class PayslipsService {
       title: string;
       body: string;
       data: Record<string, unknown>;
+      eventKey?: string;
+      templateVars?: Record<string, string | number | null | undefined>;
+      preserveCallerWhenDefault?: boolean;
     },
   ): Promise<void> {
     if (!this.notifications) return;
@@ -4040,11 +5898,195 @@ export class PayslipsService {
       );
     }
 
+    await this.assertPayrollPeriodNotLocked(payslip.payrollMonth, actionLabel);
+
     if (await this.isTimesheetPeriodLocked(payslip.payrollMonth)) {
       throw new ConflictException(
         `Kỳ chấm công tháng ${this.formatMonthVn(payslip.payrollMonth)} đang ở trạng thái Đã khóa (LOCKED); không thể ${actionLabel}.`,
       );
     }
+  }
+
+  private async assertPayrollPeriodNotLocked(
+    payrollMonth: string,
+    actionLabel: string,
+  ): Promise<void> {
+    if (!this.prisma.payrollPeriod?.findUnique) {
+      return;
+    }
+    const period = await this.prisma.payrollPeriod.findUnique({
+      where: { payrollMonth },
+      select: { status: true },
+    });
+    if (period?.status === 'LOCKED') {
+      throw new ConflictException(
+        `Kỳ lương tháng ${this.formatMonthVn(payrollMonth)} đang ở trạng thái Đã khóa (LOCKED); không thể ${actionLabel}.`,
+      );
+    }
+  }
+
+  /**
+   * Idempotently reconciles `ACTIVE` SalaryAdvance records for `(employeeId, payrollMonth)`
+   * into `payslip_line_items` (linked 1-to-1 via `salaryAdvanceId`).
+   * Never touches manual line items (`salaryAdvanceId === null`) or OTHER_BONUS / OTHER_PENALTY.
+   */
+  async reconcileSalaryAdvanceLineItems(
+    payslipId: string,
+    employeeId: string,
+    payrollMonth: string,
+  ): Promise<void> {
+    if (
+      !this.prisma.salaryAdvance?.findMany ||
+      !this.prisma.payslipLineItem?.findMany
+    ) {
+      return;
+    }
+
+    const [activeAdvances, existingLinked] = await Promise.all([
+      this.prisma.salaryAdvance.findMany({
+        where: { employeeId, payrollMonth, status: 'ACTIVE' },
+        orderBy: [{ advanceDate: 'asc' }, { createdAt: 'asc' }],
+        select: {
+          id: true,
+          amount: true,
+          reason: true,
+          advanceDate: true,
+          payslipId: true,
+          createdById: true,
+          updatedById: true,
+        },
+      }),
+      this.prisma.payslipLineItem.findMany({
+        where: { payslipId, salaryAdvanceId: { not: null } },
+        select: {
+          id: true,
+          salaryAdvanceId: true,
+          amount: true,
+          reason: true,
+          advanceDate: true,
+        },
+      }),
+    ]);
+
+    const activeIds = new Set(activeAdvances.map((a) => a.id));
+    const existingByAdvanceId = new Map(
+      existingLinked
+        .filter((item): item is typeof item & { salaryAdvanceId: string } =>
+          Boolean(item.salaryAdvanceId),
+        )
+        .map((item) => [item.salaryAdvanceId, item]),
+    );
+
+    const staleIds = existingLinked
+      .filter((item) => item.salaryAdvanceId && !activeIds.has(item.salaryAdvanceId))
+      .map((item) => item.id);
+
+    if (staleIds.length > 0 && this.prisma.payslipLineItem.deleteMany) {
+      await this.prisma.payslipLineItem.deleteMany({
+        where: { id: { in: staleIds } },
+      });
+    }
+
+    for (let i = 0; i < activeAdvances.length; i++) {
+      const adv = activeAdvances[i];
+      const existingItem = existingByAdvanceId.get(adv.id);
+      const roundedAmount = Math.round(Number(adv.amount));
+      if (!existingItem) {
+        if (this.prisma.payslipLineItem.create) {
+          await this.prisma.payslipLineItem.create({
+            data: {
+              payslipId,
+              salaryAdvanceId: adv.id,
+              type: 'SALARY_ADVANCE',
+              amount: roundedAmount,
+              reason: adv.reason,
+              advanceDate: adv.advanceDate,
+              sortOrder: i,
+              createdById: adv.createdById ?? null,
+              updatedById: adv.updatedById ?? adv.createdById ?? null,
+            },
+          });
+        }
+      } else {
+        const sameDate =
+          existingItem.advanceDate?.toISOString().slice(0, 10) ===
+          adv.advanceDate.toISOString().slice(0, 10);
+        if (
+          existingItem.amount !== roundedAmount ||
+          existingItem.reason !== adv.reason ||
+          !sameDate
+        ) {
+          if (this.prisma.payslipLineItem.update) {
+            await this.prisma.payslipLineItem.update({
+              where: { id: existingItem.id },
+              data: {
+                amount: roundedAmount,
+                reason: adv.reason,
+                advanceDate: adv.advanceDate,
+                updatedById: adv.updatedById ?? adv.createdById ?? null,
+              },
+            });
+          }
+        }
+      }
+
+      if (adv.payslipId !== payslipId && this.prisma.salaryAdvance.update) {
+        await this.prisma.salaryAdvance.update({
+          where: { id: adv.id },
+          data: { payslipId },
+        });
+      }
+    }
+  }
+
+  private resolvePayrollMonthFromQuery(query: {
+    payrollMonth?: string;
+    year?: number;
+    month?: number;
+  }): { payrollMonth: string; year: number; month: number } {
+    if (query.payrollMonth) {
+      if (!PAYROLL_MONTH_PATTERN.test(query.payrollMonth)) {
+        throw new BadRequestException('payrollMonth phải có định dạng YYYY-MM');
+      }
+      const [y, m] = query.payrollMonth.split('-').map(Number);
+      if (query.year !== undefined && query.year !== y) {
+        throw new BadRequestException('year không khớp với payrollMonth');
+      }
+      if (query.month !== undefined && query.month !== m) {
+        throw new BadRequestException('month không khớp với payrollMonth');
+      }
+      return { payrollMonth: query.payrollMonth, year: y, month: m };
+    }
+    if (query.year !== undefined && query.month !== undefined) {
+      if (
+        !Number.isInteger(query.year) ||
+        query.year < 2020 ||
+        query.year > 2100 ||
+        !Number.isInteger(query.month) ||
+        query.month < 1 ||
+        query.month > 12
+      ) {
+        throw new BadRequestException('year (2020..2100) và month (1..12) không hợp lệ');
+      }
+      const payrollMonth = `${query.year}-${String(query.month).padStart(2, '0')}`;
+      return { payrollMonth, year: query.year, month: query.month };
+    }
+    throw new BadRequestException(
+      'Cần truyền payrollMonth (YYYY-MM) hoặc bộ tham số year & month',
+    );
+  }
+
+  private computeIsPartialPayment(row: {
+    status: PayslipStatus;
+    netPay: Prisma.Decimal | number | string;
+    paidAmount: Prisma.Decimal | number | string | null;
+    isPartialPayment?: boolean;
+  }): boolean {
+    if (row.isPartialPayment === true) return true;
+    if (row.status !== 'DEBT') return false;
+    const net = this.toNumber(row.netPay);
+    const paid = row.paidAmount !== null ? this.toNumber(row.paidAmount) : 0;
+    return net > 0 && paid > 0 && paid < net;
   }
 
   private async isTimesheetPeriodLocked(payrollMonth: string): Promise<boolean> {
@@ -4214,6 +6256,7 @@ export class PayslipsService {
     rows: Array<{
       id: string;
       payslipId: string;
+      salaryAdvanceId?: string | null;
       type: PayslipLineItemType;
       amount: number | Prisma.Decimal;
       reason: string | null;
@@ -4234,6 +6277,7 @@ export class PayslipsService {
     const mapped: PayslipLineItem[] = rows.map((row) => ({
       id: row.id,
       payslipId: row.payslipId,
+      salaryAdvanceId: row.salaryAdvanceId ?? null,
       type: row.type,
       amount: Math.round(this.toNumber(row.amount)),
       reason: row.reason ?? null,
@@ -4305,7 +6349,7 @@ export class PayslipsService {
   }
 
   private formatVnd(amount: number): string {
-    return `${Math.round(amount).toLocaleString('en-US')}đ`;
+    return formatVndAmount(amount);
   }
 
   private isoDayFromDate(date: Date): string {
@@ -4592,6 +6636,850 @@ export class PayslipsService {
 
   private parseJsonArray<T>(value: unknown): T[] {
     return Array.isArray(value) ? (value as T[]) : [];
+  }
+
+  // ===========================================================================
+  // Payroll Stage 2b — Batch Pay, Bank Transfer CSV Export & Mobile PDF
+  // ===========================================================================
+
+  async payBatch(
+    dto: PayBatchPayslipsDto,
+    user: RequestUser,
+    ctx: AuditContext,
+  ): Promise<PayBatchPayslipsResponse> {
+    const scope = permissionScope(user, PAYSLIP_PERMISSIONS.PAY);
+    if (scope === 'NONE' || scope === 'SELF') {
+      throw new ForbiddenException('Không có quyền chi lương hàng loạt');
+    }
+
+    const paymentMethod = dto?.paymentMethod;
+    if (paymentMethod !== 'CASH' && paymentMethod !== 'BANK_TRANSFER') {
+      throw new BadRequestException(
+        'Hình thức chi trả (paymentMethod) là bắt buộc và phải là CASH hoặc BANK_TRANSFER',
+      );
+    }
+
+    const resolvedPaidAt = dto?.paidAt ? new Date(dto.paidAt) : new Date();
+    if (Number.isNaN(resolvedPaidAt.getTime())) {
+      throw new BadRequestException(
+        'paidAt không đúng định dạng thời gian hợp lệ',
+      );
+    }
+
+    let targets: PayslipDetailRecord[] = [];
+    if (Array.isArray(dto?.payslipIds) && dto.payslipIds.length > 0) {
+      const uniqueIds = [
+        ...new Set(dto.payslipIds.map((id) => id.trim()).filter(Boolean)),
+      ];
+      targets = await this.prisma.payslip.findMany({
+        where: { id: { in: uniqueIds } },
+        orderBy: [{ employeeNoSnapshot: 'asc' }],
+        include: PAYSLIP_DETAIL_INCLUDE,
+      });
+      if (scope === 'BRANCH') {
+        for (const target of targets) {
+          this.assertWithinManagedBranch(target, user, 'chi lương hàng loạt');
+        }
+      }
+    } else if (dto?.payrollMonth) {
+      if (!PAYROLL_MONTH_PATTERN.test(dto.payrollMonth)) {
+        throw new BadRequestException('payrollMonth phải có định dạng YYYY-MM');
+      }
+      const filterResult = this.buildListWhere(
+        {
+          payrollMonth: dto.payrollMonth,
+          branchId: dto.branchId,
+          status: 'CONFIRMED',
+        },
+        user,
+        scope,
+      );
+      if (!filterResult.empty) {
+        targets = await this.prisma.payslip.findMany({
+          where: filterResult.where,
+          orderBy: [{ employeeNoSnapshot: 'asc' }],
+          take: 200,
+          include: PAYSLIP_DETAIL_INCLUDE,
+        });
+      }
+    } else {
+      throw new BadRequestException(
+        'Cần truyền payslipIds hoặc payrollMonth để chi lương hàng loạt',
+      );
+    }
+
+    const months = [...new Set(targets.map((t) => t.payrollMonth))];
+    for (const month of months) {
+      await this.assertPayrollPeriodNotLocked(month, 'chi lương hàng loạt');
+    }
+
+    const paidIds: string[] = [];
+    const debtSettledIds: string[] = [];
+    const skipped: ConfirmBatchSkippedItem[] = [];
+    let totalPaidAmount = 0;
+    const settleNegativeAsDebt = dto?.settleNegativeAsDebt === true;
+
+    for (const target of targets) {
+      if (target.status !== 'CONFIRMED') {
+        skipped.push({
+          payslipId: target.id,
+          employeeNo: target.employeeNoSnapshot,
+          fullName: target.fullNameSnapshot,
+          reason: `Phiếu đang ở trạng thái ${PAYSLIP_STATUS_LABELS[target.status] ?? target.status} (cần Đã xác nhận)`,
+        });
+        continue;
+      }
+
+      const netPay = this.toNumber(target.netPay);
+      if (netPay <= 0) {
+        if (!settleNegativeAsDebt) {
+          skipped.push({
+            payslipId: target.id,
+            employeeNo: target.employeeNoSnapshot,
+            fullName: target.fullNameSnapshot,
+            reason:
+              'Thực lĩnh <= 0; vui lòng chốt Ghi nợ (DEBT) hoặc bật settleNegativeAsDebt',
+          });
+          continue;
+        }
+
+        const debtNote =
+          dto?.note?.trim() ||
+          `Chốt ghi nợ hàng loạt do lương âm (${this.formatVnd(netPay)}) chuyển kỳ sau`;
+        const beforeAudit = this.extractAuditSummary(target);
+        const afterAudit = {
+          ...beforeAudit,
+          status: 'DEBT' as PayslipStatus,
+          paidAmount: 0,
+          remainingDebtAmount: netPay,
+          isPartialPayment: false,
+        };
+
+        const applied = await this.prisma.$transaction(async (tx) => {
+          const updated = await tx.payslip.updateMany({
+            where: { id: target.id, status: 'CONFIRMED' },
+            data: {
+              status: 'DEBT',
+              paidAmount: new Prisma.Decimal(0),
+              remainingDebtAmount: new Prisma.Decimal(netPay),
+              isPartialPayment: false,
+              debtMarkedAt: resolvedPaidAt,
+              debtMarkedById: user.id,
+              debtNote,
+            },
+          });
+          if (updated.count === 0) return false;
+          await tx.payslipHistory.create({
+            data: {
+              payslipId: target.id,
+              action: 'MARKED_DEBT',
+              fromStatus: 'CONFIRMED',
+              toStatus: 'DEBT',
+              paidAmount: new Prisma.Decimal(0),
+              beforeValue: beforeAudit as Prisma.InputJsonValue,
+              afterValue: afterAudit as Prisma.InputJsonValue,
+              reason: debtNote,
+              note: debtNote,
+              changes: [
+                { field: 'status', label: 'Trạng thái', before: 'CONFIRMED', after: 'DEBT' },
+                {
+                  field: 'remainingDebtAmount',
+                  label: 'Công nợ chuyển kỳ sau',
+                  before: this.toNumber(target.remainingDebtAmount),
+                  after: netPay,
+                },
+              ] as Prisma.InputJsonValue,
+              metadata: {
+                batchPay: true,
+                settleNegativeAsDebt: true,
+              } as Prisma.InputJsonValue,
+              actorId: user.id,
+            },
+          });
+          return true;
+        });
+
+        if (!applied) {
+          skipped.push({
+            payslipId: target.id,
+            employeeNo: target.employeeNoSnapshot,
+            fullName: target.fullNameSnapshot,
+            reason: 'Phiếu đã thay đổi trạng thái đồng thời',
+          });
+          continue;
+        }
+
+        await this.syncNextMonthDraftPreviousBalance({
+          employeeId: target.employeeId,
+          payrollMonth: target.payrollMonth,
+          newStatus: 'DEBT',
+          netPay,
+          paidAmount: 0,
+          reason: 'payslip:batch-pay-negative-debt',
+          actorId: user.id,
+        });
+        await this.audit.record({
+          action: 'APPROVE',
+          entity: 'Payslip',
+          entityId: target.id,
+          before: beforeAudit,
+          after: afterAudit,
+          ctx,
+        });
+        await this.notifyOwnerEmployee(target, {
+          type: 'PAYSLIP_MARKED_DEBT',
+          title: `Phiếu lương tháng ${this.formatMonthVn(target.payrollMonth)} đã chốt ghi nợ`,
+          body: `Phiếu lương ${target.idLabel} kỳ ${this.formatMonthVn(target.payrollMonth)} có thực lĩnh ${this.formatVnd(netPay)} đã chuyển sang Ghi nợ sang kỳ sau.`,
+          data: {
+            payslipId: target.id,
+            idLabel: target.idLabel,
+            payrollMonth: target.payrollMonth,
+            status: 'DEBT',
+            remainingDebtAmount: netPay,
+            actionUrl: this.employeePayslipActionUrl(target.employeeId, target.id),
+          },
+        });
+        debtSettledIds.push(target.id);
+        continue;
+      }
+
+      const payNote =
+        dto?.note?.trim() ||
+        `Chi lương hàng loạt (${PAYMENT_METHOD_LABELS[paymentMethod]})`;
+      const beforeAudit = this.extractAuditSummary(target);
+      const afterAudit = {
+        ...beforeAudit,
+        status: 'PAID' as PayslipStatus,
+        paidAmount: netPay,
+        remainingDebtAmount: 0,
+        isPartialPayment: false,
+        paymentMethod,
+        paidAt: resolvedPaidAt.toISOString(),
+      };
+      const changes: PayslipHistoryChangeItem[] = [
+        { field: 'status', label: 'Trạng thái', before: 'CONFIRMED', after: 'PAID' },
+        {
+          field: 'paidAmount',
+          label: 'Số tiền đã chi',
+          before: target.paidAmount !== null ? this.toNumber(target.paidAmount) : null,
+          after: netPay,
+        },
+        {
+          field: 'paymentMethod',
+          label: 'Hình thức chi trả',
+          before: target.paymentMethod ?? null,
+          after: paymentMethod,
+        },
+        {
+          field: 'remainingDebtAmount',
+          label: 'Còn nợ chuyển kỳ sau',
+          before: this.toNumber(target.remainingDebtAmount),
+          after: 0,
+        },
+      ];
+
+      const applied = await this.prisma.$transaction(async (tx) => {
+        const updated = await tx.payslip.updateMany({
+          where: { id: target.id, status: 'CONFIRMED' },
+          data: {
+            status: 'PAID',
+            paidAmount: new Prisma.Decimal(netPay),
+            remainingDebtAmount: new Prisma.Decimal(0),
+            isPartialPayment: false,
+            paymentMethod,
+            paymentNote: dto?.note?.trim() || null,
+            paidAt: resolvedPaidAt,
+            paidById: user.id,
+            debtMarkedAt: null,
+            debtMarkedById: null,
+            debtNote: null,
+          },
+        });
+        if (updated.count === 0) return false;
+
+        await tx.payslipHistory.create({
+          data: {
+            payslipId: target.id,
+            action: 'PAID',
+            fromStatus: 'CONFIRMED',
+            toStatus: 'PAID',
+            paidAmount: new Prisma.Decimal(netPay),
+            beforeValue: beforeAudit as Prisma.InputJsonValue,
+            afterValue: afterAudit as Prisma.InputJsonValue,
+            reason: payNote,
+            note: dto?.note?.trim() || null,
+            changes: changes as unknown as Prisma.InputJsonValue,
+            metadata: {
+              batchPay: true,
+              paymentMethod,
+              isPartialPayment: false,
+              remainingDebtAmount: 0,
+              paidAt: resolvedPaidAt.toISOString(),
+            } as Prisma.InputJsonValue,
+            actorId: user.id,
+          },
+        });
+        return true;
+      });
+
+      if (!applied) {
+        skipped.push({
+          payslipId: target.id,
+          employeeNo: target.employeeNoSnapshot,
+          fullName: target.fullNameSnapshot,
+          reason: 'Phiếu đã thay đổi trạng thái đồng thời',
+        });
+        continue;
+      }
+
+      await this.syncNextMonthDraftPreviousBalance({
+        employeeId: target.employeeId,
+        payrollMonth: target.payrollMonth,
+        newStatus: 'PAID',
+        netPay,
+        paidAmount: netPay,
+        reason: 'payslip:batch-paid-carryover',
+        actorId: user.id,
+      });
+
+      await this.audit.record({
+        action: 'APPROVE',
+        entity: 'Payslip',
+        entityId: target.id,
+        before: beforeAudit,
+        after: afterAudit,
+        ctx,
+      });
+
+      await this.notifyOwnerEmployee(target, {
+        type: 'PAYSLIP_PAID',
+        title: `Đã chi lương tháng ${this.formatMonthVn(target.payrollMonth)}`,
+        body: `Phiếu lương ${target.idLabel} kỳ ${this.formatMonthVn(target.payrollMonth)} đã được chi trả ${this.formatVnd(netPay)} qua ${PAYMENT_METHOD_LABELS[paymentMethod]}.`,
+        data: {
+          payslipId: target.id,
+          idLabel: target.idLabel,
+          payrollMonth: target.payrollMonth,
+          status: 'PAID',
+          paidAmount: netPay,
+          paymentMethod,
+          actionUrl: this.employeePayslipActionUrl(target.employeeId, target.id),
+        },
+      });
+
+      paidIds.push(target.id);
+      totalPaidAmount += netPay;
+    }
+
+    return {
+      paidIds,
+      paidCount: paidIds.length,
+      debtSettledIds,
+      debtSettledCount: debtSettledIds.length,
+      totalPaidAmount: this.round2(totalPaidAmount),
+      paymentMethod,
+      paidAt: resolvedPaidAt.toISOString(),
+      skippedCount: skipped.length,
+      skipped,
+    };
+  }
+
+  async exportBankTransferCsv(
+    query: ExportBankCsvQueryDto,
+    user: RequestUser,
+    ctx: AuditContext,
+  ): Promise<{ buffer: Buffer; filename: string; rowCount: number }> {
+    const scope = permissionScope(user, PAYSLIP_PERMISSIONS.EXPORT);
+    if (scope === 'NONE' || scope === 'SELF') {
+      throw new ForbiddenException(
+        'Không có quyền xuất file CSV chuyển khoản ngân hàng',
+      );
+    }
+
+    const parsedIds: string[] = [];
+    if (Array.isArray(query.payslipIds)) {
+      for (const id of query.payslipIds) {
+        if (typeof id === 'string' && id.trim()) parsedIds.push(id.trim());
+      }
+    } else if (typeof query.payslipIds === 'string' && query.payslipIds.trim()) {
+      for (const part of query.payslipIds.split(',')) {
+        if (part.trim()) parsedIds.push(part.trim());
+      }
+    }
+    const uniqueIds = [...new Set(parsedIds)];
+
+    const parsedStatuses: PayslipStatus[] = [];
+    if (query.status) {
+      for (const raw of query.status.split(',')) {
+        const normalized = raw.trim().toUpperCase() as PayslipStatus;
+        if (!normalized) continue;
+        if (!PAYSLIP_STATUSES.includes(normalized)) {
+          throw new BadRequestException(`Trạng thái lọc không hợp lệ: ${raw}`);
+        }
+        parsedStatuses.push(normalized);
+      }
+    }
+
+    const where: Prisma.PayslipWhereInput = {};
+    if (uniqueIds.length > 0) {
+      where.id = { in: uniqueIds };
+    }
+    if (query.payrollMonth) {
+      where.payrollMonth = query.payrollMonth;
+    }
+    if (parsedStatuses.length > 0) {
+      where.status = { in: parsedStatuses };
+    } else if (uniqueIds.length === 0) {
+      where.status = { in: ['CONFIRMED', 'PAID'] };
+    }
+
+    if (scope === 'BRANCH') {
+      const managedIds = query.payrollMonth
+        ? this.resolveManagedBranchIds(user, query.payrollMonth)
+        : branchIdsForPeriod(user, new Date(), new Date());
+      if (query.branchId) {
+        if (!managedIds.includes(query.branchId)) {
+          throw new ForbiddenException(
+            'Không có quyền xuất CSV chuyển khoản ngoài chi nhánh quản lý',
+          );
+        }
+        where.branchId = query.branchId;
+      } else {
+        where.branchId = { in: managedIds };
+      }
+    } else if (query.branchId) {
+      where.branchId = query.branchId;
+    }
+
+    const rows = await this.prisma.payslip.findMany({
+      where,
+      orderBy: [
+        { payrollMonth: 'desc' },
+        { branchNameSnapshot: 'asc' },
+        { employeeNoSnapshot: 'asc' },
+      ],
+      take: 1000,
+      select: {
+        id: true,
+        idLabel: true,
+        payrollMonth: true,
+        branchId: true,
+        branchNameSnapshot: true,
+        employeeNoSnapshot: true,
+        fullNameSnapshot: true,
+        status: true,
+        netPay: true,
+        paidAmount: true,
+        paymentMethod: true,
+        employee: {
+          select: {
+            primaryBranchId: true,
+            salaryBankName: true,
+            salaryBankAccount: true,
+          },
+        },
+      },
+    });
+
+    if (scope === 'BRANCH' && uniqueIds.length > 0) {
+      for (const row of rows) {
+        this.assertWithinManagedBranch(
+          {
+            id: row.id,
+            employeeId: '',
+            branchId: row.branchId,
+            payrollMonth: row.payrollMonth,
+            employee: row.employee,
+          },
+          user,
+          'xuất CSV chuyển khoản',
+        );
+      }
+    }
+
+    const includeZero = query.includeZeroNetPay === true;
+    const header = [
+      'STT',
+      'Ma_NV',
+      'Ho_va_ten',
+      'Chi_nhanh',
+      'Ngan_hang',
+      'So_tai_khoan',
+      'So_tien_chuyen',
+      'Noi_dung_chuyen_khoan',
+      'Trang_thai_phieu',
+      'Ma_phieu',
+      'Canh_bao_TK',
+    ];
+
+    const lines: string[] = [header.join(',')];
+    let stt = 0;
+
+    for (const row of rows) {
+      const netPay = this.toNumber(row.netPay);
+      const paidAmount =
+        row.paidAmount !== null ? this.toNumber(row.paidAmount) : null;
+      const transferAmount =
+        row.status === 'PAID'
+          ? Math.round(paidAmount ?? netPay)
+          : row.status === 'DEBT'
+            ? Math.round(paidAmount ?? 0)
+            : row.status === 'NOT_PAID'
+              ? 0
+              : Math.round(Math.max(0, netPay));
+
+      if (!includeZero && transferAmount <= 0) {
+        continue;
+      }
+
+      stt += 1;
+      const bankName = row.employee?.salaryBankName?.trim() || '';
+      const bankAccount = row.employee?.salaryBankAccount?.trim() || '';
+      const warnings: string[] = [];
+      if (!bankAccount) warnings.push('Thiếu số tài khoản');
+      if (!bankName) warnings.push('Thiếu tên ngân hàng');
+
+      const monthVn = this.formatMonthVn(row.payrollMonth);
+      const notePrefix = query.transferNotePrefix?.trim()
+        ? query.transferNotePrefix.trim()
+        : `Thanh toan luong thang ${monthVn}`;
+      const transferNote = `${notePrefix} - ${row.employeeNoSnapshot} - ${row.fullNameSnapshot}`;
+
+      lines.push(
+        [
+          String(stt),
+          this.escapeCsvCell(row.employeeNoSnapshot),
+          this.escapeCsvCell(row.fullNameSnapshot),
+          this.escapeCsvCell(row.branchNameSnapshot ?? ''),
+          this.escapeCsvCell(bankName),
+          this.escapeCsvCell(bankAccount),
+          String(transferAmount),
+          this.escapeCsvCell(transferNote),
+          this.escapeCsvCell(PAYSLIP_STATUS_LABELS[row.status] ?? row.status),
+          this.escapeCsvCell(row.idLabel),
+          this.escapeCsvCell(warnings.join('; ')),
+        ].join(','),
+      );
+    }
+
+    const csvContent = `\uFEFF${lines.join('\r\n')}\r\n`;
+    const buffer = Buffer.from(csvContent, 'utf8');
+    const tz = await loadCompanyTimezone(this.prisma);
+    const todayCompact = isoDateInTimeZone(new Date(), tz).replace(/-/g, '');
+    const monthTag = query.payrollMonth ?? 'batch';
+    const filename = `chuyen-khoan-luong-${monthTag}-${todayCompact}.csv`;
+
+    await this.audit.record({
+      action: 'EXPORT',
+      entity: 'PayslipBankCsv',
+      entityId: monthTag,
+      after: {
+        payrollMonth: query.payrollMonth ?? null,
+        branchId: query.branchId ?? null,
+        rowCount: stt,
+        filename,
+      },
+      ctx,
+    });
+
+    return { buffer, filename, rowCount: stt };
+  }
+
+  async downloadPayslipPdf(
+    id: string,
+    user: RequestUser,
+    ctx: AuditContext,
+    options?: { selfOnly?: boolean },
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const detail = options?.selfOnly
+      ? await this.getMyPayslipDetail(id, user)
+      : await this.getDetailById(id, user);
+
+    const pdfGenerator = this.pdfService ?? new PayslipPdfService();
+    const result = await pdfGenerator.generatePayslipPdf(detail);
+
+    await this.audit.record({
+      action: 'EXPORT',
+      entity: 'PayslipPdf',
+      entityId: detail.id,
+      after: {
+        idLabel: detail.idLabel,
+        payrollMonth: detail.payrollMonth,
+        selfOnly: Boolean(options?.selfOnly),
+        filename: result.filename,
+        sizeBytes: result.buffer.length,
+      },
+      ctx,
+    });
+
+    return result;
+  }
+
+  private escapeCsvCell(rawValue: string | null | undefined): string {
+    const str = String(rawValue ?? '').replace(/\r\n|\r|\n/g, ' ');
+    const neutralized = /^[\s]*[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+    if (/[",\r\n]/.test(neutralized)) {
+      return `"${neutralized.replace(/"/g, '""')}"`;
+    }
+    return neutralized;
+  }
+
+  private async loadAutoConfirmSettingsSafe(): Promise<{
+    autoConfirmEnabled: boolean;
+    autoConfirmDays: number;
+  }> {
+    try {
+      const settings = await this.prisma.payrollSettings?.findUnique?.({
+        where: { id: 'default' },
+        select: { autoConfirmEnabled: true, autoConfirmDays: true },
+      });
+      const days =
+        typeof settings?.autoConfirmDays === 'number' &&
+        settings.autoConfirmDays >= 1 &&
+        settings.autoConfirmDays <= 30
+          ? Math.trunc(settings.autoConfirmDays)
+          : 3;
+      return {
+        autoConfirmEnabled: settings?.autoConfirmEnabled ?? true,
+        autoConfirmDays: days,
+      };
+    } catch {
+      return { autoConfirmEnabled: true, autoConfirmDays: 3 };
+    }
+  }
+
+  private async loadPayslipDisputesSafe(
+    payslipId: string,
+  ): Promise<PayslipDisputeRecord[]> {
+    if (!this.prisma.payslipDispute?.findMany) {
+      return [];
+    }
+    try {
+      const rows = await this.prisma.payslipDispute.findMany({
+        where: { payslipId },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        include: {
+          payslip: {
+            select: {
+              id: true,
+              idLabel: true,
+              payrollMonth: true,
+              branchId: true,
+              branchNameSnapshot: true,
+              employeeId: true,
+              employeeNoSnapshot: true,
+              fullNameSnapshot: true,
+              status: true,
+              timesheetConfirmedById: true,
+              employee: { select: { id: true, userId: true, primaryBranchId: true } },
+            },
+          },
+          openedBy: { select: { id: true, fullName: true } },
+          resolvedBy: { select: { id: true, fullName: true } },
+          closedBy: { select: { id: true, fullName: true } },
+          messages: {
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            include: { sender: { select: { id: true, fullName: true } } },
+          },
+        },
+      });
+      if (this.disputes) {
+        return rows.map((row) => this.disputes!.serializeDispute(row));
+      }
+      return rows.map((row) => ({
+        id: row.id,
+        payslipId: row.payslipId,
+        payslipIdLabel: row.payslip?.idLabel ?? null,
+        payrollMonth: row.payslip?.payrollMonth ?? null,
+        employeeId: row.employeeId,
+        employeeNo: row.payslip?.employeeNoSnapshot ?? null,
+        employeeFullName: row.payslip?.fullNameSnapshot ?? null,
+        branchId: row.payslip?.branchId ?? null,
+        branchName: row.payslip?.branchNameSnapshot ?? null,
+        status: row.status,
+        statusLabel: row.status,
+        subject: row.subject,
+        revertedToDraft: row.revertedToDraft,
+        openedById: row.openedById,
+        openedByName: row.openedBy?.fullName ?? null,
+        resolvedById: row.resolvedById,
+        resolvedByName: row.resolvedBy?.fullName ?? null,
+        resolvedAt: row.resolvedAt?.toISOString() ?? null,
+        resolutionNote: row.resolutionNote,
+        closedById: row.closedById,
+        closedByName: row.closedBy?.fullName ?? null,
+        closedAt: row.closedAt?.toISOString() ?? null,
+        lastMessageAt: row.lastMessageAt.toISOString(),
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+        messageCount: row.messages.length,
+        messages: [...row.messages]
+          .sort(
+            (a, b) =>
+              a.createdAt.getTime() - b.createdAt.getTime() ||
+              (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+          )
+          .map((m) => ({
+            id: m.id,
+            disputeId: m.disputeId,
+            senderId: m.senderId,
+            senderName: m.sender?.fullName ?? null,
+            senderRole: m.senderRole,
+            content: m.content,
+            createdAt: m.createdAt.toISOString(),
+          })),
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  private async loadPayrollPeriodStatusSafe(
+    payrollMonth: string,
+  ): Promise<PayrollPeriodStatus> {
+    if (!this.prisma.payrollPeriod?.findUnique) {
+      return 'OPEN';
+    }
+    try {
+      const period = await this.prisma.payrollPeriod.findUnique({
+        where: { payrollMonth },
+        select: { status: true },
+      });
+      return period?.status === 'LOCKED' ? 'LOCKED' : 'OPEN';
+    } catch {
+      return 'OPEN';
+    }
+  }
+
+  private async loadLockedPayrollMonthsSafe(
+    months: string[],
+  ): Promise<Set<string>> {
+    if (months.length === 0 || !this.prisma.payrollPeriod?.findMany) {
+      return new Set<string>();
+    }
+    try {
+      const periods = await this.prisma.payrollPeriod.findMany({
+        where: { payrollMonth: { in: months }, status: 'LOCKED' },
+        select: { payrollMonth: true },
+      });
+      return new Set(periods.map((p) => p.payrollMonth));
+    } catch {
+      return new Set<string>();
+    }
+  }
+
+  private async loadOpenDisputeCountsSafe(
+    payslipIds: string[],
+  ): Promise<Map<string, number>> {
+    const map = new Map<string, number>();
+    if (payslipIds.length === 0 || !this.prisma.payslipDispute?.findMany) {
+      return map;
+    }
+    try {
+      const rows = await this.prisma.payslipDispute.findMany({
+        where: {
+          payslipId: { in: payslipIds },
+          status: { in: ['OPEN', 'IN_PROGRESS'] },
+        },
+        select: { payslipId: true },
+      });
+      for (const r of rows) {
+        map.set(r.payslipId, (map.get(r.payslipId) ?? 0) + 1);
+      }
+      return map;
+    } catch {
+      return map;
+    }
+  }
+
+  private async loadPersonalAdvanceSummarySafe(
+    employeeId: string,
+  ): Promise<EmployeeAdvanceDebtSummary | null> {
+    if (
+      !this.prisma.salaryAdvance?.findMany ||
+      !this.prisma.employee?.findUnique
+    ) {
+      return null;
+    }
+    try {
+      const [employee, advances, payslips] = await Promise.all([
+        this.prisma.employee.findUnique({
+          where: { id: employeeId },
+          select: {
+            id: true,
+            employeeNo: true,
+            fullName: true,
+            primaryBranchId: true,
+            primaryBranch: { select: { name: true } },
+            department: { select: { name: true } },
+          },
+        }),
+        this.prisma.salaryAdvance.findMany({
+          where: { employeeId, status: 'ACTIVE' },
+          orderBy: [{ advanceDate: 'desc' }],
+          select: {
+            amount: true,
+            advanceDate: true,
+            payslip: { select: { status: true } },
+          },
+        }),
+        this.prisma.payslip.findMany({
+          where: { employeeId },
+          orderBy: [{ payrollMonth: 'desc' }],
+          take: 12,
+          select: {
+            payrollMonth: true,
+            status: true,
+            netPay: true,
+            paidAmount: true,
+          },
+        }),
+      ]);
+      if (!employee) return null;
+
+      let totalAdvanced = 0;
+      let totalDeducted = 0;
+      let pendingDraftAdvance = 0;
+      for (const adv of advances) {
+        const amt = Math.round(Number(adv.amount) || 0);
+        totalAdvanced += amt;
+        if (adv.payslip && adv.payslip.status !== 'DRAFT') {
+          totalDeducted += amt;
+        } else {
+          pendingDraftAdvance += amt;
+        }
+      }
+      const latestClosed = payslips.find((p) => p.status !== 'DRAFT') ?? null;
+      const latestAny = payslips[0] ?? null;
+      const carryOverDebt = latestClosed
+        ? computePreviousPeriodCarryover({
+            status: latestClosed.status,
+            netPay: latestClosed.netPay,
+            paidAmount: latestClosed.paidAmount,
+          })
+        : 0;
+      return {
+        employeeId: employee.id,
+        employeeNo: employee.employeeNo,
+        fullName: employee.fullName,
+        branchId: employee.primaryBranchId,
+        branchName: employee.primaryBranch?.name ?? null,
+        departmentName: employee.department?.name ?? null,
+        totalAdvanced,
+        totalDeducted,
+        pendingDraftAdvance,
+        carryOverDebt,
+        employeeOwesAmount: carryOverDebt < 0 ? Math.abs(carryOverDebt) : 0,
+        companyOwesAmount: carryOverDebt > 0 ? carryOverDebt : 0,
+        activeAdvanceCount: advances.length,
+        lastAdvanceDate: advances[0]?.advanceDate
+          ? advances[0].advanceDate.toISOString().slice(0, 10)
+          : null,
+        latestPayslipMonth: latestAny?.payrollMonth ?? null,
+        latestPayslipStatus: latestAny?.status ?? null,
+      };
+    } catch {
+      return null;
+    }
   }
 
   private toNumber(value: Prisma.Decimal | number | string | null | undefined): number {

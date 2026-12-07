@@ -238,7 +238,9 @@ describe('PayslipCalculationEngine', () => {
     expect(result.totalDeductions).toBe(5747000);
     // Thực nhận âm: 5,095,000 - 5,747,000 = -652,000 (< 0 allowed!)
     expect(result.netPay).toBe(-652000);
-    expect(result.warnings.some((w) => w.code === 'NEGATIVE_NET_PAY')).toBe(true);
+    const negWarn = result.warnings.find((w) => w.code === 'NEGATIVE_NET_PAY');
+    expect(negWarn).toBeDefined();
+    expect(negWarn?.message).toContain('-652.000đ');
   });
 
   it('Section 10 Rounding Proof: exact 9,630 min -> 3,795,048đ vs odd 9,631 min (160h31m, displays 160.5h/32.1 units) -> 3,795,442đ; both yield identical 5,095,000đ gross & -652,000đ net', () => {
@@ -673,7 +675,11 @@ describe('PayslipCalculationEngine', () => {
             return { id: 'ps-current', inputs: [] };
           }
           if (where.employeeId_payrollMonth?.payrollMonth === '2026-11') {
-            return { status: 'PENDING_CONFIRM', netPay: new Prisma.Decimal(-657000) };
+            return {
+              status: 'DEBT',
+              netPay: new Prisma.Decimal(-657000),
+              paidAmount: new Prisma.Decimal(0),
+            };
           }
           return null;
         }),
@@ -916,7 +922,7 @@ describe('PayslipCalculationEngine', () => {
     expect(res.fieldSources.otherDeduction).toBe('AUTO');
   });
 
-  it('computePreviousPeriodCarryover handles DRAFT, PENDING_CONFIRM, and PAID (full, partial, zero, negative, overpaid)', () => {
+  it('computePreviousPeriodCarryover handles DRAFT, PENDING_CONFIRM, CONFIRMED, NOT_PAID, DEBT, and PAID (full, partial, zero, negative, overpaid)', () => {
     expect(computePreviousPeriodCarryover(null)).toBe(0);
     expect(
       computePreviousPeriodCarryover({
@@ -933,21 +939,67 @@ describe('PayslipCalculationEngine', () => {
       }),
     ).toBe(0);
 
-    // PENDING_CONFIRM: unpaid balance = netPay (positive OR negative)
+    // PENDING_CONFIRM & CONFIRMED: pre-payout states -> 0 (no phantom company/employee debt)
     expect(
       computePreviousPeriodCarryover({
         status: 'PENDING_CONFIRM',
         netPay: new Prisma.Decimal(450000),
         paidAmount: null,
       }),
-    ).toBe(450000);
+    ).toBe(0);
     expect(
       computePreviousPeriodCarryover({
         status: 'PENDING_CONFIRM',
         netPay: new Prisma.Decimal(-652000),
         paidAmount: null,
       }),
+    ).toBe(0);
+    expect(
+      computePreviousPeriodCarryover({
+        status: 'CONFIRMED',
+        netPay: new Prisma.Decimal(450000),
+        paidAmount: null,
+      }),
+    ).toBe(0);
+    expect(
+      computePreviousPeriodCarryover({
+        status: 'CONFIRMED',
+        netPay: new Prisma.Decimal(-652000),
+        paidAmount: null,
+      }),
+    ).toBe(0);
+
+    // NOT_PAID: always 0
+    expect(
+      computePreviousPeriodCarryover({
+        status: 'NOT_PAID',
+        netPay: new Prisma.Decimal(450000),
+        paidAmount: new Prisma.Decimal(0),
+      }),
+    ).toBe(0);
+
+    // DEBT: negative netPay, partial payment, unpaid positive
+    expect(
+      computePreviousPeriodCarryover({
+        status: 'DEBT',
+        netPay: new Prisma.Decimal(-652000),
+        paidAmount: new Prisma.Decimal(0),
+      }),
     ).toBe(-652000);
+    expect(
+      computePreviousPeriodCarryover({
+        status: 'DEBT',
+        netPay: new Prisma.Decimal(450000),
+        paidAmount: new Prisma.Decimal(200000),
+      }),
+    ).toBe(250000);
+    expect(
+      computePreviousPeriodCarryover({
+        status: 'DEBT',
+        netPay: new Prisma.Decimal(450000),
+        paidAmount: null,
+      }),
+    ).toBe(450000);
 
     // PAID: full payment -> 0
     expect(
@@ -1093,9 +1145,9 @@ describe('PayslipCalculationEngine', () => {
     expect(withDebt.warnings.some((w) => w.code === 'NEGATIVE_NET_PAY')).toBe(true);
   });
 
-  it('calculateForEmployeeMonth carries forward positive unpaid/underpaid balance from previous month PENDING_CONFIRM or PAID', async () => {
+  it('calculateForEmployeeMonth ignores PENDING_CONFIRM/CONFIRMED and carries forward positive unpaid/underpaid balance from previous month DEBT or PAID', async () => {
     const buildEngineWithPrev = (prevPayslip: {
-      status: 'DRAFT' | 'PENDING_CONFIRM' | 'PAID';
+      status: 'DRAFT' | 'PENDING_CONFIRM' | 'CONFIRMED' | 'DEBT' | 'PAID' | 'NOT_PAID';
       netPay: Prisma.Decimal;
       paidAmount: Prisma.Decimal | null;
     }) => {
@@ -1175,7 +1227,7 @@ describe('PayslipCalculationEngine', () => {
       );
     };
 
-    // 1. Previous month PENDING_CONFIRM (+450,000) -> +450,000
+    // 1. Previous month PENDING_CONFIRM / CONFIRMED (+450,000) -> 0 (not yet settled, no phantom debt)
     const resPending = await buildEngineWithPrev({
       status: 'PENDING_CONFIRM',
       netPay: new Prisma.Decimal(450000),
@@ -1183,8 +1235,27 @@ describe('PayslipCalculationEngine', () => {
     }).calculateForEmployeeMonth('emp-1', '2026-12');
     expect(resPending.grossPay).toBe(1000000);
     expect(resPending.totalDeductions).toBe(0);
-    expect(resPending.previousDebt).toBe(450000);
-    expect(resPending.netPay).toBe(1450000);
+    expect(resPending.previousDebt).toBe(0);
+    expect(resPending.netPay).toBe(1000000);
+
+    const resConfirmed = await buildEngineWithPrev({
+      status: 'CONFIRMED',
+      netPay: new Prisma.Decimal(450000),
+      paidAmount: null,
+    }).calculateForEmployeeMonth('emp-1', '2026-12');
+    expect(resConfirmed.previousDebt).toBe(0);
+    expect(resConfirmed.netPay).toBe(1000000);
+
+    // 1b. Previous month DEBT unpaid (+450,000) -> +450,000
+    const resDebtUnpaid = await buildEngineWithPrev({
+      status: 'DEBT',
+      netPay: new Prisma.Decimal(450000),
+      paidAmount: new Prisma.Decimal(0),
+    }).calculateForEmployeeMonth('emp-1', '2026-12');
+    expect(resDebtUnpaid.grossPay).toBe(1000000);
+    expect(resDebtUnpaid.totalDeductions).toBe(0);
+    expect(resDebtUnpaid.previousDebt).toBe(450000);
+    expect(resDebtUnpaid.netPay).toBe(1450000);
 
     // 2. Previous month PAID partial (paid 200,000 of 450,000) -> +250,000
     const resPartial = await buildEngineWithPrev({

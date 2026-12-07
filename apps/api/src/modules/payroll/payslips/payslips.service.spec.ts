@@ -939,17 +939,9 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
           }),
         );
 
-      engine.calculateForEmployeeMonth
-        .mockResolvedValueOnce(makeCalcResult({ netPay: -657000 }))
-        .mockResolvedValueOnce(
-          makeCalcResult({
-            payrollMonth: '2027-01',
-            previousDebt: -657000,
-            previousBalance: -657000,
-            totalDeductions: 657000,
-            netPay: 2343000,
-          }),
-        );
+      engine.calculateForEmployeeMonth.mockResolvedValueOnce(
+        makeCalcResult({ netPay: -657000 }),
+      );
 
       const confirmed = await service.confirm(
         'ps-1',
@@ -958,7 +950,8 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
         ctx,
       );
 
-      expect(engine.calculateForEmployeeMonth).toHaveBeenCalledTimes(2);
+      // Confirm (DRAFT -> PENDING_CONFIRM) recalculates the slip itself, and does NOT push phantom carryover into next-month DRAFT
+      expect(engine.calculateForEmployeeMonth).toHaveBeenCalledTimes(1);
       expect(tx.payslip.updateMany).toHaveBeenCalledWith({
         where: { id: 'ps-1', status: 'DRAFT' },
         data: expect.objectContaining({
@@ -975,30 +968,8 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
           reason: 'Đã đối chiếu công đủ',
         }),
       });
-      expect(prisma.payslipInput.upsert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: {
-            payslipId_fieldKey: {
-              payslipId: 'ps-next',
-              fieldKey: 'previousDebt',
-            },
-          },
-          create: expect.objectContaining({
-            source: 'AUTO',
-            numericValue: new Prisma.Decimal(-657000),
-          }),
-        }),
-      );
-      expect(prisma.payslip.updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: 'ps-next', status: 'DRAFT' },
-          data: expect.objectContaining({
-            previousDebt: new Prisma.Decimal(-657000),
-            netPay: new Prisma.Decimal(2343000),
-            needsRecalc: false,
-          }),
-        }),
-      );
+      expect(prisma.payslipInput.upsert).not.toHaveBeenCalled();
+      expect(prisma.payslip.updateMany).not.toHaveBeenCalled();
       expect(audit.record).toHaveBeenCalledTimes(1);
       expect(notifications.notifyUser).toHaveBeenCalledTimes(1);
       expect(notifications.notifyUser).toHaveBeenCalledWith(
@@ -1025,24 +996,43 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       expect(notifications.notifyUser).not.toHaveBeenCalled();
     });
 
-    it('markPaid allows HR/Admin (PENDING_CONFIRM -> PAID + 1 notification), blocks Manager/Employee (403) and swallows notification failures', async () => {
+    it('markPaid allows HR/Admin (CONFIRMED -> PAID or partial DEBT + 1 notification), blocks Manager/Employee (403) and swallows notification failures', async () => {
       const { service, prisma, tx, notifications, ctx } = createHarness();
 
       await expect(
-        service.markPaid('ps-1', {}, makeManagerUser('branch-1'), ctx),
+        service.markPaid(
+          'ps-1',
+          { paymentMethod: 'BANK_TRANSFER' },
+          makeManagerUser('branch-1'),
+          ctx,
+        ),
       ).rejects.toThrow(ForbiddenException);
       await expect(
-        service.markPaid('ps-1', {}, makeEmployeeUser('emp-1'), ctx),
+        service.markPaid(
+          'ps-1',
+          { paymentMethod: 'BANK_TRANSFER' },
+          makeEmployeeUser('emp-1'),
+          ctx,
+        ),
       ).rejects.toThrow(ForbiddenException);
 
       prisma.payslip.findUnique
-        .mockResolvedValueOnce(makePayslipRecord({ status: 'PENDING_CONFIRM' }))
-        // Next-month DRAFT lookup for carryover sync (underpaid 4,800,000 of 4,820,000 -> +20,000)
+        .mockResolvedValueOnce(
+          makePayslipRecord({
+            status: 'CONFIRMED',
+            netPay: new Prisma.Decimal(4820000),
+          }),
+        )
+        // Next-month DRAFT lookup for carryover sync (partial pay 4,800,000 of 4,820,000 -> DEBT +20,000)
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce(
           makePayslipRecord({
-            status: 'PAID',
+            status: 'DEBT',
+            netPay: new Prisma.Decimal(4820000),
             paidAmount: new Prisma.Decimal(4800000),
+            remainingDebtAmount: new Prisma.Decimal(20000),
+            isPartialPayment: true,
+            paymentMethod: 'BANK_TRANSFER',
           }),
         );
       notifications.notifyUser.mockRejectedValueOnce(
@@ -1051,39 +1041,50 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
 
       const paid = await service.markPaid(
         'ps-1',
-        { paidAmount: 4800000, note: 'Chuyển khoản VCB' },
+        {
+          paymentMethod: 'BANK_TRANSFER',
+          paidAmount: 4800000,
+          note: 'Chuyển khoản VCB',
+        },
         makeHrUser(),
         ctx,
       );
 
       expect(tx.payslip.updateMany).toHaveBeenCalledWith({
-        where: { id: 'ps-1', status: 'PENDING_CONFIRM' },
+        where: { id: 'ps-1', status: 'CONFIRMED' },
         data: expect.objectContaining({
-          status: 'PAID',
+          status: 'DEBT',
           paidAmount: new Prisma.Decimal(4800000),
+          remainingDebtAmount: new Prisma.Decimal(20000),
+          isPartialPayment: true,
+          paymentMethod: 'BANK_TRANSFER',
           paidById: 'user-hr',
         }),
       });
       expect(tx.payslipHistory.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
-          action: 'PAID',
-          fromStatus: 'PENDING_CONFIRM',
-          toStatus: 'PAID',
+          action: 'PARTIAL_PAID',
+          fromStatus: 'CONFIRMED',
+          toStatus: 'DEBT',
           paidAmount: new Prisma.Decimal(4800000),
-          metadata: expect.objectContaining({ difference: -20000 }),
+          metadata: expect.objectContaining({
+            isPartialPayment: true,
+            remainingDebtAmount: 20000,
+          }),
         }),
       });
       expect(notifications.notifyUser).toHaveBeenCalledTimes(1);
       expect(notifications.notifyUser).toHaveBeenCalledWith(
         'user-emp-1',
         expect.objectContaining({
-          type: 'PAYSLIP_PAID',
+          type: 'PAYSLIP_PARTIAL_PAID',
           data: expect.objectContaining({
             actionUrl: '/dashboard/nhan-vien/emp-1?tab=salary&payslipId=ps-1',
           }),
         }),
       );
-      expect(paid.status).toBe('PAID');
+      expect(paid.status).toBe('DEBT');
+      expect(paid.isPartialPayment).toBe(true);
     });
 
     it('reopen enforces strict roles: HR can reopen PENDING_CONFIRM -> DRAFT (needsRecalc=true), HR reopening PAID -> 403, Admin reopening PAID -> passes', async () => {
@@ -1110,6 +1111,14 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
             netPay: new Prisma.Decimal(-200000),
           }),
         )
+        // Next-month safety check lookup (DRAFT -> safe to reopen)
+        .mockResolvedValueOnce({
+          id: 'ps-next',
+          status: 'DRAFT',
+          previousDebt: new Prisma.Decimal(-200000),
+          inputs: [{ source: 'AUTO' }],
+        })
+        // Next-month DRAFT lookup for carryover sync
         .mockResolvedValueOnce({
           id: 'ps-next',
           status: 'DRAFT',
@@ -1172,7 +1181,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
         service.reopen('ps-1', { reason: 'Nhập sai tiền trả' }, makeHrUser(), ctx),
       ).rejects.toThrow(ForbiddenException);
 
-      // Admin reopening PAID -> defaults to PENDING_CONFIRM (Plan Mục 6)
+      // Admin reopening PAID -> defaults to DRAFT (or explicit targetStatus: PENDING_CONFIRM)
       prisma.payslip.findUnique
         .mockResolvedValueOnce(
           makePayslipRecord({
@@ -1180,13 +1189,18 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
             paidAmount: new Prisma.Decimal(4820000),
           }),
         )
+        // Next-month safety check lookup
+        .mockResolvedValueOnce(null)
         // Next-month DRAFT lookup for carryover sync
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce(makePayslipRecord({ status: 'PENDING_CONFIRM' }));
 
       const adminReopened = await service.reopen(
         'ps-1',
-        { reason: 'Điều chỉnh số tiền đã trả' },
+        {
+          reason: 'Điều chỉnh số tiền đã trả',
+          targetStatus: 'PENDING_CONFIRM',
+        },
         makeUser(),
         ctx,
       );
@@ -1202,9 +1216,11 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
         }),
       });
 
-      // Admin reopening PAID directly to DRAFT with targetStatus: 'DRAFT'
+      // Admin reopening PAID directly to DRAFT (default)
       prisma.payslip.findUnique
         .mockResolvedValueOnce(makePayslipRecord({ status: 'PAID' }))
+        // Next-month safety check lookup
+        .mockResolvedValueOnce(null)
         // Next-month DRAFT lookup for carryover sync
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce(
@@ -1213,7 +1229,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
 
       const adminReopenedDraft = await service.reopen(
         'ps-1',
-        { reason: 'Sửa lại bảng công sau trả lương', targetStatus: 'DRAFT' },
+        { reason: 'Sửa lại bảng công sau trả lương' },
         makeUser(),
         ctx,
       );
@@ -1333,8 +1349,18 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
         totalCount: 3,
         draftCount: 1,
         pendingConfirmCount: 1,
+        confirmedCount: 0,
         paidCount: 1,
-        byStatus: { DRAFT: 1, PENDING_CONFIRM: 1, PAID: 1 },
+        debtCount: 0,
+        notPaidCount: 0,
+        byStatus: {
+          DRAFT: 1,
+          PENDING_CONFIRM: 1,
+          CONFIRMED: 0,
+          PAID: 1,
+          DEBT: 0,
+          NOT_PAID: 0,
+        },
         negativeNetPayCount: 1,
         warningCount: 1,
         totalSalaryByWorkUnits: 12795484,
@@ -1346,6 +1372,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
         totalPreviousBalance: 228000,
         totalNetPay: 9198000,
         totalPaidAmount: 5400000,
+        totalRemainingDebtAmount: 0,
       });
 
       // Verify pageSize=500 is accepted without clamping below 500

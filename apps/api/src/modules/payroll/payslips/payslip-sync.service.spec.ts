@@ -179,7 +179,7 @@ describe('PayslipSyncService', () => {
         prisma as unknown as PrismaService,
       );
 
-      // Case A: previous month PENDING_CONFIRM (+450,000) -> +450,000
+      // Case A: previous month PENDING_CONFIRM (+450,000) -> 0 (not settled yet, no phantom carryover)
       prisma.payslip.findUnique
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce({
@@ -201,9 +201,34 @@ describe('PayslipSyncService', () => {
 
       await service.ensureDraft('emp-1', '2026-12');
       const createPending = prisma.payslip.create.mock.calls[0][0].data;
-      expect(Number(createPending.previousDebt)).toBe(450000);
-      expect(Number(createPending.inputs.create.numericValue)).toBe(450000);
-      expect(createPending.inputs.create.reason).toContain('Dư kỳ trước');
+      expect(Number(createPending.previousDebt)).toBe(0);
+      expect(createPending.inputs).toBeUndefined();
+
+      // Case A2: previous month DEBT (+450,000, paidAmount 0) -> +450,000
+      prisma.payslip.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          status: 'DEBT',
+          netPay: new Prisma.Decimal(450000),
+          paidAmount: new Prisma.Decimal(0),
+        });
+      prisma.employee.findFirst.mockResolvedValueOnce({
+        id: 'emp-1b',
+        employeeNo: 'NV001B',
+        fullName: 'Nguyễn Văn A2',
+        employmentType: 'FULL_TIME',
+        primaryBranchId: null,
+        primaryBranch: null,
+      });
+      prisma.payrollSettings.findUnique.mockResolvedValueOnce(null);
+      prisma.employeeCompensation.findFirst.mockResolvedValueOnce(null);
+      prisma.payslip.create.mockResolvedValueOnce({ id: 'ps-pos-debt' });
+
+      await service.ensureDraft('emp-1b', '2026-12');
+      const createDebt = prisma.payslip.create.mock.calls[1][0].data;
+      expect(Number(createDebt.previousDebt)).toBe(450000);
+      expect(Number(createDebt.inputs.create.numericValue)).toBe(450000);
+      expect(createDebt.inputs.create.reason).toContain('Dư kỳ trước');
 
       // Case B: previous month PAID partial (netPay 450,000, paidAmount 200,000) -> +250,000
       prisma.payslip.findUnique
@@ -226,7 +251,7 @@ describe('PayslipSyncService', () => {
       prisma.payslip.create.mockResolvedValueOnce({ id: 'ps-pos-partial' });
 
       await service.ensureDraft('emp-2', '2026-12');
-      const createPartial = prisma.payslip.create.mock.calls[1][0].data;
+      const createPartial = prisma.payslip.create.mock.calls[2][0].data;
       expect(Number(createPartial.previousDebt)).toBe(250000);
       expect(Number(createPartial.inputs.create.numericValue)).toBe(250000);
 
@@ -251,7 +276,7 @@ describe('PayslipSyncService', () => {
       prisma.payslip.create.mockResolvedValueOnce({ id: 'ps-pos-zero' });
 
       await service.ensureDraft('emp-3', '2026-12');
-      const createZeroPaid = prisma.payslip.create.mock.calls[2][0].data;
+      const createZeroPaid = prisma.payslip.create.mock.calls[3][0].data;
       expect(Number(createZeroPaid.previousDebt)).toBe(450000);
       expect(Number(createZeroPaid.inputs.create.numericValue)).toBe(450000);
     });

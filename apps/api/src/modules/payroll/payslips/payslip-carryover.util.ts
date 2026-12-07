@@ -15,8 +15,11 @@ export interface PreviousPayslipCarryoverSource {
  * - `0`: No carry-over
  *
  * Rules:
- * - No previous payslip or `status === 'DRAFT'` -> `0`
- * - `status === 'PENDING_CONFIRM'` -> `prev.netPay`
+ * - No previous payslip or `status` in `DRAFT | PENDING_CONFIRM | CONFIRMED | NOT_PAID` -> `0`
+ *   (`PENDING_CONFIRM` and `CONFIRMED` are normal pre-payout states, never company debt or carry-over)
+ * - `status === 'DEBT'` -> `prev.netPay - effectivePaidAmount`, where
+ *   `effectivePaidAmount = prev.paidAmount !== null && prev.paidAmount !== undefined ? prev.paidAmount : 0`
+ *   (covers negative netPay with paidAmount=0 -> carries negative debt; partial payment 0 < paid < net -> carries positive remaining credit; unpaid positive net -> carries full positive credit).
  * - `status === 'PAID'` -> `prev.netPay - effectivePaidAmount`, where
  *   `effectivePaidAmount = prev.paidAmount !== null && prev.paidAmount !== undefined ? prev.paidAmount : Math.max(0, prev.netPay)`
  *   (explicitly preserves `paidAmount === 0` so full positive `netPay` carries forward).
@@ -24,7 +27,13 @@ export interface PreviousPayslipCarryoverSource {
 export function computePreviousPeriodCarryover(
   prev: PreviousPayslipCarryoverSource | null | undefined,
 ): number {
-  if (!prev || prev.status === 'DRAFT') {
+  if (
+    !prev ||
+    prev.status === 'DRAFT' ||
+    prev.status === 'PENDING_CONFIRM' ||
+    prev.status === 'CONFIRMED' ||
+    prev.status === 'NOT_PAID'
+  ) {
     return 0;
   }
 
@@ -33,8 +42,14 @@ export function computePreviousPeriodCarryover(
     return 0;
   }
 
-  if (prev.status === 'PENDING_CONFIRM') {
-    return normalizeSignedAmount(netPay);
+  if (prev.status === 'DEBT') {
+    const hasPaidAmount =
+      prev.paidAmount !== null && prev.paidAmount !== undefined;
+    const effectivePaidAmount = hasPaidAmount ? Number(prev.paidAmount) : 0;
+    if (!Number.isFinite(effectivePaidAmount)) {
+      return 0;
+    }
+    return normalizeSignedAmount(netPay - effectivePaidAmount);
   }
 
   if (prev.status === 'PAID') {
@@ -66,4 +81,18 @@ export function buildCarryoverAutoReason(
     return `Nợ kỳ trước mang sang từ phiếu lương tháng ${previousMonth}`;
   }
   return `Dư kỳ trước chưa thanh toán mang sang từ phiếu lương tháng ${previousMonth}`;
+}
+
+/**
+ * Deterministic VND formatter with dot thousand separators (e.g. `-272.000đ`, `1.250.000đ`)
+ * without relying on runtime ICU locale data.
+ */
+export function formatVndAmount(amount: number): string {
+  const num = Number(amount);
+  const rounded = Number.isFinite(num) ? Math.round(num) : 0;
+  const sign = rounded < 0 ? '-' : '';
+  const abs = Math.abs(rounded)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${sign}${abs}đ`;
 }

@@ -54,6 +54,11 @@ type PayrollSettingsRecord = {
   partTimeAttendanceBonus: Prisma.Decimal | number | string;
   noWeekendOffCondition: boolean;
   approvedLeaveOnScheduledWeekendLosesBonus: boolean;
+  maxSalaryAdvancePercent?: Prisma.Decimal | number | string | null;
+  autoConfirmEnabled?: boolean | null;
+  autoConfirmDays?: number | null;
+  confirmRemindAfterDays?: number | null;
+  confirmRemindIntervalHours?: number | null;
   updatedBy: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -77,6 +82,11 @@ export interface SerializedPayrollSettings {
   partTimeAttendanceBonus: number;
   noWeekendOffCondition: boolean;
   approvedLeaveOnScheduledWeekendLosesBonus: boolean;
+  maxSalaryAdvancePercent: number | null;
+  autoConfirmEnabled: boolean;
+  autoConfirmDays: number;
+  confirmRemindAfterDays: number;
+  confirmRemindIntervalHours: number;
   updatedBy: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -676,6 +686,26 @@ export class PayrollSettingsService {
                 dto.approvedLeaveOnScheduledWeekendLosesBonus,
             }
           : {}),
+        ...(dto.maxSalaryAdvancePercent !== undefined
+          ? {
+              maxSalaryAdvancePercent:
+                dto.maxSalaryAdvancePercent === null
+                  ? null
+                  : new Prisma.Decimal(dto.maxSalaryAdvancePercent),
+            }
+          : {}),
+        ...(dto.autoConfirmEnabled !== undefined
+          ? { autoConfirmEnabled: dto.autoConfirmEnabled }
+          : {}),
+        ...(dto.autoConfirmDays !== undefined
+          ? { autoConfirmDays: dto.autoConfirmDays }
+          : {}),
+        ...(dto.confirmRemindAfterDays !== undefined
+          ? { confirmRemindAfterDays: dto.confirmRemindAfterDays }
+          : {}),
+        ...(dto.confirmRemindIntervalHours !== undefined
+          ? { confirmRemindIntervalHours: dto.confirmRemindIntervalHours }
+          : {}),
         updatedBy: ctx.actorId ?? null,
       },
     });
@@ -982,6 +1012,15 @@ export class PayrollSettingsService {
       noWeekendOffCondition: ft.noWeekendOffCondition,
       approvedLeaveOnScheduledWeekendLosesBonus:
         ft.approvedLeaveOnScheduledWeekendLosesBonus,
+      maxSalaryAdvancePercent:
+        payroll.maxSalaryAdvancePercent !== undefined &&
+        payroll.maxSalaryAdvancePercent !== null
+          ? Number(payroll.maxSalaryAdvancePercent)
+          : null,
+      autoConfirmEnabled: payroll.autoConfirmEnabled ?? true,
+      autoConfirmDays: payroll.autoConfirmDays ?? 3,
+      confirmRemindAfterDays: payroll.confirmRemindAfterDays ?? 1,
+      confirmRemindIntervalHours: payroll.confirmRemindIntervalHours ?? 24,
       updatedBy: payroll.updatedBy,
       createdAt: payroll.createdAt,
       updatedAt: latestUpdatedAt,
@@ -1902,6 +1941,56 @@ export class PayrollSettingsService {
         'approvedLeaveOnScheduledWeekendLosesBonus phải là kiểu boolean',
       );
     }
+
+    if (
+      dto.maxSalaryAdvancePercent !== undefined &&
+      dto.maxSalaryAdvancePercent !== null &&
+      (!Number.isFinite(dto.maxSalaryAdvancePercent) ||
+        dto.maxSalaryAdvancePercent < 0 ||
+        dto.maxSalaryAdvancePercent > 100)
+    ) {
+      throw new BadRequestException(
+        'maxSalaryAdvancePercent phải nằm trong khoảng từ 0 đến 100',
+      );
+    }
+
+    if (
+      dto.autoConfirmEnabled !== undefined &&
+      typeof dto.autoConfirmEnabled !== 'boolean'
+    ) {
+      throw new BadRequestException('autoConfirmEnabled phải là kiểu boolean');
+    }
+
+    if (
+      dto.autoConfirmDays !== undefined &&
+      (!Number.isInteger(dto.autoConfirmDays) ||
+        dto.autoConfirmDays < 1 ||
+        dto.autoConfirmDays > 30)
+    ) {
+      throw new BadRequestException('autoConfirmDays phải là số nguyên từ 1 đến 30');
+    }
+
+    if (
+      dto.confirmRemindAfterDays !== undefined &&
+      (!Number.isInteger(dto.confirmRemindAfterDays) ||
+        dto.confirmRemindAfterDays < 0 ||
+        dto.confirmRemindAfterDays > 29)
+    ) {
+      throw new BadRequestException(
+        'confirmRemindAfterDays phải là số nguyên từ 0 đến 29',
+      );
+    }
+
+    if (
+      dto.confirmRemindIntervalHours !== undefined &&
+      (!Number.isInteger(dto.confirmRemindIntervalHours) ||
+        dto.confirmRemindIntervalHours < 1 ||
+        dto.confirmRemindIntervalHours > 168)
+    ) {
+      throw new BadRequestException(
+        'confirmRemindIntervalHours phải là số nguyên từ 1 đến 168',
+      );
+    }
   }
 
   private serialize(record: PayrollSettingsRecord): SerializedPayrollSettings {
@@ -1926,6 +2015,15 @@ export class PayrollSettingsService {
       noWeekendOffCondition: record.noWeekendOffCondition,
       approvedLeaveOnScheduledWeekendLosesBonus:
         record.approvedLeaveOnScheduledWeekendLosesBonus,
+      maxSalaryAdvancePercent:
+        record.maxSalaryAdvancePercent !== undefined &&
+        record.maxSalaryAdvancePercent !== null
+          ? Number(record.maxSalaryAdvancePercent)
+          : null,
+      autoConfirmEnabled: record.autoConfirmEnabled ?? true,
+      autoConfirmDays: record.autoConfirmDays ?? 3,
+      confirmRemindAfterDays: record.confirmRemindAfterDays ?? 1,
+      confirmRemindIntervalHours: record.confirmRemindIntervalHours ?? 24,
       updatedBy: record.updatedBy,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,

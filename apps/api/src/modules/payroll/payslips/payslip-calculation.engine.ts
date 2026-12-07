@@ -16,6 +16,7 @@ import {
 import { DailyAttendanceCalculator } from './daily-attendance.calculator';
 import {
   computePreviousPeriodCarryover,
+  formatVndAmount,
   normalizeSignedAmount,
 } from './payslip-carryover.util';
 import {
@@ -126,6 +127,7 @@ export class PayslipCalculationEngine {
       activeScheduleAssignment,
       historyRows,
       priorPayslips,
+      activeAdvances,
     ] = await Promise.all([
       this.payrollSettings.get(),
       this.prisma.employeeCompensation.findMany({
@@ -161,6 +163,7 @@ export class PayslipCalculationEngine {
                 lineItems: {
                   select: {
                     id: true,
+                    salaryAdvanceId: true,
                     type: true,
                     amount: true,
                     reason: true,
@@ -189,6 +192,7 @@ export class PayslipCalculationEngine {
                 lineItems: {
                   select: {
                     id: true,
+                    salaryAdvanceId: true,
                     type: true,
                     amount: true,
                     reason: true,
@@ -270,6 +274,22 @@ export class PayslipCalculationEngine {
             },
           })
         : Promise.resolve([]),
+      !options?.lineItemsOverride && this.prisma.salaryAdvance?.findMany
+        ? this.prisma.salaryAdvance.findMany({
+            where: {
+              employeeId,
+              payrollMonth,
+              status: 'ACTIVE',
+            },
+            orderBy: [{ advanceDate: 'asc' }, { createdAt: 'asc' }],
+            select: {
+              id: true,
+              amount: true,
+              reason: true,
+              advanceDate: true,
+            },
+          })
+        : Promise.resolve([]),
     ]);
 
     const manualInputs: PayslipEngineInputOverride[] =
@@ -282,9 +302,17 @@ export class PayslipCalculationEngine {
         reason: input.reason,
       }));
 
-    const lineItems: PayslipEngineLineItemInput[] =
-      options?.lineItemsOverride ??
-      (existingPayslip?.lineItems ?? []).map((item) => ({
+    let lineItems: PayslipEngineLineItemInput[];
+    if (options?.lineItemsOverride) {
+      lineItems = options.lineItemsOverride;
+    } else {
+      const existingLineItems = existingPayslip?.lineItems ?? [];
+      const linkedAdvanceIds = new Set(
+        existingLineItems
+          .map((item) => item.salaryAdvanceId)
+          .filter((id): id is string => Boolean(id)),
+      );
+      lineItems = existingLineItems.map((item) => ({
         id: item.id,
         type: item.type,
         amount: Number(item.amount),
@@ -294,6 +322,19 @@ export class PayslipCalculationEngine {
           : null,
         sortOrder: item.sortOrder,
       }));
+      // Idempotently include any ACTIVE SalaryAdvance not yet materialized as a line item
+      for (const adv of activeAdvances ?? []) {
+        if (!linkedAdvanceIds.has(adv.id)) {
+          lineItems.push({
+            type: 'SALARY_ADVANCE',
+            amount: Math.round(Number(adv.amount)),
+            reason: adv.reason,
+            advanceDate: this.isoDayFromDate(adv.advanceDate),
+            sortOrder: lineItems.length,
+          });
+        }
+      }
+    }
 
     const autoPreviousBalance = computePreviousPeriodCarryover(previousPayslip);
 
@@ -1238,7 +1279,7 @@ export class PayslipCalculationEngine {
     if (netPay < 0) {
       warnings.push({
         code: 'NEGATIVE_NET_PAY',
-        message: `Thực nhận âm (${netPay}đ) — sẽ ghi nợ sang kỳ lương tháng sau`,
+        message: `Thực nhận âm (${formatVndAmount(netPay)}) — sẽ ghi nợ sang kỳ lương tháng sau`,
       });
     }
 

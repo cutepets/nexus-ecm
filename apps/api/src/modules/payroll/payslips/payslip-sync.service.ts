@@ -136,47 +136,65 @@ export class PayslipSyncService {
         this.getMonthBoundaries(payrollMonth);
       const monthEndDb = workDateFromIsoDate(monthEndIso);
 
-      const [employee, settings, latestComp, previousPayslip] = await Promise.all([
-        this.prisma.employee.findFirst({
-          where: { id: employeeId, deletedAt: null },
-          select: {
-            id: true,
-            employeeNo: true,
-            fullName: true,
-            employmentType: true,
-            primaryBranchId: true,
-            primaryBranch: { select: { id: true, name: true } },
-          },
-        }),
-        this.prisma.payrollSettings?.findUnique
-          ? this.prisma.payrollSettings.findUnique({
-              where: { id: 'default' },
-              select: {
-                defaultHoursPerWorkUnit: true,
-                probationRate: true,
-                socialInsuranceRate: true,
-              },
-            })
-          : Promise.resolve(null),
-        this.prisma.employeeCompensation?.findFirst
-          ? this.prisma.employeeCompensation.findFirst({
-              where: {
-                employeeId,
-                effectiveFrom: { lte: monthEndDb },
-              },
-              orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
-            })
-          : Promise.resolve(null),
-        this.prisma.payslip.findUnique({
-          where: {
-            employeeId_payrollMonth: {
-              employeeId,
-              payrollMonth: previousMonth,
+      const [employee, settings, latestComp, previousPayslip, activeAdvances] =
+        await Promise.all([
+          this.prisma.employee.findFirst({
+            where: { id: employeeId, deletedAt: null },
+            select: {
+              id: true,
+              employeeNo: true,
+              fullName: true,
+              employmentType: true,
+              primaryBranchId: true,
+              primaryBranch: { select: { id: true, name: true } },
             },
-          },
-          select: { status: true, netPay: true, paidAmount: true },
-        }),
-      ]);
+          }),
+          this.prisma.payrollSettings?.findUnique
+            ? this.prisma.payrollSettings.findUnique({
+                where: { id: 'default' },
+                select: {
+                  defaultHoursPerWorkUnit: true,
+                  probationRate: true,
+                  socialInsuranceRate: true,
+                },
+              })
+            : Promise.resolve(null),
+          this.prisma.employeeCompensation?.findFirst
+            ? this.prisma.employeeCompensation.findFirst({
+                where: {
+                  employeeId,
+                  effectiveFrom: { lte: monthEndDb },
+                },
+                orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
+              })
+            : Promise.resolve(null),
+          this.prisma.payslip.findUnique({
+            where: {
+              employeeId_payrollMonth: {
+                employeeId,
+                payrollMonth: previousMonth,
+              },
+            },
+            select: { status: true, netPay: true, paidAmount: true },
+          }),
+          this.prisma.salaryAdvance?.findMany
+            ? this.prisma.salaryAdvance.findMany({
+                where: {
+                  employeeId,
+                  payrollMonth,
+                  status: 'ACTIVE',
+                },
+                orderBy: [{ advanceDate: 'asc' }, { createdAt: 'asc' }],
+                select: {
+                  id: true,
+                  amount: true,
+                  reason: true,
+                  advanceDate: true,
+                  createdById: true,
+                },
+              })
+            : Promise.resolve([]),
+        ]);
 
       if (!employee) {
         this.logger.warn(
@@ -240,6 +258,10 @@ export class PayslipSyncService {
 
       const autoPreviousBalance =
         computePreviousPeriodCarryover(previousPayslip);
+      const initialAdvanceDeduction = (activeAdvances ?? []).reduce(
+        (sum, adv) => sum + Math.round(Number(adv.amount) || 0),
+        0,
+      );
 
       const now = new Date();
       const idLabel = `${this.shortMonthCode(payrollMonth)}.${employee.employeeNo}`;
@@ -269,6 +291,9 @@ export class PayslipSyncService {
             socialInsuranceApplies,
             socialInsuranceSalary: new Prisma.Decimal(socialInsuranceSalary),
             socialInsuranceRate: new Prisma.Decimal(socialInsuranceRate),
+            ...(initialAdvanceDeduction > 0
+              ? { advanceDeduction: new Prisma.Decimal(initialAdvanceDeduction) }
+              : {}),
             previousDebt: new Prisma.Decimal(autoPreviousBalance),
             compensationSnapshot:
               compensationSnapshot as unknown as Prisma.InputJsonValue,
@@ -291,6 +316,22 @@ export class PayslipSyncService {
                   },
                 }
               : {}),
+            ...(activeAdvances && activeAdvances.length > 0
+              ? {
+                  lineItems: {
+                    create: activeAdvances.map((adv, idx) => ({
+                      type: 'SALARY_ADVANCE' as const,
+                      salaryAdvanceId: adv.id,
+                      amount: Math.round(Number(adv.amount)),
+                      reason: adv.reason,
+                      advanceDate: adv.advanceDate,
+                      sortOrder: idx,
+                      createdById: adv.createdById ?? null,
+                      updatedById: adv.createdById ?? null,
+                    })),
+                  },
+                }
+              : {}),
             histories: {
               create: {
                 action: 'CREATED',
@@ -305,12 +346,23 @@ export class PayslipSyncService {
                   autoPreviousBalance,
                   previousMonth:
                     autoPreviousBalance !== 0 ? previousMonth : null,
+                  syncedSalaryAdvanceCount: activeAdvances?.length ?? 0,
                 } as Prisma.InputJsonValue,
               },
             },
           },
           select: { id: true },
         });
+        if (
+          activeAdvances &&
+          activeAdvances.length > 0 &&
+          this.prisma.salaryAdvance?.updateMany
+        ) {
+          await this.prisma.salaryAdvance.updateMany({
+            where: { id: { in: activeAdvances.map((adv) => adv.id) } },
+            data: { payslipId: created.id },
+          });
+        }
         return { created: true, payslipId: created.id, markedDirty: true };
       } catch (createError) {
         if (!this.isUniqueConstraintError(createError)) {
@@ -539,6 +591,22 @@ export class PayslipSyncService {
       return;
     }
 
+    if (this.prisma.payrollPeriod?.findFirst) {
+      const lockedPeriod = await this.prisma.payrollPeriod.findFirst({
+        where: {
+          payrollMonth:
+            uniqueMonths.length === 1 ? uniqueMonths[0] : { in: uniqueMonths },
+          status: 'LOCKED',
+        },
+        select: { payrollMonth: true },
+      });
+      if (lockedPeriod) {
+        throw new ConflictException(
+          `Kỳ lương tháng ${lockedPeriod.payrollMonth} đã khóa (LOCKED); vui lòng mở khóa kỳ lương trước khi chỉnh sửa.`,
+        );
+      }
+    }
+
     const locked = await this.prisma.payslip.findFirst({
       where: {
         payrollMonth:
@@ -556,12 +624,16 @@ export class PayslipSyncService {
     });
 
     if (locked) {
-      const statusLabel =
-        locked.status === 'PAID'
-          ? 'đã thanh toán'
-          : 'đã chốt xác nhận công';
+      const statusLabelMap: Record<string, string> = {
+        PENDING_CONFIRM: 'đã chốt chờ xác nhận',
+        CONFIRMED: 'đã được xác nhận',
+        PAID: 'đã thanh toán',
+        DEBT: 'đã chốt ghi nợ',
+        NOT_PAID: 'đã đánh dấu không thanh toán',
+      };
+      const statusLabel = statusLabelMap[locked.status] ?? locked.status;
       throw new ConflictException(
-        `Phiếu lương tháng ${locked.payrollMonth} của nhân viên ${locked.fullNameSnapshot} (${locked.employeeNoSnapshot}) ${statusLabel}; vui lòng mở lại phiếu lương về Nháp trước khi chỉnh sửa.`,
+        `Phiếu lương tháng ${locked.payrollMonth} của nhân viên ${locked.fullNameSnapshot} (${locked.employeeNoSnapshot}) ${statusLabel}; vui lòng mở lại phiếu lương về Dự tính trước khi chỉnh sửa.`,
       );
     }
   }

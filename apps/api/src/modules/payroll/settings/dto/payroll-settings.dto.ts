@@ -263,6 +263,67 @@ export class UpdatePayrollSettingsDto {
   @IsOptional()
   @IsBoolean()
   approvedLeaveOnScheduledWeekendLosesBonus?: boolean;
+
+  @ApiPropertyOptional({
+    example: 50,
+    minimum: 0,
+    maximum: 100,
+    nullable: true,
+    description: 'Maximum salary advance warning limit (% of estimated salary; null or 0 disables warning)',
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(100)
+  maxSalaryAdvancePercent?: number | null;
+
+  @ApiPropertyOptional({
+    example: true,
+    default: true,
+    description: 'Enable automatic payslip confirmation after N days without employee feedback',
+  })
+  @IsOptional()
+  @IsBoolean()
+  autoConfirmEnabled?: boolean;
+
+  @ApiPropertyOptional({
+    example: 3,
+    minimum: 1,
+    maximum: 30,
+    default: 3,
+    description: 'Number of days after PENDING_CONFIRM before system auto-confirms payslip (1..30, default 3)',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(30)
+  autoConfirmDays?: number;
+
+  @ApiPropertyOptional({
+    example: 1,
+    minimum: 0,
+    maximum: 29,
+    default: 1,
+    description: 'Days after PENDING_CONFIRM before sending reminder notification to unconfirmed employees (0..29, default 1)',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(29)
+  confirmRemindAfterDays?: number;
+
+  @ApiPropertyOptional({
+    example: 24,
+    minimum: 1,
+    maximum: 168,
+    default: 24,
+    description: 'Minimum hours between duplicate confirmation reminders for the same payslip (1..168, default 24)',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(168)
+  confirmRemindIntervalHours?: number;
 }
 
 export class UpdatePayrollPolicyBranchDto {

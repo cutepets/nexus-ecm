@@ -233,11 +233,31 @@ interface StoredHistory {
     | 'RECALCULATED'
     | 'MANUAL_EDIT'
     | 'CONFIRMED'
+    | 'EMPLOYEE_CONFIRMED'
+    | 'FEEDBACK'
     | 'PAID'
+    | 'PARTIAL_PAID'
+    | 'MARKED_DEBT'
+    | 'MARKED_NOT_PAID'
     | 'REOPENED'
-    | 'PRINT_BATCH';
-  fromStatus: 'DRAFT' | 'PENDING_CONFIRM' | 'PAID' | null;
-  toStatus: 'DRAFT' | 'PENDING_CONFIRM' | 'PAID' | null;
+    | 'PRINT_BATCH'
+    | 'SALARY_ADVANCE_SYNC';
+  fromStatus:
+    | 'DRAFT'
+    | 'PENDING_CONFIRM'
+    | 'CONFIRMED'
+    | 'PAID'
+    | 'DEBT'
+    | 'NOT_PAID'
+    | null;
+  toStatus:
+    | 'DRAFT'
+    | 'PENDING_CONFIRM'
+    | 'CONFIRMED'
+    | 'PAID'
+    | 'DEBT'
+    | 'NOT_PAID'
+    | null;
   fieldKey: string | null;
   beforeValue: unknown;
   afterValue: unknown;
@@ -281,7 +301,7 @@ interface StoredPayslip {
   fullNameSnapshot: string;
   employmentTypeSnapshot: 'FULL_TIME' | 'PART_TIME';
   branchNameSnapshot: string | null;
-  status: 'DRAFT' | 'PENDING_CONFIRM' | 'PAID';
+  status: 'DRAFT' | 'PENDING_CONFIRM' | 'CONFIRMED' | 'PAID' | 'DEBT' | 'NOT_PAID';
   hoursPerWorkUnit: Prisma.Decimal;
   standardWorkUnits: number;
   regularHours: Prisma.Decimal;
@@ -1338,7 +1358,7 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     );
     expect(janDraftBeforeConfirm.previousDebt).toBe(0);
 
-    // Confirm 2026-12 (-652,000) -> synchronously carries -652,000 debt into 2027-01 DRAFT!
+    // Confirm 2026-12 (-652,000) -> PENDING_CONFIRM must NOT push phantom carryover before DEBT settlement
     const decConfirmed = await h.service.confirm(
       decDraft.id,
       { note: 'Chốt công tháng 12' },
@@ -1347,14 +1367,29 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     );
     expect(decConfirmed.status).toBe('PENDING_CONFIRM');
 
-    // Verify 2027-01 DRAFT was IMMEDIATELY updated synchronously (without waiting for recalculate)
     const janImmediatelyAfterConfirm = await h.service.getDetailById(
       janDraftBeforeConfirm.id,
       admin,
     );
-    expect(janImmediatelyAfterConfirm.previousDebt).toBe(-652000);
-    expect(janImmediatelyAfterConfirm.previousBalance).toBe(-652000);
-    expect(janImmediatelyAfterConfirm.netPay).toBe(
+    expect(janImmediatelyAfterConfirm.previousDebt).toBe(0);
+    expect(janImmediatelyAfterConfirm.previousBalance).toBe(0);
+
+    // Mark 2026-12 as DEBT -> synchronously carries -652,000 debt into 2027-01 DRAFT!
+    const decMarkedDebt = await h.service.markDebt(
+      decDraft.id,
+      { note: 'Chốt ghi nợ lương âm tháng 12' },
+      admin,
+      AUDIT_CTX,
+    );
+    expect(decMarkedDebt.status).toBe('DEBT');
+
+    const janImmediatelyAfterDebt = await h.service.getDetailById(
+      janDraftBeforeConfirm.id,
+      admin,
+    );
+    expect(janImmediatelyAfterDebt.previousDebt).toBe(-652000);
+    expect(janImmediatelyAfterDebt.previousBalance).toBe(-652000);
+    expect(janImmediatelyAfterDebt.netPay).toBe(
       janDraftBeforeConfirm.netPay - 652000,
     );
 
@@ -1508,22 +1543,37 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     ).resolves.toBeUndefined();
 
     await h.service.confirm(ensured.id, { note: 'Xác nhận lại lần 2' }, hr, AUDIT_CTX);
+    await h.service.employeeConfirm(
+      ensured.id,
+      { onBehalf: true, reason: 'HR xác nhận thay nhân viên' },
+      hr,
+      AUDIT_CTX,
+    );
 
-    // Step G: pay (PENDING_CONFIRM -> PAID); manager is 403, HR succeeds
+    // Step G: pay (CONFIRMED -> PAID); manager is 403, HR succeeds
     await expect(
-      h.service.markPaid(ensured.id, {}, manager, AUDIT_CTX),
+      h.service.markPaid(
+        ensured.id,
+        { paymentMethod: 'BANK_TRANSFER' },
+        manager,
+        AUDIT_CTX,
+      ),
     ).rejects.toThrow(ForbiddenException);
 
     const paid = await h.service.markPaid(
       ensured.id,
-      { paidAmount: recalculated.netPay, note: 'Chuyển khoản kỳ 12/2026' },
+      {
+        paymentMethod: 'BANK_TRANSFER',
+        paidAmount: recalculated.netPay,
+        note: 'Chuyển khoản kỳ 12/2026',
+      },
       hr,
       AUDIT_CTX,
     );
     expect(paid.status).toBe('PAID');
     expect(paid.paidAmount).toBe(recalculated.netPay);
 
-    // Step H: Reopen PAID -> HR gets 403 Forbidden, Admin succeeds (-> PENDING_CONFIRM)
+    // Step H: Reopen PAID -> HR gets 403 Forbidden, Admin succeeds (-> DRAFT default or explicit PENDING_CONFIRM)
     await expect(
       h.service.reopen(
         ensured.id,
@@ -1535,7 +1585,10 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
 
     const adminReopenedPaid = await h.service.reopen(
       ensured.id,
-      { reason: 'Admin điều chỉnh số tiền thực trả' },
+      {
+        reason: 'Admin điều chỉnh số tiền thực trả',
+        targetStatus: 'PENDING_CONFIRM',
+      },
       admin,
       AUDIT_CTX,
     );
@@ -1903,9 +1956,14 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     await expect(h.service.confirm('ps-hk-1', {}, emp1, AUDIT_CTX)).rejects.toThrow(
       ForbiddenException,
     );
-    await expect(h.service.markPaid('ps-hk-1', {}, emp1, AUDIT_CTX)).rejects.toThrow(
-      ForbiddenException,
-    );
+    await expect(
+      h.service.markPaid(
+        'ps-hk-1',
+        { paymentMethod: 'BANK_TRANSFER' },
+        emp1,
+        AUDIT_CTX,
+      ),
+    ).rejects.toThrow(ForbiddenException);
     await expect(
       h.service.reopen('ps-hk-1', { reason: 'Tự mở' }, emp1, AUDIT_CTX),
     ).rejects.toThrow(ForbiddenException);
@@ -2339,40 +2397,52 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     expect(decDraft.totalDeductions).toBe(100000);
     expect(decDraft.netPay).toBe(900000);
 
-    // 2) Confirm 2026-11 (PENDING_CONFIRM, unpaid +450k) -> 2026-12 DRAFT IMMEDIATELY gets +450,000 (Dư kỳ trước)
+    // 2) Confirm 2026-11 (PENDING_CONFIRM -> CONFIRMED, before payout) -> 2026-12 DRAFT stays 0 (NO phantom company debt!)
     await h.service.confirm(novDraft.id, { note: 'Xác nhận công T11' }, hr, AUDIT_CTX);
-    const decAfterConfirm = await h.service.getDetailById(decDraft.id, admin);
-    expect(decAfterConfirm.previousDebt).toBe(450000);
-    expect(decAfterConfirm.previousBalance).toBe(450000);
-    expect(decAfterConfirm.totalDeductions).toBe(100000); // stays >= 0, NOT reduced by credit!
-    expect(decAfterConfirm.netPay).toBe(1350000); // 1,000,000 - 100,000 + 450,000
-
-    // 3) Partial payment on 2026-11 (paidAmount = 200,000) -> 2026-12 DRAFT IMMEDIATELY updates to +250,000
-    await h.service.markPaid(
+    await h.service.employeeConfirm(
       novDraft.id,
-      { paidAmount: 200000, note: 'Chi đợt 1 một phần' },
+      { onBehalf: true, reason: 'Xác nhận thay kỳ T11' },
       hr,
       AUDIT_CTX,
     );
+    const decAfterConfirm = await h.service.getDetailById(decDraft.id, admin);
+    expect(decAfterConfirm.previousDebt).toBe(0);
+    expect(decAfterConfirm.previousBalance).toBe(0);
+    expect(decAfterConfirm.totalDeductions).toBe(100000);
+    expect(decAfterConfirm.netPay).toBe(900000);
+
+    // 3) Partial payment on 2026-11 (paidAmount = 200,000 -> DEBT + isPartialPayment) -> 2026-12 DRAFT IMMEDIATELY updates to +250,000
+    const novPartial = await h.service.markPaid(
+      novDraft.id,
+      {
+        paymentMethod: 'BANK_TRANSFER',
+        paidAmount: 200000,
+        note: 'Chi đợt 1 một phần',
+      },
+      hr,
+      AUDIT_CTX,
+    );
+    expect(novPartial.status).toBe('DEBT');
+    expect(novPartial.isPartialPayment).toBe(true);
     const decAfterPartialPay = await h.service.getDetailById(decDraft.id, admin);
     expect(decAfterPartialPay.previousDebt).toBe(250000);
     expect(decAfterPartialPay.previousBalance).toBe(250000);
     expect(decAfterPartialPay.totalDeductions).toBe(100000);
     expect(decAfterPartialPay.netPay).toBe(1150000);
 
-    // 4) Admin reopens 2026-11 (PAID -> PENDING_CONFIRM) -> 2026-12 DRAFT IMMEDIATELY restores +450,000
+    // 4) Admin reopens 2026-11 (DEBT -> CONFIRMED) -> 2026-12 DRAFT IMMEDIATELY resets back to 0
     await h.service.reopen(
       novDraft.id,
-      { reason: 'Điều chỉnh lại số tiền thực chi T11' },
+      { reason: 'Điều chỉnh lại số tiền thực chi T11', targetStatus: 'CONFIRMED' },
       admin,
       AUDIT_CTX,
     );
-    const decAfterReopenPending = await h.service.getDetailById(decDraft.id, admin);
-    expect(decAfterReopenPending.previousDebt).toBe(450000);
-    expect(decAfterReopenPending.netPay).toBe(1350000);
+    const decAfterReopenConfirmed = await h.service.getDetailById(decDraft.id, admin);
+    expect(decAfterReopenConfirmed.previousDebt).toBe(0);
+    expect(decAfterReopenConfirmed.netPay).toBe(900000);
 
-    // 5) Pay 2026-11 with explicit paidAmount = 0 -> 2026-12 DRAFT retains full +450,000
-    await h.service.markPaid(
+    // 5) Mark DEBT on 2026-11 with explicit paidAmount = 0 -> 2026-12 DRAFT receives full +450,000
+    await h.service.markDebt(
       novDraft.id,
       { paidAmount: 0, note: 'Chốt kỳ chưa chi, dồn toàn bộ sang T12' },
       hr,
@@ -2382,27 +2452,32 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     expect(decAfterZeroPay.previousDebt).toBe(450000);
     expect(decAfterZeroPay.netPay).toBe(1350000);
 
-    // 6) Reopen PAID -> PENDING_CONFIRM, then full payment (omitted paidAmount defaults to 450,000) -> 2026-12 DRAFT updates to 0
+    // 6) Reopen DEBT -> CONFIRMED, then full payment (omitted paidAmount defaults to 450,000) -> 2026-12 DRAFT updates to 0
     await h.service.reopen(
       novDraft.id,
-      { reason: 'Chi đủ toàn bộ T11' },
+      { reason: 'Chi đủ toàn bộ T11', targetStatus: 'CONFIRMED' },
       admin,
       AUDIT_CTX,
     );
-    await h.service.markPaid(novDraft.id, { note: 'Đã chuyển đủ T11' }, hr, AUDIT_CTX);
+    await h.service.markPaid(
+      novDraft.id,
+      { paymentMethod: 'BANK_TRANSFER', note: 'Đã chuyển đủ T11' },
+      hr,
+      AUDIT_CTX,
+    );
     const decAfterFullPay = await h.service.getDetailById(decDraft.id, admin);
     expect(decAfterFullPay.previousDebt).toBe(0);
     expect(decAfterFullPay.previousBalance).toBe(0);
     expect(decAfterFullPay.netPay).toBe(900000);
 
-    // 7) Reopen PAID -> PENDING_CONFIRM -> DRAFT -> 2026-12 DRAFT is 0
+    // 7) Reopen PAID -> PENDING_CONFIRM -> DRAFT -> 2026-12 DRAFT stays 0
     await h.service.reopen(
       novDraft.id,
-      { reason: 'Mở lại kiểm tra T11' },
+      { reason: 'Mở lại kiểm tra T11', targetStatus: 'PENDING_CONFIRM' },
       admin,
       AUDIT_CTX,
     );
-    expect((await h.service.getDetailById(decDraft.id, admin)).previousDebt).toBe(450000);
+    expect((await h.service.getDetailById(decDraft.id, admin)).previousDebt).toBe(0);
     await h.service.reopen(
       novDraft.id,
       { reason: 'Đưa T11 về Dự tính để sửa công' },
@@ -2449,7 +2524,18 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
       AUDIT_CTX,
     );
     await h.service.confirm(nov83.id, {}, hr, AUDIT_CTX);
-    await h.service.markPaid(nov83.id, { paidAmount: 200000 }, hr, AUDIT_CTX);
+    await h.service.employeeConfirm(
+      nov83.id,
+      { onBehalf: true, reason: 'Xác nhận thay NV083' },
+      hr,
+      AUDIT_CTX,
+    );
+    await h.service.markPaid(
+      nov83.id,
+      { paymentMethod: 'CASH', paidAmount: 200000 },
+      hr,
+      AUDIT_CTX,
+    );
     // Now ensure 2026-12 AFTER 2026-11 is PAID partial -> automatically receives +250,000!
     const dec83 = await h.service.ensureForEmployeeMonth(
       { employeeId: 'emp-83', payrollMonth: '2026-12' },
