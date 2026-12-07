@@ -15,6 +15,7 @@ interface FaceEnrollmentCameraViewProps {
   ready: boolean;
   hasCameraError: boolean;
   statusMessage: string;
+  append?: boolean;
   onExit: () => void;
   onStart: () => void;
   onRetry: () => void;
@@ -31,6 +32,7 @@ export function FaceEnrollmentCameraView({
   ready,
   hasCameraError,
   statusMessage,
+  append = false,
   onExit,
   onStart,
   onRetry,
@@ -52,7 +54,9 @@ export function FaceEnrollmentCameraView({
       {isDone ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-emerald-950/85 px-6 text-center">
           <CheckCircle2 className="size-16 text-emerald-300" />
-          <p className="text-xl font-semibold">Đã đăng ký khuôn mặt</p>
+          <p className="text-xl font-semibold">
+            {append ? 'Đã bổ sung mẫu khuôn mặt' : 'Đã đăng ký khuôn mặt'}
+          </p>
         </div>
       ) : null}
 
@@ -61,9 +65,13 @@ export function FaceEnrollmentCameraView({
           <Button type="button" variant="secondary" size="icon" onClick={onExit} aria-label="Thoát đăng ký khuôn mặt">
             <X />
           </Button>
-          <span className="text-sm font-semibold md:text-base">Đăng ký khuôn mặt chấm công</span>
+          <span className="text-sm font-semibold md:text-base">
+            {append ? 'Bổ sung mẫu khuôn mặt (đeo kính / góc sáng)' : 'Đăng ký khuôn mặt chấm công'}
+          </span>
         </div>
-        <span className="rounded-full bg-purple-500/90 px-3 py-1 text-xs font-semibold tracking-wide">ĐĂNG KÝ</span>
+        <span className="rounded-full bg-purple-500/90 px-3 py-1 text-xs font-semibold tracking-wide">
+          {append ? 'BỔ SUNG' : 'ĐĂNG KÝ'}
+        </span>
       </div>
 
       <div className="absolute inset-x-0 bottom-0 space-y-3 bg-gradient-to-t from-black/90 via-black/70 to-transparent px-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] pt-16 text-center md:px-6 md:pb-5">
@@ -74,7 +82,9 @@ export function FaceEnrollmentCameraView({
           >
             <AlertTriangle className="mt-0.5 size-5 shrink-0 text-rose-300" />
             <div className="min-w-0">
-              <p className="font-semibold text-white">Không hoàn tất đăng ký khuôn mặt</p>
+              <p className="font-semibold text-white">
+                {append ? 'Không hoàn tất bổ sung mẫu' : 'Không hoàn tất đăng ký khuôn mặt'}
+              </p>
               <p className="mt-0.5 leading-relaxed text-rose-100">{statusMessage}</p>
             </div>
           </div>
@@ -88,7 +98,7 @@ export function FaceEnrollmentCameraView({
         <div className="flex flex-wrap justify-center gap-3">
           {phase === 'idle' && !hasCameraError ? (
             <Button onClick={onStart} disabled={!ready}>
-              {ready ? 'Bắt đầu đăng ký' : <><Loader2 className="animate-spin" /> Đang chuẩn bị camera…</>}
+              {ready ? (append ? 'Bắt đầu chụp bổ sung' : 'Bắt đầu đăng ký') : <><Loader2 className="animate-spin" /> Đang chuẩn bị camera…</>}
             </Button>
           ) : null}
           {phase === 'capturing' ? (

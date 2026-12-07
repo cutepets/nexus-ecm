@@ -131,6 +131,12 @@ export class WorkRosterService {
                 exitDate: true,
                 workStatus: true,
                 user: { select: { avatarCropUrl: true } },
+                faceProfiles: {
+                  where: { sampleImageUrl: { not: null } },
+                  orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+                  take: 1,
+                  select: { sampleImageUrl: true },
+                },
               },
             },
             segments: { include: { branch: { select: { id: true, code: true, name: true } } }, orderBy: { sequence: 'asc' } },
@@ -174,25 +180,59 @@ export class WorkRosterService {
     rosterWithEntries.dailySchedules.forEach((entry) => entry.segments.forEach((segment) => {
       if (canManage || allowedBranchIds.includes(segment.branch.id)) branchMap.set(segment.branch.id, segment.branch);
     }));
-    const photoKeys = [...new Set(rosterWithEntries.dailySchedules.flatMap((entry) => [entry.employee.photoUrl, entry.employee.user.avatarCropUrl]).filter((key): key is string => Boolean(key)))];
-    const photoUrls = new Map(await Promise.all(photoKeys.map(async (key) => [key, await this.storage.presignedDownload(key, 3600)] as const)));
-    const entries = rosterWithEntries.dailySchedules.map((entry) => ({
-      ...entry,
-      approvedLeave: approvedLeaveByDate.get(`${entry.employeeId}:${this.dateKey(entry.workDate)}`) ?? null,
-      employee: {
-        id: entry.employee.id,
-        fullName: entry.employee.fullName,
-        employeeNo: entry.employee.employeeNo,
-        photoUrl: entry.employee.photoUrl ? photoUrls.get(entry.employee.photoUrl) ?? null : null,
-        employmentType: entry.employee.employmentType,
-        joinDate: entry.employee.joinDate,
-        exitDate: entry.employee.exitDate,
-        workStatus: entry.employee.workStatus,
-        avatarUrl: entry.employee.user.avatarCropUrl
-          ? photoUrls.get(entry.employee.user.avatarCropUrl) ?? null
-          : entry.employee.photoUrl ? photoUrls.get(entry.employee.photoUrl) ?? null : null,
-      },
-    }));
+    const photoKeys = [
+      ...new Set(
+        rosterWithEntries.dailySchedules
+          .flatMap((entry) => [
+            entry.employee.photoUrl,
+            entry.employee.user?.avatarCropUrl,
+            entry.employee.faceProfiles?.[0]?.sampleImageUrl,
+          ])
+          .filter((key): key is string => Boolean(key)),
+      ),
+    ];
+    const resolvedKeyPairs = await Promise.all(
+      photoKeys.map(async (key) => {
+        if (/^https?:\/\//i.test(key)) return [key, key] as const;
+        if (typeof this.storage.objectExists === 'function') {
+          const exists = await this.storage.objectExists(key);
+          if (!exists) return [key, null] as const;
+        }
+        return [key, await this.storage.presignedDownload(key, 3600)] as const;
+      }),
+    );
+    const photoUrls = new Map<string, string>();
+    for (const [key, signed] of resolvedKeyPairs) {
+      if (signed) photoUrls.set(key, signed);
+    }
+    const pickUrl = (...keys: Array<string | null | undefined>) => {
+      for (const k of keys) {
+        if (k && photoUrls.has(k)) return photoUrls.get(k)!;
+      }
+      return null;
+    };
+    const entries = rosterWithEntries.dailySchedules.map((entry) => {
+      const faceSampleKey = entry.employee.faceProfiles?.[0]?.sampleImageUrl;
+      return {
+        ...entry,
+        approvedLeave: approvedLeaveByDate.get(`${entry.employeeId}:${this.dateKey(entry.workDate)}`) ?? null,
+        employee: {
+          id: entry.employee.id,
+          fullName: entry.employee.fullName,
+          employeeNo: entry.employee.employeeNo,
+          photoUrl: pickUrl(entry.employee.photoUrl, faceSampleKey),
+          employmentType: entry.employee.employmentType,
+          joinDate: entry.employee.joinDate,
+          exitDate: entry.employee.exitDate,
+          workStatus: entry.employee.workStatus,
+          avatarUrl: pickUrl(
+            entry.employee.user?.avatarCropUrl,
+            entry.employee.photoUrl,
+            faceSampleKey,
+          ),
+        },
+      };
+    });
     return { month: this.dateKey(monthStart), rosterId: rosterWithEntries.id, branches: [...branchMap.values()].sort((a, b) => a.name.localeCompare(b.name)), entries };
   }
 

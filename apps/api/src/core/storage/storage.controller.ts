@@ -42,7 +42,7 @@ export class StorageController {
     response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     const cacheableImage = key.startsWith('avatars/')
       || key.startsWith('company/brand/')
-      || /^employees\/[^/]+\/photo\//.test(key)
+      || /^employees\/[^/]+\/(photo|face)\//.test(key)
       || /^leave\/[^/]+\/evidence\//.test(key)
       || /^attendance\/[^/]+\/(approval-evidence|correction|approval)\//.test(key);
     response.setHeader('Cache-Control', cacheableImage ? 'private, max-age=300' : 'private, no-store');

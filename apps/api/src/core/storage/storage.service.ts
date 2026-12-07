@@ -45,7 +45,7 @@ function storageCategory(key: string): StorageObjectCategory | null {
     normalized.startsWith('company/share/') ||
     normalized.startsWith('leave/') ||
     normalized.startsWith('payroll/reward-penalty/') ||
-    /(^|\/)(photo|assets|identity-front|identity-back|evidence|approval-evidence|correction)(\/|$)/.test(normalized)
+    /(^|\/)(photo|face|assets|identity-front|identity-back|evidence|approval-evidence|correction)(\/|$)/.test(normalized)
   ) return 'photos';
   return null;
 }
@@ -269,7 +269,52 @@ export class StorageService implements OnModuleInit {
   }
 
   private prefersMinio(key: string) {
-    return key.startsWith('avatars/') || key.startsWith('company/brand/');
+    return (
+      key.startsWith('avatars/') ||
+      key.startsWith('company/brand/') ||
+      /^employees\/[^/]+\/face\//.test(key)
+    );
+  }
+
+  /** Fast check whether a stored object is currently readable in MinIO (or Drive fallback). */
+  async objectExists(key: string | null | undefined): Promise<boolean> {
+    if (!key) return false;
+    if (/^(https?:|data:|signed:)/i.test(key)) return true;
+    try {
+      await this.client.statObject(this.bucket, key);
+      return true;
+    } catch (minioError) {
+      if (!this.isMinioObjectNotFound(minioError)) {
+        return false;
+      }
+    }
+    try {
+      if (await this.googleDrive.isConfigured()) {
+        const remote = await this.googleDrive.getObject(key);
+        if (remote) {
+          remote.stream.destroy();
+          return true;
+        }
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  }
+
+  /** Read raw object bytes if available, returning `null` when missing or unreachable. */
+  async tryGetObjectBuffer(key: string | null | undefined): Promise<Buffer | null> {
+    if (!key || /^(https?:|data:|signed:)/i.test(key)) return null;
+    try {
+      const obj = await this.getObjectForDownload(key);
+      const chunks: Buffer[] = [];
+      for await (const chunk of obj.stream) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      return Buffer.concat(chunks);
+    } catch {
+      return null;
+    }
   }
 
   /** Server-side upload of an in-memory buffer (e.g. a base64 audit photo). */

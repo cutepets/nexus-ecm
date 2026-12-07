@@ -3,15 +3,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useFaceCamera } from './face/useFaceCamera';
-import { inspectFaceFrame, descriptorToArray } from './face/detectFace';
+import { inspectFaceFrame } from './face/detectFace';
 import { checkQuality } from './face/quality';
 import { FaceStabilityTracker } from './face/liveness';
 import { extractAttendanceErrorMessage, useEnrollFace } from './api';
 import { FaceEnrollmentCameraView } from './face-enrollment-camera-view';
 
-const TARGET_FRAMES = 5;
+const TARGET_FRAMES = 4;
 const CAPTURE_TIMEOUT_MS = 20_000;
-const MIN_STABLE_MS = 220;
+const MIN_STABLE_MS = 200;
 type EnrollmentPhase = 'idle' | 'capturing' | 'done' | 'error';
 
 function formatEnrollSaveError(err: unknown): string {
@@ -61,14 +61,29 @@ function formatEnrollSaveError(err: unknown): string {
   return `Lỗi máy chủ khi lưu khuôn mặt (mã ${response.status ?? 'không xác định'}). Hãy thử lại.`;
 }
 
-export function EnrollScanner({ employeeId, onComplete, onExit }: { employeeId: string; onComplete?: () => void; onExit?: () => void }) {
+export function EnrollScanner({
+  employeeId,
+  append = false,
+  onComplete,
+  onExit,
+}: {
+  employeeId: string;
+  append?: boolean;
+  onComplete?: () => void;
+  onExit?: () => void;
+}) {
   const router = useRouter();
+  const defaultHint = append
+    ? 'Đeo (hoặc tháo) kính và nhìn thẳng vào camera để bổ sung mẫu'
+    : 'Hãy nhìn thẳng vào camera để bắt đầu đăng ký';
   const { videoRef, ready, error, capturePhoto, facingMode, switchCamera, retry, stopCamera } = useFaceCamera();
   const enroll = useEnrollFace();
   const [phase, setPhase] = useState<EnrollmentPhase>('idle');
   const [count, setCount] = useState(0);
-  const [hint, setHint] = useState('Hãy nhìn thẳng vào camera để bắt đầu đăng ký');
-  const descriptorsRef = useRef<number[][]>([]);
+  const [hint, setHint] = useState(defaultHint);
+  const framesRef = useRef<string[]>([]);
+  const primaryPhotoRef = useRef<string | undefined>();
+  const lastVideoTimeRef = useRef<number>(-1);
   const stabilityRef = useRef<FaceStabilityTracker>(new FaceStabilityTracker(2));
   const hadFaceInAttemptRef = useRef(false);
   const lastIssueRef = useRef<string>('Chưa nhận diện được khuôn mặt trong khung hình');
@@ -87,7 +102,9 @@ export function EnrollScanner({ employeeId, onComplete, onExit }: { employeeId: 
 
   const start = () => {
     if (!ready || enroll.isPending) return;
-    descriptorsRef.current = [];
+    framesRef.current = [];
+    primaryPhotoRef.current = undefined;
+    lastVideoTimeRef.current = -1;
     stabilityRef.current.reset();
     hadFaceInAttemptRef.current = false;
     lastIssueRef.current = 'Chưa nhận diện được khuôn mặt trong khung hình';
@@ -101,18 +118,22 @@ export function EnrollScanner({ employeeId, onComplete, onExit }: { employeeId: 
       if (Date.now() - startedAtRef.current > CAPTURE_TIMEOUT_MS) {
         stopLoop();
         setPhase('error');
-        setHint(`Chưa lấy đủ ${TARGET_FRAMES} mẫu (${descriptorsRef.current.length}/${TARGET_FRAMES}): ${lastIssueRef.current}`);
+        setHint(`Chưa lấy đủ ${TARGET_FRAMES} mẫu (${framesRef.current.length}/${TARGET_FRAMES}): ${lastIssueRef.current}`);
         return;
       }
       const video = videoRef.current;
       if (!video || video.readyState < 2) { rafRef.current = requestAnimationFrame(tick); return; }
+      if (video.currentTime === lastVideoTimeRef.current) {
+        rafRef.current = requestAnimationFrame(tick);
+        return;
+      }
       let frameInfo;
       try {
         frameInfo = await inspectFaceFrame(video);
       } catch {
         stopLoop();
         setPhase('error');
-        setHint('Bộ nhận diện khuôn mặt gặp sự cố trên trình duyệt. Hãy bấm Thử lại.');
+        setHint('Bộ canh khung khuôn mặt gặp sự cố trên trình duyệt. Hãy bấm Thử lại.');
         return;
       }
       if (!activeRef.current) return;
@@ -175,16 +196,30 @@ export function EnrollScanner({ employeeId, onComplete, onExit }: { employeeId: 
         return;
       }
 
-      descriptorsRef.current.push(descriptorToArray(detection));
-      const nextCount = descriptorsRef.current.length;
+      const frameJpeg = capturePhoto(640);
+      if (!frameJpeg) {
+        rafRef.current = requestAnimationFrame(tick);
+        return;
+      }
+      lastVideoTimeRef.current = video.currentTime;
+      if (!primaryPhotoRef.current) {
+        primaryPhotoRef.current = capturePhoto(960) ?? frameJpeg;
+      }
+      framesRef.current.push(frameJpeg);
+      const nextCount = framesRef.current.length;
       setCount(nextCount);
       setHint(`Đã ghi nhận mẫu ${nextCount}/${TARGET_FRAMES} — giữ yên khuôn mặt…`);
       if (nextCount >= TARGET_FRAMES) {
         stopLoop();
-        setHint('Đang kiểm tra trùng và lưu dữ liệu khuôn mặt…');
-        const sampleImage = capturePhoto() ?? undefined;
-        enroll.mutate({ employeeId, embeddings: descriptorsRef.current, sampleImage }, {
-          onSuccess: () => { setPhase('done'); setHint('Đăng ký khuôn mặt hoàn tất'); stopCamera(); },
+        setHint('Đang phân tích khuôn mặt AI 512 chiều trên máy chủ…');
+        const sampleImages = framesRef.current;
+        const sampleImage = primaryPhotoRef.current ?? sampleImages[0];
+        enroll.mutate({ employeeId, sampleImages, sampleImage, append }, {
+          onSuccess: () => {
+            setPhase('done');
+            setHint(append ? 'Đã bổ sung mẫu khuôn mặt hoàn tất' : 'Đăng ký khuôn mặt hoàn tất');
+            stopCamera();
+          },
           onError: (err) => {
             setPhase('error');
             setHint(formatEnrollSaveError(err));
@@ -195,7 +230,7 @@ export function EnrollScanner({ employeeId, onComplete, onExit }: { employeeId: 
       timeoutRef.current = window.setTimeout(() => {
         timeoutRef.current = null;
         if (activeRef.current) rafRef.current = requestAnimationFrame(tick);
-      }, 350);
+      }, 320);
     };
     rafRef.current = requestAnimationFrame(tick);
   };
@@ -203,7 +238,7 @@ export function EnrollScanner({ employeeId, onComplete, onExit }: { employeeId: 
   useEffect(() => () => { stopLoop(); stopCamera(); }, [stopCamera]);
 
   const handleExit = () => { stopLoop(); stopCamera(); if (onExit) onExit(); else router.push('/dashboard/cham-cong'); };
-  const handleRetry = () => { stopLoop(); setCount(0); setPhase('idle'); setHint('Hãy nhìn thẳng vào camera để bắt đầu đăng ký'); retry(); };
+  const handleRetry = () => { stopLoop(); setCount(0); setPhase('idle'); setHint(defaultHint); retry(); };
 
   return <FaceEnrollmentCameraView
     videoRef={videoRef}
@@ -214,6 +249,7 @@ export function EnrollScanner({ employeeId, onComplete, onExit }: { employeeId: 
     ready={ready}
     hasCameraError={Boolean(error)}
     statusMessage={error ?? hint}
+    append={append}
     onExit={handleExit}
     onStart={start}
     onRetry={handleRetry}

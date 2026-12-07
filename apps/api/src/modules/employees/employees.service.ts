@@ -53,7 +53,13 @@ const LIST_SELECT = {
     select: { id: true, workSchedule: { select: { id: true, name: true, startTime: true, endTime: true } } },
     orderBy: [{ priority: 'desc' }, { effectiveFrom: 'desc' }],
   },
-  user: { select: { username: true, email: true, isActive: true, lastLoginAt: true, roles: { select: { role: { select: { id: true, code: true, name: true } } } } } },
+  user: { select: { username: true, email: true, isActive: true, lastLoginAt: true, avatarCropUrl: true, avatarPortraitUrl: true, avatarUrl: true, roles: { select: { role: { select: { id: true, code: true, name: true } } } } } },
+  faceProfiles: {
+    where: { sampleImageUrl: { not: null } },
+    orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+    take: 1,
+    select: { sampleImageUrl: true },
+  },
   _count: { select: { faceProfiles: true } },
 } satisfies Prisma.EmployeeSelect;
 
@@ -235,6 +241,19 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  private async resolveDisplayPhotoUrl(candidates: Array<string | null | undefined>): Promise<string | null> {
+    for (const key of candidates) {
+      if (!key) continue;
+      if (/^https?:\/\//i.test(key)) return key;
+      if (typeof this.storage.objectExists === 'function') {
+        const exists = await this.storage.objectExists(key);
+        if (!exists) continue;
+      }
+      return this.storage.presignedDownload(key, 3600);
+    }
+    return null;
+  }
+
   async list(query: EmployeeQueryDto, includeCompensation = false, access?: EmployeeReadScope) {
     const page = Math.max(1, query.page ?? 1);
     const pageSize = Math.min(100, Math.max(1, query.pageSize ?? 10));
@@ -298,14 +317,23 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       this.prisma.employee.count({ where }),
     ]);
 
-    const itemsWithPhotoUrls = await Promise.all(items.map(async (employee) => ({
-      ...employee,
-      photoUrl: employee.photoUrl
-        ? /^https?:\/\//i.test(employee.photoUrl)
-          ? employee.photoUrl
-          : await this.storage.presignedDownload(employee.photoUrl, 3600)
-        : null,
-    })));
+    const itemsWithPhotoUrls = await Promise.all(items.map(async (employee) => {
+      const { faceProfiles, ...rest } = employee as typeof employee & {
+        faceProfiles?: Array<{ sampleImageUrl: string | null }>;
+        user?: { avatarCropUrl?: string | null; avatarPortraitUrl?: string | null; avatarUrl?: string | null } | null;
+      };
+      const photoUrl = await this.resolveDisplayPhotoUrl([
+        employee.photoUrl,
+        rest.user?.avatarCropUrl,
+        rest.user?.avatarPortraitUrl,
+        rest.user?.avatarUrl,
+        faceProfiles?.[0]?.sampleImageUrl,
+      ]);
+      return {
+        ...rest,
+        photoUrl,
+      };
+    }));
 
     return { items: itemsWithPhotoUrls, total, page, pageSize, totalPages: Math.ceil(total / pageSize) };
   }
@@ -341,7 +369,13 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           include: { workSchedule: { select: { id: true, name: true, startTime: true, endTime: true } } },
           orderBy: [{ priority: 'desc' }, { effectiveFrom: 'desc' }],
         },
-        user: { select: { id: true, username: true, email: true, phone: true, isActive: true, lastLoginAt: true, roles: { select: { role: { select: { id: true, code: true, name: true } } } } } },
+        user: { select: { id: true, username: true, email: true, phone: true, isActive: true, lastLoginAt: true, avatarCropUrl: true, avatarPortraitUrl: true, avatarUrl: true, roles: { select: { role: { select: { id: true, code: true, name: true } } } } } },
+        faceProfiles: {
+          where: { sampleImageUrl: { not: null } },
+          orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+          take: 1,
+          select: { sampleImageUrl: true },
+        },
       },
     });
     if (!employee) throw new NotFoundException('Không tìm thấy nhân viên');
@@ -352,12 +386,15 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       : [];
     const historyCreatorById = new Map(historyCreators.map((creator) => [creator.id, creator]));
 
-    // Turn stored object keys into temporary viewable URLs.
-    const photoUrl = employee.photoUrl
-      ? /^https?:\/\//i.test(employee.photoUrl)
-        ? employee.photoUrl
-        : await this.storage.presignedDownload(employee.photoUrl, 3600)
-      : null;
+    // Turn stored object keys into temporary viewable URLs (falling back to face sample if no avatar is set yet).
+    const { faceProfiles: employeeFaceProfiles, ...employeeRest } = employee;
+    const photoUrl = await this.resolveDisplayPhotoUrl([
+      employee.photoUrl,
+      employee.user?.avatarPortraitUrl,
+      employee.user?.avatarCropUrl,
+      employee.user?.avatarUrl,
+      employeeFaceProfiles?.[0]?.sampleImageUrl,
+    ]);
     const documents = await Promise.all(
       employee.documents.map(async (d) => ({ ...d, fileUrl: await this.storage.presignedDownload(d.fileUrl) })),
     );
@@ -370,7 +407,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         fileUrl: await this.storage.presignedDownload(document.fileUrl),
       }))),
     })));
-    const result = { ...employee, photoUrl, documents, employmentHistory };
+    const result = { ...employeeRest, photoUrl, documents, employmentHistory };
     if (includeCompensation) return result;
 
     const {

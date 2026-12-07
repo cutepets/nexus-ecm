@@ -13,6 +13,7 @@ import ExcelJS from "exceljs";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { StorageService } from "../../core/storage/storage.service";
 import { AuditService, AuditContext } from "../../core/audit/audit.service";
+import { ArcFaceService } from "./arcface.service";
 import { FaceService } from "./face.service";
 import { ScheduleResolverService } from "./schedule-resolver.service";
 import { WorkRosterService } from "./work-roster.service";
@@ -424,6 +425,7 @@ export class AttendanceService {
     private readonly workRoster: WorkRosterService,
     private readonly notifications: NotificationService,
     @Optional() private readonly payslipSync?: PayslipSyncService,
+    @Optional() private readonly arcface?: ArcFaceService,
   ) {}
 
   async checkIn(dto: CheckDto, ctx: AuditContext) {
@@ -8954,9 +8956,48 @@ export class AttendanceService {
     if (!enrolled.length)
       throw new BadRequestException("Nhân viên chưa đăng ký khuôn mặt");
 
-    if (!dto.embedding)
-      throw new BadRequestException("Thiếu dữ liệu khuôn mặt để xác minh");
-    const dist = minDistance(dto.embedding, enrolled);
+    let probeEmbedding = dto.embedding;
+    const has512Enrolled = enrolled.some((e) => e.length === 512);
+
+    if (this.arcface && dto.photo && (has512Enrolled || !probeEmbedding?.length)) {
+      try {
+        const extracted = await this.arcface.extractFromImage(dto.photo, {
+          minScore: 0.45,
+        });
+        probeEmbedding = extracted.embedding;
+      } catch (err) {
+        const message =
+          err instanceof BadRequestException
+            ? err.message
+            : "Không nhận diện được khuôn mặt rõ nét trong ảnh chụp";
+        const incident = await this.safeRecordServerIncident(employee.id, {
+          incidentType: "FACE_UNRECOGNIZED",
+          appliesTo,
+          attemptKey: dto.attemptKey,
+          errorMessage: message,
+        });
+        throw new UnauthorizedException({
+          statusCode: 401,
+          message,
+          error: "Unauthorized",
+          ...(incident ? { incident } : {}),
+        });
+      }
+    }
+
+    if (!probeEmbedding?.length)
+      throw new BadRequestException("Thiếu ảnh hoặc dữ liệu khuôn mặt để xác minh");
+
+    const compatibleEnrolled = enrolled.filter(
+      (e) => e.length === probeEmbedding!.length,
+    );
+    if (!compatibleEnrolled.length) {
+      throw new BadRequestException(
+        "Dữ liệu khuôn mặt cũ cần cập nhật sang chuẩn mới. Vui lòng đăng ký lại khuôn mặt chấm công.",
+      );
+    }
+
+    const dist = minDistance(probeEmbedding, compatibleEnrolled);
     const setting = await this.prisma.companySetting.findUnique({
       where: { id: "default" },
       select: { faceMatchThreshold: true },

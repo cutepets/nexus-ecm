@@ -946,8 +946,10 @@ export function useEnrollFace() {
   return useMutation({
     mutationFn: async (payload: {
       employeeId: string;
-      embeddings: number[][];
+      embeddings?: number[][];
+      sampleImages?: string[];
       sampleImage?: string;
+      append?: boolean;
     }) => {
       const { data } = await api.post("/attendance/face/enroll", payload);
       return data;
@@ -956,6 +958,8 @@ export function useEnrollFace() {
       qc.invalidateQueries({ queryKey: keys.faceStatus(v.employeeId) });
       qc.invalidateQueries({ queryKey: ["attendance", "me-summary"] });
       qc.invalidateQueries({ queryKey: ["employees"] });
+      qc.invalidateQueries({ queryKey: ["my-profile"] });
+      qc.invalidateQueries({ queryKey: ["work-roster"] });
     },
   });
 }
@@ -969,6 +973,8 @@ export function usePurgeFace() {
       void qc.invalidateQueries({ queryKey: keys.faceStatus(employeeId) });
       void qc.invalidateQueries({ queryKey: ["attendance"] });
       void qc.invalidateQueries({ queryKey: ["employees"] });
+      void qc.invalidateQueries({ queryKey: ["my-profile"] });
+      void qc.invalidateQueries({ queryKey: ["work-roster"] });
       toast.success("Đã xóa dữ liệu khuôn mặt; nhân viên có thể đăng ký lại.");
     },
     onError: (e) => toast.error(errMsg(e, "Không thể xóa khuôn mặt")),

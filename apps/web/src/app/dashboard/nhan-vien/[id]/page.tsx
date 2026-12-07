@@ -2,7 +2,8 @@
 
 /* eslint-disable @next/next/no-img-element -- employee portraits use signed URLs. */
 
-import { Suspense, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Pencil, Trash2, Upload, FileText, ExternalLink, BriefcaseBusiness, ShieldCheck, Clock3, KeyRound, ScanFace, PackagePlus, RotateCcw } from 'lucide-react';
@@ -34,6 +35,11 @@ import {
   useReturnEmployeeAsset,
 } from '@/features/employees/api';
 import { useFaceStatus, usePurgeFace } from '@/features/attendance/api';
+
+const EnrollScanner = dynamic(
+  () => import('@/features/attendance/enroll-scanner').then((m) => m.EnrollScanner),
+  { ssr: false },
+);
 import { EmploymentUpdateDialog } from '@/features/employees/employment-update-dialog';
 import { SelfProfileActions } from '@/features/users/self-profile-actions';
 import { useMyProfile } from '@/features/users/self-profile';
@@ -171,6 +177,7 @@ function EmployeeDetailPageContent() {
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const canManageFace = user?.roles.some((role) => ['admin', 'ADMIN'].includes(role))
     || hasPermission('attendance:face:enroll');
+  const canEnrollOrAppendFace = canManageFace || isOwnProfile;
   const { data: faceStatus } = useFaceStatus(id, canManageFace);
   const purgeFace = usePurgeFace();
   const canPermanentlyDelete = (user?.roles.includes('admin') || user?.roles.includes('ADMIN')) && hasPermission('employee:delete');
@@ -209,8 +216,17 @@ function EmployeeDetailPageContent() {
   const [temporaryPassword, setTemporaryPassword] = useState('');
   const [resetPasswordOpen, setResetPasswordOpen] = useState(false);
   const [deleteFaceOpen, setDeleteFaceOpen] = useState(false);
+  const [appendFaceOpen, setAppendFaceOpen] = useState(false);
   const [portraitOpen, setPortraitOpen] = useState(false);
+  const [portraitImgError, setPortraitImgError] = useState(false);
+  const [faceSampleImgError, setFaceSampleImgError] = useState(false);
   const [fullImageUrl, setFullImageUrl] = useState<string | null>(null);
+  useEffect(() => {
+    setFaceSampleImgError(false);
+  }, [faceStatus?.sampleImageUrl]);
+  useEffect(() => {
+    setPortraitImgError(false);
+  }, [data?.photoUrl, selfProfile?.avatarUrl]);
   const [assetName, setAssetName] = useState('');
   const [assetCategory, setAssetCategory] = useState('');
   const [assetQuantity, setAssetQuantity] = useState('1');
@@ -517,8 +533,8 @@ function EmployeeDetailPageContent() {
         <div className="grid gap-6 p-4 sm:p-6 lg:grid-cols-[280px_minmax(0,1fr)] lg:p-8">
           <aside className="rounded-card border border-border bg-canvas/40 p-5">
             <h2 className="flex items-center gap-2 font-semibold"><ContactIcon />Thông tin nhân viên</h2>
-            <button type="button" disabled={!portraitUrl} onClick={() => setPortraitOpen(true)} aria-label={`Xem ảnh chân dung của ${data.fullName}`} className="mx-auto mt-5 block h-40 w-32 overflow-hidden rounded-3xl border border-border bg-card shadow-card outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-700 disabled:cursor-default">
-              {portraitUrl ? <img src={portraitUrl} alt={data.fullName} className="h-full w-full object-cover" /> : <span className="flex h-full items-center justify-center text-2xl font-semibold text-purple-700">{initials(data.fullName)}</span>}
+            <button type="button" disabled={!portraitUrl || portraitImgError} onClick={() => setPortraitOpen(true)} aria-label={`Xem ảnh chân dung của ${data.fullName}`} className="mx-auto mt-5 block h-40 w-32 overflow-hidden rounded-3xl border border-border bg-card shadow-card outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-700 disabled:cursor-default">
+              {portraitUrl && !portraitImgError ? <img src={portraitUrl} alt={data.fullName} onError={() => setPortraitImgError(true)} className="h-full w-full object-cover" /> : <span className="flex h-full items-center justify-center text-2xl font-semibold text-purple-700">{initials(data.fullName)}</span>}
             </button>
             <div className="mt-4 text-center">
               <h3 className="text-lg font-semibold">{data.fullName}</h3>
@@ -568,15 +584,16 @@ function EmployeeDetailPageContent() {
               <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card">
                 <button
                   type="button"
-                  disabled={!faceStatus.sampleImageUrl}
-                  onClick={() => faceStatus.sampleImageUrl && setFullImageUrl(faceStatus.sampleImageUrl)}
+                  disabled={!faceStatus.sampleImageUrl || faceSampleImgError}
+                  onClick={() => faceStatus.sampleImageUrl && !faceSampleImgError && setFullImageUrl(faceStatus.sampleImageUrl)}
                   className="block w-full text-left disabled:cursor-default"
                 >
                   <div className="aspect-[4/3] w-full overflow-hidden bg-canvas">
-                    {faceStatus.sampleImageUrl ? (
+                    {faceStatus.sampleImageUrl && !faceSampleImgError ? (
                       <img
                         src={faceStatus.sampleImageUrl}
                         alt={`Ảnh mẫu khuôn mặt của ${data.fullName}`}
+                        onError={() => setFaceSampleImgError(true)}
                         className="h-full w-full object-cover"
                       />
                     ) : (
@@ -587,14 +604,26 @@ function EmployeeDetailPageContent() {
                   </div>
                 </button>
                 <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-                  <span className="text-xs text-ink-muted">Khuôn mặt chấm công</span>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteFaceOpen(true)}
-                    className="text-xs font-medium text-red-600 hover:underline"
-                  >
-                    Xóa
-                  </button>
+                  <span className="text-xs text-ink-muted">Khuôn mặt ({faceStatus.profiles} mẫu)</span>
+                  <div className="flex items-center gap-2.5">
+                    {canEnrollOrAppendFace && (
+                      <button
+                        type="button"
+                        onClick={() => setAppendFaceOpen(true)}
+                        className="text-xs font-medium text-purple-700 hover:underline"
+                        title="Thêm mẫu khi đeo kính hoặc thay đổi ánh sáng"
+                      >
+                        + Thêm mẫu
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setDeleteFaceOpen(true)}
+                      className="text-xs font-medium text-red-600 hover:underline"
+                    >
+                      Xóa
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -821,16 +850,47 @@ function EmployeeDetailPageContent() {
         <DialogContent className="p-6">
           <DialogTitle>Xóa khuôn mặt chấm công</DialogTitle>
           <DialogDescription className="mt-1 text-sm text-ink-muted">Xóa mẫu khuôn mặt của {data.fullName}. Nhân viên sẽ được mời đăng ký khuôn mặt mới ở lần mở trang chấm công tiếp theo.</DialogDescription>
-          {faceStatus?.sampleImageUrl && (
+          {faceStatus?.sampleImageUrl && !faceSampleImgError && (
             <div className="mt-4 overflow-hidden rounded-xl border border-border bg-canvas">
               <img
                 src={faceStatus.sampleImageUrl}
                 alt={`Ảnh mẫu khuôn mặt của ${data.fullName}`}
+                onError={() => setFaceSampleImgError(true)}
                 className="mx-auto max-h-56 w-full object-contain"
               />
             </div>
           )}
-          <div className="mt-5 flex justify-end gap-2"><DialogClose asChild><Button type="button" variant="secondary">Hủy</Button></DialogClose><Button variant="danger" disabled={purgeFace.isPending} onClick={() => purgeFace.mutate(id, { onSuccess: () => setDeleteFaceOpen(false) })}>{purgeFace.isPending ? 'Đang xóa…' : 'Xóa'}</Button></div>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <DialogClose asChild><Button type="button" variant="secondary">Hủy</Button></DialogClose>
+            {canEnrollOrAppendFace && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setDeleteFaceOpen(false);
+                  setAppendFaceOpen(true);
+                }}
+              >
+                Thêm mẫu (đeo kính)
+              </Button>
+            )}
+            <Button variant="danger" disabled={purgeFace.isPending} onClick={() => purgeFace.mutate(id, { onSuccess: () => setDeleteFaceOpen(false) })}>{purgeFace.isPending ? 'Đang xóa…' : 'Xóa'}</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={appendFaceOpen} onOpenChange={setAppendFaceOpen}>
+        <DialogContent className="left-0 top-0 h-[100dvh] max-h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 md:left-1/2 md:top-1/2 md:h-[min(88dvh,48rem)] md:max-h-[88dvh] md:w-[min(92vw,60rem)] md:max-w-[60rem] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl md:border">
+          <DialogTitle className="sr-only">Bổ sung mẫu khuôn mặt</DialogTitle>
+          {appendFaceOpen && (
+            <EnrollScanner
+              key={`${id}-append`}
+              employeeId={id}
+              append
+              onExit={() => setAppendFaceOpen(false)}
+              onComplete={() => setAppendFaceOpen(false)}
+            />
+          )}
         </DialogContent>
       </Dialog>
 

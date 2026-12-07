@@ -141,7 +141,9 @@ export default function KaryawanPage() {
   const [search, setSearch] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [faceEmployee, setFaceEmployee] = useState<EmployeeListItem | null>(null);
+  const [faceAppendMode, setFaceAppendMode] = useState(false);
   const [faceDeleteEmployee, setFaceDeleteEmployee] = useState<EmployeeListItem | null>(null);
+  const [faceDeleteImgError, setFaceDeleteImgError] = useState(false);
   const { data: faceDeleteStatus } = useFaceStatus(faceDeleteEmployee?.id ?? '', Boolean(faceDeleteEmployee));
   const purgeFace = usePurgeFace();
   const user = useAuthStore((state) => state.user);
@@ -393,9 +395,17 @@ export default function KaryawanPage() {
                 size="icon"
                 className={enrolled ? 'text-sky-600 hover:bg-sky-50 hover:text-sky-700' : 'text-slate-400 hover:text-slate-600'}
                 disabled={purgeFace.isPending}
-                onClick={() => enrolled ? setFaceDeleteEmployee(row.original) : setFaceEmployee(row.original)}
-                aria-label={enrolled ? 'Xóa khuôn mặt đã đăng ký' : 'Tạo khuôn mặt'}
-                title={enrolled ? 'Đã có khuôn mặt — bấm để xóa' : 'Chưa có khuôn mặt — bấm để tạo'}
+                onClick={() => {
+                  if (enrolled) {
+                    setFaceDeleteImgError(false);
+                    setFaceDeleteEmployee(row.original);
+                  } else {
+                    setFaceAppendMode(false);
+                    setFaceEmployee(row.original);
+                  }
+                }}
+                aria-label={enrolled ? 'Quản lý khuôn mặt đã đăng ký' : 'Tạo khuôn mặt'}
+                title={enrolled ? 'Đã có khuôn mặt — bấm để thêm mẫu đeo kính hoặc xóa' : 'Chưa có khuôn mặt — bấm để tạo'}
               ><ScanFace /></Button>;
             })()}
           </div>
@@ -505,30 +515,54 @@ export default function KaryawanPage() {
         emptyDescription={isError ? 'Danh sách được ẩn do không thể kết nối với cơ sở dữ liệu.' : 'Thêm nhân viên đầu tiên để bắt đầu.'}
         onRowClick={(row) => router.push(`/dashboard/nhan-vien/${row.id}`)}
       />
-      <Dialog open={!!faceEmployee} onOpenChange={(open) => { if (!open) setFaceEmployee(null); }}>
+      <Dialog open={!!faceEmployee} onOpenChange={(open) => { if (!open) { setFaceEmployee(null); setFaceAppendMode(false); } }}>
         <DialogContent className="left-0 top-0 h-[100dvh] max-h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 md:left-1/2 md:top-1/2 md:h-[min(88dvh,48rem)] md:max-h-[88dvh] md:w-[min(92vw,60rem)] md:max-w-[60rem] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl md:border">
           <DialogTitle className="sr-only">Lấy dữ liệu khuôn mặt</DialogTitle>
-          {faceEmployee && <EnrollScanner key={faceEmployee.id} employeeId={faceEmployee.id} onExit={() => setFaceEmployee(null)} onComplete={() => setFaceEmployee(null)} />}
+          {faceEmployee && (
+            <EnrollScanner
+              key={`${faceEmployee.id}-${faceAppendMode ? 'append' : 'new'}`}
+              employeeId={faceEmployee.id}
+              append={faceAppendMode}
+              onExit={() => { setFaceEmployee(null); setFaceAppendMode(false); }}
+              onComplete={() => { setFaceEmployee(null); setFaceAppendMode(false); }}
+            />
+          )}
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!faceDeleteEmployee} onOpenChange={(open) => { if (!open) setFaceDeleteEmployee(null); }}>
+      <Dialog open={!!faceDeleteEmployee} onOpenChange={(open) => { if (!open) { setFaceDeleteEmployee(null); setFaceDeleteImgError(false); } }}>
         <DialogContent className="p-6">
-          <DialogTitle>Xóa khuôn mặt chấm công</DialogTitle>
+          <DialogTitle>Khuôn mặt chấm công</DialogTitle>
           <DialogDescription className="mt-1 text-sm text-ink-muted">
-            Bạn có muốn xóa dữ liệu khuôn mặt của {faceDeleteEmployee?.fullName}? Sau khi xóa, nhân viên có thể tạo khuôn mặt mới.
+            Quản lý mẫu khuôn mặt của {faceDeleteEmployee?.fullName}. Bạn có thể bổ sung thêm mẫu khi đeo kính hoặc xóa để đăng ký lại từ đầu.
           </DialogDescription>
-          {faceDeleteStatus?.sampleImageUrl && (
+          {faceDeleteStatus?.sampleImageUrl && !faceDeleteImgError && (
             <div className="mt-4 overflow-hidden rounded-xl border border-border bg-canvas">
               <img
                 src={faceDeleteStatus.sampleImageUrl}
                 alt={`Ảnh mẫu khuôn mặt của ${faceDeleteEmployee?.fullName ?? 'nhân viên'}`}
+                onError={() => setFaceDeleteImgError(true)}
                 className="mx-auto max-h-56 w-full object-contain"
               />
             </div>
           )}
-          <div className="mt-5 flex justify-end gap-2">
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
             <DialogClose asChild><Button type="button" variant="secondary">Hủy</Button></DialogClose>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                const target = faceDeleteEmployee;
+                setFaceDeleteEmployee(null);
+                setFaceDeleteImgError(false);
+                if (target) {
+                  setFaceAppendMode(true);
+                  setFaceEmployee(target);
+                }
+              }}
+            >
+              Thêm mẫu (đeo kính)
+            </Button>
             <Button
               variant="danger"
               disabled={purgeFace.isPending}

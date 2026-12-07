@@ -427,4 +427,50 @@ describe('EmployeesService officialDate lifecycle', () => {
     expect(compArg.data.socialInsuranceApplies).toBe(true);
     expect(String(compArg.data.socialInsuranceSalary)).toBe('5500000');
   });
+
+  it('uses faceProfile sampleImageUrl as temporary avatar when employee has no avatar and prioritizes real avatar when present', async () => {
+    const storage = {
+      objectExists: jest.fn(async () => true),
+      presignedDownload: jest.fn(async (key: string) => `https://signed.local/${key}`),
+    };
+    const prisma = {
+      $transaction: jest.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
+      employee: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'emp-no-avatar',
+            employeeNo: 'NV01',
+            fullName: 'Chưa Có Avatar',
+            photoUrl: null,
+            user: { avatarCropUrl: null, avatarPortraitUrl: null, avatarUrl: null },
+            faceProfiles: [{ sampleImageUrl: 'employees/emp-no-avatar/face/sample.jpg' }],
+          },
+          {
+            id: 'emp-has-avatar',
+            employeeNo: 'NV02',
+            fullName: 'Đã Có Avatar',
+            photoUrl: 'avatars/user-2/real.jpg',
+            user: { avatarCropUrl: null, avatarPortraitUrl: null, avatarUrl: null },
+            faceProfiles: [{ sampleImageUrl: 'employees/emp-has-avatar/face/sample.jpg' }],
+          },
+        ]),
+        count: jest.fn().mockResolvedValue(2),
+      },
+    };
+    const service = new EmployeesService(
+      prisma as unknown as PrismaService,
+      storage as never,
+      { record: jest.fn() } as never,
+      {} as never,
+    );
+
+    const listed = await service.list({});
+    expect(listed.items[0].photoUrl).toBe(
+      'https://signed.local/employees/emp-no-avatar/face/sample.jpg',
+    );
+    expect(listed.items[1].photoUrl).toBe(
+      'https://signed.local/avatars/user-2/real.jpg',
+    );
+    expect((listed.items[0] as Record<string, unknown>).faceProfiles).toBeUndefined();
+  });
 });

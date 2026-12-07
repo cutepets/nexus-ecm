@@ -16,7 +16,7 @@ import {
   type AttendanceLocationFix,
   type PreferredAttendanceLocation,
 } from "./attendance-location";
-import { detectSingleFace, descriptorToArray } from "./face/detectFace";
+import { detectSingleFace } from "./face/detectFace";
 import { checkQuality } from "./face/quality";
 import {
   CHALLENGE_LABEL,
@@ -542,9 +542,6 @@ export function CheckScanner({
       check.mutate(
         {
           employeeId: approvalEmployeeId,
-          ...(policy.faceRecognitionEnabled && detection
-            ? { embedding: descriptorToArray(detection) }
-            : {}),
           livenessPassed:
             policy.faceRecognitionEnabled &&
             (policy.livenessMode === "NONE" || Boolean(activeChallenge)),

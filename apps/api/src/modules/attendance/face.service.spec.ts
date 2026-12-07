@@ -213,4 +213,118 @@ describe('FaceService enrollment deduplication & status', () => {
       enrolledAt: new Date('2026-12-07T01:00:00.000Z'),
     });
   });
+
+  it('falls back to latest readable check-in photo or null when stored sampleImageUrl is missing in storage', async () => {
+    const storageWithExists = {
+      ...storage,
+      objectExists: jest.fn(async (key: string) => key.startsWith('attendance/')),
+    };
+    const prisma = {
+      faceProfile: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            sampleImageUrl: 'employees/emp-1/face/missing-404.jpg',
+            createdAt: new Date('2026-12-01T01:00:00.000Z'),
+          },
+        ]),
+      },
+      attendance: {
+        findFirst: jest.fn().mockResolvedValue({
+          checkInPhotoUrl: 'attendance/emp-1/in/valid-checkin.jpg',
+        }),
+      },
+    };
+    const service = new FaceService(
+      prisma as never,
+      storageWithExists as never,
+      crypto as never,
+      audit as never,
+    );
+
+    const status = await service.status('emp-1');
+    expect(status.sampleImageUrl).toBe(
+      'https://signed.local/attendance/emp-1/in/valid-checkin.jpg',
+    );
+  });
+
+  it('supports append=true for 512-d ArcFace glasses variant and rejects unrelated face on append', async () => {
+    const base512 = new Array<number>(512).fill(0);
+    base512[0] = 1; // unit vector along axis 0
+
+    // Same person wearing glasses: cosSim ~ 0.80 -> cosDist ~ 0.20 <= 0.63
+    const glasses512 = new Array<number>(512).fill(0);
+    glasses512[0] = 0.8;
+    glasses512[1] = 0.6;
+
+    // Different person: orthogonal cosSim = 0 -> cosDist = 1.0 > 0.63
+    const stranger512 = new Array<number>(512).fill(0);
+    stranger512[2] = 1;
+
+    const createdRows: unknown[] = [];
+    const makePrisma = () => ({
+      companySetting: {
+        findUnique: jest.fn().mockResolvedValue({
+          faceMatchThreshold: 0.55,
+          faceDuplicateThreshold: 0.43,
+        }),
+      },
+      employee: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'emp-1', fullName: 'Trần Thị Thùy Trang' }),
+      },
+      faceProfile: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([
+            {
+              id: 'fp-1',
+              embedding: embeddingToBuffer(base512),
+              isPrimary: true,
+              sampleImageUrl: 'employees/emp-1/face/primary.jpg',
+            },
+          ])
+          .mockResolvedValueOnce([]),
+      },
+      $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          faceProfile: {
+            deleteMany: jest.fn(),
+            create: jest.fn(async ({ data }: { data: unknown }) => {
+              createdRows.push(data);
+              return data;
+            }),
+          },
+        }),
+      ),
+    });
+
+    const serviceOk = new FaceService(
+      makePrisma() as never,
+      storage as never,
+      crypto as never,
+      audit as never,
+    );
+    const okRes = await serviceOk.enroll(
+      { employeeId: 'emp-1', embeddings: [glasses512], append: true },
+      { actorId: 'user-1' },
+    );
+    expect(okRes).toEqual({
+      employeeId: 'emp-1',
+      enrolled: 1,
+      replaced: 0,
+      appended: true,
+    });
+
+    const serviceReject = new FaceService(
+      makePrisma() as never,
+      storage as never,
+      crypto as never,
+      audit as never,
+    );
+    await expect(
+      serviceReject.enroll(
+        { employeeId: 'emp-1', embeddings: [stranger512], append: true },
+        { actorId: 'user-1' },
+      ),
+    ).rejects.toThrow(/Mẫu bổ sung không khớp/);
+  });
 });

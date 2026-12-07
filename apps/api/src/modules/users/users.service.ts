@@ -69,6 +69,19 @@ export class UsersService {
     return { ...DEFAULT_PASSWORD_POLICY };
   }
 
+  private async signFirstReadable(candidates: Array<string | null | undefined>, expirySeconds = 3600): Promise<string | null> {
+    for (const key of candidates) {
+      if (!key) continue;
+      if (/^https?:\/\//i.test(key)) return key;
+      if (typeof this.storage.objectExists === 'function') {
+        const exists = await this.storage.objectExists(key);
+        if (!exists) continue;
+      }
+      return this.storage.presignedDownload(key, expirySeconds);
+    }
+    return null;
+  }
+
   async getMyProfile(userId: string) {
     const user = await this.prisma.user.findFirst({
       where: { id: userId, deletedAt: null },
@@ -79,21 +92,35 @@ export class UsersService {
             emergencyContactName: true, emergencyContactPhone: true,
             salaryBankName: true, salaryBankAccount: true,
             department: { select: { name: true } }, position: { select: { title: true } },
+            faceProfiles: {
+              where: { sampleImageUrl: { not: null } },
+              orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+              take: 1,
+              select: { sampleImageUrl: true },
+            },
           },
         },
       },
     });
     if (!user) throw new NotFoundException('User not found');
-    const portraitKey = user.avatarPortraitUrl ?? user.avatarUrl ?? user.employee?.photoUrl ?? null;
-    const originalKey = user.avatarUrl ?? user.employee?.photoUrl ?? null;
+    const faceSampleKey = user.employee?.faceProfiles?.[0]?.sampleImageUrl ?? null;
+    const [avatarUrl, avatarOriginalUrl, avatarCropUrl, employeePhotoUrl] = await Promise.all([
+      this.signFirstReadable([user.avatarPortraitUrl, user.avatarUrl, user.employee?.photoUrl, faceSampleKey]),
+      this.signFirstReadable([user.avatarUrl, user.employee?.photoUrl]),
+      this.signFirstReadable([user.avatarCropUrl]),
+      user.employee ? this.signFirstReadable([user.employee.photoUrl, faceSampleKey]) : Promise.resolve(null),
+    ]);
+    const employeeRest = user.employee
+      ? (({ faceProfiles: _fp, ...rest }) => rest)(user.employee)
+      : null;
     return {
       id: user.id, username: user.username, fullName: user.fullName, email: user.email, phone: user.phone,
-      avatarUrl: portraitKey ? await this.storage.presignedDownload(portraitKey, 3600) : null,
-      avatarOriginalUrl: originalKey ? await this.storage.presignedDownload(originalKey, 3600) : null,
-      avatarCropUrl: user.avatarCropUrl ? await this.storage.presignedDownload(user.avatarCropUrl, 3600) : null,
-      employee: user.employee ? {
-        ...user.employee,
-        photoUrl: user.employee.photoUrl ? await this.storage.presignedDownload(user.employee.photoUrl, 3600) : null,
+      avatarUrl,
+      avatarOriginalUrl,
+      avatarCropUrl,
+      employee: employeeRest ? {
+        ...employeeRest,
+        photoUrl: employeePhotoUrl,
       } : null,
     };
   }

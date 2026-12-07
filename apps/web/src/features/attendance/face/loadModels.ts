@@ -19,7 +19,6 @@ export async function disposeModels(): Promise<void> {
   for (const net of [
     faceapi.nets.tinyFaceDetector,
     faceapi.nets.faceLandmark68Net,
-    faceapi.nets.faceRecognitionNet,
     faceapi.nets.faceExpressionNet,
   ]) {
     if (net.isLoaded) net.dispose(false);
@@ -41,14 +40,16 @@ export async function getFaceApi(): Promise<typeof FaceApi> {
   return faceapiPromise;
 }
 
-/** Load only the face models required by the active verification policy. */
+/**
+ * Load lightweight client-side framing & liveness models (~550 KB total).
+ * High-precision 512-d ArcFace recognition runs on the API server.
+ */
 export async function loadModels({ includeExpressions = false } = {}): Promise<void> {
   const faceapi = await getFaceApi();
   if (!baseModelsLoaded) {
     baseModelsPromise ??= Promise.all([
       faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
       faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
-      faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
     ])
       .then(() => {
         baseModelsLoaded = true;
