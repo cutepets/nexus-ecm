@@ -5,17 +5,29 @@ import Link from "next/link";
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowRight,
+  Ban,
+  Banknote,
+  BellRing,
   Check,
   CheckCircle2,
+  Clock,
   CreditCard,
+  Download,
   ExternalLink,
   History,
+  Landmark,
   Loader2,
+  Lock,
+  MessageSquareWarning,
   Pencil,
   Printer,
+  ReceiptText,
   RefreshCw,
   RotateCcw,
   Undo2,
+  UserCheck,
+  Wallet,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -28,9 +40,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { MoneyInput } from "@/components/ui/money-input";
-import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -39,16 +49,40 @@ import {
   formatVnd,
   getPayrollPermissionScope,
 } from "@/features/payroll/api";
-import { COMPANY_TIMEZONE, formatVnDate } from "@/lib/vn-time";
-import { cn } from "@/lib/utils";
+import { formatVnDate } from "@/lib/vn-time";
+import { cn, formatHours } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
+import { PAYROLL_MESSAGES } from "./payroll-messages";
+import {
+  canMarkPayslipDebt,
+  canPayPayslip,
+  isPayslipReopenable,
+} from "./payroll-status-config";
+import {
+  EmployeeConfirmPayslipDialog,
+  MarkDebtPayslipDialog,
+  MarkNotPaidPayslipDialog,
+  PayPayslipDialog,
+  ReopenPayslipDialog,
+} from "./payslip-action-dialogs";
+import {
+  CreatePayslipDisputeDialog,
+  PayslipDisputeStatusBadge,
+  PayslipDisputesSection,
+} from "./payslip-disputes-panel";
+import {
+  getAutoConfirmCountdown,
+  isActiveDisputeStatus,
+} from "./payslip-stage3c-utils";
 import {
   EARLY_LEAVE_PENALTY_LINE_LABEL,
   HOLIDAY_BONUS_LINE_LABEL,
+  PAYMENT_METHOD_LABELS,
   PAYSLIP_EDITABLE_FIELD_LABELS,
   PAYSLIP_HISTORY_ACTION_LABELS,
   PAYSLIP_LINE_ITEM_TYPE_LABELS,
   PAYSLIP_PERMISSIONS,
+  PAYSLIP_STATUS_LABELS,
   formatPayrollMonthLabel,
   formatPayslipDateTime,
   getApiErrorStatus,
@@ -58,17 +92,20 @@ import {
   getPayslipHolidayBonus,
   getPayslipSocialInsuranceEmployerAmount,
   isAdminUser,
+  triggerBlobDownload,
   useConfirmPayslip,
-  usePayPayslip,
+  useDownloadPayslipPdf,
   usePayslipDetail,
   usePayslipHistory,
   useRecalculatePayslip,
-  useReopenPayslip,
   useReplacePayslipLineItems,
   useUpdatePayslipInputs,
+  type PaymentMethod,
   type PayslipDetailResponse,
   type PayslipEditableField,
+  type PayslipHistoryAction,
   type PayslipHistoryItem,
+  type PayslipStatus,
   type PayslipWarning,
   type PayslipWarningCode,
   type ReplacePayslipLineItemsPayload,
@@ -77,6 +114,7 @@ import {
   PayslipStatusBadge,
   RealPayslipPrintPreviewDialog,
 } from "./payslip-print-preview";
+import { SalaryAdvanceDialog } from "./salary-advance-dialog";
 import {
   MAX_LINE_ITEMS_PER_SAVE,
   areAdvanceListsEqual,
@@ -110,6 +148,7 @@ export interface PayslipDetailDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   readOnly?: boolean;
+  selfMode?: boolean;
   periodStatus?: string;
   isPeriodLocked?: boolean;
   onUpdated?: (updated: PayslipDetailResponse) => void;
@@ -142,30 +181,57 @@ const WARNING_META: Record<
   MISSING_PUNCH: { label: "Quên chấm công", tone: "amber" },
 };
 
-function vnNowDateTimeLocal(date = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: COMPANY_TIMEZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const get = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value ?? "";
-  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
+function formatHistoryChangeValue(field: string, raw: unknown): string {
+  if (raw === null || raw === undefined || raw === "") {
+    return PAYROLL_MESSAGES.history.emptyValue;
+  }
+  if (typeof raw === "boolean") {
+    return raw
+      ? PAYROLL_MESSAGES.history.booleanYes
+      : PAYROLL_MESSAGES.history.booleanNo;
+  }
+  if (typeof raw === "string") {
+    if (raw in PAYSLIP_STATUS_LABELS) {
+      return PAYSLIP_STATUS_LABELS[raw as PayslipStatus];
+    }
+    if (raw in PAYMENT_METHOD_LABELS) {
+      return PAYMENT_METHOD_LABELS[raw as PaymentMethod];
+    }
+    return sanitizeUiText(raw);
+  }
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    if (/amount|pay|debt|bonus|penalty|deduction|salary|revenue/i.test(field)) {
+      return /debt|balance/i.test(field) ? formatSignedVnd(raw) : formatVnd(raw);
+    }
+    return formatPayrollNumber(raw);
+  }
+  return String(raw);
 }
 
-function toVnIsoString(localDateTime: string): string | undefined {
-  const trimmed = localDateTime.trim();
-  if (!trimmed) return undefined;
-  const normalized =
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)
-      ? `${trimmed}:00+07:00`
-      : `${trimmed}+07:00`;
-  const parsed = new Date(normalized);
-  return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
+function historyBorderClass(action: PayslipHistoryAction): string {
+  switch (action) {
+    case "PAID":
+      return "border-emerald-400";
+    case "PARTIAL_PAID":
+    case "MARKED_DEBT":
+      return "border-orange-400";
+    case "MARKED_NOT_PAID":
+      return "border-red-400";
+    case "FEEDBACK":
+    case "DISPUTE_OPENED":
+    case "CONFIRM_REMINDED":
+      return "border-amber-400";
+    case "EMPLOYEE_CONFIRMED":
+    case "AUTO_CONFIRMED":
+    case "CONFIRMED":
+    case "DISPUTE_REPLIED":
+    case "DISPUTE_STATUS_CHANGED":
+      return "border-cyan-400";
+    case "SALARY_ADVANCE_SYNC":
+      return "border-purple-400";
+    default:
+      return "border-border";
+  }
 }
 
 function buildLineItemsSyncKey(payslip: PayslipDetailResponse): string {
@@ -242,7 +308,10 @@ function sanitizeUiText(text: string): string {
     .replace(/\s*\(MISSING_COMPENSATION\)/g, "")
     .replace(/\s*\(DRAFT\)/g, "")
     .replace(/\s*\(PENDING_CONFIRM\)/g, "")
+    .replace(/\s*\(CONFIRMED\)/g, "")
     .replace(/\s*\(PAID\)/g, "")
+    .replace(/\s*\(DEBT\)/g, "")
+    .replace(/\s*\(NOT_PAID\)/g, "")
     .replace(/\s*\(LOCKED\)/g, "")
     .replace(/\b(AUTO|MANUAL|API)\b/gi, "")
     .replace(/\s{2,}/g, " ")
@@ -290,6 +359,7 @@ export function PayslipDetailDialog({
   open,
   onOpenChange,
   readOnly = false,
+  selfMode = false,
   periodStatus,
   isPeriodLocked = false,
   onUpdated,
@@ -297,15 +367,16 @@ export function PayslipDetailDialog({
   const user = useAuthStore((s) => s.user);
   const actorName = user?.fullName || "Người lập phiếu";
 
-  const detailQuery = usePayslipDetail(payslipId, open && Boolean(payslipId));
+  const detailQuery = usePayslipDetail(payslipId, open && Boolean(payslipId), {
+    selfMode,
+  });
   const historyQuery = usePayslipHistory(payslipId, open && Boolean(payslipId));
 
   const recalculateMutation = useRecalculatePayslip();
   const updateInputsMutation = useUpdatePayslipInputs();
   const replaceLineItemsMutation = useReplacePayslipLineItems();
   const confirmMutation = useConfirmPayslip();
-  const payMutation = usePayPayslip();
-  const reopenMutation = useReopenPayslip();
+  const downloadPdfMutation = useDownloadPayslipPdf();
 
   const actionLockRef = useRef(false);
 
@@ -322,16 +393,14 @@ export function PayslipDetailDialog({
   const [periodLockedByServer, setPeriodLockedByServer] = useState(false);
 
   const [payDialogOpen, setPayDialogOpen] = useState(false);
-  const [payAmount, setPayAmount] = useState("");
-  const [payAtLocal, setPayAtLocal] = useState("");
-  const [payNote, setPayNote] = useState("");
-
+  const [markDebtDialogOpen, setMarkDebtDialogOpen] = useState(false);
+  const [markNotPaidDialogOpen, setMarkNotPaidDialogOpen] = useState(false);
+  const [employeeConfirmMode, setEmployeeConfirmMode] = useState<
+    "self" | "onBehalf" | null
+  >(null);
+  const [feedbackDialogOpen, setFeedbackDialogOpen] = useState(false);
   const [reopenDialogOpen, setReopenDialogOpen] = useState(false);
-  const [reopenReason, setReopenReason] = useState("");
-  const [reopenTargetStatus, setReopenTargetStatus] = useState<
-    "DRAFT" | "PENDING_CONFIRM"
-  >("PENDING_CONFIRM");
-  const [reopenError, setReopenError] = useState<string | null>(null);
+  const [advanceDialogOpen, setAdvanceDialogOpen] = useState(false);
 
   const [printOpen, setPrintOpen] = useState(false);
 
@@ -383,9 +452,12 @@ export function PayslipDetailDialog({
     setLineConflictError(null);
     setPeriodLockedByServer(false);
     setPayDialogOpen(false);
+    setMarkDebtDialogOpen(false);
+    setMarkNotPaidDialogOpen(false);
+    setEmployeeConfirmMode(null);
+    setFeedbackDialogOpen(false);
     setReopenDialogOpen(false);
-    setReopenReason("");
-    setReopenError(null);
+    setAdvanceDialogOpen(false);
     setPrintOpen(false);
     setBonusLineError(null);
     setBonusRowErrors({});
@@ -453,9 +525,11 @@ export function PayslipDetailDialog({
     recalculateMutation.isPending ||
     updateInputsMutation.isPending ||
     replaceLineItemsMutation.isPending ||
-    confirmMutation.isPending ||
-    payMutation.isPending ||
-    reopenMutation.isPending;
+    confirmMutation.isPending;
+
+  const isOwnPayslip = Boolean(
+    user?.employeeId && payslip?.employeeId === user.employeeId,
+  );
 
   const hasManualOverride = (field: PayslipEditableField): boolean => {
     if (!payslip) return false;
@@ -486,8 +560,43 @@ export function PayslipDetailDialog({
   const canReopen = Boolean(
     payslip &&
       !isPeriodLockedState &&
-      ((payslip.status === "PENDING_CONFIRM" && canReopenPending) ||
-        (payslip.status === "PAID" && canReopenPaid)),
+      isPayslipReopenable(payslip.status, {
+        canReopenPending,
+        canReopenPaid,
+      }),
+  );
+  const canEmployeeSelfAction = Boolean(
+    payslip &&
+      !isPeriodLockedState &&
+      isOwnPayslip &&
+      payslip.status === "PENDING_CONFIRM",
+  );
+  const canManagerConfirmOnBehalf = Boolean(
+    payslip &&
+      !isPeriodLockedState &&
+      !isOwnPayslip &&
+      canConfirm &&
+      payslip.status === "PENDING_CONFIRM",
+  );
+  const canPayAction = Boolean(
+    payslip &&
+      !isPeriodLockedState &&
+      canPay &&
+      canPayPayslip(payslip.status, payslip.netPay),
+  );
+  const canMarkDebtAction = Boolean(
+    payslip &&
+      !isPeriodLockedState &&
+      canPay &&
+      canMarkPayslipDebt(payslip.status, payslip.netPay),
+  );
+  const canMarkNotPaidAction = Boolean(
+    payslip &&
+      !isPeriodLockedState &&
+      canPay &&
+      (payslip.status === "DRAFT" ||
+        payslip.status === "PENDING_CONFIRM" ||
+        payslip.status === "CONFIRMED"),
   );
 
   const isOtherBonusDirty = useMemo(
@@ -959,96 +1068,32 @@ export function PayslipDetailDialog({
   };
 
   const openPayDialog = () => {
-    if (!payslip || !canPay || payslip.status !== "PENDING_CONFIRM") return;
-    setPayAmount(String(Math.max(0, Math.round(payslip.netPay))));
-    setPayAtLocal(vnNowDateTimeLocal());
-    setPayNote("");
+    if (!canPayAction) return;
     setPayDialogOpen(true);
   };
 
-  const handleSubmitPay = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!payslip || !canPay || payslip.status !== "PENDING_CONFIRM") return;
-    if (actionLockRef.current || isAnyActionPending) return;
-
-    const numericAmount = Number(payAmount || 0);
-    if (!Number.isFinite(numericAmount) || numericAmount < 0) {
-      toast.error("Số tiền thực trả không hợp lệ");
-      return;
-    }
-
-    const paidAtIso = toVnIsoString(payAtLocal);
-    if (payAtLocal.trim() && !paidAtIso) {
-      toast.error("Thời điểm chi trả không hợp lệ");
-      return;
-    }
-
-    actionLockRef.current = true;
-    payMutation.mutate(
-      {
-        id: payslip.id,
-        payload: {
-          paidAmount: numericAmount,
-          ...(paidAtIso ? { paidAt: paidAtIso } : {}),
-          ...(payNote.trim() ? { note: payNote.trim() } : {}),
-        },
-      },
-      {
-        onSuccess: (updated) => {
-          setPayDialogOpen(false);
-          onUpdated?.(updated);
-        },
-        onSettled: () => {
-          actionLockRef.current = false;
-        },
-      },
-    );
-  };
-
   const openReopenDialog = () => {
-    if (!payslip || !canReopen) return;
-    setReopenReason("");
-    setReopenError(null);
-    setReopenTargetStatus(
-      payslip.status === "PAID" ? "PENDING_CONFIRM" : "DRAFT",
-    );
+    if (!canReopen) return;
     setReopenDialogOpen(true);
   };
 
-  const handleSubmitReopen = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!payslip || !canReopen) return;
-    if (actionLockRef.current || isAnyActionPending) return;
+  const handleLifecycleUpdated = (updated: PayslipDetailResponse) => {
+    onUpdated?.(updated);
+  };
 
-    const trimmed = reopenReason.trim();
-    if (trimmed.length < 3) {
-      setReopenError("Vui lòng nhập lý do mở lại tối thiểu 3 ký tự.");
-      return;
-    }
-
-    setReopenError(null);
-    actionLockRef.current = true;
-    reopenMutation.mutate(
-      {
+  const handleDownloadPdf = async () => {
+    if (!payslip || downloadPdfMutation.isPending) return;
+    try {
+      const { blob, filename } = await downloadPdfMutation.mutateAsync({
         id: payslip.id,
-        payload: {
-          reason: trimmed,
-          ...(payslip.status === "PAID"
-            ? { targetStatus: reopenTargetStatus }
-            : { targetStatus: "DRAFT" }),
-        },
-      },
-      {
-        onSuccess: (updated) => {
-          setReopenDialogOpen(false);
-          setReopenReason("");
-          onUpdated?.(updated);
-        },
-        onSettled: () => {
-          actionLockRef.current = false;
-        },
-      },
-    );
+        selfMode,
+        disposition: "attachment",
+      });
+      triggerBlobDownload(blob, filename);
+      toast.success(PAYROLL_MESSAGES.toasts.downloadPdfSuccess(filename));
+    } catch {
+      // Handled by useDownloadPayslipPdf onError toast
+    }
   };
 
   const renderRow = (opts: {
@@ -1258,10 +1303,6 @@ export function PayslipDetailDialog({
   const socialInsuranceEmployerAmount =
     getPayslipSocialInsuranceEmployerAmount(payslip);
   const isNegativeNet = Boolean(payslip && displayedNetPay < 0);
-  const payDiff =
-    payslip && payAmount !== ""
-      ? Number(payAmount || 0) - payslip.netPay
-      : null;
 
   const handleDialogOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
@@ -1359,9 +1400,25 @@ export function PayslipDetailDialog({
                   <DialogTitle className="!text-lg sm:!text-xl">
                     Phiếu lương {payslip.idLabel}
                   </DialogTitle>
-                  <PayslipStatusBadge status={payslip.status} />
+                  <PayslipStatusBadge
+                    status={payslip.status}
+                    confirmedOnBehalf={payslip.confirmedOnBehalf}
+                    autoConfirmed={payslip.autoConfirmed}
+                    isPartialPayment={payslip.isPartialPayment}
+                  />
+                  {payslip.disputeStatus ? (
+                    <PayslipDisputeStatusBadge status={payslip.disputeStatus} />
+                  ) : null}
+                  {isPeriodLockedState ? (
+                    <Badge tone="red">
+                      <Lock className="size-3" aria-hidden="true" />
+                      {PAYROLL_MESSAGES.badges.periodLocked}
+                    </Badge>
+                  ) : null}
                   {payslip.needsRecalc ? (
-                    <Badge tone="amber">Cần tính lại</Badge>
+                    <Badge tone="amber">
+                      {PAYROLL_MESSAGES.badges.needsRecalc}
+                    </Badge>
                   ) : null}
                 </div>
                 <DialogDescription className="sr-only">
@@ -1393,33 +1450,66 @@ export function PayslipDetailDialog({
                   type="button"
                   size="sm"
                   variant="secondary"
+                  className="min-h-10 sm:min-h-9"
+                  disabled={isAnyActionPending || downloadPdfMutation.isPending}
+                  onClick={() => void handleDownloadPdf()}
+                >
+                  {downloadPdfMutation.isPending ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Download className="size-3.5" />
+                  )}{" "}
+                  {PAYROLL_MESSAGES.actions.downloadPdf}
+                </Button>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="min-h-10 sm:min-h-9"
                   disabled={isAnyActionPending}
                   onClick={() => setPrintOpen(true)}
                 >
-                  <Printer className="size-3.5" /> In phiếu
+                  <Printer className="size-3.5" />{" "}
+                  {PAYROLL_MESSAGES.actions.printSlip}
                 </Button>
 
                 {canUpdate && !isPeriodLockedState && payslip.status === "DRAFT" ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    disabled={isAnyActionPending}
-                    onClick={handleRecalculate}
-                  >
-                    {recalculateMutation.isPending ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : (
-                      <RefreshCw className="size-3.5" />
-                    )}
-                    Tính lại
-                  </Button>
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="min-h-9"
+                      disabled={isAnyActionPending}
+                      onClick={handleRecalculate}
+                    >
+                      {recalculateMutation.isPending ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="size-3.5" />
+                      )}
+                      {PAYROLL_MESSAGES.actions.recalculate}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="min-h-9"
+                      disabled={isAnyActionPending}
+                      onClick={() => setAdvanceDialogOpen(true)}
+                    >
+                      <Banknote className="size-3.5" />{" "}
+                      {PAYROLL_MESSAGES.actions.advance}
+                    </Button>
+                  </>
                 ) : null}
 
                 {canConfirm && !isPeriodLockedState && payslip.status === "DRAFT" ? (
                   <Button
                     type="button"
                     size="sm"
+                    className="min-h-9"
                     disabled={isAnyActionPending}
                     onClick={handleConfirm}
                   >
@@ -1428,23 +1518,100 @@ export function PayslipDetailDialog({
                     ) : (
                       <CheckCircle2 className="size-3.5" />
                     )}
-                    Xác nhận
+                    {PAYROLL_MESSAGES.actions.confirm}
                   </Button>
                 ) : null}
 
-                {canPay && !isPeriodLockedState && payslip.status === "PENDING_CONFIRM" ? (
+                {canEmployeeSelfAction ? (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="min-h-9"
+                      disabled={isAnyActionPending}
+                      onClick={() => setEmployeeConfirmMode("self")}
+                    >
+                      <CheckCircle2 className="size-3.5" />{" "}
+                      {PAYROLL_MESSAGES.actions.confirmSelf}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="min-h-10 sm:min-h-9"
+                      disabled={isAnyActionPending}
+                      onClick={() => setFeedbackDialogOpen(true)}
+                    >
+                      <MessageSquareWarning className="size-3.5" />{" "}
+                      {PAYROLL_MESSAGES.actions.dispute}
+                    </Button>
+                  </>
+                ) : null}
+
+                {canManagerConfirmOnBehalf ? (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="min-h-10 sm:min-h-9"
+                      disabled={isAnyActionPending}
+                      onClick={() => setEmployeeConfirmMode("onBehalf")}
+                    >
+                      <UserCheck className="size-3.5" />{" "}
+                      {PAYROLL_MESSAGES.actions.confirmOnBehalf}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="min-h-10 sm:min-h-9"
+                      disabled={isAnyActionPending}
+                      onClick={() => setFeedbackDialogOpen(true)}
+                    >
+                      <MessageSquareWarning className="size-3.5" />{" "}
+                      {PAYROLL_MESSAGES.actions.dispute}
+                    </Button>
+                  </>
+                ) : null}
+
+                {canPayAction ? (
                   <Button
                     type="button"
                     size="sm"
+                    className="min-h-9"
                     disabled={isAnyActionPending}
                     onClick={openPayDialog}
                   >
-                    {payMutation.isPending ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : (
-                      <CreditCard className="size-3.5" />
-                    )}
-                    Đã chi
+                    <CreditCard className="size-3.5" />{" "}
+                    {PAYROLL_MESSAGES.actions.pay}
+                  </Button>
+                ) : null}
+
+                {canMarkDebtAction ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="min-h-9"
+                    disabled={isAnyActionPending}
+                    onClick={() => setMarkDebtDialogOpen(true)}
+                  >
+                    <ReceiptText className="size-3.5" />{" "}
+                    {PAYROLL_MESSAGES.actions.markDebt}
+                  </Button>
+                ) : null}
+
+                {canMarkNotPaidAction ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="min-h-9 text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                    disabled={isAnyActionPending}
+                    onClick={() => setMarkNotPaidDialogOpen(true)}
+                  >
+                    <Ban className="size-3.5" />{" "}
+                    {PAYROLL_MESSAGES.actions.markNotPaid}
                   </Button>
                 ) : null}
 
@@ -1453,18 +1620,96 @@ export function PayslipDetailDialog({
                     type="button"
                     size="sm"
                     variant="secondary"
+                    className="min-h-9"
                     disabled={isAnyActionPending}
                     onClick={openReopenDialog}
                   >
-                    {reopenMutation.isPending ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : (
-                      <RotateCcw className="size-3.5" />
-                    )}
-                    Mở lại
+                    <RotateCcw className="size-3.5" />{" "}
+                    {PAYROLL_MESSAGES.actions.reopen}
                   </Button>
                 ) : null}
               </div>
+
+              {/* Thông tin hạn tự xác nhận & nhắc xác nhận (Chặng 3c) */}
+              {payslip.status === "PENDING_CONFIRM" &&
+              (payslip.autoConfirmDueAt ||
+                (payslip.confirmReminderCount ?? 0) > 0) ? (
+                <div className="mt-3 space-y-1.5 rounded-xl border border-cyan-200 bg-cyan-50/70 p-3 text-xs text-cyan-950">
+                  {(() => {
+                    const countdown = getAutoConfirmCountdown(
+                      payslip.autoConfirmDueAt,
+                    );
+                    return countdown ? (
+                      <div className="flex items-start gap-2">
+                        <Clock
+                          className="mt-0.5 size-4 shrink-0 text-cyan-700"
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-semibold">
+                            {PAYROLL_MESSAGES.detailStatus.autoConfirmDeadline(
+                              formatPayslipDateTime(
+                                payslip.autoConfirmDueAt,
+                                payslip.companyInfo?.timezone,
+                              ),
+                              countdown.shortLabel,
+                            )}
+                          </p>
+                          {isActiveDisputeStatus(payslip.disputeStatus) ? (
+                            <p className="mt-0.5 text-amber-800">
+                              {PAYROLL_MESSAGES.detailStatus.autoConfirmPausedDispute}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : null;
+                  })()}
+                  {(payslip.confirmReminderCount ?? 0) > 0 ? (
+                    <div className="flex items-center gap-2 text-cyan-900">
+                      <BellRing
+                        className="size-3.5 shrink-0 text-cyan-700"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {PAYROLL_MESSAGES.detailStatus.remindedSummary(
+                          payslip.confirmReminderCount ?? 0,
+                          formatPayslipDateTime(
+                            payslip.lastConfirmReminderAt,
+                            payslip.companyInfo?.timezone,
+                          ),
+                        )}
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {/* Phản hồi gần nhất từ nhân viên/quản lý */}
+              {payslip.feedbackNote ? (
+                <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950">
+                  <MessageSquareWarning
+                    className="mt-0.5 size-4 shrink-0 text-amber-600"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <p className="font-semibold">
+                      {PAYROLL_MESSAGES.detailStatus.feedbackBannerTitle}
+                      {payslip.feedbackByName || payslip.feedbackAt
+                        ? ` · ${PAYROLL_MESSAGES.detailStatus.feedbackMeta(
+                            payslip.feedbackByName || "",
+                            formatPayslipDateTime(
+                              payslip.feedbackAt,
+                              payslip.companyInfo?.timezone,
+                            ),
+                          )}`
+                        : ""}
+                    </p>
+                    <p className="mt-0.5 text-amber-900">
+                      {sanitizeUiText(payslip.feedbackNote)}
+                    </p>
+                  </div>
+                </div>
+              ) : null}
 
               {/* Cảnh báo lỗi xung đột / khóa kỳ (409 Conflict) */}
               {lineConflictError ? (
@@ -1613,16 +1858,16 @@ export function PayslipDetailDialog({
                     <div className="rounded-lg border border-border/60 bg-card p-2.5">
                       <dt className="text-xs text-ink-muted">Giờ / công</dt>
                       <dd className="mt-0.5 text-sm font-semibold tabular-nums text-ink">
-                        {formatPayrollNumber(payslip.hoursPerWorkUnit)}g
+                        {formatHours(payslip.hoursPerWorkUnit)}
                       </dd>
                     </div>
                     <div className="rounded-lg border border-border/60 bg-card p-2.5">
                       <dt className="text-xs text-ink-muted">Tổng giờ</dt>
                       <dd className="mt-0.5 text-sm font-semibold tabular-nums text-ink">
-                        {formatPayrollNumber(payslip.totalHours)}g
+                        {formatHours(payslip.totalHours)}
                         {payslip.overtimeHours > 0 ? (
                           <span className="block text-[11px] font-normal text-ink-subtle">
-                            OT: {formatPayrollNumber(payslip.overtimeHours)}g
+                            OT: {formatHours(payslip.overtimeHours)}
                           </span>
                         ) : null}
                       </dd>
@@ -1697,7 +1942,7 @@ export function PayslipDetailDialog({
                       <p className="mt-0.5 text-xs text-ink-muted">
                         Ngày thử việc: {payslip.probationDays} ngày ·{" "}
                         {formatPayrollNumber(payslip.probationWorkUnits)} công ·{" "}
-                        {formatPayrollNumber(payslip.probationHours)}g
+                        {formatHours(payslip.probationHours)}
                       </p>
                     </div>
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5">
@@ -1710,7 +1955,7 @@ export function PayslipDetailDialog({
                       <p className="mt-0.5 text-xs text-ink-muted">
                         Ngày chính thức: {payslip.officialDays} ngày ·{" "}
                         {formatPayrollNumber(payslip.officialWorkUnits)} công ·{" "}
-                        {formatPayrollNumber(payslip.officialHours)}g
+                        {formatHours(payslip.officialHours)}
                       </p>
                     </div>
                   </section>
@@ -1726,7 +1971,7 @@ export function PayslipDetailDialog({
                     <p className="mt-0.5 text-xs text-ink-muted">
                       Ngày thử việc: {payslip.probationDays} ngày ·{" "}
                       {formatPayrollNumber(payslip.probationWorkUnits)} công ·{" "}
-                      {formatPayrollNumber(payslip.probationHours)}g
+                      {formatHours(payslip.probationHours)}
                     </p>
                   </section>
                 ) : null}
@@ -1739,7 +1984,7 @@ export function PayslipDetailDialog({
                   <div className="mt-2">
                     {renderRow({
                       label: "Lương CB (1)",
-                      sublabel: `${formatVnd(payslip.hourlyRate)}/giờ × ${formatPayrollNumber(payslip.hoursPerWorkUnit)}g × ${formatPayrollNumber(payslip.standardWorkUnits)} công`,
+                      sublabel: `${formatVnd(payslip.hourlyRate)}/giờ × ${formatHours(payslip.hoursPerWorkUnit)} × ${formatPayrollNumber(payslip.standardWorkUnits)} công`,
                       value: formatVnd(payslip.baseSalary),
                     })}
                     {renderRow({
@@ -2100,6 +2345,11 @@ export function PayslipDetailDialog({
                       rowErrors={advanceRowErrors}
                       emptyText="Chưa có lần tạm ứng nào."
                       onStartEdit={() => startLineEdit("advanceDeduction")}
+                      onCreateSalaryAdvance={
+                        canEditManual
+                          ? () => setAdvanceDialogOpen(true)
+                          : undefined
+                      }
                       onChange={(next) => {
                         setDraftAdvanceLines(next);
                         if (advanceLineError) setAdvanceLineError(null);
@@ -2253,23 +2503,86 @@ export function PayslipDetailDialog({
                       trước: {formatVnd(displayedNetPay)}
                     </p>
                   ) : null}
+                  {payslip.status === "CONFIRMED" ? (
+                    <p className="mt-1.5 text-xs text-cyan-900">
+                      {payslip.confirmedOnBehalf
+                        ? PAYROLL_MESSAGES.detailStatus.confirmedOnBehalf(
+                            payslip.confirmedByName ||
+                              PAYROLL_MESSAGES.history.systemActor,
+                            formatPayslipDateTime(
+                              payslip.confirmedAt,
+                              payslip.companyInfo?.timezone,
+                            ),
+                            payslip.confirmReason,
+                          )
+                        : payslip.autoConfirmed
+                          ? PAYROLL_MESSAGES.detailStatus.confirmedAuto(
+                              formatPayslipDateTime(
+                                payslip.confirmedAt,
+                                payslip.companyInfo?.timezone,
+                              ),
+                            )
+                          : PAYROLL_MESSAGES.detailStatus.confirmedSelf(
+                              payslip.confirmedByName || payslip.fullName,
+                              formatPayslipDateTime(
+                                payslip.confirmedAt,
+                                payslip.companyInfo?.timezone,
+                              ),
+                            )}
+                    </p>
+                  ) : null}
                   {payslip.status === "PAID" &&
                   payslip.paidAmount !== null &&
                   payslip.paidAmount !== undefined ? (
                     <p className="mt-1.5 text-xs text-ink-muted">
-                      Số tiền đã trả thực tế:{" "}
-                      <strong className="tabular-nums text-ink">
-                        {formatVnd(payslip.paidAmount)}
-                      </strong>
-                      {payslip.paidAt
-                        ? ` · Lúc ${formatPayslipDateTime(payslip.paidAt, payslip.companyInfo?.timezone)}`
-                        : ""}
-                      {payslip.paidByName ? ` · Bởi ${payslip.paidByName}` : ""}
+                      {PAYROLL_MESSAGES.detailStatus.paidSummary(
+                        formatVnd(payslip.paidAmount),
+                        payslip.paymentMethod
+                          ? PAYMENT_METHOD_LABELS[payslip.paymentMethod]
+                          : "",
+                        formatPayslipDateTime(
+                          payslip.paidAt,
+                          payslip.companyInfo?.timezone,
+                        ),
+                        payslip.paidByName || "",
+                      )}
+                    </p>
+                  ) : null}
+                  {payslip.status === "DEBT" ? (
+                    <p className="mt-1.5 text-xs font-medium text-orange-900">
+                      {payslip.isPartialPayment
+                        ? PAYROLL_MESSAGES.detailStatus.partialDebtSummary(
+                            formatVnd(payslip.paidAmount ?? 0),
+                            formatVnd(Math.abs(payslip.remainingDebtAmount)),
+                            payslip.paymentMethod
+                              ? PAYMENT_METHOD_LABELS[payslip.paymentMethod]
+                              : "",
+                          )
+                        : payslip.remainingDebtAmount < 0
+                          ? PAYROLL_MESSAGES.detailStatus.negativeDebtSummary(
+                              formatVnd(Math.abs(payslip.remainingDebtAmount)),
+                            )
+                          : PAYROLL_MESSAGES.detailStatus.unpaidDebtSummary(
+                              formatVnd(Math.abs(payslip.remainingDebtAmount)),
+                            )}
+                      {payslip.debtNote ? ` · ${payslip.debtNote}` : ""}
+                    </p>
+                  ) : null}
+                  {payslip.status === "NOT_PAID" ? (
+                    <p className="mt-1.5 text-xs font-medium text-red-900">
+                      {PAYROLL_MESSAGES.detailStatus.notPaidSummary(
+                        payslip.notPaidReason || PAYROLL_MESSAGES.table.dash,
+                        payslip.notPaidByName || "",
+                        formatPayslipDateTime(
+                          payslip.notPaidAt,
+                          payslip.companyInfo?.timezone,
+                        ),
+                      )}
                     </p>
                   ) : null}
                   {payslip.timesheetConfirmedAt ? (
                     <p className="mt-1 text-xs text-ink-subtle">
-                      Xác nhận công lúc{" "}
+                      Chốt phiếu lúc{" "}
                       {formatPayslipDateTime(
                         payslip.timesheetConfirmedAt,
                         payslip.companyInfo?.timezone,
@@ -2281,6 +2594,79 @@ export function PayslipDetailDialog({
                   ) : null}
                 </section>
 
+                {/* 8B. Tài khoản nhận lương & Tạm ứng cá nhân */}
+                {payslip.bankInfo?.bankName ||
+                payslip.bankInfo?.bankAccount ||
+                (selfMode &&
+                  payslip.personalAdvanceSummary &&
+                  (payslip.personalAdvanceSummary.totalAdvanced > 0 ||
+                    payslip.personalAdvanceSummary.carryOverDebt !== 0)) ? (
+                  <section className="grid gap-3 sm:grid-cols-2">
+                    {payslip.bankInfo?.bankName ||
+                    payslip.bankInfo?.bankAccount ? (
+                      <div className="rounded-xl border border-border bg-card p-3.5 text-xs">
+                        <h3 className="flex items-center gap-1.5 font-semibold uppercase tracking-wide text-ink-subtle">
+                          <Landmark className="size-3.5" aria-hidden="true" />
+                          {PAYROLL_MESSAGES.detailStatus.bankInfoTitle}
+                        </h3>
+                        <p className="mt-1.5 font-medium text-ink">
+                          {payslip.bankInfo.bankName ||
+                            PAYROLL_MESSAGES.table.dash}
+                        </p>
+                        <p className="mt-0.5 tabular-nums text-ink-muted">
+                          {payslip.bankInfo.bankAccount ||
+                            PAYROLL_MESSAGES.detailStatus.bankInfoMissing}
+                        </p>
+                      </div>
+                    ) : null}
+
+                    {selfMode &&
+                    payslip.personalAdvanceSummary &&
+                    (payslip.personalAdvanceSummary.totalAdvanced > 0 ||
+                      payslip.personalAdvanceSummary.carryOverDebt !== 0) ? (
+                      <div className="rounded-xl border border-border bg-card p-3.5 text-xs">
+                        <h3 className="flex items-center gap-1.5 font-semibold uppercase tracking-wide text-ink-subtle">
+                          <Wallet className="size-3.5" aria-hidden="true" />
+                          {PAYROLL_MESSAGES.detailStatus.personalAdvanceTitle}
+                        </h3>
+                        <div className="mt-1.5 grid grid-cols-2 gap-2 tabular-nums">
+                          <div>
+                            <span className="text-ink-subtle">
+                              {PAYROLL_MESSAGES.ledger.kpiPendingDraft}
+                            </span>
+                            <p className="font-semibold text-amber-700">
+                              {formatVnd(
+                                payslip.personalAdvanceSummary
+                                  .pendingDraftAdvance,
+                              )}
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-ink-subtle">
+                              {PAYROLL_MESSAGES.ledger.colDebtBalance}
+                            </span>
+                            <p
+                              className={cn(
+                                "font-semibold",
+                                payslip.personalAdvanceSummary.carryOverDebt < 0
+                                  ? "text-rose-700"
+                                  : payslip.personalAdvanceSummary
+                                        .carryOverDebt > 0
+                                    ? "text-emerald-700"
+                                    : "text-ink-muted",
+                              )}
+                            >
+                              {formatSignedVnd(
+                                payslip.personalAdvanceSummary.carryOverDebt,
+                              )}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
+                  </section>
+                ) : null}
+
                 {/* 9. Ghi chú */}
                 <section className="rounded-xl border border-border bg-card p-3.5">
                   {renderRow({
@@ -2290,12 +2676,30 @@ export function PayslipDetailDialog({
                   })}
                 </section>
 
-                {/* 10. Lịch sử phiếu lương */}
+                {/* 9B. Khiếu nại & trao đổi nhiều lượt (Chặng 3c) */}
+                <PayslipDisputesSection
+                  payslipId={payslip.id}
+                  payslipIdLabel={payslip.idLabel}
+                  payrollMonth={payslip.payrollMonth}
+                  employeeFullName={payslip.fullName}
+                  payslipStatus={payslip.status}
+                  disputeStatus={payslip.disputeStatus}
+                  initialDisputes={payslip.disputes}
+                  timezone={payslip.companyInfo?.timezone}
+                  selfMode={selfMode}
+                  isPeriodLocked={isPeriodLockedState}
+                  onChanged={() => {
+                    void detailQuery.refetch();
+                    void historyQuery.refetch();
+                  }}
+                />
+
+                {/* 10. Nhật ký phiếu lương */}
                 <section className="rounded-xl border border-border bg-card p-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-subtle">
                       <History className="size-3.5" aria-hidden="true" />
-                      Lịch sử phiếu lương ({histories.length})
+                      {PAYROLL_MESSAGES.history.title(histories.length)}
                     </h3>
                     {historyQuery.isFetching ? (
                       <Loader2
@@ -2305,7 +2709,7 @@ export function PayslipDetailDialog({
                     ) : null}
                   </div>
                   {histories.length ? (
-                    <ol className="mt-2.5 space-y-2.5">
+                    <ol className="mt-2.5 space-y-3">
                       {histories.map((entry) => {
                         const beforeFormatted =
                           entry.action === "MANUAL_EDIT" && entry.fieldKey
@@ -2321,34 +2725,108 @@ export function PayslipDetailDialog({
                                 entry.afterValue,
                               )
                             : null;
+                        const hasStatusTransition = Boolean(
+                          entry.fromStatus || entry.toStatus,
+                        );
+                        const structuredChanges = Array.isArray(entry.changes)
+                          ? entry.changes
+                          : [];
+                        const noteDistinct =
+                          entry.note?.trim() &&
+                          entry.note.trim() !== entry.reason?.trim()
+                            ? entry.note.trim()
+                            : null;
                         return (
                           <li
                             key={entry.id}
-                            className="flex flex-wrap items-start justify-between gap-2 border-l-2 border-border pl-3 text-xs"
+                            className={cn(
+                              "flex flex-col gap-1 border-l-2 pl-3 text-xs sm:flex-row sm:items-start sm:justify-between sm:gap-2",
+                              historyBorderClass(entry.action),
+                            )}
                           >
-                            <div className="min-w-0 flex-1">
-                              <p className="font-medium text-ink">
-                                {formatHistoryHeadline(entry)}{" "}
-                                <span className="font-normal text-ink-muted">
-                                  bởi {entry.actorName || "Hệ thống"}
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-medium text-ink">
+                                  {formatHistoryHeadline(entry)}
+                                </span>
+                                {entry.isOnBehalf ? (
+                                  <Badge tone="purple" className="text-[10px]">
+                                    {PAYROLL_MESSAGES.badges.confirmedOnBehalf}
+                                  </Badge>
+                                ) : null}
+                                <span className="text-ink-muted">
+                                  {PAYROLL_MESSAGES.history.byActor(
+                                    entry.actorName ||
+                                      PAYROLL_MESSAGES.history.systemActor,
+                                  )}
+                                  {entry.actorRole
+                                    ? ` (${entry.actorRole})`
+                                    : ""}
                                 </span>
                                 {entry.paidAmount !== null &&
                                 entry.paidAmount !== undefined ? (
                                   <span className="font-semibold tabular-nums text-emerald-700">
-                                    {" "}
                                     · {formatVnd(entry.paidAmount)}
                                   </span>
                                 ) : null}
-                              </p>
-                              {beforeFormatted !== null &&
-                              afterFormatted !== null ? (
-                                <p className="mt-0.5 tabular-nums text-ink-subtle">
+                              </div>
+
+                              {hasStatusTransition ? (
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {entry.fromStatus ? (
+                                    <PayslipStatusBadge
+                                      status={entry.fromStatus}
+                                    />
+                                  ) : null}
+                                  {entry.fromStatus && entry.toStatus ? (
+                                    <ArrowRight
+                                      className="size-3 text-ink-subtle"
+                                      aria-hidden="true"
+                                    />
+                                  ) : null}
+                                  {entry.toStatus ? (
+                                    <PayslipStatusBadge
+                                      status={entry.toStatus}
+                                    />
+                                  ) : null}
+                                </div>
+                              ) : null}
+
+                              {structuredChanges.length > 0 ? (
+                                <ul className="space-y-0.5 text-[11px] text-ink-subtle">
+                                  {structuredChanges.map((chg, idx) => (
+                                    <li
+                                      key={`${entry.id}-chg-${idx}`}
+                                      className="tabular-nums"
+                                    >
+                                      {chg.label}:{" "}
+                                      {formatHistoryChangeValue(
+                                        chg.field,
+                                        chg.before,
+                                      )}{" "}
+                                      →{" "}
+                                      {formatHistoryChangeValue(
+                                        chg.field,
+                                        chg.after,
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : beforeFormatted !== null &&
+                                afterFormatted !== null ? (
+                                <p className="tabular-nums text-ink-subtle">
                                   {beforeFormatted} → {afterFormatted}
                                 </p>
                               ) : null}
+
                               {entry.reason ? (
-                                <p className="mt-0.5 text-ink-muted">
+                                <p className="text-ink-muted">
                                   {sanitizeUiText(entry.reason)}
+                                </p>
+                              ) : null}
+                              {noteDistinct ? (
+                                <p className="text-ink-subtle">
+                                  {sanitizeUiText(noteDistinct)}
                                 </p>
                               ) : null}
                             </div>
@@ -2364,7 +2842,7 @@ export function PayslipDetailDialog({
                     </ol>
                   ) : (
                     <p className="mt-2 text-xs text-ink-muted">
-                      Chưa có lịch sử thay đổi.
+                      {PAYROLL_MESSAGES.history.empty}
                     </p>
                   )}
                 </section>
@@ -2387,194 +2865,82 @@ export function PayslipDetailDialog({
         </DialogContent>
       </Dialog>
 
-      {/* Dialog Ghi nhận đã trả (PENDING_CONFIRM -> PAID) */}
-      <Dialog open={payDialogOpen} onOpenChange={setPayDialogOpen}>
-        <DialogContent className="max-w-md p-5 sm:p-6">
-          <DialogTitle>Ghi nhận đã trả lương</DialogTitle>
-          <DialogDescription className="sr-only">
-            Nhập số tiền thực trả, thời điểm chi trả và ghi chú cho phiếu lương{" "}
-            {payslip?.idLabel ?? ""}
-          </DialogDescription>
-          {payslip ? (
-            <form className="mt-4 space-y-4" onSubmit={handleSubmitPay}>
-              <div className="rounded-xl border border-border bg-canvas/50 p-3 text-xs">
-                <p className="font-semibold text-ink">
-                  {payslip.fullName} · {payslip.idLabel}
-                </p>
-                <p className="mt-1 text-ink-muted">
-                  Thực nhận trên phiếu:{" "}
-                  <strong
-                    className={cn(
-                      "tabular-nums",
-                      payslip.netPay < 0 ? "text-red-600" : "text-ink",
-                    )}
-                  >
-                    {formatVnd(payslip.netPay)}
-                  </strong>
-                </p>
-              </div>
+      {/* Dialogs trạng thái mới & Ứng lương (Stage 3b) */}
+      <EmployeeConfirmPayslipDialog
+        target={employeeConfirmMode && payslip ? payslip : null}
+        mode={employeeConfirmMode ?? "self"}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setEmployeeConfirmMode(null);
+        }}
+        onSuccess={handleLifecycleUpdated}
+      />
 
-              <div className="space-y-1.5">
-                <Label htmlFor="payslip-pay-amount">
-                  Số tiền thực trả (VND) *
-                </Label>
-                <MoneyInput
-                  id="payslip-pay-amount"
-                  value={payAmount}
-                  disabled={payMutation.isPending}
-                  onValueChange={setPayAmount}
-                  aria-label="Số tiền thực trả"
-                />
-                {payDiff !== null && Math.abs(payDiff) >= 1 ? (
-                  <p className="text-xs text-amber-700">
-                    Chênh lệch so với thực nhận:{" "}
-                    <span className="font-semibold tabular-nums">
-                      {payDiff > 0 ? "+" : ""}
-                      {formatVnd(payDiff)}
-                    </span>
-                  </p>
-                ) : null}
-              </div>
+      <CreatePayslipDisputeDialog
+        target={feedbackDialogOpen && payslip ? payslip : null}
+        selfMode={selfMode || isOwnPayslip}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setFeedbackDialogOpen(false);
+        }}
+        onSuccess={() => {
+          void detailQuery.refetch();
+          void historyQuery.refetch();
+        }}
+      />
 
-              <div className="space-y-1.5">
-                <Label htmlFor="payslip-pay-at">Thời điểm chi trả</Label>
-                <Input
-                  id="payslip-pay-at"
-                  type="datetime-local"
-                  value={payAtLocal}
-                  disabled={payMutation.isPending}
-                  onChange={(event) => setPayAtLocal(event.target.value)}
-                />
-              </div>
+      <PayPayslipDialog
+        target={payDialogOpen && payslip ? payslip : null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPayDialogOpen(false);
+        }}
+        onSuccess={handleLifecycleUpdated}
+      />
 
-              <div className="space-y-1.5">
-                <Label htmlFor="payslip-pay-note">Ghi chú chi trả</Label>
-                <Textarea
-                  id="payslip-pay-note"
-                  rows={2}
-                  value={payNote}
-                  disabled={payMutation.isPending}
-                  placeholder="Ví dụ: Chuyển khoản ngân hàng đợt 1"
-                  onChange={(event) => setPayNote(event.target.value)}
-                />
-              </div>
+      <MarkDebtPayslipDialog
+        target={markDebtDialogOpen && payslip ? payslip : null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setMarkDebtDialogOpen(false);
+        }}
+        onSuccess={handleLifecycleUpdated}
+      />
 
-              <div className="flex justify-end gap-2 pt-1">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={payMutation.isPending}
-                  onClick={() => setPayDialogOpen(false)}
-                >
-                  Hủy
-                </Button>
-                <Button type="submit" disabled={payMutation.isPending}>
-                  {payMutation.isPending ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <CreditCard className="size-4" />
-                  )}
-                  Đã chi
-                </Button>
-              </div>
-            </form>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+      <MarkNotPaidPayslipDialog
+        target={markNotPaidDialogOpen && payslip ? payslip : null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setMarkNotPaidDialogOpen(false);
+        }}
+        onSuccess={handleLifecycleUpdated}
+      />
 
-      {/* Dialog Mở lại phiếu lương */}
-      <Dialog open={reopenDialogOpen} onOpenChange={setReopenDialogOpen}>
-        <DialogContent className="max-w-md p-5 sm:p-6">
-          <DialogTitle>Mở lại phiếu lương</DialogTitle>
-          <DialogDescription className="sr-only">
-            Nhập lý do mở lại và chọn trạng thái đích cho phiếu lương{" "}
-            {payslip?.idLabel ?? ""}
-          </DialogDescription>
-          {payslip ? (
-            <form className="mt-4 space-y-4" onSubmit={handleSubmitReopen}>
-              <p className="text-xs text-ink-muted">
-                Phiếu lương <strong>{payslip.idLabel}</strong> của{" "}
-                <strong>{payslip.fullName}</strong> đang ở trạng thái{" "}
-                <strong>
-                  {payslip.status === "PAID" ? "Đã trả" : "Chờ xác nhận"}
-                </strong>
-                .
-              </p>
+      <ReopenPayslipDialog
+        target={reopenDialogOpen && payslip ? payslip : null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setReopenDialogOpen(false);
+        }}
+        onSuccess={handleLifecycleUpdated}
+      />
 
-              {payslip.status === "PAID" ? (
-                <div className="space-y-1.5">
-                  <Label htmlFor="payslip-reopen-target">
-                    Trạng thái sau khi mở lại
-                  </Label>
-                  <Select
-                    id="payslip-reopen-target"
-                    value={reopenTargetStatus}
-                    disabled={reopenMutation.isPending}
-                    onChange={(event) =>
-                      setReopenTargetStatus(
-                        event.target.value as "DRAFT" | "PENDING_CONFIRM",
-                      )
-                    }
-                  >
-                    <option value="PENDING_CONFIRM">
-                      Chờ xác nhận (hủy ghi nhận đã trả, giữ số liệu)
-                    </option>
-                    <option value="DRAFT">
-                      Dự tính (mở khóa chỉnh sửa và tính lại)
-                    </option>
-                  </Select>
-                </div>
-              ) : (
-                <p className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-950">
-                  Phiếu sẽ chuyển về trạng thái <strong>Dự tính</strong> để
-                  chỉnh sửa hoặc tính lại số liệu.
-                </p>
-              )}
-
-              <div className="space-y-1.5">
-                <Label htmlFor="payslip-reopen-reason">
-                  Lý do mở lại * (tối thiểu 3 ký tự)
-                </Label>
-                <Textarea
-                  id="payslip-reopen-reason"
-                  rows={3}
-                  value={reopenReason}
-                  disabled={reopenMutation.isPending}
-                  placeholder="Ví dụ: Bổ sung công bù trước khi chốt lại kỳ lương"
-                  onChange={(event) => {
-                    setReopenReason(event.target.value);
-                    if (reopenError) setReopenError(null);
-                  }}
-                />
-                {reopenError ? (
-                  <p className="text-xs font-medium text-red-600">
-                    {reopenError}
-                  </p>
-                ) : null}
-              </div>
-
-              <div className="flex justify-end gap-2 pt-1">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={reopenMutation.isPending}
-                  onClick={() => setReopenDialogOpen(false)}
-                >
-                  Hủy
-                </Button>
-                <Button type="submit" disabled={reopenMutation.isPending}>
-                  {reopenMutation.isPending ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <RotateCcw className="size-4" />
-                  )}
-                  Mở lại
-                </Button>
-              </div>
-            </form>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+      <SalaryAdvanceDialog
+        open={advanceDialogOpen && Boolean(payslip)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setAdvanceDialogOpen(false);
+        }}
+        employeeContext={
+          payslip
+            ? {
+                employeeId: payslip.employeeId,
+                employeeNo: payslip.employeeNo,
+                fullName: payslip.fullName,
+                branchName: payslip.branchName,
+                estimatedSalary: Math.max(0, payslip.grossTotal),
+                existingAdvanceTotal: payslip.advanceDeduction,
+              }
+            : null
+        }
+        defaultPayrollMonth={payslip?.payrollMonth}
+        onSuccess={() => {
+          void detailQuery.refetch();
+        }}
+      />
 
       {/* Xác nhận khi đóng dialog lúc còn thay đổi chưa lưu */}
       <Dialog

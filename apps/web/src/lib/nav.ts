@@ -15,7 +15,11 @@ import {
   Settings,
   type LucideIcon,
 } from 'lucide-react';
-import { PAYROLL_ADJUSTMENT_PERMISSIONS, type AuthUser } from '@nexus/shared';
+import {
+  PAYROLL_ADJUSTMENT_PERMISSIONS,
+  PAYSLIP_PERMISSIONS,
+  type AuthUser,
+} from '@nexus/shared';
 import { useAuthStore } from '@/stores/auth-store';
 import { canAccessSettings } from '@/features/settings/permissions';
 
@@ -36,7 +40,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: 'Tổng quan', href: '/dashboard', icon: LayoutDashboard, separatorBefore: true },
   { label: 'Xếp ca', href: '/dashboard/lich', icon: CalendarDays, permission: 'attendance:read', separatorBefore: true },
   { label: 'Bảng công', href: '/dashboard/bang-cong', icon: Calculator, permissionGroups: [['attendance:update'], ['attendance:review'], ['timesheet:read']] },
-  { label: 'Bảng lương', href: '/dashboard/bang-luong', icon: Banknote, permission: 'payroll:read' },
+  { label: 'Bảng lương', href: '/dashboard/bang-luong', icon: Banknote, permission: PAYSLIP_PERMISSIONS.READ },
   { label: 'Thưởng phạt', href: '/dashboard/thuong-phat', icon: Award, permission: PAYROLL_ADJUSTMENT_PERMISSIONS.READ },
   { label: 'Phiếu duyệt', href: '/dashboard/phe-duyet', icon: ClipboardCheck, permissionGroups: [['leave:approve'], ['leave:read'], ['leave:create'], ['attendance:read'], ['attendance:create'], ['attendance:review'], ['attendance:update']] },
   { label: 'Nhân viên', href: '/dashboard/nhan-vien', icon: Users, permission: 'employee:read', separatorBefore: true },

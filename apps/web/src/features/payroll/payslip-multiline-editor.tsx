@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Banknote,
   Calendar,
   Check,
   Loader2,
@@ -353,6 +354,7 @@ export interface AdvanceLineListBlockProps {
   emptyText?: string;
   draftNotice?: string;
   onStartEdit?: () => void;
+  onCreateSalaryAdvance?: () => void;
   onChange: (next: EditableAdvanceLine[]) => void;
   onSave?: () => void;
   onCancel?: () => void;
@@ -373,11 +375,14 @@ export function AdvanceLineListBlock({
   emptyText = "Chưa có lần tạm ứng nào.",
   draftNotice,
   onStartEdit,
+  onCreateSalaryAdvance,
   onChange,
   onSave,
   onCancel,
 }: AdvanceLineListBlockProps) {
-  const showEditor = editable && isEditing;
+  const hasLinkedAdvances = items.some((row) => Boolean(row.salaryAdvanceId));
+  const canInlineEdit = editable && !hasLinkedAdvances;
+  const showEditor = canInlineEdit && isEditing;
   const totalAmount = sumAdvanceLines(items);
   const amountColorClass =
     totalAmount > 0
@@ -442,7 +447,20 @@ export function AdvanceLineListBlock({
           >
             {formatVnd(totalAmount)}
           </span>
-          {editable && !showEditor ? (
+          {editable && onCreateSalaryAdvance && !showEditor ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              disabled={disabled}
+              onClick={onCreateSalaryAdvance}
+            >
+              <Banknote className="size-3.5" aria-hidden="true" />
+              Ứng lương
+            </Button>
+          ) : null}
+          {canInlineEdit && !showEditor ? (
             <Button
               type="button"
               variant="ghost"
@@ -643,13 +661,20 @@ export function AdvanceLineListBlock({
                 className="flex items-start justify-between gap-3 border-b border-border/50 pb-1.5 text-xs last:border-b-0 last:pb-0"
               >
                 <div className="min-w-0 flex-1">
-                  <span className="inline-flex items-center gap-1.5 tabular-nums text-ink">
-                    <Calendar
-                      className="size-3.5 shrink-0 text-ink-subtle"
-                      aria-hidden="true"
-                    />
-                    {dateLabel}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 tabular-nums text-ink">
+                      <Calendar
+                        className="size-3.5 shrink-0 text-ink-subtle"
+                        aria-hidden="true"
+                      />
+                      {dateLabel}
+                    </span>
+                    {row.salaryAdvanceId ? (
+                      <Badge tone="cyan" className="text-[10px]">
+                        Phiếu ứng lương
+                      </Badge>
+                    ) : null}
+                  </div>
                   {reasonText ? (
                     <p className="mt-0.5 pl-5 text-ink-muted">{reasonText}</p>
                   ) : null}

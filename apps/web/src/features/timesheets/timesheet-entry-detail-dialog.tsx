@@ -30,7 +30,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, formatHours } from "@/lib/utils";
 import {
   formatVnDate,
   formatVnDateTime,
@@ -58,13 +58,6 @@ const APPROVAL_TYPE_LABEL: Record<string, string> = {
 function toNumber(value: string | number | null | undefined): number {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function formatHours(minutes: number): string {
-  return `${new Intl.NumberFormat("vi-VN", {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  }).format(minutes / 60)}g`;
 }
 
 function formatUnits(value: string | number): string {
@@ -495,12 +488,12 @@ export function TimesheetEntryDetailDialog({
                 <div className="rounded-xl border border-border bg-canvas/50 p-3">
                   <dt className="text-xs text-ink-muted">Ca chuẩn / Giờ công</dt>
                   <dd className="mt-1 text-sm font-semibold tabular-nums text-ink">
-                    {formatHours(activeEntry.scheduledMinutes)} /{" "}
-                    {formatHours(activeEntry.roundedWorkMinutes)}
+                    {formatHours(activeEntry.scheduledMinutes, { unit: "minutes" })} /{" "}
+                    {formatHours(activeEntry.roundedWorkMinutes, { unit: "minutes" })}
                   </dd>
                   {activeEntry.workedMinutes !== activeEntry.roundedWorkMinutes ? (
                     <span className="text-[11px] text-ink-muted">
-                      Thực tế {formatHours(activeEntry.workedMinutes)}
+                      Thực tế {formatHours(activeEntry.workedMinutes, { unit: "minutes" })}
                     </span>
                   ) : null}
                 </div>

@@ -34,14 +34,21 @@ import {
   type UpdateSocialInsuranceBranchPayload,
   type UpdateSocialInsuranceSettingsPayload,
   useAttendancePenaltiesSettings,
+  usePayrollCalculationSettings,
   usePayrollCutoffSettings,
   usePayrollPolicies,
   useSocialInsuranceSettings,
   useUpdateAttendancePenaltiesSettings,
+  useUpdatePayrollCalculationSettings,
   useUpdatePayrollCutoffSettings,
   useUpdatePayrollPolicies,
   useUpdateSocialInsuranceSettings,
 } from "@/features/payroll/api";
+import { PAYROLL_MESSAGES } from "@/features/payroll/payroll-messages";
+import {
+  validatePayrollAdvanceLimit,
+  validatePayrollAutoConfirmSettings,
+} from "@/features/payroll/payslip-stage3c-utils";
 import {
   SettingsCard,
   SettingsField,
@@ -421,6 +428,8 @@ export function PayrollParamsSettingsSection({
 }) {
   const policiesQuery = usePayrollPolicies(canRead);
   const updatePolicies = useUpdatePayrollPolicies();
+  const calcSettingsQuery = usePayrollCalculationSettings(canRead);
+  const updateCalcSettings = useUpdatePayrollCalculationSettings();
 
   const [activeBranch, setActiveBranch] =
     useState<PayrollBranchKey>("fullTime");
@@ -430,6 +439,8 @@ export function PayrollParamsSettingsSection({
   const [savedForm, setSavedForm] = useState<PayrollPoliciesFormState>(
     DEFAULT_PAYROLL_POLICIES_FORM,
   );
+  const [maxSalaryAdvancePercent, setMaxSalaryAdvancePercent] = useState("50");
+  const [savedMaxAdvancePercent, setSavedMaxAdvancePercent] = useState("50");
   const [validationError, setValidationError] = useState("");
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
@@ -442,6 +453,14 @@ export function PayrollParamsSettingsSection({
     setSavedAt(getLatestPolicyUpdatedAt(policiesQuery.data));
   }, [policiesQuery.data]);
 
+  useEffect(() => {
+    if (!calcSettingsQuery.data) return;
+    const raw = calcSettingsQuery.data.maxSalaryAdvancePercent;
+    const formatted = raw === null || raw === undefined ? "" : String(raw);
+    setMaxSalaryAdvancePercent(formatted);
+    setSavedMaxAdvancePercent(formatted);
+  }, [calcSettingsQuery.data]);
+
   const fullTimeDirty = useMemo(
     () => isPolicyBranchEqual(form.fullTime, savedForm.fullTime, "fullTime") === false,
     [form.fullTime, savedForm.fullTime],
@@ -450,13 +469,28 @@ export function PayrollParamsSettingsSection({
     () => isPolicyBranchEqual(form.partTime, savedForm.partTime, "partTime") === false,
     [form.partTime, savedForm.partTime],
   );
-  const isDirty = fullTimeDirty || partTimeDirty;
+  const advanceLimitDirty = maxSalaryAdvancePercent !== savedMaxAdvancePercent;
+  const isDirty = fullTimeDirty || partTimeDirty || advanceLimitDirty;
 
   const formRef = useRef(form);
   formRef.current = form;
+  const maxAdvanceRef = useRef(maxSalaryAdvancePercent);
+  maxAdvanceRef.current = maxSalaryAdvancePercent;
+  const policiesDirtyRef = useRef(fullTimeDirty || partTimeDirty);
+  policiesDirtyRef.current = fullTimeDirty || partTimeDirty;
+  const advanceDirtyRef = useRef(advanceLimitDirty);
+  advanceDirtyRef.current = advanceLimitDirty;
 
-  const handleSave = useCallback(() => {
-    if (!canUpdate || policiesQuery.isLoading || updatePolicies.isPending) {
+  const isSaving = updatePolicies.isPending || updateCalcSettings.isPending;
+
+  const handleSave = useCallback(async () => {
+    if (
+      !canUpdate ||
+      policiesQuery.isLoading ||
+      calcSettingsQuery.isLoading ||
+      updatePolicies.isPending ||
+      updateCalcSettings.isPending
+    ) {
       return;
     }
     const current = formRef.current;
@@ -483,35 +517,69 @@ export function PayrollParamsSettingsSection({
       return;
     }
 
-    setValidationError("");
-    const payload: UpdatePayrollPoliciesPayload = {
-      fullTime: fullTimeCheck.payload,
-      partTime: partTimeCheck.payload,
-    };
+    const advanceLimitCheck = validatePayrollAdvanceLimit(maxAdvanceRef.current);
+    if (!advanceLimitCheck.ok) {
+      setValidationError(advanceLimitCheck.error);
+      toast.error(advanceLimitCheck.error);
+      return;
+    }
 
-    updatePolicies.mutate(payload, {
-      onSuccess: (updated) => {
+    setValidationError("");
+    const shouldSavePolicies = policiesDirtyRef.current || !advanceDirtyRef.current;
+    const shouldSaveAdvance = advanceDirtyRef.current;
+
+    try {
+      if (shouldSavePolicies) {
+        const payload: UpdatePayrollPoliciesPayload = {
+          fullTime: fullTimeCheck.payload,
+          partTime: partTimeCheck.payload,
+        };
+        const updated = await updatePolicies.mutateAsync(payload);
         const next = toPoliciesForm(updated);
         setForm(next);
         setSavedForm(next);
-        setSavedAt(formatTimeHHMM(new Date()));
+      }
+
+      if (shouldSaveAdvance) {
+        const updatedSettings = await updateCalcSettings.mutateAsync({
+          maxSalaryAdvancePercent: advanceLimitCheck.value,
+        });
+        const formatted =
+          updatedSettings.maxSalaryAdvancePercent === null ||
+          updatedSettings.maxSalaryAdvancePercent === undefined
+            ? ""
+            : String(updatedSettings.maxSalaryAdvancePercent);
+        setMaxSalaryAdvancePercent(formatted);
+        setSavedMaxAdvancePercent(formatted);
+      }
+
+      setSavedAt(formatTimeHHMM(new Date()));
+      if (shouldSavePolicies && !shouldSaveAdvance) {
         toast.success("Đã lưu tham số lương.");
-      },
-      onError: (error) => {
-        const msg = extractApiErrorMessage(
-          error,
-          "Không thể lưu tham số lương.",
-        );
-        setValidationError(msg);
+      }
+    } catch (error) {
+      const msg = extractApiErrorMessage(
+        error,
+        "Không thể lưu tham số lương.",
+      );
+      setValidationError(msg);
+      if (shouldSavePolicies && !shouldSaveAdvance) {
         toast.error(msg);
-      },
-    });
-  }, [canUpdate, policiesQuery.isLoading, updatePolicies]);
+      }
+    }
+  }, [
+    canUpdate,
+    calcSettingsQuery.isLoading,
+    policiesQuery.isLoading,
+    updateCalcSettings,
+    updatePolicies,
+  ]);
 
   const handleReset = useCallback(() => {
     setForm(savedForm);
+    setMaxSalaryAdvancePercent(savedMaxAdvancePercent);
     setValidationError("");
-  }, [savedForm]);
+  }, [savedForm, savedMaxAdvancePercent]);
 
   const isError =
     policiesQuery.isError && !isForbiddenError(policiesQuery.error);
@@ -520,9 +588,9 @@ export function PayrollParamsSettingsSection({
     registerForm({
       hasSaveBar: canUpdate && !isError && !isForbiddenError(policiesQuery.error),
       isDirty: canUpdate && isDirty,
-      isSaving: updatePolicies.isPending,
+      isSaving,
       savedAt,
-      save: handleSave,
+      save: () => void handleSave(),
       reset: handleReset,
     });
   }, [
@@ -531,10 +599,10 @@ export function PayrollParamsSettingsSection({
     handleSave,
     isDirty,
     isError,
+    isSaving,
     policiesQuery.error,
     registerForm,
     savedAt,
-    updatePolicies.isPending,
   ]);
 
   if (isForbiddenError(policiesQuery.error) || isError) {
@@ -929,6 +997,38 @@ export function PayrollParamsSettingsSection({
                 }
               />
             </div>
+          </div>
+        </SettingsCard>
+
+        {/* Card 5 — Hạn mức ứng lương (Toàn công ty, đồng bộ với /payroll/settings) */}
+        <SettingsCard
+          title={PAYROLL_MESSAGES.automation.advanceLimitCardTitle}
+          subtitle={PAYROLL_MESSAGES.automation.advanceLimitCardSubtitle}
+          badge={
+            <Badge tone="cyan">
+              {PAYROLL_MESSAGES.automation.advanceLimitBadge}
+            </Badge>
+          }
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <SettingsField
+              label={PAYROLL_MESSAGES.salaryAdvance.settingsLimitLabel}
+              hint={PAYROLL_MESSAGES.salaryAdvance.settingsLimitHint}
+            >
+              <Input
+                type="number"
+                step="1"
+                min={0}
+                max={100}
+                placeholder="50"
+                disabled={disabled || calcSettingsQuery.isLoading}
+                value={maxSalaryAdvancePercent}
+                onChange={(event) => {
+                  setValidationError("");
+                  setMaxSalaryAdvancePercent(event.target.value);
+                }}
+              />
+            </SettingsField>
           </div>
         </SettingsCard>
       </fieldset>
@@ -2196,6 +2296,32 @@ function validateAndParsePayrollCutoff(
   };
 }
 
+interface AutoConfirmSettingsFormState {
+  autoConfirmEnabled: boolean;
+  autoConfirmDays: string;
+  confirmRemindAfterDays: string;
+  confirmRemindIntervalHours: string;
+}
+
+const DEFAULT_AUTO_CONFIRM_FORM: AutoConfirmSettingsFormState = {
+  autoConfirmEnabled: true,
+  autoConfirmDays: "3",
+  confirmRemindAfterDays: "1",
+  confirmRemindIntervalHours: "24",
+};
+
+function isAutoConfirmEqual(
+  a: AutoConfirmSettingsFormState,
+  b: AutoConfirmSettingsFormState,
+): boolean {
+  return (
+    a.autoConfirmEnabled === b.autoConfirmEnabled &&
+    a.autoConfirmDays === b.autoConfirmDays &&
+    a.confirmRemindAfterDays === b.confirmRemindAfterDays &&
+    a.confirmRemindIntervalHours === b.confirmRemindIntervalHours
+  );
+}
+
 export function PayrollCutoffSettingsSection({
   canRead,
   canUpdate,
@@ -2207,6 +2333,8 @@ export function PayrollCutoffSettingsSection({
 }) {
   const cutoffQuery = usePayrollCutoffSettings(canRead);
   const updateCutoff = useUpdatePayrollCutoffSettings();
+  const calcSettingsQuery = usePayrollCalculationSettings(canRead);
+  const updateCalcSettings = useUpdatePayrollCalculationSettings();
 
   const [form, setForm] = useState<PayrollCutoffFormState>(
     DEFAULT_PAYROLL_CUTOFF_FORM,
@@ -2214,6 +2342,11 @@ export function PayrollCutoffSettingsSection({
   const [savedForm, setSavedForm] = useState<PayrollCutoffFormState>(
     DEFAULT_PAYROLL_CUTOFF_FORM,
   );
+  const [autoForm, setAutoForm] = useState<AutoConfirmSettingsFormState>(
+    DEFAULT_AUTO_CONFIRM_FORM,
+  );
+  const [savedAutoForm, setSavedAutoForm] =
+    useState<AutoConfirmSettingsFormState>(DEFAULT_AUTO_CONFIRM_FORM);
   const [validationError, setValidationError] = useState("");
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
@@ -2226,16 +2359,53 @@ export function PayrollCutoffSettingsSection({
     setSavedAt(formatTimeHHMM(cutoffQuery.data.updatedAt));
   }, [cutoffQuery.data]);
 
-  const isDirty = useMemo(
+  useEffect(() => {
+    if (!calcSettingsQuery.data) return;
+    const nextAuto: AutoConfirmSettingsFormState = {
+      autoConfirmEnabled: calcSettingsQuery.data.autoConfirmEnabled ?? true,
+      autoConfirmDays: String(calcSettingsQuery.data.autoConfirmDays ?? 3),
+      confirmRemindAfterDays: String(
+        calcSettingsQuery.data.confirmRemindAfterDays ?? 1,
+      ),
+      confirmRemindIntervalHours: String(
+        calcSettingsQuery.data.confirmRemindIntervalHours ?? 24,
+      ),
+    };
+    setAutoForm(nextAuto);
+    setSavedAutoForm(nextAuto);
+  }, [calcSettingsQuery.data]);
+
+  const cutoffDirty = useMemo(
     () => !isPayrollCutoffEqual(form, savedForm),
     [form, savedForm],
   );
+  const autoDirty = useMemo(
+    () => !isAutoConfirmEqual(autoForm, savedAutoForm),
+    [autoForm, savedAutoForm],
+  );
+  const isDirty = cutoffDirty || autoDirty;
 
   const formRef = useRef(form);
   formRef.current = form;
+  const autoFormRef = useRef(autoForm);
+  autoFormRef.current = autoForm;
+  const cutoffDirtyRef = useRef(cutoffDirty);
+  cutoffDirtyRef.current = cutoffDirty;
+  const autoDirtyRef = useRef(autoDirty);
+  autoDirtyRef.current = autoDirty;
 
-  const handleSave = useCallback(() => {
-    if (!canUpdate || cutoffQuery.isLoading || updateCutoff.isPending) return;
+  const isSaving = updateCutoff.isPending || updateCalcSettings.isPending;
+
+  const handleSave = useCallback(async () => {
+    if (
+      !canUpdate ||
+      cutoffQuery.isLoading ||
+      calcSettingsQuery.isLoading ||
+      updateCutoff.isPending ||
+      updateCalcSettings.isPending
+    ) {
+      return;
+    }
     const check = validateAndParsePayrollCutoff(formRef.current);
     if (!check.ok) {
       setValidationError(check.error);
@@ -2243,30 +2413,70 @@ export function PayrollCutoffSettingsSection({
       return;
     }
 
+    const autoCheck = validatePayrollAutoConfirmSettings(autoFormRef.current);
+    if (!autoCheck.ok) {
+      setValidationError(autoCheck.error);
+      toast.error(autoCheck.error);
+      return;
+    }
+
     setValidationError("");
-    updateCutoff.mutate(check.payload, {
-      onSuccess: (updated) => {
+    const shouldSaveCutoff = cutoffDirtyRef.current || !autoDirtyRef.current;
+    const shouldSaveAuto = autoDirtyRef.current;
+
+    try {
+      if (shouldSaveCutoff) {
+        const updated = await updateCutoff.mutateAsync(check.payload);
         const next = toPayrollCutoffForm(updated);
         setForm(next);
         setSavedForm(next);
-        setSavedAt(formatTimeHHMM(new Date()));
-        toast.success("Đã lưu cài đặt chốt lương.");
-      },
-      onError: (error) => {
-        const msg = extractApiErrorMessage(
-          error,
-          "Không thể lưu cài đặt chốt lương.",
+      }
+
+      if (shouldSaveAuto) {
+        const updatedSettings = await updateCalcSettings.mutateAsync(
+          autoCheck.payload,
         );
-        setValidationError(msg);
+        const nextAuto: AutoConfirmSettingsFormState = {
+          autoConfirmEnabled: updatedSettings.autoConfirmEnabled ?? true,
+          autoConfirmDays: String(updatedSettings.autoConfirmDays ?? 3),
+          confirmRemindAfterDays: String(
+            updatedSettings.confirmRemindAfterDays ?? 1,
+          ),
+          confirmRemindIntervalHours: String(
+            updatedSettings.confirmRemindIntervalHours ?? 24,
+          ),
+        };
+        setAutoForm(nextAuto);
+        setSavedAutoForm(nextAuto);
+      }
+
+      setSavedAt(formatTimeHHMM(new Date()));
+      if (shouldSaveCutoff && !shouldSaveAuto) {
+        toast.success("Đã lưu cài đặt chốt lương.");
+      }
+    } catch (error) {
+      const msg = extractApiErrorMessage(
+        error,
+        "Không thể lưu cài đặt chốt lương.",
+      );
+      setValidationError(msg);
+      if (shouldSaveCutoff && !shouldSaveAuto) {
         toast.error(msg);
-      },
-    });
-  }, [canUpdate, cutoffQuery.isLoading, updateCutoff]);
+      }
+    }
+  }, [
+    canUpdate,
+    calcSettingsQuery.isLoading,
+    cutoffQuery.isLoading,
+    updateCalcSettings,
+    updateCutoff,
+  ]);
 
   const handleReset = useCallback(() => {
     setForm(savedForm);
+    setAutoForm(savedAutoForm);
     setValidationError("");
-  }, [savedForm]);
+  }, [savedAutoForm, savedForm]);
 
   const isForbidden = isForbiddenError(cutoffQuery.error);
   const isError = cutoffQuery.isError && !isForbidden;
@@ -2275,9 +2485,9 @@ export function PayrollCutoffSettingsSection({
     registerForm({
       hasSaveBar: canUpdate && !isError && !isForbidden,
       isDirty: canUpdate && isDirty,
-      isSaving: updateCutoff.isPending,
+      isSaving,
       savedAt,
-      save: handleSave,
+      save: () => void handleSave(),
       reset: handleReset,
     });
   }, [
@@ -2287,9 +2497,9 @@ export function PayrollCutoffSettingsSection({
     isDirty,
     isError,
     isForbidden,
+    isSaving,
     registerForm,
     savedAt,
-    updateCutoff.isPending,
   ]);
 
   if (isForbidden || isError) {
@@ -2423,6 +2633,96 @@ export function PayrollCutoffSettingsSection({
                 <Globe2 className="size-3.5 text-ink-subtle" aria-hidden="true" />
                 Múi giờ: {effectiveTimezone}
               </span>
+            </div>
+          </div>
+        </SettingsCard>
+
+        {/* Card 1B — Tự động xác nhận & Nhắc phiếu lương (N ngày, mặc định 3) */}
+        <SettingsCard
+          title={PAYROLL_MESSAGES.automation.settingsCardTitle}
+          subtitle={PAYROLL_MESSAGES.automation.settingsCardSubtitle}
+        >
+          <div className="space-y-4">
+            <SettingsSwitchRow
+              label={PAYROLL_MESSAGES.automation.autoConfirmEnabledLabel}
+              description={PAYROLL_MESSAGES.automation.autoConfirmEnabledDesc}
+              checked={autoForm.autoConfirmEnabled}
+              disabled={disabled || calcSettingsQuery.isLoading}
+              onCheckedChange={(checked) => {
+                setValidationError("");
+                setAutoForm((prev) => ({
+                  ...prev,
+                  autoConfirmEnabled: checked,
+                }));
+              }}
+            />
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <SettingsField
+                label={PAYROLL_MESSAGES.automation.autoConfirmDaysLabel}
+                hint={PAYROLL_MESSAGES.automation.autoConfirmDaysHint}
+              >
+                <Input
+                  type="number"
+                  min={1}
+                  max={30}
+                  step={1}
+                  required
+                  disabled={disabled || calcSettingsQuery.isLoading}
+                  value={autoForm.autoConfirmDays}
+                  onChange={(event) => {
+                    setValidationError("");
+                    setAutoForm((prev) => ({
+                      ...prev,
+                      autoConfirmDays: event.target.value,
+                    }));
+                  }}
+                />
+              </SettingsField>
+
+              <SettingsField
+                label={PAYROLL_MESSAGES.automation.remindAfterDaysLabel}
+                hint={PAYROLL_MESSAGES.automation.remindAfterDaysHint}
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  max={29}
+                  step={1}
+                  required
+                  disabled={disabled || calcSettingsQuery.isLoading}
+                  value={autoForm.confirmRemindAfterDays}
+                  onChange={(event) => {
+                    setValidationError("");
+                    setAutoForm((prev) => ({
+                      ...prev,
+                      confirmRemindAfterDays: event.target.value,
+                    }));
+                  }}
+                />
+              </SettingsField>
+
+              <SettingsField
+                label={PAYROLL_MESSAGES.automation.remindIntervalHoursLabel}
+                hint={PAYROLL_MESSAGES.automation.remindIntervalHoursHint}
+              >
+                <Input
+                  type="number"
+                  min={1}
+                  max={168}
+                  step={1}
+                  required
+                  disabled={disabled || calcSettingsQuery.isLoading}
+                  value={autoForm.confirmRemindIntervalHours}
+                  onChange={(event) => {
+                    setValidationError("");
+                    setAutoForm((prev) => ({
+                      ...prev,
+                      confirmRemindIntervalHours: event.target.value,
+                    }));
+                  }}
+                />
+              </SettingsField>
             </div>
           </div>
         </SettingsCard>

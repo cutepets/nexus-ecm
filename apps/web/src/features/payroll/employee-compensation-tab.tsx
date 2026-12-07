@@ -25,6 +25,7 @@ import {
 import { CompensationDialog } from "./compensation-dialog";
 import { EmployeePayslipsSection } from "./employee-payslips-section";
 import { PAYSLIP_PERMISSIONS } from "./payslips-api";
+import { EmployeeAdvanceDebtSection } from "./salary-advance-ledger";
 
 export interface EmployeeBankDetails {
   bankName?: string | null;
@@ -293,10 +294,13 @@ export function EmployeeCompensationTab({
       ) : null}
 
       {canReadPayslips ? (
-        <EmployeePayslipsSection
-          employee={employee}
-          initialPayslipId={initialPayslipId}
-        />
+        <>
+          <EmployeePayslipsSection
+            employee={employee}
+            initialPayslipId={initialPayslipId}
+          />
+          <EmployeeAdvanceDebtSection employee={employee} />
+        </>
       ) : null}
 
       <CompensationDialog

@@ -1,7 +1,7 @@
 "use client";
 
-import { PayrollBoardSketch } from "@/features/payroll-sketch/payroll-board-sketch";
+import { PayrollBoard } from "@/features/payroll/payroll-board";
 
 export default function PayrollBoardPage() {
-  return <PayrollBoardSketch />;
+  return <PayrollBoard />;
 }

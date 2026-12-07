@@ -271,7 +271,11 @@ export function useUpdatePayrollCalculationSettings() {
         .data,
     onSuccess: (updated) => {
       qc.setQueryData(["payroll", "settings"], updated);
-      void qc.invalidateQueries({ queryKey: ["payroll", "settings"] });
+      void Promise.all([
+        qc.invalidateQueries({ queryKey: ["payroll", "settings"] }),
+        qc.invalidateQueries({ queryKey: ["payroll", "pre-lock-warnings"] }),
+        qc.invalidateQueries({ queryKey: ["payroll", "payslips"] }),
+      ]);
       toast.success("Đã lưu cài đặt lương");
     },
     onError: (error) =>

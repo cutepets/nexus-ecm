@@ -33,7 +33,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuthStore } from "@/stores/auth-store";
 import { api } from "@/lib/api-client";
-import { cn, formatCurrency } from "@/lib/utils";
+import { cn, formatCurrency, formatHours } from "@/lib/utils";
 import { formatVnDate, formatVnDateTime, vnTodayIso } from "@/lib/vn-time";
 import { useEmployees } from "@/features/employees/api";
 import type {
@@ -67,13 +67,6 @@ type TimesheetViewMode = "daily" | "period";
 function toNumber(value: string | number | null | undefined): number {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function formatHours(minutes: number): string {
-  return `${new Intl.NumberFormat("vi-VN", {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  }).format(minutes / 60)}g`;
 }
 
 function formatUnits(value: string | number): string {
@@ -116,13 +109,13 @@ const ENTRY_COLUMNS: ColumnDef<TimesheetEntry>[] = [
     id: "scheduledMinutes",
     header: "Ca chuẩn",
     size: 85,
-    cell: ({ row }) => formatHours(row.original.scheduledMinutes),
+    cell: ({ row }) => formatHours(row.original.scheduledMinutes, { unit: "minutes" }),
   },
   {
     id: "workedMinutes",
     header: "Giờ công",
     size: 85,
-    cell: ({ row }) => formatHours(row.original.roundedWorkMinutes),
+    cell: ({ row }) => formatHours(row.original.roundedWorkMinutes, { unit: "minutes" }),
   },
   {
     id: "workUnits",
@@ -678,7 +671,7 @@ function TimesheetsPageContent() {
                 <div className="rounded-xl bg-canvas/60 p-3">
                   <dt className="text-xs text-ink-muted">Tổng giờ công</dt>
                   <dd className="mt-1 text-lg font-bold tabular-nums">
-                    {formatHours(summary.roundedMinutes)}
+                    {formatHours(summary.roundedMinutes, { unit: "minutes" })}
                   </dd>
                 </div>
                 <div className="rounded-xl bg-canvas/60 p-3">

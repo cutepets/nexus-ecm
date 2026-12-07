@@ -24,6 +24,8 @@ export interface PayslipAdvanceLine {
   advanceDate: string;
   amount: number;
   reason?: string;
+  /** Linked to a standalone SalaryAdvance record (managed via /payroll/salary-advances). */
+  salaryAdvanceId?: string | null;
 }
 
 export interface PayslipLineItemsBundle {
@@ -43,10 +45,12 @@ export interface EditableAdvanceLine {
   advanceDate: string;
   amount: string;
   reason?: string;
+  salaryAdvanceId?: string | null;
 }
 
 export interface PayslipLineItemInputLike {
   id?: string;
+  salaryAdvanceId?: string | null;
   type?: PayslipLineItemType;
   reason?: string | null;
   advanceDate?: string | null;
@@ -225,11 +229,17 @@ function sanitizeAdvanceArray(
       typeof record.id === "string" && record.id.trim()
         ? record.id.trim()
         : `${fallbackPrefix}-${i + 1}`;
+    const salaryAdvanceId =
+      typeof record.salaryAdvanceId === "string" &&
+      record.salaryAdvanceId.trim()
+        ? record.salaryAdvanceId.trim()
+        : null;
     result.push({
       id,
       advanceDate,
       amount,
       ...(reasonRaw ? { reason: reasonRaw } : {}),
+      ...(salaryAdvanceId ? { salaryAdvanceId } : {}),
     });
   }
   return result;
@@ -300,7 +310,7 @@ function sumApprovedRewardPenaltyByCategory(
 /**
  * Thứ tự ưu tiên nguồn dữ liệu dòng điều chỉnh từ API thật (`PayslipDetailResponse`):
  * 1. Danh sách dòng riêng theo loại (`otherBonusItems`, `otherPenaltyItems`, `salaryAdvanceItems`)
- *    hoặc mảng tổng hợp `lineItems` từ backend (hoặc mock phác thảo).
+ *    hoặc mảng tổng hợp `lineItems` từ backend.
  * 2. Tương thích ngược phiếu cũ: nếu chưa có dòng nhưng số tổng cũ (sau khi trừ phần phiếu
  *    thưởng/phạt GĐ2 đã duyệt) > 0 thì hiển thị 1 dòng tương ứng.
  */
@@ -441,6 +451,7 @@ export function toEditableAdvanceLines(
     advanceDate: item.advanceDate,
     amount: item.amount > 0 ? String(Math.round(item.amount)) : "",
     reason: item.reason ?? "",
+    ...(item.salaryAdvanceId ? { salaryAdvanceId: item.salaryAdvanceId } : {}),
   }));
 }
 

@@ -18,6 +18,11 @@ import {
   useUpdatePayrollCalculationSettings,
 } from "@/features/payroll/api";
 import { formatVnDateTime } from "@/lib/vn-time";
+import { PAYROLL_MESSAGES } from "./payroll-messages";
+import {
+  validatePayrollAdvanceLimit,
+  validatePayrollAutoConfirmSettings,
+} from "./payslip-stage3c-utils";
 
 interface SettingsFormState {
   defaultHoursPerWorkUnit: string;
@@ -33,6 +38,11 @@ interface SettingsFormState {
   partTimeAttendanceBonus: string;
   noWeekendOffCondition: boolean;
   approvedLeaveOnScheduledWeekendLosesBonus: boolean;
+  maxSalaryAdvancePercent: string;
+  autoConfirmEnabled: boolean;
+  autoConfirmDays: string;
+  confirmRemindAfterDays: string;
+  confirmRemindIntervalHours: string;
 }
 
 const DEFAULT_FORM: SettingsFormState = {
@@ -49,6 +59,11 @@ const DEFAULT_FORM: SettingsFormState = {
   partTimeAttendanceBonus: "0",
   noWeekendOffCondition: true,
   approvedLeaveOnScheduledWeekendLosesBonus: true,
+  maxSalaryAdvancePercent: "50",
+  autoConfirmEnabled: true,
+  autoConfirmDays: "3",
+  confirmRemindAfterDays: "1",
+  confirmRemindIntervalHours: "24",
 };
 
 function moneyToInput(value: number): string {
@@ -74,6 +89,15 @@ function toFormState(data: PayrollCalculationSettings): SettingsFormState {
     noWeekendOffCondition: data.noWeekendOffCondition,
     approvedLeaveOnScheduledWeekendLosesBonus:
       data.approvedLeaveOnScheduledWeekendLosesBonus,
+    maxSalaryAdvancePercent:
+      data.maxSalaryAdvancePercent === null ||
+      data.maxSalaryAdvancePercent === undefined
+        ? ""
+        : String(data.maxSalaryAdvancePercent),
+    autoConfirmEnabled: data.autoConfirmEnabled ?? true,
+    autoConfirmDays: String(data.autoConfirmDays ?? 3),
+    confirmRemindAfterDays: String(data.confirmRemindAfterDays ?? 1),
+    confirmRemindIntervalHours: String(data.confirmRemindIntervalHours ?? 24),
   };
 }
 
@@ -212,6 +236,25 @@ export function PayrollSettingsPanel() {
       return;
     }
 
+    const advanceLimitCheck = validatePayrollAdvanceLimit(
+      form.maxSalaryAdvancePercent,
+    );
+    if (!advanceLimitCheck.ok) {
+      setValidationError(advanceLimitCheck.error);
+      return;
+    }
+
+    const autoConfirmCheck = validatePayrollAutoConfirmSettings({
+      autoConfirmEnabled: form.autoConfirmEnabled,
+      autoConfirmDays: form.autoConfirmDays,
+      confirmRemindAfterDays: form.confirmRemindAfterDays,
+      confirmRemindIntervalHours: form.confirmRemindIntervalHours,
+    });
+    if (!autoConfirmCheck.ok) {
+      setValidationError(autoConfirmCheck.error);
+      return;
+    }
+
     const payload: UpdatePayrollCalculationSettingsPayload = {
       defaultHoursPerWorkUnit,
       roundingUnit,
@@ -227,6 +270,8 @@ export function PayrollSettingsPanel() {
       noWeekendOffCondition: form.noWeekendOffCondition,
       approvedLeaveOnScheduledWeekendLosesBonus:
         form.approvedLeaveOnScheduledWeekendLosesBonus,
+      maxSalaryAdvancePercent: advanceLimitCheck.value,
+      ...autoConfirmCheck.payload,
     };
 
     updateSettings.mutate(payload);
@@ -497,6 +542,109 @@ export function PayrollSettingsPanel() {
               value={form.socialInsuranceRate}
               onChange={(event) =>
                 setForm({ ...form, socialInsuranceRate: event.target.value })
+              }
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="text-sm font-medium text-ink">
+              {PAYROLL_MESSAGES.salaryAdvance.settingsLimitLabel}
+            </span>
+            <Input
+              type="number"
+              step="1"
+              min={0}
+              max={100}
+              disabled={disabled}
+              placeholder="50"
+              value={form.maxSalaryAdvancePercent}
+              onChange={(event) =>
+                setForm({
+                  ...form,
+                  maxSalaryAdvancePercent: event.target.value,
+                })
+              }
+            />
+            <span className="block text-xs text-ink-muted">
+              {PAYROLL_MESSAGES.salaryAdvance.settingsLimitHint}
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <section className="space-y-3 border-t border-border pt-5">
+        <h3 className="text-sm font-semibold text-ink">
+          {PAYROLL_MESSAGES.automation.settingsCardTitle}
+        </h3>
+        <label className="flex items-center gap-2.5 rounded-xl border border-border px-3 py-2.5 text-sm text-ink">
+          <input
+            type="checkbox"
+            className="size-4 shrink-0 accent-ink"
+            disabled={disabled}
+            checked={form.autoConfirmEnabled}
+            onChange={(event) =>
+              setForm({
+                ...form,
+                autoConfirmEnabled: event.target.checked,
+              })
+            }
+          />
+          <span>{PAYROLL_MESSAGES.automation.autoConfirmEnabledLabel}</span>
+        </label>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <label className="space-y-1.5">
+            <span className="text-sm font-medium text-ink">
+              {PAYROLL_MESSAGES.automation.autoConfirmDaysLabel}
+            </span>
+            <Input
+              type="number"
+              step="1"
+              min={1}
+              max={30}
+              required
+              disabled={disabled}
+              value={form.autoConfirmDays}
+              onChange={(event) =>
+                setForm({ ...form, autoConfirmDays: event.target.value })
+              }
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="text-sm font-medium text-ink">
+              {PAYROLL_MESSAGES.automation.remindAfterDaysLabel}
+            </span>
+            <Input
+              type="number"
+              step="1"
+              min={0}
+              max={29}
+              required
+              disabled={disabled}
+              value={form.confirmRemindAfterDays}
+              onChange={(event) =>
+                setForm({
+                  ...form,
+                  confirmRemindAfterDays: event.target.value,
+                })
+              }
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="text-sm font-medium text-ink">
+              {PAYROLL_MESSAGES.automation.remindIntervalHoursLabel}
+            </span>
+            <Input
+              type="number"
+              step="1"
+              min={1}
+              max={168}
+              required
+              disabled={disabled}
+              value={form.confirmRemindIntervalHours}
+              onChange={(event) =>
+                setForm({
+                  ...form,
+                  confirmRemindIntervalHours: event.target.value,
+                })
               }
             />
           </label>
