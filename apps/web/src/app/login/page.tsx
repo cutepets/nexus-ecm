@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Eye, EyeOff } from 'lucide-react';
 import { useLogin } from '@/features/auth/api';
 import { useCompanyBranding } from '@/features/settings/api';
 
@@ -46,7 +47,11 @@ function getLoginErrorMessage(error: unknown, countdownSeconds?: number | null):
   const err = error as {
     response?: {
       status?: number;
-      data?: { message?: string | string[]; retryAfterSeconds?: unknown };
+      data?: {
+        message?: string | string[];
+        errorCode?: string;
+        retryAfterSeconds?: unknown;
+      };
       headers?: Record<string, unknown> & { get?: (name: string) => string | null };
     };
   } | null;
@@ -54,50 +59,54 @@ function getLoginErrorMessage(error: unknown, countdownSeconds?: number | null):
     return 'Không thể kết nối tới máy chủ API. Vui lòng kiểm tra mạng hoặc cấu hình máy chủ.';
   }
   const raw = err.response.data?.message;
-  const code = Array.isArray(raw) ? raw[0] : raw;
-  if (code === 'ACCOUNT_DISABLED' || code?.includes('Tài khoản đã bị vô hiệu hóa')) {
+  const text = Array.isArray(raw) ? raw[0] : raw;
+  const code = err.response.data?.errorCode ?? text;
+  if (code === 'ACCOUNT_DISABLED' || text?.includes('Tài khoản đã bị vô hiệu hóa')) {
     return 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.';
   }
-  if (code === 'ACCOUNT_TEMPORARILY_LOCKED') {
+  if (
+    code === 'ACCOUNT_TEMPORARILY_LOCKED' ||
+    text?.includes('Tài khoản tạm thời bị khóa')
+  ) {
     if (countdownSeconds === 0) {
-      return 'Đã hết thời gian tạm khóa tài khoản. Bạn có thể thử đăng nhập lại ngay bây giờ.';
+      return 'Đã hết thời gian tạm khóa. Bạn có thể đăng nhập lại ngay.';
     }
     const waitSeconds = countdownSeconds ?? parseRetryAfterSeconds(error);
     if (waitSeconds && waitSeconds > 0) {
-      return `Tài khoản tạm thời bị khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau ${formatRetryWaitDuration(waitSeconds)}.`;
+      return `Tài khoản tạm khóa do nhập sai mật khẩu nhiều lần. Thử lại sau ${formatRetryWaitDuration(waitSeconds)} hoặc báo quản trị viên đặt lại mật khẩu / mở khóa.`;
     }
-    return 'Tài khoản tạm thời bị khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau.';
+    return 'Tài khoản tạm khóa do nhập sai mật khẩu nhiều lần. Hãy đợi hoặc báo quản trị viên đặt lại mật khẩu / mở khóa.';
   }
-  if (code === 'IP_BLOCKED' || code?.includes('Địa chỉ IP này đang bị chặn')) {
+  if (code === 'IP_BLOCKED' || text?.includes('Địa chỉ IP này đang bị chặn')) {
     return 'Địa chỉ IP này đang bị chặn. Vui lòng liên hệ quản trị viên.';
   }
-  if (code === 'IP_NOT_ALLOWED' || code?.includes('không nằm trong danh sách')) {
+  if (code === 'IP_NOT_ALLOWED' || text?.includes('không nằm trong danh sách') || text?.includes('chưa được phép truy cập')) {
     return 'Địa chỉ IP này chưa được phép truy cập. Vui lòng liên hệ quản trị viên.';
   }
-  if (code === 'VIETNAM_ONLY' || code?.includes('chỉ cho phép truy cập từ Việt Nam')) {
+  if (code === 'VIETNAM_ONLY' || text?.includes('chỉ cho phép truy cập từ Việt Nam')) {
     return 'Ứng dụng chỉ cho phép đăng nhập từ Việt Nam.';
   }
   if (err.response.status === 429) {
     if (countdownSeconds === 0) {
-      return 'Đã hết thời gian chờ. Bạn có thể thử đăng nhập lại ngay bây giờ.';
+      return 'Đã hết thời gian chờ. Bạn có thể đăng nhập lại ngay.';
     }
     const waitSeconds = countdownSeconds ?? parseRetryAfterSeconds(error);
     if (waitSeconds && waitSeconds > 0) {
-      return `Bạn thao tác quá nhanh. Vui lòng đợi ${formatRetryWaitDuration(waitSeconds)} rồi thử lại.`;
+      return `Thử đăng nhập quá nhiều lần liên tiếp. Vui lòng đợi ${formatRetryWaitDuration(waitSeconds)} rồi thử lại.`;
     }
-    return 'Bạn thao tác quá nhanh. Vui lòng đợi một lát rồi thử lại.';
+    return 'Thử đăng nhập quá nhiều lần liên tiếp. Vui lòng đợi ít giây rồi thử lại.';
   }
   if (
     err.response.status === 401 ||
     code === 'Invalid credentials' ||
-    code?.includes('Thông tin đăng nhập không chính xác')
+    text?.includes('Thông tin đăng nhập không chính xác')
   ) {
-    return 'Thông tin đăng nhập hoặc mật khẩu không đúng.';
+    return 'Tên đăng nhập hoặc mật khẩu không đúng.';
   }
   if (err.response.status && err.response.status >= 500) {
     return 'Máy chủ đang gặp sự cố. Vui lòng thử lại sau.';
   }
-  return 'Không thể đăng nhập lúc này. Vui lòng thử lại.';
+  return text || 'Không thể đăng nhập lúc này. Vui lòng thử lại.';
 }
 
 export default function LoginPage() {
@@ -106,6 +115,7 @@ export default function LoginPage() {
   const { data: branding } = useCompanyBranding();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [isEmbeddedBrowser, setIsEmbeddedBrowser] = useState(false);
   const [retryCountdownSeconds, setRetryCountdownSeconds] = useState<number | null>(null);
@@ -190,14 +200,26 @@ export default function LoginPage() {
           </div>
           <div>
             <label className="mb-1 block text-sm font-medium text-ink-muted">Mật khẩu</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-xl border border-border bg-white px-3 py-2.5 text-sm outline-none transition focus:border-accent-purple focus:ring-2 focus:ring-accent-purple/20"
-              required
-              autoComplete="current-password"
-            />
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full rounded-xl border border-border bg-white py-2.5 pl-3 pr-10 text-sm outline-none transition focus:border-accent-purple focus:ring-2 focus:ring-accent-purple/20"
+                required
+                autoComplete="current-password"
+              />
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                onClick={() => setShowPassword((current) => !current)}
+                className="absolute right-1.5 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-ink-muted transition hover:bg-canvas hover:text-ink"
+              >
+                {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </button>
+            </div>
           </div>
 
           <label className="flex cursor-pointer items-center gap-2 text-sm text-ink-muted">

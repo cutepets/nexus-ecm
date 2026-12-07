@@ -53,6 +53,11 @@ export function HistoryAttendanceView({
   const canManageAttendance = useAuthStore((state) =>
     state.hasPermission("attendance:update"),
   );
+  const canManagePolicy = useAuthStore((state) =>
+    state.hasPermission("attendance-policy:update"),
+  );
+  const canInspectOrAdjust =
+    canManageAttendance || canReviewAttendance || canManagePolicy;
   const canReadEmployees = useAuthStore((state) =>
     state.hasPermission("employee:read"),
   );
@@ -534,7 +539,7 @@ export function HistoryAttendanceView({
         record={dialogRecord}
         onOpenChange={closeDialog}
         reviewMode={dialogReviewMode}
-        manageMode={!dialogReviewMode && canManageAttendance}
+        manageMode={!dialogReviewMode && canInspectOrAdjust}
         canManageAttendance={canManageAttendance}
       />
     </div>

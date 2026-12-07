@@ -115,11 +115,21 @@ function attendanceItemDetail(
     return times ? `${base} · ${times}` : base;
   }
   if (item.type === "OVERTIME") {
+    const punchParts = [
+      item.proposedCheckIn && `Vào 1: ${requestedTime(item.proposedCheckIn)}`,
+      item.proposedCheckOut && `Ra 1: ${requestedTime(item.proposedCheckOut)}`,
+      item.proposedCheckIn2 && `Vào 2: ${requestedTime(item.proposedCheckIn2)}`,
+      item.proposedCheckOut2 && `Ra 2: ${requestedTime(item.proposedCheckOut2)}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
     if (item.manualScheduleTimes?.startTime && item.manualScheduleTimes?.endTime) {
       const m = item.manualScheduleTimes;
-      return m.secondStartTime && m.secondEndTime
-        ? `Ca 1: ${m.startTime}–${m.endTime} · Ca 2: ${m.secondStartTime}–${m.secondEndTime}`
-        : `Ca thủ công: ${m.startTime}–${m.endTime}`;
+      const base =
+        m.secondStartTime && m.secondEndTime
+          ? `Ca 1: ${m.startTime}–${m.endTime} · Ca 2: ${m.secondStartTime}–${m.secondEndTime}`
+          : `Ca thủ công: ${m.startTime}–${m.endTime}`;
+      return punchParts ? `${base} (${punchParts})` : base;
     }
     return `Xin ${item.overtimeMinutes ?? 0} phút${item.decision === "APPROVED" ? ` · Duyệt ${item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 0} phút` : ""}`;
   }
@@ -132,10 +142,17 @@ function attendanceItemDetail(
     ]
       .filter(Boolean)
       .join(" · ");
-  if (item.type === "LATE_ARRIVAL")
-    return item.proposedCheckIn
-      ? `Giờ xin: ${requestedTime(item.proposedCheckIn)}`
-      : "Xin miễn phạt đi muộn";
+  if (item.type === "LATE_ARRIVAL") {
+    const extraParts = [
+      item.proposedCheckIn && `Giờ xin: ${requestedTime(item.proposedCheckIn)}`,
+      item.proposedCheckOut && `Ra 1: ${requestedTime(item.proposedCheckOut)}`,
+      item.proposedCheckIn2 && `Vào 2: ${requestedTime(item.proposedCheckIn2)}`,
+      item.proposedCheckOut2 && `Ra 2: ${requestedTime(item.proposedCheckOut2)}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return extraParts || "Xin miễn phạt đi muộn";
+  }
   const fallbackTimes = [
     item.proposedCheckIn && `Vào 1: ${requestedTime(item.proposedCheckIn)}`,
     item.proposedCheckOut && `Ra 1: ${requestedTime(item.proposedCheckOut)}`,
@@ -502,10 +519,24 @@ export function ApprovalRequestDialog({
   }, [otHasTwoShifts, otManualEnd1, otManualEnd2, otManualStart1, otManualStart2]);
 
   const remainingEvidenceCount = (attendanceDetail?.approvalEvidencePhotos?.length ?? 0) - removedEvidencePhotoIndexes.length + evidencePhotos.length;
+  const requiresSelfEditEvidence = [
+    "MISSED_PUNCH",
+    "WRONG_SCHEDULE",
+    "LATE_ARRIVAL",
+    "OVERTIME",
+  ].includes(requestType);
   const attendanceEditInvalid =
     note.trim().length < 5 ||
     remainingEvidenceCount > 5 ||
-    (requestType === "MISSED_PUNCH" && !checkIn && !checkOut && !checkIn2 && !checkOut2) ||
+    (requiresSelfEditEvidence && remainingEvidenceCount < 1) ||
+    (requestType === "MISSED_PUNCH" &&
+      (!isCompleteTime(checkIn) ||
+        !isCompleteTime(checkOut) ||
+        timeToMinutes(checkOut) <= timeToMinutes(checkIn) ||
+        ((Boolean(checkIn2.trim()) || Boolean(checkOut2.trim())) &&
+          (!isCompleteTime(checkIn2) ||
+            !isCompleteTime(checkOut2) ||
+            timeToMinutes(checkOut2) <= timeToMinutes(checkIn2))))) ||
     (requestType === "LATE_ARRIVAL" && !isCompleteTime(checkIn)) ||
     (requestType === "WRONG_SCHEDULE" && (!workScheduleId || workScheduleBranchIds.length !== scheduleSegmentCount || workScheduleBranchIds.some((id) => !id))) ||
     (["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(requestType) && !branchLocationId) ||
@@ -1000,17 +1031,61 @@ export function ApprovalRequestDialog({
         ...(decision === "CANCEL_APPROVAL" ? { cancelApproval: true } : { decision }),
         note: reviewNote.trim() || undefined,
         ...(decision === "APPROVED" &&
-        firstItem?.type !== "LATE_ARRIVAL" &&
-        (firstItem?.type === "MISSED_PUNCH" ||
-          firstItem?.proposedCheckIn ||
-          firstItem?.proposedCheckOut ||
-          firstItem?.proposedCheckIn2 ||
-          firstItem?.proposedCheckOut2)
+        ((firstItem?.type !== "LATE_ARRIVAL" &&
+          (firstItem?.type === "MISSED_PUNCH" ||
+            firstItem?.proposedCheckIn ||
+            firstItem?.proposedCheckOut ||
+            firstItem?.proposedCheckIn2 ||
+            firstItem?.proposedCheckOut2)) ||
+          (firstItem?.type === "LATE_ARRIVAL" &&
+            Boolean(
+              firstItem?.proposedCheckOut ||
+                firstItem?.proposedCheckIn2 ||
+                firstItem?.proposedCheckOut2,
+            )))
           ? {
-            proposedCheckIn: firstItem?.proposedCheckIn,
-            proposedCheckOut: firstItem?.proposedCheckOut,
-            proposedCheckIn2: firstItem?.proposedCheckIn2,
-            proposedCheckOut2: firstItem?.proposedCheckOut2,
+            proposedCheckIn:
+              firstItem?.type === "OVERTIME" &&
+              !isLegacyMinutesOt &&
+              firstItem?.proposedCheckIn &&
+              isCompleteTime(otManualStart1)
+                ? requestedDateTime(
+                    displayAttendance.workDate.slice(0, 10),
+                    otManualStart1.trim(),
+                  )
+                : firstItem?.proposedCheckIn,
+            proposedCheckOut:
+              firstItem?.type === "OVERTIME" &&
+              !isLegacyMinutesOt &&
+              firstItem?.proposedCheckOut &&
+              isCompleteTime(otManualEnd1)
+                ? requestedDateTime(
+                    displayAttendance.workDate.slice(0, 10),
+                    otManualEnd1.trim(),
+                  )
+                : firstItem?.proposedCheckOut,
+            proposedCheckIn2:
+              firstItem?.type === "OVERTIME" &&
+              !isLegacyMinutesOt &&
+              otHasTwoShifts &&
+              firstItem?.proposedCheckIn2 &&
+              isCompleteTime(otManualStart2)
+                ? requestedDateTime(
+                    displayAttendance.workDate.slice(0, 10),
+                    otManualStart2.trim(),
+                  )
+                : firstItem?.proposedCheckIn2,
+            proposedCheckOut2:
+              firstItem?.type === "OVERTIME" &&
+              !isLegacyMinutesOt &&
+              otHasTwoShifts &&
+              firstItem?.proposedCheckOut2 &&
+              isCompleteTime(otManualEnd2)
+                ? requestedDateTime(
+                    displayAttendance.workDate.slice(0, 10),
+                    otManualEnd2.trim(),
+                  )
+                : firstItem?.proposedCheckOut2,
             ...(firstItem?.type === "MISSED_PUNCH"
               ? {
                   missingPunchPenalty:
@@ -1926,7 +2001,9 @@ export function ApprovalRequestDialog({
                       </label>
                       <div className="space-y-2">
                         <p className="text-sm font-medium">
-                          Ảnh chứng minh ({remainingEvidenceCount}/5)
+                          {requiresSelfEditEvidence
+                            ? `Ảnh minh chứng * (${remainingEvidenceCount}/5)`
+                            : `Ảnh minh chứng (${remainingEvidenceCount}/5)`}
                         </p>
                         <EvidencePhotoAddButton
                           remainingSlots={Math.max(0, 5 - remainingEvidenceCount)}

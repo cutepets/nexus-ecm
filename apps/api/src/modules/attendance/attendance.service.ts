@@ -717,7 +717,7 @@ export class AttendanceService {
       ? this.prisma.attendance.findFirst({
           where: { id: dto.attendanceId, employeeId: employee.id },
           include: {
-            sessions: { orderBy: { sequence: "desc" }, take: 1 },
+            sessions: { orderBy: { sequence: "asc" } },
             _count: { select: { sessions: true } },
           },
         })
@@ -729,7 +729,7 @@ export class AttendanceService {
             },
           },
           include: {
-            sessions: { orderBy: { sequence: "desc" }, take: 1 },
+            sessions: { orderBy: { sequence: "asc" } },
             _count: { select: { sessions: true } },
           },
         }));
@@ -764,11 +764,11 @@ export class AttendanceService {
         ? this.normalizeManualScheduleTimes(dto.manualScheduleTimes)
         : undefined;
     if (exceptionType === "OVERTIME") {
-      if (!existing?.checkOutAt)
-        throw new BadRequestException(
-          "Chỉ có thể xin làm thêm sau khi đã chấm ra",
-        );
       if (!normalizedOvertimeManualTimes) {
+        if (!existing?.checkOutAt)
+          throw new BadRequestException(
+            "Chỉ có thể xin làm thêm sau khi đã chấm ra",
+          );
         if (
           !dto.overtimeMinutes ||
           dto.overtimeMinutes < 1 ||
@@ -823,13 +823,27 @@ export class AttendanceService {
       if (!location)
         throw new NotFoundException("Điểm chấm công đã chọn không hợp lệ");
     }
-    let requestedSchedule: { id: string; name: string } | null = null;
+    let requestedSchedule: {
+      id: string;
+      name: string;
+      startTime?: string;
+      endTime?: string;
+      secondStartTime?: string | null;
+      secondEndTime?: string | null;
+    } | null = null;
     if (exceptionType === "WRONG_SCHEDULE") {
       if (!dto.workScheduleId)
         throw new BadRequestException("Hãy chọn ca làm thay thế");
       requestedSchedule = await this.prisma.workSchedule.findUnique({
         where: { id: dto.workScheduleId },
-        select: { id: true, name: true },
+        select: {
+          id: true,
+          name: true,
+          startTime: true,
+          endTime: true,
+          secondStartTime: true,
+          secondEndTime: true,
+        },
       });
       if (!requestedSchedule)
         throw new NotFoundException("Ca làm đã chọn không tồn tại");
@@ -848,10 +862,12 @@ export class AttendanceService {
       exceptionType === "WRONG_SCHEDULE" &&
       dto.workScheduleBranchIds?.length
     ) {
-      const expectedSegments = await this.prisma.workSchedule.findUnique({
-        where: { id: dto.workScheduleId! },
-        select: { secondStartTime: true, secondEndTime: true },
-      });
+      const expectedSegments =
+        requestedSchedule ??
+        (await this.prisma.workSchedule.findUnique({
+          where: { id: dto.workScheduleId! },
+          select: { secondStartTime: true, secondEndTime: true },
+        }));
       const expectedCount =
         expectedSegments?.secondStartTime && expectedSegments.secondEndTime
           ? 2
@@ -866,14 +882,139 @@ export class AttendanceService {
       if (branches !== new Set(dto.workScheduleBranchIds).size)
         throw new BadRequestException("Cửa hàng được chọn không hợp lệ");
     }
-    if (
-      exceptionType === "MISSED_PUNCH" &&
-      !dto.proposedCheckIn &&
-      !dto.proposedCheckOut &&
-      !dto.proposedCheckIn2 &&
-      !dto.proposedCheckOut2
-    )
-      throw new BadRequestException("Hãy bổ sung ít nhất giờ vào hoặc giờ ra");
+
+    const requiresEvidenceAndMissingPunchPair = [
+      "MISSED_PUNCH",
+      "WRONG_SCHEDULE",
+      "LATE_ARRIVAL",
+      "OVERTIME",
+    ].includes(exceptionType);
+
+    if (requiresEvidenceAndMissingPunchPair) {
+      const s1 =
+        existing?.sessions?.find((s) => s.sequence === 1) ??
+        existing?.sessions?.[0];
+      const s2 =
+        existing?.sessions?.find((s) => s.sequence === 2) ??
+        (existing?.sessions && existing.sessions.length >= 2
+          ? existing.sessions[1]
+          : undefined);
+      const recordedIn1 = s1?.checkInAt ?? existing?.checkInAt ?? null;
+      const recordedOut1 =
+        s1?.checkOutAt ?? (!s2 ? (existing?.checkOutAt ?? null) : null);
+      const recordedIn2 = s2?.checkInAt ?? null;
+      const recordedOut2 = s2?.checkOutAt ?? null;
+
+      const reqIn1 = dto.proposedCheckIn ? new Date(dto.proposedCheckIn) : null;
+      const reqOut1 = dto.proposedCheckOut
+        ? new Date(dto.proposedCheckOut)
+        : null;
+      const reqIn2 = dto.proposedCheckIn2
+        ? new Date(dto.proposedCheckIn2)
+        : null;
+      const reqOut2 = dto.proposedCheckOut2
+        ? new Date(dto.proposedCheckOut2)
+        : null;
+
+      const effIn1 = reqIn1 ?? recordedIn1;
+      const effOut1 = reqOut1 ?? recordedOut1;
+      const effIn2 = reqIn2 ?? recordedIn2;
+      const effOut2 = reqOut2 ?? recordedOut2;
+
+      if (effIn1 && effOut1 && effOut1 <= effIn1) {
+        throw new BadRequestException("Giờ ra ca 1 phải sau giờ vào ca 1");
+      }
+      if (effIn2 && effOut2 && effOut2 <= effIn2) {
+        throw new BadRequestException("Giờ ra ca 2 phải sau giờ vào ca 2");
+      }
+
+      if (exceptionType === "LATE_ARRIVAL" && !reqIn1) {
+        throw new BadRequestException(
+          "Cần nhập giờ dự kiến đến cho đơn xin đi muộn",
+        );
+      }
+
+      const isPastDate = workDate.getTime() < currentWorkDate.getTime();
+      const isTodayDate = workDate.getTime() === currentWorkDate.getTime();
+      let shift1EndedToday = false;
+      let shift2EndedToday = false;
+      let hasTwoShifts = Boolean(
+        s2 ||
+          reqIn2 ||
+          reqOut2 ||
+          normalizedOvertimeManualTimes?.secondStartTime ||
+          (requestedSchedule?.secondStartTime &&
+            requestedSchedule?.secondEndTime),
+      );
+
+      if (
+        (isTodayDate || isPastDate) &&
+        (exceptionType === "LATE_ARRIVAL" || exceptionType === "WRONG_SCHEDULE")
+      ) {
+        let schedEnd1 = requestedSchedule?.endTime ?? null;
+        let schedEnd2 =
+          requestedSchedule?.secondStartTime && requestedSchedule?.secondEndTime
+            ? requestedSchedule.secondEndTime
+            : null;
+        if (!schedEnd1 && typeof this.scheduleResolver?.resolve === "function") {
+          const resolved = await this.scheduleResolver.resolve(
+            employee.id,
+            workDate,
+          );
+          schedEnd1 = resolved?.workSchedule?.endTime ?? null;
+          if (
+            resolved?.workSchedule?.secondStartTime &&
+            resolved?.workSchedule?.secondEndTime
+          ) {
+            schedEnd2 = resolved.workSchedule.secondEndTime;
+            hasTwoShifts = true;
+          }
+        }
+        if (isTodayDate && schedEnd1) {
+          const tz = await this.companyTimezone();
+          const nowParts = new Intl.DateTimeFormat("en-GB", {
+            timeZone: tz,
+            hour: "2-digit",
+            minute: "2-digit",
+            hourCycle: "h23",
+          }).format(now);
+          const toMins = (hhmm: string) => {
+            const [h, m] = hhmm.split(":").map(Number);
+            return h * 60 + m;
+          };
+          const nowMins = toMins(nowParts);
+          shift1EndedToday = nowMins > toMins(schedEnd1);
+          if (schedEnd2) {
+            shift2EndedToday = nowMins > toMins(schedEnd2);
+          }
+        }
+      }
+
+      const mustCompleteShift1 =
+        exceptionType === "MISSED_PUNCH" ||
+        exceptionType === "OVERTIME" ||
+        isPastDate ||
+        shift1EndedToday ||
+        Boolean(reqOut1);
+      if (mustCompleteShift1 && (!effIn1 || !effOut1)) {
+        throw new BadRequestException(
+          "Ngày chấm thiếu bắt buộc nhập đủ giờ vào và giờ ra",
+        );
+      }
+
+      const mustCompleteShift2 =
+        hasTwoShifts &&
+        (exceptionType === "MISSED_PUNCH" ||
+          exceptionType === "OVERTIME" ||
+          isPastDate ||
+          shift2EndedToday ||
+          Boolean(reqIn2 || reqOut2));
+      if (mustCompleteShift2 && (!effIn2 || !effOut2)) {
+        throw new BadRequestException(
+          "Ca 2 chấm thiếu bắt buộc nhập đủ giờ vào 2 và giờ ra 2",
+        );
+      }
+    }
 
     const photoUrl = dto.photo
       ? await this.storage.putBase64Image(
@@ -898,6 +1039,17 @@ export class AttendanceService {
       throw new BadRequestException(
         "Mỗi yêu cầu chỉ hỗ trợ tối đa 5 ảnh chứng minh",
       );
+    if (
+      requiresEvidenceAndMissingPunchPair &&
+      existingEvidencePhotoUrls.length +
+        (dto.evidencePhotos?.length ?? 0) +
+        (dto.photo ? 1 : 0) <
+        1
+    ) {
+      throw new BadRequestException(
+        "Bắt buộc đính kèm ít nhất 1 ảnh minh chứng",
+      );
+    }
     const addedEvidencePhotoUrls = await Promise.all(
       (dto.evidencePhotos ?? []).map((photo) =>
         this.storage.putBase64Image(
@@ -938,7 +1090,9 @@ export class AttendanceService {
           }
         : {}),
       ...(exceptionType === "MISSED_PUNCH" ||
+      exceptionType === "WRONG_SCHEDULE" ||
       exceptionType === "LATE_ARRIVAL" ||
+      exceptionType === "OVERTIME" ||
       isAttendanceIncidentTypeValue(exceptionType)
         ? {
             ...(dto.proposedCheckIn
@@ -2296,23 +2450,20 @@ export class AttendanceService {
       throw new BadRequestException("Số phút làm thêm được duyệt không hợp lệ");
     const items = priorItems.map((item) => {
       if (!dto.decision || isCorrectionShadowItem(item)) return item;
-      const proposedTimesChanges =
-        item.type !== "LATE_ARRIVAL"
-          ? {
-              ...(dto.proposedCheckIn
-                ? { proposedCheckIn: dto.proposedCheckIn }
-                : {}),
-              ...(dto.proposedCheckOut
-                ? { proposedCheckOut: dto.proposedCheckOut }
-                : {}),
-              ...(dto.proposedCheckIn2
-                ? { proposedCheckIn2: dto.proposedCheckIn2 }
-                : {}),
-              ...(dto.proposedCheckOut2
-                ? { proposedCheckOut2: dto.proposedCheckOut2 }
-                : {}),
-            }
-          : {};
+      const proposedTimesChanges = {
+        ...(dto.proposedCheckIn
+          ? { proposedCheckIn: dto.proposedCheckIn }
+          : {}),
+        ...(dto.proposedCheckOut
+          ? { proposedCheckOut: dto.proposedCheckOut }
+          : {}),
+        ...(dto.proposedCheckIn2
+          ? { proposedCheckIn2: dto.proposedCheckIn2 }
+          : {}),
+        ...(dto.proposedCheckOut2
+          ? { proposedCheckOut2: dto.proposedCheckOut2 }
+          : {}),
+      };
       const changes =
         item.type === "MISSED_PUNCH"
           ? {
@@ -2411,6 +2562,16 @@ export class AttendanceService {
     const workScheduleBranchIds =
       approvedItem("WRONG_SCHEDULE")?.workScheduleBranchIds ??
       approvalUpdate.workScheduleBranchIds;
+    const lateApprovedWithMissingTimes = items.find(
+      (item) =>
+        item.decision === "APPROVED" &&
+        item.type === "LATE_ARRIVAL" &&
+        Boolean(
+          item.proposedCheckOut ||
+            item.proposedCheckIn2 ||
+            item.proposedCheckOut2,
+        ),
+    );
     const nonLateApprovedWithTimes = items.find(
       (item) =>
         item.decision === "APPROVED" &&
@@ -2425,20 +2586,24 @@ export class AttendanceService {
     const proposedCheckIn =
       approvedItem("MISSED_PUNCH")?.proposedCheckIn ??
       nonLateApprovedWithTimes?.proposedCheckIn ??
+      lateApprovedWithMissingTimes?.proposedCheckIn ??
       (approvedReasons.has("LATE_ARRIVAL")
         ? undefined
         : approvalUpdate.proposedCheckIn);
     const proposedCheckOut =
       approvedItem("MISSED_PUNCH")?.proposedCheckOut ??
       nonLateApprovedWithTimes?.proposedCheckOut ??
+      lateApprovedWithMissingTimes?.proposedCheckOut ??
       approvalUpdate.proposedCheckOut;
     const proposedCheckIn2 =
       approvedItem("MISSED_PUNCH")?.proposedCheckIn2 ??
       nonLateApprovedWithTimes?.proposedCheckIn2 ??
+      lateApprovedWithMissingTimes?.proposedCheckIn2 ??
       approvalUpdate.proposedCheckIn2;
     const proposedCheckOut2 =
       approvedItem("MISSED_PUNCH")?.proposedCheckOut2 ??
       nonLateApprovedWithTimes?.proposedCheckOut2 ??
+      lateApprovedWithMissingTimes?.proposedCheckOut2 ??
       approvalUpdate.proposedCheckOut2;
     const approvedOvertimeManualTimes =
       approvedItem("OVERTIME")?.manualScheduleTimes;
@@ -2559,6 +2724,7 @@ export class AttendanceService {
         const shouldApplyProposedPunches =
           approvedReasons.has("MISSED_PUNCH") ||
           Boolean(nonLateApprovedWithTimes) ||
+          Boolean(lateApprovedWithMissingTimes) ||
           (!approvedReasons.has("LATE_ARRIVAL") &&
             Boolean(
               proposedCheckIn ||
@@ -2573,6 +2739,11 @@ export class AttendanceService {
             proposedCheckIn2 ||
             proposedCheckOut2)
         ) {
+          const preserveExistingCheckIn1 = Boolean(
+            lateApprovedWithMissingTimes &&
+              !approvedReasons.has("MISSED_PUNCH") &&
+              !nonLateApprovedWithTimes,
+          );
           const applyPunch = async (
             sequence: number,
             requestedIn?: string,
@@ -2586,9 +2757,12 @@ export class AttendanceService {
               throw new BadRequestException(
                 `Cần bổ sung giờ vào ${sequence} trước khi thêm giờ ra ${sequence}`,
               );
-            const checkInAt = requestedIn
-              ? new Date(requestedIn)
-              : session!.checkInAt;
+            const checkInAt =
+              sequence === 1 && preserveExistingCheckIn1 && session?.checkInAt
+                ? session.checkInAt
+                : requestedIn
+                  ? new Date(requestedIn)
+                  : session!.checkInAt;
             const checkOutAt = requestedOut
               ? new Date(requestedOut)
               : (session?.checkOutAt ?? null);
@@ -3383,10 +3557,68 @@ export class AttendanceService {
       proposedCheckIn || proposedCheckOut || proposedCheckIn2 || proposedCheckOut2,
     );
 
-    if (requestType === "MISSED_PUNCH" && !hasAnyPunchTime)
-      throw new BadRequestException(
-        "Cần bổ sung ít nhất một mốc giờ vào hoặc giờ ra",
-      );
+    if (requestType === "MISSED_PUNCH") {
+      if (!hasAnyPunchTime) {
+        throw new BadRequestException(
+          "Cần bổ sung ít nhất một mốc giờ vào hoặc giờ ra",
+        );
+      }
+      const existingAtt =
+        params.existingAttendanceId &&
+        typeof this.prisma.attendance?.findUnique === "function"
+          ? await this.prisma.attendance.findUnique({
+              where: { id: params.existingAttendanceId },
+              include: {
+                sessions: { orderBy: { sequence: "asc" } },
+              },
+            })
+          : null;
+      const existingSessions = Array.isArray(
+        (existingAtt as { sessions?: Array<{ sequence: number; checkInAt: Date | null; checkOutAt: Date | null }> } | null)
+          ?.sessions,
+      )
+        ? (
+            existingAtt as {
+              sessions: Array<{
+                sequence: number;
+                checkInAt: Date | null;
+                checkOutAt: Date | null;
+              }>;
+            }
+          ).sessions
+        : [];
+      const s1 =
+        existingSessions.find((s) => s.sequence === 1) ?? existingSessions[0];
+      const s2 =
+        existingSessions.find((s) => s.sequence === 2) ??
+        (existingSessions.length >= 2 ? existingSessions[1] : undefined);
+      const effIn1 =
+        proposedCheckIn ?? s1?.checkInAt ?? existingAtt?.checkInAt ?? null;
+      const effOut1 =
+        proposedCheckOut ??
+        s1?.checkOutAt ??
+        (!s2 ? (existingAtt?.checkOutAt ?? null) : null);
+      if (!effIn1 || !effOut1) {
+        throw new BadRequestException(
+          "Ngày chấm thiếu bắt buộc nhập đủ giờ vào và giờ ra",
+        );
+      }
+      if (effOut1 <= effIn1) {
+        throw new BadRequestException("Giờ ra ca 1 phải sau giờ vào ca 1");
+      }
+      if (proposedCheckIn2 || proposedCheckOut2 || s2) {
+        const effIn2 = proposedCheckIn2 ?? s2?.checkInAt ?? null;
+        const effOut2 = proposedCheckOut2 ?? s2?.checkOutAt ?? null;
+        if (!effIn2 || !effOut2) {
+          throw new BadRequestException(
+            "Ca 2 chấm thiếu bắt buộc nhập đủ giờ vào 2 và giờ ra 2",
+          );
+        }
+        if (effOut2 <= effIn2) {
+          throw new BadRequestException("Giờ ra ca 2 phải sau giờ vào ca 2");
+        }
+      }
+    }
 
     if (requestType === "LATE_ARRIVAL" && !proposedCheckIn && !proposedCheckIn2)
       throw new BadRequestException(
@@ -3728,6 +3960,10 @@ export class AttendanceService {
       throw new BadRequestException(
         "Mỗi đơn chỉ hỗ trợ tối đa 5 ảnh minh chứng",
       );
+    if (incomingPhotos.length < 1)
+      throw new BadRequestException(
+        "Bắt buộc đính kèm ít nhất 1 ảnh minh chứng",
+      );
 
     const uploadedKeys = await Promise.all(
       incomingPhotos.map((photo) =>
@@ -3967,6 +4203,11 @@ export class AttendanceService {
           );
         nextKeys = [...keptKeys, uploadedKey];
       }
+    }
+    if (nextKeys.length < 1) {
+      throw new BadRequestException(
+        "Bắt buộc giữ lại hoặc tải lên ít nhất 1 ảnh minh chứng",
+      );
     }
 
     const request = await this.prisma.attendanceCorrectionRequest.update({
@@ -4430,7 +4671,13 @@ export class AttendanceService {
         const shouldApplySessions =
           requestType === "MISSED_PUNCH" ||
           requestType === "OVERTIME" ||
-          requestType === "SCHEDULE_CHANGE";
+          requestType === "SCHEDULE_CHANGE" ||
+          (requestType === "LATE_ARRIVAL" &&
+            Boolean(
+              request.proposedCheckOut ||
+                request.proposedCheckIn2 ||
+                request.proposedCheckOut2,
+            ));
 
         if (shouldApplySessions) {
           const applySession = async (
@@ -8238,42 +8485,62 @@ export class AttendanceService {
                 ]
               : []),
           approvalCorrectionReason: correction?.reason ?? null,
+          approvalEvidencePhotos: includeAuditPhotos
+            ? await Promise.all(
+                (record.approvalEvidencePhotoUrls ?? []).map((key) =>
+                  this.storage.presignedDownload(key),
+                ),
+              )
+            : [],
           sessions: await Promise.all(
             record.sessions.map(
-              async ({
-                checkInLocationId,
-                checkOutLocationId,
-                checkInPhotoUrl,
-                checkOutPhotoUrl,
-                ...session
-              }) => ({
-                ...session,
-                checkInLocationId,
-                checkOutLocationId,
-                checkInLocation: checkInLocationId
-                  ? (branchByLocation.get(checkInLocationId) ?? null)
-                  : null,
-                checkOutLocation: checkOutLocationId
-                  ? (branchByLocation.get(checkOutLocationId) ?? null)
-                  : null,
-                attendanceBranchName:
-                  [
-                    ...new Set(
-                      [
-                        branchByLocation.get(checkInLocationId ?? ""),
-                        branchByLocation.get(checkOutLocationId ?? ""),
-                      ].filter((name): name is string => Boolean(name)),
-                    ),
-                  ].join(", ") || null,
-                checkInPhoto:
-                  includeAuditPhotos && checkInPhotoUrl
-                    ? await this.storage.presignedDownload(checkInPhotoUrl)
+              async (
+                {
+                  checkInLocationId,
+                  checkOutLocationId,
+                  checkInPhotoUrl,
+                  checkOutPhotoUrl,
+                  ...session
+                },
+                idx,
+              ) => {
+                const effectiveInKey =
+                  checkInPhotoUrl ??
+                  (idx === 0 ? record.checkInPhotoUrl : null);
+                const effectiveOutKey =
+                  checkOutPhotoUrl ??
+                  (idx === record.sessions.length - 1
+                    ? record.checkOutPhotoUrl
+                    : null);
+                return {
+                  ...session,
+                  checkInLocationId,
+                  checkOutLocationId,
+                  checkInLocation: checkInLocationId
+                    ? (branchByLocation.get(checkInLocationId) ?? null)
                     : null,
-                checkOutPhoto:
-                  includeAuditPhotos && checkOutPhotoUrl
-                    ? await this.storage.presignedDownload(checkOutPhotoUrl)
+                  checkOutLocation: checkOutLocationId
+                    ? (branchByLocation.get(checkOutLocationId) ?? null)
                     : null,
-              }),
+                  attendanceBranchName:
+                    [
+                      ...new Set(
+                        [
+                          branchByLocation.get(checkInLocationId ?? ""),
+                          branchByLocation.get(checkOutLocationId ?? ""),
+                        ].filter((name): name is string => Boolean(name)),
+                      ),
+                    ].join(", ") || null,
+                  checkInPhoto:
+                    includeAuditPhotos && effectiveInKey
+                      ? await this.storage.presignedDownload(effectiveInKey)
+                      : null,
+                  checkOutPhoto:
+                    includeAuditPhotos && effectiveOutKey
+                      ? await this.storage.presignedDownload(effectiveOutKey)
+                      : null,
+                };
+              },
             ),
           ),
           attendanceBranchName: attendanceBranchName ?? null,
@@ -8646,44 +8913,56 @@ export class AttendanceService {
     );
     const sessions = await Promise.all(
       record.sessions.map(
-        async ({
-          checkInPhotoUrl,
-          checkOutPhotoUrl,
-          checkInLocationId,
-          checkOutLocationId,
-          ...session
-        }) => ({
-          ...session,
-          checkInLocationId,
-          checkOutLocationId,
-          checkInLocation: checkInLocationId
-            ? (locationById.get(checkInLocationId) ?? null)
-            : null,
-          checkOutLocation: checkOutLocationId
-            ? (locationById.get(checkOutLocationId) ?? null)
-            : null,
-          attendanceBranchName:
-            [
-              ...new Set(
-                [
-                  checkInLocationId
-                    ? locationById.get(checkInLocationId)
-                    : null,
-                  checkOutLocationId
-                    ? locationById.get(checkOutLocationId)
-                    : null,
-                ].filter((name): name is string => Boolean(name)),
-              ),
-            ].join(", ") || null,
-          checkInPhoto:
-            includeAuditPhotos && checkInPhotoUrl
-              ? await this.storage.presignedDownload(checkInPhotoUrl)
+        async (
+          {
+            checkInPhotoUrl,
+            checkOutPhotoUrl,
+            checkInLocationId,
+            checkOutLocationId,
+            ...session
+          },
+          idx,
+        ) => {
+          const effectiveInKey =
+            checkInPhotoUrl ?? (idx === 0 ? record.checkInPhotoUrl : null);
+          const effectiveOutKey =
+            checkOutPhotoUrl ??
+            (idx === record.sessions.length - 1
+              ? record.checkOutPhotoUrl
+              : null);
+          return {
+            ...session,
+            checkInLocationId,
+            checkOutLocationId,
+            checkInLocation: checkInLocationId
+              ? (locationById.get(checkInLocationId) ?? null)
               : null,
-          checkOutPhoto:
-            includeAuditPhotos && checkOutPhotoUrl
-              ? await this.storage.presignedDownload(checkOutPhotoUrl)
+            checkOutLocation: checkOutLocationId
+              ? (locationById.get(checkOutLocationId) ?? null)
               : null,
-        }),
+            attendanceBranchName:
+              [
+                ...new Set(
+                  [
+                    checkInLocationId
+                      ? locationById.get(checkInLocationId)
+                      : null,
+                    checkOutLocationId
+                      ? locationById.get(checkOutLocationId)
+                      : null,
+                  ].filter((name): name is string => Boolean(name)),
+                ),
+              ].join(", ") || null,
+            checkInPhoto:
+              includeAuditPhotos && effectiveInKey
+                ? await this.storage.presignedDownload(effectiveInKey)
+                : null,
+            checkOutPhoto:
+              includeAuditPhotos && effectiveOutKey
+                ? await this.storage.presignedDownload(effectiveOutKey)
+                : null,
+          };
+        },
       ),
     );
     const latestCorrection =
@@ -8693,10 +8972,21 @@ export class AttendanceService {
         orderBy: { updatedAt: "desc" },
       });
     const {
-      checkInPhotoUrl: _checkInPhotoUrl,
-      checkOutPhotoUrl: _checkOutPhotoUrl,
+      checkInPhotoUrl: rawRecordCheckInKey,
+      checkOutPhotoUrl: rawRecordCheckOutKey,
       ...safe
     } = record;
+    const topLevelCheckInPhoto =
+      sessions[0]?.checkInPhoto ??
+      (includeAuditPhotos && rawRecordCheckInKey
+        ? await this.storage.presignedDownload(rawRecordCheckInKey)
+        : null);
+    const topLevelCheckOutPhoto =
+      [...sessions].reverse().find((s) => Boolean(s.checkOutPhoto))
+        ?.checkOutPhoto ??
+      (includeAuditPhotos && rawRecordCheckOutKey
+        ? await this.storage.presignedDownload(rawRecordCheckOutKey)
+        : null);
     const approvalUpdate = (record.approvalUpdate ??
       {}) as unknown as AttendanceApprovalUpdate;
     const approvalReasons =
@@ -8720,6 +9010,8 @@ export class AttendanceService {
     ].join(", ");
     return {
       ...safe,
+      checkInPhoto: topLevelCheckInPhoto,
+      checkOutPhoto: topLevelCheckOutPhoto,
       attendanceBranchName: attendanceBranchName || null,
       approvalReasons,
       approvalItems:

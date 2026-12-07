@@ -26,6 +26,20 @@ type BlockedIp = {
   reason: string | null;
 };
 
+type LockedAccountEntry = {
+  key: string;
+  userId: string | null;
+  username: string | null;
+  fullName: string | null;
+  employeeNo: string | null;
+  identifier: string | null;
+  ipAddress: string | null;
+  failedAttempts: number;
+  lockedAt: string;
+  expiresAt: string;
+  retryAfterSeconds: number;
+};
+
 type AllowlistEntry = {
   id: string;
   cidrOrIp: string;
@@ -106,6 +120,13 @@ export function SecurityAccessSettings() {
     queryFn: async () => (await api.get<BlockedIp[]>("/security/ip-blocks")).data,
     enabled: canReadSettings,
   });
+  const lockedAccounts = useQuery({
+    queryKey: ["security", "account-locks"],
+    queryFn: async () =>
+      (await api.get<LockedAccountEntry[]>("/security/account-locks")).data,
+    enabled: canReadSettings,
+    refetchInterval: 15_000,
+  });
 
   useEffect(() => {
     if (!settings.data) return;
@@ -125,6 +146,7 @@ export function SecurityAccessSettings() {
 
   const refreshIpData = () => {
     void queryClient.invalidateQueries({ queryKey: ["security", "ip-blocks"] });
+    void queryClient.invalidateQueries({ queryKey: ["security", "account-locks"] });
     void queryClient.invalidateQueries({ queryKey: ["security", "ip-settings"] });
     void queryClient.invalidateQueries({ queryKey: ["security", "ip-allowlist"] });
     void queryClient.invalidateQueries({ queryKey: ["security", "current-ip"] });
@@ -205,6 +227,16 @@ export function SecurityAccessSettings() {
     mutationFn: (ip: string) => api.delete(`/security/ip-blocks/${encodeURIComponent(ip)}`),
     onSuccess: refreshIpData,
     onError: () => toast.error("Không thể mở chặn IP."),
+  });
+
+  const unlockAccount = useMutation({
+    mutationFn: (key: string) =>
+      api.delete(`/security/account-locks/${encodeURIComponent(key)}`),
+    onSuccess: () => {
+      refreshIpData();
+      toast.success("Đã mở khóa tài khoản.");
+    },
+    onError: () => toast.error("Không thể mở khóa tài khoản."),
   });
 
   if (!canReadSettings) return null;
@@ -601,6 +633,73 @@ export function SecurityAccessSettings() {
             </form>
           ) : null}
         </div>
+        <div className="mt-5">
+          <h3 className="mb-3 text-sm font-semibold text-ink">
+            Tài khoản đang tạm khóa (nhập sai mật khẩu)
+          </h3>
+          {lockedAccounts.isLoading ? (
+            <p className="text-sm text-ink-muted">Đang tải…</p>
+          ) : !lockedAccounts.data?.length ? (
+            <p className="rounded-xl bg-canvas p-4 text-sm text-ink-muted">
+              Hiện không có tài khoản bị tạm khóa đăng nhập.
+            </p>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-border">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-canvas text-ink-muted">
+                  <tr>
+                    <th className="p-3">Tài khoản</th>
+                    <th className="p-3">IP gần nhất</th>
+                    <th className="p-3">Số lần sai</th>
+                    <th className="p-3">Tự mở lúc</th>
+                    <th className="p-3"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {lockedAccounts.data.map((entry) => (
+                    <tr key={entry.key} className="border-t border-border">
+                      <td className="p-3">
+                        <div className="font-medium text-ink">
+                          {entry.fullName
+                            ? `${entry.fullName}${entry.username ? ` (${entry.username})` : ""}`
+                            : entry.username || entry.identifier || entry.key}
+                        </div>
+                        {entry.employeeNo ? (
+                          <div className="text-xs text-ink-muted">
+                            {entry.employeeNo}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="p-3 font-mono text-ink-muted">
+                        {entry.ipAddress || "—"}
+                      </td>
+                      <td className="p-3 tabular-nums">
+                        {entry.failedAttempts} lần
+                      </td>
+                      <td className="p-3 tabular-nums text-ink-muted">
+                        {new Date(entry.expiresAt).toLocaleString("vi-VN")}
+                      </td>
+                      <td className="p-3 text-right">
+                        {canUpdateSettings ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={unlockAccount.isPending}
+                            onClick={() => unlockAccount.mutate(entry.key)}
+                          >
+                            Mở khóa
+                          </Button>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
         <div className="mt-5">
           <h3 className="mb-3 text-sm font-semibold text-ink">
             IP đang bị chặn

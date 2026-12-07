@@ -2872,6 +2872,7 @@ describe("Attendance Pilot Acceptance (DEV-NEXT)", () => {
             exceptionType: "OVERTIME",
             overtimeMinutes: 60,
             note: "Ở lại kiểm kê hàng tồn cuối ngày",
+            evidencePhotos: [SYNTHETIC_PHOTO_DATA_URL],
           },
         },
       );
@@ -3012,6 +3013,7 @@ describe("Attendance Pilot Acceptance (DEV-NEXT)", () => {
             exceptionType: "OVERTIME",
             overtimeMinutes: 60,
             note: "Hoàn thành đơn hàng cuối ngày",
+            evidencePhotos: [SYNTHETIC_PHOTO_DATA_URL],
           },
         },
       );
@@ -3065,6 +3067,7 @@ describe("Attendance Pilot Acceptance (DEV-NEXT)", () => {
           exceptionType: "OVERTIME",
           overtimeMinutes: 90,
           note: "Hỗ trợ kiểm kho cuối ngày",
+          evidencePhotos: [SYNTHETIC_PHOTO_DATA_URL],
         },
       });
 
@@ -3446,6 +3449,7 @@ describe("Attendance Pilot Acceptance (DEV-NEXT)", () => {
             proposedCheckIn: "2026-12-03T01:00:00.000Z", // 08:00 ICT
             proposedCheckOut: "2026-12-03T10:00:00.000Z", // 17:00 ICT
             note: "Quên chấm cả hai lượt do mất kết nối mạng",
+            evidencePhotos: [SYNTHETIC_PHOTO_DATA_URL],
           },
         },
       );
@@ -3524,6 +3528,7 @@ describe("Attendance Pilot Acceptance (DEV-NEXT)", () => {
             proposedCheckIn: "2026-12-04T02:30:00.000Z", // 09:30 ICT (90m late for 08:00 shift)
             proposedCheckOut: "2026-12-04T10:00:00.000Z", // 17:00 ICT
             reason: "Bổ sung công ngày 04/12 đi muộn có báo quản lý",
+            evidencePhotos: [SYNTHETIC_PHOTO_DATA_URL],
           },
         },
       );
@@ -3559,6 +3564,7 @@ describe("Attendance Pilot Acceptance (DEV-NEXT)", () => {
             proposedCheckIn: "2026-12-04T01:00:00.000Z", // 08:00 ICT
             proposedCheckOut: "2026-12-04T10:00:00.000Z", // 17:00 ICT
             reason: "Bổ sung đủ công ngày 04/12 quên chấm cả ngày",
+            evidencePhotos: [SYNTHETIC_PHOTO_DATA_URL],
           },
         },
       );
@@ -3931,7 +3937,9 @@ describe("Attendance Pilot Acceptance (DEV-NEXT)", () => {
           attendanceId: checkIn.body.id,
           action: "REVIEW",
           exceptionType: "LATE_ARRIVAL",
+          proposedCheckIn: "2026-12-08T01:30:00.000Z",
           note: "Xin phép đến muộn do đi giao hàng sáng cho chi nhánh",
+          evidencePhotos: [SYNTHETIC_PHOTO_DATA_URL],
         },
       });
       const approved = await harness.request<{ latePenaltyWaived: boolean }>(
@@ -4207,6 +4215,7 @@ describe("Attendance Pilot Acceptance (DEV-NEXT)", () => {
             proposedCheckIn: "2026-12-15T01:00:00.000Z",
             proposedCheckOut: "2026-12-15T10:00:00.000Z",
             reason: "Đơn bù công tạo lúc kỳ công còn mở trước khi khóa",
+            evidencePhotos: [SYNTHETIC_PHOTO_DATA_URL],
           },
         },
       );
@@ -4257,6 +4266,7 @@ describe("Attendance Pilot Acceptance (DEV-NEXT)", () => {
             proposedCheckIn: "2026-12-15T01:00:00.000Z",
             proposedCheckOut: "2026-12-15T10:00:00.000Z",
             reason: "Đơn tạo trước khi khóa để kiểm thử cập nhật sau khi khóa",
+            evidencePhotos: [SYNTHETIC_PHOTO_DATA_URL],
           },
         },
       );

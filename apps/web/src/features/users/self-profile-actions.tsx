@@ -18,6 +18,7 @@ import { uploadMyAvatar, useChangeMyPassword, useMyProfile, useUpdateMyProfile }
 import { useAuthStore } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 
 export function SelfProfileActions() {
   const user = useAuthStore((state) => state.user);
@@ -235,14 +236,14 @@ export function SelfProfileActions() {
           </div>
         ) : null}
         <form onSubmit={savePassword} className="mt-5 space-y-4">
-          <label className="grid gap-1.5 text-sm font-medium">Mật khẩu hiện tại<input type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required className="input" /></label>
-          <label className="grid gap-1.5 text-sm font-medium">Mật khẩu mới<input type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} minLength={effectiveMinLength} required className="input" /></label>
+          <label className="grid gap-1.5 text-sm font-medium">Mật khẩu hiện tại<Input type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required className="h-10" /></label>
+          <label className="grid gap-1.5 text-sm font-medium">Mật khẩu mới<Input type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} minLength={effectiveMinLength} required className="h-10" /></label>
           <PasswordRequirementsChecklist
             password={newPassword}
             requirements={passwordRequirements}
             isLoading={passwordRequirementsLoading}
           />
-          <label className="grid gap-1.5 text-sm font-medium">Xác nhận mật khẩu<input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={effectiveMinLength} required className="input" /></label>
+          <label className="grid gap-1.5 text-sm font-medium">Xác nhận mật khẩu<Input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={effectiveMinLength} required className="h-10" /></label>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" disabled={changePassword.isPending} onClick={() => setPasswordOpen(false)}>Hủy</Button>
             <Button type="submit" disabled={changePassword.isPending}><ShieldCheck />{changePassword.isPending ? 'Đang đổi…' : 'Đổi mật khẩu'}</Button>

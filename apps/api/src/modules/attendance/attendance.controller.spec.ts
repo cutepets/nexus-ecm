@@ -155,4 +155,73 @@ describe('AttendanceController.list & AttendanceService.list branch visibility',
       }),
     );
   });
+
+  it('allows managers without attendance:update to see audit photos in list/getDetail and adjust shifts, while blocking direct punch session edits', async () => {
+    const attendance = {
+      list: jest.fn().mockResolvedValue([]),
+      getDetail: jest.fn().mockResolvedValue({ id: 'att-1' }),
+      updateAdjustment: jest.fn().mockResolvedValue({ id: 'att-1' }),
+      assertAttendanceInBranches: jest.fn().mockResolvedValue(undefined),
+      updateSession: jest.fn(),
+    };
+    const controller = new AttendanceController(
+      attendance as unknown as AttendanceService,
+      {} as unknown as SchedulesService,
+      {} as unknown as WorkRosterService,
+    );
+
+    const managerUser: RequestUser = {
+      id: 'user-mgr',
+      email: 'mgr@nexus.local',
+      roles: ['manager'],
+      employeeId: 'emp-mgr',
+      primaryBranchId: 'branch-nk',
+      permissions: ['attendance:read', 'attendance:review'],
+      permissionScopes: {
+        'attendance:read': 'BRANCH',
+        'attendance:review': 'BRANCH',
+      },
+    };
+
+    await controller.list({ date: '2026-12-07' }, managerUser);
+    expect(attendance.list).toHaveBeenCalledWith(
+      { date: '2026-12-07' },
+      undefined,
+      true,
+      ['branch-nk'],
+      expect.any(Object),
+    );
+
+    await controller.getDetail('att-1', managerUser);
+    expect(attendance.getDetail).toHaveBeenCalledWith(
+      'att-1',
+      null,
+      true,
+      ['branch-nk'],
+    );
+
+    await controller.updateAdjustment(
+      'att-1',
+      { workScheduleId: 'sched-1' },
+      managerUser,
+    );
+    expect(attendance.assertAttendanceInBranches).toHaveBeenCalledWith('att-1', [
+      'branch-nk',
+    ]);
+    expect(attendance.updateAdjustment).toHaveBeenCalledWith(
+      'att-1',
+      { workScheduleId: 'sched-1' },
+      { actorId: 'user-mgr' },
+    );
+
+    await expect(
+      controller.updateSession(
+        'att-1',
+        'sess-1',
+        { checkInAt: '2026-12-07T08:00:00.000Z' },
+        managerUser,
+      ),
+    ).rejects.toThrow(ForbiddenException);
+    expect(attendance.updateSession).not.toHaveBeenCalled();
+  });
 });

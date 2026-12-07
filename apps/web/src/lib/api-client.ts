@@ -132,8 +132,13 @@ function localizeApiMessage(message: string) {
 }
 
 function localizeApiError(error: AxiosError) {
-  const body = error.response?.data as { message?: string | string[] } | undefined;
+  const body = error.response?.data as
+    | { message?: string | string[]; errorCode?: string }
+    | undefined;
   if (!body?.message) return;
+  if (!body.errorCode) {
+    body.errorCode = Array.isArray(body.message) ? body.message[0] : body.message;
+  }
   body.message = Array.isArray(body.message) ? body.message.map(localizeApiMessage) : localizeApiMessage(body.message);
 }
 

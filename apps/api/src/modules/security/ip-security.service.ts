@@ -33,6 +33,45 @@ export interface AccountLoginLockStatus {
   retryAfterSeconds: number;
 }
 
+export interface LockedAccountEntryDto {
+  key: string;
+  userId: string | null;
+  username: string | null;
+  fullName: string | null;
+  employeeNo: string | null;
+  identifier: string | null;
+  ipAddress: string | null;
+  failedAttempts: number;
+  lockedAt: string;
+  expiresAt: string;
+  retryAfterSeconds: number;
+}
+
+export interface UnlockAccountInput {
+  userId?: string | null;
+  username?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  identifier?: string | null;
+}
+
+function expandPhoneVariants(phone: string | null | undefined): string[] {
+  const raw = phone?.trim();
+  if (!raw) return [];
+  const variants = new Set<string>([raw.toLowerCase()]);
+  if (raw.startsWith('+84') && raw.length > 3) {
+    variants.add(`0${raw.slice(3)}`);
+    variants.add(raw.slice(1));
+  } else if (raw.startsWith('84') && raw.length > 2) {
+    variants.add(`+${raw}`);
+    variants.add(`0${raw.slice(2)}`);
+  } else if (raw.startsWith('0') && raw.length > 1) {
+    variants.add(`+84${raw.slice(1)}`);
+    variants.add(`84${raw.slice(1)}`);
+  }
+  return [...variants];
+}
+
 export interface LoginFailureOutcome {
   accountLocked: boolean;
   retryAfterSeconds: number;
@@ -79,8 +118,17 @@ export class IpSecurityService {
   >();
   private readonly accountFailures = new Map<
     string,
-    { count: number; windowStartedAt: number; lockedUntil: number | null }
+    {
+      count: number;
+      windowStartedAt: number;
+      lockedAt: number | null;
+      lockedUntil: number | null;
+      accountId?: string | null;
+      identifier?: string | null;
+      ipAddress?: string | null;
+    }
   >();
+  private readonly loginThrottleEpoch = new Map<string, number>();
   private readonly ipDistinctFailedAccounts = new Map<string, Map<string, number>>();
   private allowlistCache: { patterns: string[]; expiresAt: number } | null = null;
 
@@ -263,8 +311,228 @@ export class IpSecurityService {
   clearAccountLoginFailures(keys: readonly (string | null | undefined)[]): void {
     for (const rawKey of keys) {
       const key = rawKey?.trim().toLowerCase();
-      if (key) this.accountFailures.delete(key);
+      if (!key) continue;
+      this.accountFailures.delete(key);
+      if (key.startsWith('ident:')) {
+        const ident = key.slice('ident:'.length);
+        if (ident) {
+          this.bumpLoginThrottleEpoch(ident);
+        }
+      }
     }
+  }
+
+  getLoginThrottleEpoch(identifier: string | null | undefined): number {
+    const norm = identifier?.trim().toLowerCase();
+    if (!norm) return 0;
+    return this.loginThrottleEpoch.get(norm) ?? 0;
+  }
+
+  private bumpLoginThrottleEpoch(identifier: string): void {
+    const norm = identifier.trim().toLowerCase();
+    if (!norm) return;
+    if (this.loginThrottleEpoch.size > 5000) {
+      this.loginThrottleEpoch.clear();
+    }
+    this.loginThrottleEpoch.set(norm, (this.loginThrottleEpoch.get(norm) ?? 0) + 1);
+  }
+
+  unlockAccount(target: UnlockAccountInput): number {
+    const userId = target.userId?.trim() || null;
+    const rawIdents = new Set<string>();
+    for (const candidate of [target.username, target.email, target.identifier]) {
+      const norm = candidate?.trim().toLowerCase();
+      if (norm) rawIdents.add(norm);
+    }
+    for (const phoneVar of expandPhoneVariants(target.phone)) {
+      rawIdents.add(phoneVar);
+    }
+    if (target.identifier) {
+      for (const phoneVar of expandPhoneVariants(target.identifier)) {
+        rawIdents.add(phoneVar);
+      }
+    }
+
+    let cleared = 0;
+    if (userId) {
+      const idKey = `id:${userId.toLowerCase()}`;
+      if (this.accountFailures.delete(idKey)) cleared += 1;
+    }
+
+    for (const [key, entry] of this.accountFailures.entries()) {
+      const matchesUser = Boolean(
+        userId && entry.accountId && entry.accountId.toLowerCase() === userId.toLowerCase(),
+      );
+      const entryIdent = entry.identifier?.trim().toLowerCase();
+      const matchesIdent = Boolean(entryIdent && rawIdents.has(entryIdent));
+      if (matchesUser || matchesIdent) {
+        if (entryIdent) rawIdents.add(entryIdent);
+        if (key.startsWith('ident:')) rawIdents.add(key.slice('ident:'.length));
+        this.accountFailures.delete(key);
+        cleared += 1;
+      }
+    }
+
+    for (const ident of rawIdents) {
+      if (this.accountFailures.delete(`ident:${ident}`)) cleared += 1;
+      this.bumpLoginThrottleEpoch(ident);
+      for (const scopeKey of this.scopedFailedAttempts.keys()) {
+        if (scopeKey.endsWith(`::${ident}`)) {
+          this.scopedFailedAttempts.delete(scopeKey);
+        }
+      }
+    }
+
+    return cleared;
+  }
+
+  async listLockedAccounts(nowMs = Date.now()): Promise<LockedAccountEntryDto[]> {
+    const grouped = new Map<
+      string,
+      {
+        key: string;
+        userId: string | null;
+        identifier: string | null;
+        ipAddress: string | null;
+        failedAttempts: number;
+        lockedAt: number;
+        lockedUntil: number;
+      }
+    >();
+
+    for (const [key, entry] of this.accountFailures.entries()) {
+      if (!entry.lockedUntil || entry.lockedUntil <= nowMs) {
+        if (entry.lockedUntil && entry.lockedUntil <= nowMs) {
+          this.accountFailures.delete(key);
+        }
+        continue;
+      }
+      const groupKey = entry.accountId
+        ? `id:${entry.accountId}`
+        : key.startsWith('ident:')
+          ? key
+          : `ident:${entry.identifier ?? key}`;
+      const prev = grouped.get(groupKey);
+      const lockedAt = entry.lockedAt ?? entry.windowStartedAt;
+      if (!prev) {
+        grouped.set(groupKey, {
+          key: groupKey,
+          userId: entry.accountId ?? (key.startsWith('id:') ? key.slice(3) : null),
+          identifier:
+            entry.identifier ?? (key.startsWith('ident:') ? key.slice(6) : null),
+          ipAddress: entry.ipAddress ?? null,
+          failedAttempts: entry.count,
+          lockedAt,
+          lockedUntil: entry.lockedUntil,
+        });
+      } else {
+        prev.failedAttempts = Math.max(prev.failedAttempts, entry.count);
+        prev.lockedUntil = Math.max(prev.lockedUntil, entry.lockedUntil);
+        prev.lockedAt = Math.min(prev.lockedAt, lockedAt);
+        if (!prev.identifier && entry.identifier) prev.identifier = entry.identifier;
+        if (!prev.ipAddress && entry.ipAddress) prev.ipAddress = entry.ipAddress;
+      }
+    }
+
+    const items = [...grouped.values()];
+    if (!items.length) return [];
+
+    const userIds = [
+      ...new Set(items.map((item) => item.userId).filter((id): id is string => Boolean(id))),
+    ];
+    const users =
+      userIds.length && typeof this.prisma.user?.findMany === 'function'
+        ? await this.prisma.user.findMany({
+            where: { id: { in: userIds } },
+            select: {
+              id: true,
+              username: true,
+              fullName: true,
+              employee: { select: { employeeNo: true } },
+            },
+          })
+        : [];
+    const userMap = new Map(users.map((u) => [u.id, u]));
+
+    return items
+      .sort((a, b) => b.lockedAt - a.lockedAt)
+      .map((item) => {
+        const u = item.userId ? userMap.get(item.userId) : undefined;
+        return {
+          key: item.key,
+          userId: item.userId,
+          username: u?.username ?? null,
+          fullName: u?.fullName ?? null,
+          employeeNo: u?.employee?.employeeNo ?? null,
+          identifier: item.identifier,
+          ipAddress: item.ipAddress,
+          failedAttempts: item.failedAttempts,
+          lockedAt: new Date(item.lockedAt).toISOString(),
+          expiresAt: new Date(item.lockedUntil).toISOString(),
+          retryAfterSeconds: Math.max(1, Math.ceil((item.lockedUntil - nowMs) / 1000)),
+        };
+      });
+  }
+
+  async unlockAccountByAdmin(
+    rawKey: string,
+    actorId: string,
+    actorIp?: string,
+  ): Promise<{ success: true; cleared: number }> {
+    const trimmed = rawKey.trim();
+    if (!trimmed) {
+      throw new BadRequestException('Thiếu khóa tài khoản cần mở');
+    }
+    let cleared = 0;
+    if (trimmed.startsWith('id:')) {
+      const userId = trimmed.slice(3).trim();
+      const user =
+        userId && typeof this.prisma.user?.findFirst === 'function'
+          ? await this.prisma.user.findFirst({
+              where: { id: userId },
+              select: { id: true, username: true, email: true, phone: true },
+            })
+          : null;
+      cleared = this.unlockAccount({
+        userId,
+        username: user?.username,
+        email: user?.email,
+        phone: user?.phone,
+      });
+    } else {
+      const identifier = trimmed.startsWith('ident:')
+        ? trimmed.slice('ident:'.length)
+        : trimmed;
+      const user =
+        identifier && typeof this.prisma.user?.findFirst === 'function'
+          ? await this.prisma.user.findFirst({
+              where: {
+                OR: [
+                  { username: identifier.toLowerCase() },
+                  { email: { equals: identifier, mode: 'insensitive' } },
+                  { phone: identifier },
+                ],
+              },
+              select: { id: true, username: true, email: true, phone: true },
+            })
+          : null;
+      cleared = this.unlockAccount({
+        userId: user?.id,
+        username: user?.username,
+        email: user?.email,
+        phone: user?.phone,
+        identifier,
+      });
+    }
+
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'AccountLoginLock',
+      entityId: trimmed,
+      after: { unlocked: true, cleared },
+      ctx: { actorId, ip: actorIp },
+    });
+    return { success: true, cleared };
   }
 
   async recordLoginAttemptFailure(input: {
@@ -331,8 +599,18 @@ export class IpSecurityService {
       const count = inWindow ? prev!.count + 1 : 1;
       const windowStartedAt = inWindow ? prev!.windowStartedAt : nowMs;
       const shouldLockAccount = count >= maxFailedAttempts;
+      const lockedAt = shouldLockAccount ? (prev?.lockedAt ?? nowMs) : null;
       const lockedUntil = shouldLockAccount ? nowMs + lockDurationMs : null;
-      this.accountFailures.set(key, { count, windowStartedAt, lockedUntil });
+      const normalizedIp = tryNormalizeIpAddress(input.ipAddress) ?? input.ipAddress;
+      this.accountFailures.set(key, {
+        count,
+        windowStartedAt,
+        lockedAt,
+        lockedUntil,
+        accountId: input.accountId ?? prev?.accountId ?? null,
+        identifier: normalizedIdent ?? prev?.identifier ?? null,
+        ipAddress: normalizedIp,
+      });
       if (shouldLockAccount) {
         accountLocked = true;
         retryAfterSeconds = Math.max(retryAfterSeconds, Math.ceil(lockDurationMs / 1000));

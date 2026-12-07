@@ -14,6 +14,7 @@ import { RoleAssignmentService } from '../rbac/role-assignment.service';
 import { PayslipSyncService } from '../payroll/payslips/payslip-sync.service';
 import { computeWorkScheduleHours } from '../payroll/seniority-and-shift.util';
 import { SecurityPolicyService } from '../security/security-policy.service';
+import { IpSecurityService } from '../security/ip-security.service';
 import {
   assertValidPassword,
   DEFAULT_PASSWORD_POLICY,
@@ -87,6 +88,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly storageCleanup?: StorageCleanupService,
     @Optional() private readonly payslipSync?: PayslipSyncService,
     @Optional() private readonly securityPolicy?: SecurityPolicyService,
+    @Optional() private readonly ipSecurity?: IpSecurityService,
   ) {}
 
   private async loadPasswordPolicy(): Promise<PasswordPolicyConfig> {
@@ -720,7 +722,19 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           );
           userData.passwordChangedAt = new Date();
         }
-        await tx.user.update({ where: { id: before.userId }, data: userData });
+        const updatedLoginUser = await tx.user.update({
+          where: { id: before.userId },
+          data: userData,
+          select: { id: true, username: true, email: true, phone: true },
+        });
+        if (password !== undefined) {
+          this.ipSecurity?.unlockAccount({
+            userId: updatedLoginUser.id,
+            username: updatedLoginUser.username,
+            email: updatedLoginUser.email,
+            phone: updatedLoginUser.phone,
+          });
+        }
         await tx.refreshToken.updateMany({
           where: { userId: before.userId, revokedAt: null },
           data: { revokedAt: new Date() },

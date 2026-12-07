@@ -326,6 +326,7 @@ export interface TimesheetEntryDetailDialogProps {
   canReadAttendance: boolean;
   canOpenApprovals: boolean;
   canUpdateAttendance?: boolean;
+  canEditDirectTime?: boolean;
   editingAttendancePending?: boolean;
   onEditAttendance?: (target: {
     attendanceId?: string | null;
@@ -341,6 +342,7 @@ export function TimesheetEntryDetailDialog({
   canReadAttendance,
   canOpenApprovals,
   canUpdateAttendance = false,
+  canEditDirectTime = false,
   editingAttendancePending = false,
   onEditAttendance,
 }: TimesheetEntryDetailDialogProps) {
@@ -963,7 +965,11 @@ export function TimesheetEntryDetailDialog({
                   }
                 >
                   <Pencil className="size-4" aria-hidden="true" />
-                  {editingAttendancePending ? "Đang mở…" : "Sửa chấm công"}
+                  {editingAttendancePending
+                    ? "Đang mở…"
+                    : canEditDirectTime
+                      ? "Sửa chấm công"
+                      : "Đổi ca / Phê duyệt"}
                 </Button>
               ) : null}
               {canReadAttendance ? (

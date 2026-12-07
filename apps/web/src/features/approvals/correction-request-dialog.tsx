@@ -455,9 +455,16 @@ export function CorrectionRequestDialog({
       (showShift2 && (isCompleteTime(checkIn2) || isCompleteTime(checkOut2))),
   );
   const canSaveEdit = (() => {
-    if (updateCorrection.isPending || Boolean(editTimeError)) return false;
+    if (updateCorrection.isPending || compressingPhotos || Boolean(editTimeError))
+      return false;
+    if (totalEditPhotoCount < 1 || totalEditPhotoCount > 5) return false;
     if (reason.trim().length < 5 || reason.trim().length > 1000) return false;
-    if (requestType === "MISSED_PUNCH") return hasAnyTime;
+    if (requestType === "MISSED_PUNCH") {
+      if (!isCompleteTime(checkIn1) || !isCompleteTime(checkOut1)) return false;
+      if (showShift2 && (!isCompleteTime(checkIn2) || !isCompleteTime(checkOut2)))
+        return false;
+      return true;
+    }
     if (requestType === "LATE_ARRIVAL") return isCompleteTime(checkIn1);
     if (requestType === "EARLY_LEAVE") return isCompleteTime(checkOut1);
     if (requestType === "OVERTIME") {
@@ -1469,7 +1476,7 @@ export function CorrectionRequestDialog({
 
                       <div className="space-y-2">
                         <Label>
-                          Ảnh minh chứng ({totalEditPhotoCount}/5)
+                          Ảnh minh chứng * ({totalEditPhotoCount}/5)
                         </Label>
                         <EvidencePhotoAddButton
                           remainingSlots={Math.max(0, 5 - totalEditPhotoCount)}

@@ -238,6 +238,30 @@ export class SecurityController {
     return this.security.listBlockedIps();
   }
 
+  @Get('account-locks')
+  @RequirePermissions('security:read')
+  @ApiOperation({ summary: 'List accounts temporarily locked due to repeated failed logins' })
+  listLockedAccounts(@CurrentUser() user: RequestUser) {
+    this.assertAllScope(user, 'security:read');
+    return this.security.listLockedAccounts();
+  }
+
+  @Delete('account-locks/:key')
+  @RequirePermissions('security:update')
+  @ApiOperation({ summary: 'Unlock a temporarily locked login account immediately' })
+  unlockLockedAccount(
+    @Param('key') key: string,
+    @CurrentUser() user: RequestUser,
+    @Req() request: Request,
+  ) {
+    this.assertAllScope(user, 'security:update');
+    return this.security.unlockAccountByAdmin(
+      key,
+      user.id,
+      extractHttpClientIp(request) ?? undefined,
+    );
+  }
+
   @Get('ip-settings')
   @RequirePermissions('security:read')
   @ApiOperation({

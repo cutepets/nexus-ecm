@@ -148,6 +148,10 @@ export default function KaryawanPage() {
   const purgeFace = usePurgeFace();
   const user = useAuthStore((state) => state.user);
   const hasPermission = useAuthStore((state) => state.hasPermission);
+  const isAdminRole = Boolean(
+    user?.isSuperAdmin ||
+      user?.roles.some((role) => ['admin', 'ADMIN'].includes(role)),
+  );
   const canCreate = hasPermission('employee:create');
   const canUpdate = hasPermission('employee:manage:update');
   const canEnrollFace = hasPermission('attendance:face:enroll');
@@ -404,8 +408,8 @@ export default function KaryawanPage() {
                     setFaceEmployee(row.original);
                   }
                 }}
-                aria-label={enrolled ? 'Quản lý khuôn mặt đã đăng ký' : 'Tạo khuôn mặt'}
-                title={enrolled ? 'Đã có khuôn mặt — bấm để thêm mẫu đeo kính hoặc xóa' : 'Chưa có khuôn mặt — bấm để tạo'}
+                aria-label={enrolled ? 'Khuôn mặt chấm công' : 'Đăng ký khuôn mặt'}
+                title={enrolled ? 'Khuôn mặt chấm công' : 'Đăng ký khuôn mặt'}
               ><ScanFace /></Button>;
             })()}
           </div>
@@ -531,23 +535,27 @@ export default function KaryawanPage() {
       </Dialog>
 
       <Dialog open={!!faceDeleteEmployee} onOpenChange={(open) => { if (!open) { setFaceDeleteEmployee(null); setFaceDeleteImgError(false); } }}>
-        <DialogContent className="p-6">
-          <DialogTitle>Khuôn mặt chấm công</DialogTitle>
-          <DialogDescription className="mt-1 text-sm text-ink-muted">
-            Quản lý mẫu khuôn mặt của {faceDeleteEmployee?.fullName}. Bạn có thể bổ sung thêm mẫu khi đeo kính hoặc xóa để đăng ký lại từ đầu.
+        <DialogContent className="max-w-md p-6">
+          <DialogTitle>Khuôn mặt chấm công{faceDeleteEmployee?.fullName ? ` — ${faceDeleteEmployee.fullName}` : ''}</DialogTitle>
+          <DialogDescription className="sr-only">
+            Ảnh mẫu khuôn mặt của {faceDeleteEmployee?.fullName ?? 'nhân viên'}
           </DialogDescription>
-          {faceDeleteStatus?.sampleImageUrl && !faceDeleteImgError && (
+          {faceDeleteStatus?.sampleImageUrl && !faceDeleteImgError ? (
             <div className="mt-4 overflow-hidden rounded-xl border border-border bg-canvas">
               <img
                 src={faceDeleteStatus.sampleImageUrl}
                 alt={`Ảnh mẫu khuôn mặt của ${faceDeleteEmployee?.fullName ?? 'nhân viên'}`}
                 onError={() => setFaceDeleteImgError(true)}
-                className="mx-auto max-h-56 w-full object-contain"
+                className="mx-auto max-h-60 w-full object-contain"
               />
+            </div>
+          ) : (
+            <div className="mt-4 flex h-32 items-center justify-center rounded-xl border border-border bg-canvas text-sm text-ink-muted">
+              Đã đăng ký khuôn mặt
             </div>
           )}
           <div className="mt-5 flex flex-wrap justify-end gap-2">
-            <DialogClose asChild><Button type="button" variant="secondary">Hủy</Button></DialogClose>
+            <DialogClose asChild><Button type="button" variant="secondary">Đóng</Button></DialogClose>
             <Button
               type="button"
               variant="secondary"
@@ -563,13 +571,15 @@ export default function KaryawanPage() {
             >
               Thêm mẫu (đeo kính)
             </Button>
-            <Button
-              variant="danger"
-              disabled={purgeFace.isPending}
-              onClick={() => faceDeleteEmployee && purgeFace.mutate(faceDeleteEmployee.id, { onSuccess: () => setFaceDeleteEmployee(null) })}
-            >
-              {purgeFace.isPending ? 'Đang xóa…' : 'Xóa'}
-            </Button>
+            {(isAdminRole || user?.employeeId !== faceDeleteEmployee?.id) && (
+              <Button
+                variant="danger"
+                disabled={purgeFace.isPending}
+                onClick={() => faceDeleteEmployee && purgeFace.mutate(faceDeleteEmployee.id, { onSuccess: () => setFaceDeleteEmployee(null) })}
+              >
+                {purgeFace.isPending ? 'Đang xóa…' : 'Xóa'}
+              </Button>
+            )}
           </div>
         </DialogContent>
       </Dialog>

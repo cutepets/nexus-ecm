@@ -36,9 +36,21 @@ export class FaceController {
   }
 
   @Get(":employeeId/status")
-  @RequirePermissions("attendance:face:enroll")
   @ApiOperation({ summary: "Whether an employee has enrolled face profiles" })
-  status(@Param("employeeId") employeeId: string) {
+  status(
+    @Param("employeeId") employeeId: string,
+    @CurrentUser() user: RequestUser,
+  ) {
+    const isSelf = user.employeeId === employeeId;
+    const mayManage =
+      user.isSuperAdmin ||
+      user.roles.includes("admin") ||
+      user.permissions.includes("attendance:face:enroll");
+    if (!isSelf && !mayManage) {
+      throw new ForbiddenException(
+        "Bạn không có quyền xem dữ liệu khuôn mặt của nhân viên này",
+      );
+    }
     return this.face.status(employeeId);
   }
 

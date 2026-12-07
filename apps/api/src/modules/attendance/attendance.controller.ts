@@ -104,6 +104,7 @@ export class AttendanceController {
       user.isSuperAdmin ||
         user.roles.includes("admin") ||
         permissionScope(user, "attendance:delete") === "ALL" ||
+        permissionScope(user, "attendance-correction:delete") === "ALL" ||
         permissionScope(user, "attendance:review") === "ALL" ||
         (user.roles.includes("hr") &&
           permissionScope(user, "attendance:read") === "ALL"),
@@ -663,16 +664,25 @@ export class AttendanceController {
   }
 
   @Delete(":id/approval-request")
-  @RequirePermissions("attendance:delete")
-  @ApiOperation({ summary: "Admin removes an attendance approval request" })
-  removeApprovalRequest(
+  @ApiOperation({ summary: "Manager or admin removes an attendance approval request" })
+  async removeApprovalRequest(
     @Param("id") id: string,
     @CurrentUser() user: RequestUser,
   ) {
-    if (!user.roles.includes("admin"))
+    const scope = this.effectiveScope(user, [
+      "attendance:delete",
+      "attendance-correction:delete",
+      "attendance:review",
+    ]);
+    if (scope === "NONE" || scope === "SELF") {
       throw new ForbiddenException(
-        "Chỉ quản trị viên được xóa phiếu xin duyệt",
+        "Không có quyền xóa phiếu xin duyệt chấm công",
       );
+    }
+    if (scope === "BRANCH") {
+      const branchIds = await this.resolveManagerBranchIds(user);
+      await this.attendance.assertAttendanceInBranches(id, branchIds);
+    }
     return this.attendance.removeApprovalRequest(id, { actorId: user.id });
   }
 
@@ -706,17 +716,29 @@ export class AttendanceController {
   }
 
   @Put(":id/adjustment")
-  @RequirePermissions("attendance:update")
   @ApiOperation({
     summary:
-      "Manager updates the schedule or financial override of one attendance record",
+      "Manager updates the schedule or financial override of one attendance record (without modifying raw punch timestamps)",
   })
   async updateAdjustment(
     @Param("id") id: string,
     @Body() dto: UpdateAttendanceAdjustmentDto,
     @CurrentUser() user: RequestUser,
   ) {
-    await this.assertAttendanceUpdateScope(id, user);
+    const scope = this.effectiveScope(user, [
+      "attendance:update",
+      "attendance:review",
+      "attendance-policy:update",
+    ]);
+    if (scope === "NONE" || scope === "SELF") {
+      throw new ForbiddenException(
+        "Không có quyền điều chỉnh ca làm hoặc phê duyệt bản ghi chấm công",
+      );
+    }
+    if (scope === "BRANCH") {
+      const branchIds = await this.resolveManagerBranchIds(user);
+      await this.attendance.assertAttendanceInBranches(id, branchIds);
+    }
     return this.attendance.updateAdjustment(id, dto, { actorId: user.id });
   }
 
@@ -1456,17 +1478,29 @@ export class AttendanceController {
 
   @Get(":id/correction-requests")
   @RequirePermissions("attendance:read")
-  correctionRequests(
+  async correctionRequests(
     @Param("id") id: string,
     @CurrentUser() user: RequestUser,
   ) {
-    const scope = isPrivileged(user, "attendance:update")
-      ? null
-      : (user.employeeId ?? "__none__");
+    const readScope = this.effectiveScope(user, [
+      "attendance:read",
+      "attendance:review",
+      "attendance:update",
+      "attendance-policy:update",
+      "timesheet:read",
+    ]);
+    if (readScope === "BRANCH") {
+      const branchIds = await this.resolveManagerBranchIds(user);
+      await this.attendance.assertAttendanceInBranches(id, branchIds);
+    }
+    const scope =
+      readScope === "ALL" || readScope === "BRANCH"
+        ? null
+        : (user.employeeId ?? "__none__");
     return this.attendance.correctionRequests(
       id,
       scope,
-      user.roles.includes("admin"),
+      readScope !== "NONE",
     );
   }
 
@@ -1484,17 +1518,28 @@ export class AttendanceController {
   @ApiOperation({
     summary: "Active attendance locations assigned to an employee",
   })
-  eligibleLocations(
+  async eligibleLocations(
     @Param("employeeId") employeeId: string,
     @CurrentUser() user: RequestUser,
   ) {
-    if (
-      !isPrivileged(user, "attendance:update") &&
-      user.employeeId !== employeeId
-    )
-      throw new ForbiddenException(
-        "Không được xem điểm chấm công của nhân viên khác",
-      );
+    if (user.employeeId !== employeeId) {
+      const scope = this.effectiveScope(user, [
+        "attendance:update",
+        "attendance:review",
+        "attendance-policy:update",
+        "attendance:read",
+      ]);
+      if (scope === "ALL") {
+        // Allowed across company
+      } else if (scope === "BRANCH") {
+        const branchIds = await this.resolveManagerBranchIds(user);
+        await this.attendance.assertEmployeeInBranches(employeeId, branchIds);
+      } else {
+        throw new ForbiddenException(
+          "Không được xem điểm chấm công của nhân viên khác",
+        );
+      }
+    }
     return this.attendance.eligibleLocations(employeeId);
   }
 
@@ -1555,18 +1600,20 @@ export class AttendanceController {
   @Get()
   @RequirePermissions("attendance:read")
   @ApiOperation({
-    summary: "List attendance records (employees see only their own)",
+    summary: "List attendance records (employees see only their own; managers/admins see full photos and details)",
   })
   async list(
     @Query() query: AttendanceQueryDto,
     @CurrentUser() user: RequestUser,
   ) {
-    const canManage = isPrivileged(user, "attendance:update");
     const readScope = this.effectiveScope(user, [
       "attendance:read",
       "attendance:review",
       "attendance:update",
+      "attendance-policy:update",
+      "timesheet:read",
     ]);
+    const includeAuditPhotos = readScope !== "NONE";
     const reference = query.date ?? query.from ?? query.to;
     const referenceDate = reference ? new Date(reference) : new Date();
     const safeRef = Number.isNaN(referenceDate.getTime())
@@ -1592,10 +1639,16 @@ export class AttendanceController {
             to.toISOString(),
           )
         : undefined;
-    return this.attendance.list(query, scopeEmployeeId, canManage, branchIds, {
-      from,
-      to,
-    });
+    return this.attendance.list(
+      query,
+      scopeEmployeeId,
+      includeAuditPhotos,
+      branchIds,
+      {
+        from,
+        to,
+      },
+    );
   }
 
   @Get("export")
@@ -1635,12 +1688,18 @@ export class AttendanceController {
 
   @Get("summary")
   @RequirePermissions("attendance:read")
-  @ApiOperation({ summary: "Company status breakdown (privileged only)" })
+  @ApiOperation({ summary: "Company status breakdown (manager & admin)" })
   summary(
     @Query("date") date: string | undefined,
     @CurrentUser() user: RequestUser,
   ) {
-    if (!isPrivileged(user, "attendance:update"))
+    const scope = this.effectiveScope(user, [
+      "attendance:update",
+      "attendance:review",
+      "attendance-policy:update",
+      "attendance:read",
+    ]);
+    if (scope !== "ALL" && scope !== "BRANCH")
       throw new ForbiddenException("Không được phép");
     return this.attendance.summary(date);
   }
@@ -1787,6 +1846,8 @@ export class AttendanceController {
       "attendance:read",
       "attendance:review",
       "attendance:update",
+      "attendance-policy:update",
+      "timesheet:read",
     ]);
     const scopeEmployeeId =
       readScope === "SELF" ? (user.employeeId ?? "__none__") : null;
@@ -1797,7 +1858,7 @@ export class AttendanceController {
     return this.attendance.getDetail(
       id,
       scopeEmployeeId,
-      user.roles.includes("admin"),
+      readScope !== "NONE",
       branchIds,
     );
   }

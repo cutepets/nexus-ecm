@@ -91,7 +91,13 @@ export class AppThrottlerGuard extends ThrottlerGuard {
             ? request.body.email
             : '';
       const accountKey = rawIdentifier.trim().toLowerCase();
-      return `${clientIp}:login:${accountKey || 'anonymous'}`;
+      const epoch =
+        accountKey && this.ipSecurity?.getLoginThrottleEpoch
+          ? this.ipSecurity.getLoginThrottleEpoch(accountKey)
+          : 0;
+      return epoch > 0
+        ? `${clientIp}:login:${accountKey || 'anonymous'}:e${epoch}`
+        : `${clientIp}:login:${accountKey || 'anonymous'}`;
     }
 
     return clientIp;

@@ -530,7 +530,7 @@ function PersonalView() {
       )}
       {employeeId && (
         <Dialog
-          open={faceEnrollOpen && !me?.enrolled}
+          open={faceEnrollOpen}
           onOpenChange={(open) => setFaceEnrollOpen(open)}
         >
           <DialogContent className="left-0 top-0 h-[100dvh] max-h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 md:left-1/2 md:top-1/2 md:h-[min(88dvh,48rem)] md:max-h-[88dvh] md:w-[min(92vw,60rem)] md:max-w-[60rem] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl md:border">

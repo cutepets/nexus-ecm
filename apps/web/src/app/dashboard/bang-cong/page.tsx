@@ -208,6 +208,9 @@ function TimesheetsPageContent() {
   const canCreateLeave = hasPermission("leave:create");
   const canUpdateAttendance = hasPermission("attendance:update");
   const canReviewAttendance = hasPermission("attendance:review");
+  const canManagePolicy = hasPermission("attendance-policy:update");
+  const canAdjustShiftOrReview =
+    canUpdateAttendance || canReviewAttendance || canManagePolicy;
   const canReadEmployees = hasPermission("employee:read");
   const canOpenApprovals =
     canReadAttendance ||
@@ -765,7 +768,8 @@ function TimesheetsPageContent() {
             }}
             canReadAttendance={canReadAttendance}
             canOpenApprovals={canOpenApprovals}
-            canUpdateAttendance={canUpdateAttendance}
+            canUpdateAttendance={canAdjustShiftOrReview}
+            canEditDirectTime={canUpdateAttendance}
             editingAttendancePending={openingAttendanceEditor}
             onEditAttendance={(target) => {
               void handleEditAttendanceFromEntry(target);
@@ -777,7 +781,7 @@ function TimesheetsPageContent() {
             onOpenChange={(open) => {
               if (!open) setEditingAttendanceRecord(null);
             }}
-            manageMode={canUpdateAttendance}
+            manageMode={canAdjustShiftOrReview}
             canManageAttendance={canUpdateAttendance}
             onUpdated={() => {
               void queryClient.invalidateQueries({

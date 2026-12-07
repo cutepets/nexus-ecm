@@ -165,22 +165,38 @@ const approvalReasonLabel: Record<string, string> = {
 function approvalItemDetail(
   item: NonNullable<AttendanceRecord["approvalItems"]>[number],
 ) {
-  if (item.type === "WRONG_SCHEDULE")
-    return item.workScheduleName
+  const proposedParts = [
+    item.proposedCheckIn && `Vào 1: ${inputTimeOf(item.proposedCheckIn)}`,
+    item.proposedCheckOut && `Ra 1: ${inputTimeOf(item.proposedCheckOut)}`,
+    item.proposedCheckIn2 && `Vào 2: ${inputTimeOf(item.proposedCheckIn2)}`,
+    item.proposedCheckOut2 && `Ra 2: ${inputTimeOf(item.proposedCheckOut2)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  if (item.type === "WRONG_SCHEDULE") {
+    const base = item.workScheduleName
       ? `Chuyển sang ca: ${item.workScheduleName}`
       : "Chuyển sang ca đã chọn";
+    return proposedParts ? `${base} · ${proposedParts}` : base;
+  }
   if (item.type === "MISSED_PUNCH")
-    return `In 1: ${dateTimeOf(item.proposedCheckIn)} · Out 1: ${dateTimeOf(item.proposedCheckOut)} · In 2: ${dateTimeOf(item.proposedCheckIn2)} · Out 2: ${dateTimeOf(item.proposedCheckOut2)}`;
-  if (item.type === "LATE_ARRIVAL")
+    return proposedParts || `In 1: ${dateTimeOf(item.proposedCheckIn)} · Out 1: ${dateTimeOf(item.proposedCheckOut)}`;
+  if (item.type === "LATE_ARRIVAL") {
+    if (item.proposedCheckOut || item.proposedCheckIn2 || item.proposedCheckOut2) {
+      return proposedParts;
+    }
     return item.proposedCheckIn
       ? `Giờ đến dự kiến: ${inputTimeOf(item.proposedCheckIn)}`
       : "Xin miễn phạt đi muộn";
+  }
   if (item.type === "OVERTIME") {
     if (item.manualScheduleTimes?.startTime && item.manualScheduleTimes?.endTime) {
       const m = item.manualScheduleTimes;
-      return m.secondStartTime && m.secondEndTime
-        ? `Ca thủ công · Ca 1: ${m.startTime}–${m.endTime} · Ca 2: ${m.secondStartTime}–${m.secondEndTime}`
-        : `Ca thủ công: ${m.startTime}–${m.endTime}`;
+      const base =
+        m.secondStartTime && m.secondEndTime
+          ? `Ca thủ công · Ca 1: ${m.startTime}–${m.endTime} · Ca 2: ${m.secondStartTime}–${m.secondEndTime}`
+          : `Ca thủ công: ${m.startTime}–${m.endTime}`;
+      return proposedParts ? `${base} (${proposedParts})` : base;
     }
     return `Xin ${item.overtimeMinutes ?? 0} phút${item.decision === "APPROVED" ? ` · Duyệt ${item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 0} phút` : ""}`;
   }
@@ -650,8 +666,11 @@ function ApprovalItemsReviewer({
 }) {
   const review = useReviewAttendanceApproval();
   const deleteApproval = useDeleteAttendanceApprovalRequest();
-  const canDeleteApproval = useAuthStore((state) =>
-    state.hasPermission("attendance:delete"),
+  const canDeleteApproval = useAuthStore(
+    (state) =>
+      state.hasPermission("attendance:delete") ||
+      state.hasPermission("attendance-correction:delete") ||
+      state.hasPermission("attendance:review"),
   );
   const canUpdateAttendance = useAuthStore((state) =>
     state.hasPermission("attendance:update"),
@@ -1064,9 +1083,15 @@ export function AttendanceDayDialog({
   const canReviewAttendance = useAuthStore((state) =>
     state.hasPermission("attendance:review"),
   );
+  const canManagePolicy = useAuthStore((state) =>
+    state.hasPermission("attendance-policy:update"),
+  );
+  const canEditDirectTime = canManageAttendance;
+  const canAdjustShift =
+    canManageAttendance || canReviewAttendance || canManagePolicy;
   const canAccessEmployeeSubresources =
     manageMode ||
-    canManageAttendance ||
+    canAdjustShift ||
     (Boolean(currentEmployeeId) && currentEmployeeId === record?.employee.id);
   const hasApprovedLateArrival = Boolean(
     record?.latePenaltyWaived ||
@@ -1079,7 +1104,7 @@ export function AttendanceDayDialog({
   const deleteSession = useDeleteAttendanceSession();
   const createSession = useCreateAttendanceSession();
   const { data: schedules } = useManualAttendanceWorkSchedules(
-    manageMode || canManageAttendance,
+    manageMode || canAdjustShift,
   );
   const { data: eligibleLocations } = useEligibleLocations(
     canAccessEmployeeSubresources ? (record?.employee.id ?? "") : "",
@@ -1230,8 +1255,9 @@ export function AttendanceDayDialog({
           },
         },
       );
-    Object.entries(sessionEdits).forEach(([sessionId, edit]) =>
-      updateSession.mutate(
+    if (canEditDirectTime) {
+      Object.entries(sessionEdits).forEach(([sessionId, edit]) =>
+        updateSession.mutate(
         {
           attendanceId: record.id,
           sessionId,
@@ -1307,10 +1333,10 @@ export function AttendanceDayDialog({
             onUpdated?.();
           },
         },
-      ),
-    );
-    if (newSession?.checkInAt)
-      createSession.mutate(
+        ),
+      );
+      if (newSession?.checkInAt)
+        createSession.mutate(
         {
           attendanceId: record.id,
           checkInAt: attendanceDateTimeToIso(
@@ -1374,8 +1400,9 @@ export function AttendanceDayDialog({
             );
             onUpdated?.();
           },
-        },
-      );
+          },
+        );
+    }
     cancelEdit();
   };
   const existingSessionCount = record?.sessions?.length ?? 0;
@@ -1422,12 +1449,22 @@ export function AttendanceDayDialog({
                     {duration(record.totalMinutes)}
                   </dd>
                 </div>
+                <div>
+                  <dt className="font-bold text-ink-muted">Độ khớp mặt</dt>
+                  <dd className="mt-1 font-medium">
+                    {record.matchScore != null
+                      ? `${Math.round(record.matchScore * 100)}%`
+                      : "—"}
+                  </dd>
+                </div>
               </dl>
               <section className="rounded-xl border border-border bg-canvas/40 p-4">
                 <div className="flex items-center justify-between gap-3">
                   <h3 className="font-bold text-ink">
                     {editingRecord
-                      ? "Chỉnh sửa bản ghi chấm công"
+                      ? canEditDirectTime
+                        ? "Chỉnh sửa bản ghi chấm công"
+                        : "Điều chỉnh ca làm & phạt/thưởng"
                       : "Chi tiết bản ghi chấm công"}
                   </h3>
                   {editingRecord ? (
@@ -1447,15 +1484,17 @@ export function AttendanceDayDialog({
                           updateAdjustment.isPending ||
                           updateSession.isPending ||
                           createSession.isPending ||
-                          Object.values(sessionEdits).some(
-                            (edit) =>
-                              (edit.checkInAt !== undefined &&
-                                !isValidTimeInput(edit.checkInAt)) ||
-                              (edit.checkOutAt !== undefined &&
-                                edit.checkOutAt !== "" &&
-                                !isValidTimeInput(edit.checkOutAt)),
-                          ) ||
-                          (Boolean(newSession) &&
+                          (canEditDirectTime &&
+                            Object.values(sessionEdits).some(
+                              (edit) =>
+                                (edit.checkInAt !== undefined &&
+                                  !isValidTimeInput(edit.checkInAt)) ||
+                                (edit.checkOutAt !== undefined &&
+                                  edit.checkOutAt !== "" &&
+                                  !isValidTimeInput(edit.checkOutAt)),
+                            )) ||
+                          (canEditDirectTime &&
+                            Boolean(newSession) &&
                             (!isValidTimeInput(newSession?.checkInAt ?? "") ||
                               (Boolean(newSession?.checkOutAt) &&
                                 !isValidTimeInput(
@@ -1472,7 +1511,7 @@ export function AttendanceDayDialog({
                         Lưu
                       </Button>
                     </div>
-                  ) : (
+                  ) : canAdjustShift ? (
                     <Button
                       type="button"
                       size="sm"
@@ -1493,9 +1532,9 @@ export function AttendanceDayDialog({
                       }}
                     >
                       <Pencil />
-                      Sửa
+                      {canEditDirectTime ? "Sửa" : "Đổi ca / Điều chỉnh"}
                     </Button>
-                  )}
+                  ) : null}
                 </div>
                 {!editingRecord ? (
                   <div className="mt-4 space-y-4">
@@ -1557,6 +1596,38 @@ export function AttendanceDayDialog({
                               </div>
                             </div>
                           </div>
+                          {session.checkInPhoto || session.checkOutPhoto ? (
+                            <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-border/70 pt-3">
+                              {session.checkInPhoto ? (
+                                <div className="flex items-center gap-2 text-xs text-ink-muted">
+                                  <AuditThumbnail
+                                    src={session.checkInPhoto}
+                                    alt={`Ảnh vào ca ${session.sequence}`}
+                                    attendanceId={record.id}
+                                    employeeId={record.employee.id}
+                                    workDate={record.workDate}
+                                    sequence={session.sequence}
+                                    photoType="checkIn"
+                                  />
+                                  <span>Ảnh vào</span>
+                                </div>
+                              ) : null}
+                              {session.checkOutPhoto ? (
+                                <div className="flex items-center gap-2 text-xs text-ink-muted">
+                                  <AuditThumbnail
+                                    src={session.checkOutPhoto}
+                                    alt={`Ảnh ra ca ${session.sequence}`}
+                                    attendanceId={record.id}
+                                    employeeId={record.employee.id}
+                                    workDate={record.workDate}
+                                    sequence={session.sequence}
+                                    photoType="checkOut"
+                                  />
+                                  <span>Ảnh ra</span>
+                                </div>
+                              ) : null}
+                            </div>
+                          ) : null}
                         </div>
                       ))}
                     </div>
@@ -1653,243 +1724,284 @@ export function AttendanceDayDialog({
                         </label>
                       ) : null}{" "}
                     </div>
-                    <div className={editSessionsGridClass}>
-                      {record.sessions?.map((session) => (
-                        <div
-                          key={session.id}
-                          className="flex h-full min-w-0 flex-col rounded-xl border border-border p-4"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                              <p className="shrink-0 text-lg font-semibold">
-                                Ca {session.sequence}
-                              </p>
-                              <Select
-                                aria-label={`Chi nhánh ca ${session.sequence}`}
-                                className="h-10 min-w-0 flex-1 rounded-xl px-3 text-base text-ink"
-                                value={
-                                  sessionEdits[session.id]?.checkInLocationId ??
-                                  session.checkInLocationId ??
-                                  session.checkOutLocationId ??
-                                  ""
-                                }
-                                onChange={(event) =>
-                                  setSessionEdits((current) => ({
-                                    ...current,
-                                    [session.id]: {
-                                      ...current[session.id],
-                                      checkInLocationId: event.target.value,
-                                      checkOutLocationId: event.target.value,
-                                    },
-                                  }))
-                                }
-                              >
-                                <option value="">Chưa định vị</option>
-                                {eligibleLocations?.map((location) => (
-                                  <option key={location.id} value={location.id}>
-                                    {location.branchName}
-                                  </option>
-                                ))}
-                              </Select>
-                            </div>
-                            <Button
-                              type="button"
-                              size="icon"
-                              variant="ghost"
-                              className="size-8 shrink-0 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                              aria-label={`Xóa ca ${session.sequence}`}
-                              title={`Xóa ca ${session.sequence}`}
-                              disabled={deleteSession.isPending}
-                              onClick={() =>
-                                setDeleteSessionId({
-                                  id: session.id,
-                                  sequence: session.sequence,
-                                })
-                              }
+                    {canEditDirectTime ? (
+                      <>
+                        <div className={editSessionsGridClass}>
+                          {record.sessions?.map((session) => (
+                            <div
+                              key={session.id}
+                              className="flex h-full min-w-0 flex-col rounded-xl border border-border p-4"
                             >
-                              <Trash2 className="size-4" />
-                            </Button>
-                          </div>
-                          <div className="mt-4 grid grid-cols-2 gap-3">
-                            <div className="min-w-0">
-                              <label
-                                htmlFor={`manage-session-${session.id}-in`}
-                                className="block text-sm text-ink-muted"
-                              >
-                                Giờ vào
-                              </label>
-                              <TimeInput
-                                id={`manage-session-${session.id}-in`}
-                                className="mt-1 h-12 rounded-xl px-2.5 text-base text-ink"
-                                showSeconds
-                                aria-label={`Giờ vào ca ${session.sequence} (HH:mm:ss)`}
-                                value={
-                                  sessionEdits[session.id]?.checkInAt ??
-                                  timeInputOf(session.checkInAt)
-                                }
-                                onChange={(nextValue) =>
-                                  setSessionEdits((current) => ({
-                                    ...current,
-                                    [session.id]: {
-                                      ...current[session.id],
-                                      checkInAt: nextValue,
-                                    },
-                                  }))
-                                }
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              <label
-                                htmlFor={`manage-session-${session.id}-out`}
-                                className="block text-sm text-ink-muted"
-                              >
-                                Giờ ra
-                              </label>
-                              <TimeInput
-                                id={`manage-session-${session.id}-out`}
-                                className="mt-1 h-12 rounded-xl px-2.5 text-base text-ink"
-                                showSeconds
-                                aria-label={`Giờ ra ca ${session.sequence} (HH:mm:ss)`}
-                                value={
-                                  sessionEdits[session.id]?.checkOutAt ??
-                                  timeInputOf(session.checkOutAt)
-                                }
-                                onChange={(nextValue) =>
-                                  setSessionEdits((current) => ({
-                                    ...current,
-                                    [session.id]: {
-                                      ...current[session.id],
-                                      checkOutAt: nextValue,
-                                    },
-                                  }))
-                                }
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                      {newSession ? (
-                        <div className="flex h-full min-w-0 flex-col rounded-xl border border-dashed border-accent-purple p-4">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                              <p className="shrink-0 text-lg font-semibold">
-                                Ca {(record.sessions?.length ?? 0) + 1}
-                              </p>
-                              <Select
-                                aria-label={`Chi nhánh ca ${(record.sessions?.length ?? 0) + 1}`}
-                                className="h-10 min-w-0 flex-1 rounded-xl px-3 text-base text-ink"
-                                value={newSession.checkInLocationId}
-                                onChange={(event) =>
-                                  setNewSession((current) =>
-                                    current
-                                      ? {
-                                          ...current,
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                  <p className="shrink-0 text-lg font-semibold">
+                                    Ca {session.sequence}
+                                  </p>
+                                  <Select
+                                    aria-label={`Chi nhánh ca ${session.sequence}`}
+                                    className="h-10 min-w-0 flex-1 rounded-xl px-3 text-base text-ink"
+                                    value={
+                                      sessionEdits[session.id]?.checkInLocationId ??
+                                      session.checkInLocationId ??
+                                      session.checkOutLocationId ??
+                                      ""
+                                    }
+                                    onChange={(event) =>
+                                      setSessionEdits((current) => ({
+                                        ...current,
+                                        [session.id]: {
+                                          ...current[session.id],
                                           checkInLocationId: event.target.value,
-                                          checkOutLocationId:
-                                            event.target.value,
-                                        }
-                                      : current,
-                                  )
-                                }
-                              >
-                                <option value="">Chưa định vị</option>
-                                {eligibleLocations?.map((location) => (
-                                  <option key={location.id} value={location.id}>
-                                    {location.branchName}
-                                  </option>
-                                ))}
-                              </Select>
-                            </div>
-                            <Button
-                              type="button"
-                              size="icon"
-                              variant="ghost"
-                              className="size-8 shrink-0 text-ink-muted hover:bg-canvas hover:text-ink"
-                              aria-label="Hủy thêm ca"
-                              title="Hủy thêm ca"
-                              onClick={() => setNewSession(null)}
-                            >
-                              <X className="size-4" />
-                            </Button>
-                          </div>
-                          <div className="mt-4 grid grid-cols-2 gap-3">
-                            <div className="min-w-0">
-                              <label
-                                htmlFor="new-session-check-in"
-                                className="block text-sm text-ink-muted"
-                              >
-                                Giờ vào
-                              </label>
-                              <TimeInput
-                                id="new-session-check-in"
-                                className="mt-1 h-12 rounded-xl px-2.5 text-base text-ink"
-                                showSeconds
-                                aria-label="Giờ vào ca mới (HH:mm:ss)"
-                                value={newSession.checkInAt}
-                                onChange={(nextValue) =>
-                                  setNewSession((current) =>
-                                    current
-                                      ? {
-                                          ...current,
+                                          checkOutLocationId: event.target.value,
+                                        },
+                                      }))
+                                    }
+                                  >
+                                    <option value="">Chưa định vị</option>
+                                    {eligibleLocations?.map((location) => (
+                                      <option key={location.id} value={location.id}>
+                                        {location.branchName}
+                                      </option>
+                                    ))}
+                                  </Select>
+                                </div>
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="ghost"
+                                  className="size-8 shrink-0 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                                  aria-label={`Xóa ca ${session.sequence}`}
+                                  title={`Xóa ca ${session.sequence}`}
+                                  disabled={deleteSession.isPending}
+                                  onClick={() =>
+                                    setDeleteSessionId({
+                                      id: session.id,
+                                      sequence: session.sequence,
+                                    })
+                                  }
+                                >
+                                  <Trash2 className="size-4" />
+                                </Button>
+                              </div>
+                              <div className="mt-4 grid grid-cols-2 gap-3">
+                                <div className="min-w-0">
+                                  <label
+                                    htmlFor={`manage-session-${session.id}-in`}
+                                    className="block text-sm text-ink-muted"
+                                  >
+                                    Giờ vào
+                                  </label>
+                                  <TimeInput
+                                    id={`manage-session-${session.id}-in`}
+                                    className="mt-1 h-12 rounded-xl px-2.5 text-base text-ink"
+                                    showSeconds
+                                    aria-label={`Giờ vào ca ${session.sequence} (HH:mm:ss)`}
+                                    value={
+                                      sessionEdits[session.id]?.checkInAt ??
+                                      timeInputOf(session.checkInAt)
+                                    }
+                                    onChange={(nextValue) =>
+                                      setSessionEdits((current) => ({
+                                        ...current,
+                                        [session.id]: {
+                                          ...current[session.id],
                                           checkInAt: nextValue,
-                                        }
-                                      : current,
-                                  )
-                                }
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              <label
-                                htmlFor="new-session-check-out"
-                                className="block text-sm text-ink-muted"
-                              >
-                                Giờ ra
-                              </label>
-                              <TimeInput
-                                id="new-session-check-out"
-                                className="mt-1 h-12 rounded-xl px-2.5 text-base text-ink"
-                                showSeconds
-                                aria-label="Giờ ra ca mới (HH:mm:ss)"
-                                value={newSession.checkOutAt}
-                                onChange={(nextValue) =>
-                                  setNewSession((current) =>
-                                    current
-                                      ? {
-                                          ...current,
+                                        },
+                                      }))
+                                    }
+                                  />
+                                </div>
+                                <div className="min-w-0">
+                                  <label
+                                    htmlFor={`manage-session-${session.id}-out`}
+                                    className="block text-sm text-ink-muted"
+                                  >
+                                    Giờ ra
+                                  </label>
+                                  <TimeInput
+                                    id={`manage-session-${session.id}-out`}
+                                    className="mt-1 h-12 rounded-xl px-2.5 text-base text-ink"
+                                    showSeconds
+                                    aria-label={`Giờ ra ca ${session.sequence} (HH:mm:ss)`}
+                                    value={
+                                      sessionEdits[session.id]?.checkOutAt ??
+                                      timeInputOf(session.checkOutAt)
+                                    }
+                                    onChange={(nextValue) =>
+                                      setSessionEdits((current) => ({
+                                        ...current,
+                                        [session.id]: {
+                                          ...current[session.id],
                                           checkOutAt: nextValue,
-                                        }
-                                      : current,
-                                  )
-                                }
-                              />
+                                        },
+                                      }))
+                                    }
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                          {newSession ? (
+                            <div className="flex h-full min-w-0 flex-col rounded-xl border border-dashed border-accent-purple p-4">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                  <p className="shrink-0 text-lg font-semibold">
+                                    Ca {(record.sessions?.length ?? 0) + 1}
+                                  </p>
+                                  <Select
+                                    aria-label={`Chi nhánh ca ${(record.sessions?.length ?? 0) + 1}`}
+                                    className="h-10 min-w-0 flex-1 rounded-xl px-3 text-base text-ink"
+                                    value={newSession.checkInLocationId}
+                                    onChange={(event) =>
+                                      setNewSession((current) =>
+                                        current
+                                          ? {
+                                              ...current,
+                                              checkInLocationId: event.target.value,
+                                              checkOutLocationId:
+                                                event.target.value,
+                                            }
+                                          : current,
+                                      )
+                                    }
+                                  >
+                                    <option value="">Chưa định vị</option>
+                                    {eligibleLocations?.map((location) => (
+                                      <option key={location.id} value={location.id}>
+                                        {location.branchName}
+                                      </option>
+                                    ))}
+                                  </Select>
+                                </div>
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="ghost"
+                                  className="size-8 shrink-0 text-ink-muted hover:bg-canvas hover:text-ink"
+                                  aria-label="Hủy thêm ca"
+                                  title="Hủy thêm ca"
+                                  onClick={() => setNewSession(null)}
+                                >
+                                  <X className="size-4" />
+                                </Button>
+                              </div>
+                              <div className="mt-4 grid grid-cols-2 gap-3">
+                                <div className="min-w-0">
+                                  <label
+                                    htmlFor="new-session-check-in"
+                                    className="block text-sm text-ink-muted"
+                                  >
+                                    Giờ vào
+                                  </label>
+                                  <TimeInput
+                                    id="new-session-check-in"
+                                    className="mt-1 h-12 rounded-xl px-2.5 text-base text-ink"
+                                    showSeconds
+                                    aria-label="Giờ vào ca mới (HH:mm:ss)"
+                                    value={newSession.checkInAt}
+                                    onChange={(nextValue) =>
+                                      setNewSession((current) =>
+                                        current
+                                          ? {
+                                              ...current,
+                                              checkInAt: nextValue,
+                                            }
+                                          : current,
+                                      )
+                                    }
+                                  />
+                                </div>
+                                <div className="min-w-0">
+                                  <label
+                                    htmlFor="new-session-check-out"
+                                    className="block text-sm text-ink-muted"
+                                  >
+                                    Giờ ra
+                                  </label>
+                                  <TimeInput
+                                    id="new-session-check-out"
+                                    className="mt-1 h-12 rounded-xl px-2.5 text-base text-ink"
+                                    showSeconds
+                                    aria-label="Giờ ra ca mới (HH:mm:ss)"
+                                    value={newSession.checkOutAt}
+                                    onChange={(nextValue) =>
+                                      setNewSession((current) =>
+                                        current
+                                          ? {
+                                              ...current,
+                                              checkOutAt: nextValue,
+                                            }
+                                          : current,
+                                      )
+                                    }
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          ) : null}
+                        </div>
+                        {(record.sessions?.length ?? 0) < 2 && !newSession ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() =>
+                              setNewSession({
+                                checkInAt: "",
+                                checkOutAt: "",
+                                checkInLocationId: "",
+                                checkOutLocationId: "",
+                              })
+                            }
+                          >
+                            Thêm ca
+                          </Button>
+                        ) : null}
+                      </>
+                    ) : (
+                      <div className={viewSessionsGridClass}>
+                        {record.sessions?.map((session) => (
+                          <div
+                            key={session.id}
+                            className="flex h-full min-w-0 flex-col rounded-xl border border-border bg-canvas/30 p-4"
+                          >
+                            <p className="truncate text-base font-semibold">
+                              Ca {session.sequence}
+                              {session.attendanceBranchName
+                                ? ` · ${session.attendanceBranchName}`
+                                : ""}
+                            </p>
+                            <div className="mt-3 grid grid-cols-2 gap-3">
+                              <div className="min-w-0 text-sm text-ink-muted">
+                                <span className="block">Giờ vào</span>
+                                <div className="mt-1 flex h-11 items-center rounded-xl border border-border bg-canvas/60 px-3 text-base tabular-nums text-ink-muted">
+                                  {timeInputOf(session.checkInAt) || "--:--:--"}
+                                </div>
+                              </div>
+                              <div className="min-w-0 text-sm text-ink-muted">
+                                <span className="block">Giờ ra</span>
+                                <div className="mt-1 flex h-11 items-center rounded-xl border border-border bg-canvas/60 px-3 text-base tabular-nums text-ink-muted">
+                                  {timeInputOf(session.checkOutAt) || "--:--:--"}
+                                </div>
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      ) : null}
-                    </div>
-                    {(record.sessions?.length ?? 0) < 2 && !newSession ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() =>
-                          setNewSession({
-                            checkInAt: "",
-                            checkOutAt: "",
-                            checkInLocationId: "",
-                            checkOutLocationId: "",
-                          })
-                        }
-                      >
-                        Thêm ca
-                      </Button>
-                    ) : null}
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </section>
-              <AttendanceApprovalSummary
-                record={record}
-                onDetails={() => setApprovalDetailOpen(true)}
-              />
+              {canReviewAttendance && record.approvalStatus === "PENDING" ? (
+                <ApprovalItemsReviewer
+                  record={record}
+                  onDeleted={() => onOpenChange(false)}
+                />
+              ) : (
+                <AttendanceApprovalSummary
+                  record={record}
+                  onDetails={() => setApprovalDetailOpen(true)}
+                />
+              )}
               {dayCorrections?.length ? (
                 <section className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-sm">
                   <h3 className="font-bold text-amber-950">Đơn bù công</h3>
@@ -2133,6 +2245,38 @@ export function AttendanceDayDialog({
                               </div>
                             </div>
                           </div>
+                          {session.checkInPhoto || session.checkOutPhoto ? (
+                            <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-border/70 pt-3">
+                              {session.checkInPhoto ? (
+                                <div className="flex items-center gap-2 text-xs text-ink-muted">
+                                  <AuditThumbnail
+                                    src={session.checkInPhoto}
+                                    alt={`Ảnh vào ca ${session.sequence}`}
+                                    attendanceId={record.id}
+                                    employeeId={record.employee.id}
+                                    workDate={record.workDate}
+                                    sequence={session.sequence}
+                                    photoType="checkIn"
+                                  />
+                                  <span>Ảnh vào</span>
+                                </div>
+                              ) : null}
+                              {session.checkOutPhoto ? (
+                                <div className="flex items-center gap-2 text-xs text-ink-muted">
+                                  <AuditThumbnail
+                                    src={session.checkOutPhoto}
+                                    alt={`Ảnh ra ca ${session.sequence}`}
+                                    attendanceId={record.id}
+                                    employeeId={record.employee.id}
+                                    workDate={record.workDate}
+                                    sequence={session.sequence}
+                                    photoType="checkOut"
+                                  />
+                                  <span>Ảnh ra</span>
+                                </div>
+                              ) : null}
+                            </div>
+                          ) : null}
                         </div>
                       );
                     })}
@@ -2358,9 +2502,7 @@ export function AttendanceDayDialog({
                   ) : null}
                 </section>
               ) : null}
-              {reviewMode &&
-              canReviewAttendance &&
-              record.approvalStatus === "PENDING" ? (
+              {canReviewAttendance && record.approvalStatus === "PENDING" ? (
                 <ApprovalItemsReviewer
                   record={record}
                   onDeleted={() => onOpenChange(false)}

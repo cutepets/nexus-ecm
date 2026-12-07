@@ -7,12 +7,14 @@ import { inspectFaceFrame } from './face/detectFace';
 import { checkQuality } from './face/quality';
 import { FaceStabilityTracker } from './face/liveness';
 import { extractAttendanceErrorMessage, useEnrollFace } from './api';
-import { FaceEnrollmentCameraView } from './face-enrollment-camera-view';
+import {
+  FaceEnrollmentCameraView,
+  type EnrollmentViewPhase,
+} from './face-enrollment-camera-view';
 
 const TARGET_FRAMES = 4;
 const CAPTURE_TIMEOUT_MS = 20_000;
 const MIN_STABLE_MS = 200;
-type EnrollmentPhase = 'idle' | 'capturing' | 'done' | 'error';
 
 function formatEnrollSaveError(err: unknown): string {
   const response = (err as {
@@ -27,7 +29,7 @@ function formatEnrollSaveError(err: unknown): string {
   })?.response;
 
   if (!response) {
-    return 'Không kết nối được máy chủ (mất mạng hoặc kết nối chập chờn). Kiểm tra mạng rồi thử lại.';
+    return 'Mất kết nối máy chủ. Kiểm tra mạng rồi thử lại.';
   }
 
   const matched = response.data?.matchedEmployee;
@@ -35,7 +37,7 @@ function formatEnrollSaveError(err: unknown): string {
     const label = matched.employeeNo
       ? `${matched.fullName} (${matched.employeeNo})`
       : matched.fullName;
-    return `Trùng khuôn mặt với nhân viên ${label}. Kiểm tra lại hồ sơ đó trước khi đăng ký.`;
+    return `Trùng khuôn mặt với ${label}.`;
   }
 
   const apiMessage = extractAttendanceErrorMessage(err, '').trim();
@@ -47,23 +49,23 @@ function formatEnrollSaveError(err: unknown): string {
   }
 
   if (response.status === 413) {
-    return 'Ảnh mẫu vượt quá dung lượng cho phép (lỗi 413). Hãy thử chụp lại.';
+    return 'Ảnh quá dung lượng (413). Hãy thử chụp lại.';
   }
   if (response.status === 403) {
-    return 'Tài khoản hiện tại không có quyền đăng ký khuôn mặt cho nhân viên này.';
+    return 'Không có quyền đăng ký khuôn mặt.';
   }
   if (response.status === 401) {
-    return 'Phiên đăng nhập đã hết hạn. Vui lòng tải lại trang hoặc đăng nhập lại.';
+    return 'Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.';
   }
   if (response.status === 409) {
-    return 'Khuôn mặt bị trùng hoặc nhân viên này đã có dữ liệu khuôn mặt cũ chưa xóa.';
+    return 'Nhân viên đã có khuôn mặt cũ chưa xóa.';
   }
-  return `Lỗi máy chủ khi lưu khuôn mặt (mã ${response.status ?? 'không xác định'}). Hãy thử lại.`;
+  return `Lỗi lưu khuôn mặt (${response.status ?? 'máy chủ'}). Hãy thử lại.`;
 }
 
 export function EnrollScanner({
   employeeId,
-  append = false,
+  append: initialAppend = false,
   onComplete,
   onExit,
 }: {
@@ -73,20 +75,22 @@ export function EnrollScanner({
   onExit?: () => void;
 }) {
   const router = useRouter();
-  const defaultHint = append
-    ? 'Đeo (hoặc tháo) kính và nhìn thẳng vào camera để bổ sung mẫu'
-    : 'Hãy nhìn thẳng vào camera để bắt đầu đăng ký';
+  const [appendMode, setAppendMode] = useState(initialAppend);
+  const idleHint = (isGlassesStep: boolean) =>
+    isGlassesStep
+      ? 'Đeo kính vào và nhìn thẳng camera'
+      : 'Bỏ kính ra và nhìn thẳng camera';
   const { videoRef, ready, error, capturePhoto, facingMode, switchCamera, retry, stopCamera } = useFaceCamera();
   const enroll = useEnrollFace();
-  const [phase, setPhase] = useState<EnrollmentPhase>('idle');
+  const [phase, setPhase] = useState<EnrollmentViewPhase>('idle');
   const [count, setCount] = useState(0);
-  const [hint, setHint] = useState(defaultHint);
+  const [hint, setHint] = useState(() => idleHint(initialAppend));
   const framesRef = useRef<string[]>([]);
   const primaryPhotoRef = useRef<string | undefined>();
   const lastVideoTimeRef = useRef<number>(-1);
   const stabilityRef = useRef<FaceStabilityTracker>(new FaceStabilityTracker(2));
   const hadFaceInAttemptRef = useRef(false);
-  const lastIssueRef = useRef<string>('Chưa nhận diện được khuôn mặt trong khung hình');
+  const lastIssueRef = useRef<string>('Chưa thấy khuôn mặt trong khung');
   const startedAtRef = useRef<number>(0);
   const rafRef = useRef<number | null>(null);
   const timeoutRef = useRef<number | null>(null);
@@ -107,18 +111,18 @@ export function EnrollScanner({
     lastVideoTimeRef.current = -1;
     stabilityRef.current.reset();
     hadFaceInAttemptRef.current = false;
-    lastIssueRef.current = 'Chưa nhận diện được khuôn mặt trong khung hình';
+    lastIssueRef.current = 'Chưa thấy khuôn mặt trong khung';
     startedAtRef.current = Date.now();
     setCount(0);
     setPhase('capturing');
-    setHint('Giữ yên điện thoại và nhìn thẳng vào camera');
+    setHint(appendMode ? 'Đeo kính và giữ yên mặt trước camera' : 'Không đeo kính, giữ yên mặt trước camera');
     activeRef.current = true;
     const tick = async () => {
       if (!activeRef.current) return;
       if (Date.now() - startedAtRef.current > CAPTURE_TIMEOUT_MS) {
         stopLoop();
         setPhase('error');
-        setHint(`Chưa lấy đủ ${TARGET_FRAMES} mẫu (${framesRef.current.length}/${TARGET_FRAMES}): ${lastIssueRef.current}`);
+        setHint(`Chưa đủ mẫu (${framesRef.current.length}/${TARGET_FRAMES}): ${lastIssueRef.current}`);
         return;
       }
       const video = videoRef.current;
@@ -133,14 +137,14 @@ export function EnrollScanner({
       } catch {
         stopLoop();
         setPhase('error');
-        setHint('Bộ canh khung khuôn mặt gặp sự cố trên trình duyệt. Hãy bấm Thử lại.');
+        setHint('Lỗi nhận diện trên trình duyệt. Bấm Thử lại.');
         return;
       }
       if (!activeRef.current) return;
 
       if (frameInfo.status === 'multiple') {
         stabilityRef.current.reset();
-        const msg = `Có ${frameInfo.count} khuôn mặt trong khung hình — chỉ để 1 người trước camera`;
+        const msg = `Có ${frameInfo.count} người trong khung — chỉ để 1 người`;
         lastIssueRef.current = msg;
         setHint(msg);
         rafRef.current = requestAnimationFrame(tick);
@@ -150,8 +154,8 @@ export function EnrollScanner({
       if (frameInfo.status === 'none') {
         stabilityRef.current.reset();
         const msg = hadFaceInAttemptRef.current
-          ? 'Mất dấu khuôn mặt (do di chuyển nhanh hoặc ngược sáng) — hãy giữ mặt trong khung'
-          : 'Chưa thấy khuôn mặt — hãy nhìn thẳng vào giữa camera';
+          ? 'Mất dấu khuôn mặt — giữ mặt giữa khung'
+          : 'Đưa khuôn mặt vào giữa camera';
         lastIssueRef.current = msg;
         setHint(msg);
         rafRef.current = requestAnimationFrame(tick);
@@ -163,7 +167,7 @@ export function EnrollScanner({
       const quality = checkQuality(detection);
       if (!quality.ok) {
         stabilityRef.current.reset();
-        const msg = quality.reason ?? 'Khuôn mặt chưa rõ — hãy điều chỉnh ánh sáng và khoảng cách';
+        const msg = quality.reason ?? 'Khuôn mặt chưa rõ';
         lastIssueRef.current = msg;
         setHint(msg);
         rafRef.current = requestAnimationFrame(tick);
@@ -180,7 +184,7 @@ export function EnrollScanner({
           box.y + box.height > video.videoHeight * 0.86)
       ) {
         stabilityRef.current.reset();
-        const msg = 'Khuôn mặt bị lệch sát mép màn hình — hãy đưa mặt vào chính giữa';
+        const msg = 'Đưa khuôn mặt vào chính giữa khung';
         lastIssueRef.current = msg;
         setHint(msg);
         rafRef.current = requestAnimationFrame(tick);
@@ -189,7 +193,7 @@ export function EnrollScanner({
 
       const stableMs = stabilityRef.current.update(detection, performance.now());
       if (stableMs < MIN_STABLE_MS) {
-        const msg = 'Tay hoặc khuôn mặt đang bị rung — hãy giữ yên một nhịp để chụp mẫu';
+        const msg = 'Giữ yên điện thoại để chụp mẫu';
         lastIssueRef.current = msg;
         setHint(msg);
         rafRef.current = requestAnimationFrame(tick);
@@ -208,17 +212,20 @@ export function EnrollScanner({
       framesRef.current.push(frameJpeg);
       const nextCount = framesRef.current.length;
       setCount(nextCount);
-      setHint(`Đã ghi nhận mẫu ${nextCount}/${TARGET_FRAMES} — giữ yên khuôn mặt…`);
+      setHint(`Giữ yên khuôn mặt…`);
       if (nextCount >= TARGET_FRAMES) {
         stopLoop();
-        setHint('Đang phân tích khuôn mặt AI 512 chiều trên máy chủ…');
+        setHint('Đang lưu khuôn mặt…');
         const sampleImages = framesRef.current;
         const sampleImage = primaryPhotoRef.current ?? sampleImages[0];
-        enroll.mutate({ employeeId, sampleImages, sampleImage, append }, {
+        enroll.mutate({ employeeId, sampleImages, sampleImage, append: appendMode }, {
           onSuccess: () => {
-            setPhase('done');
-            setHint(append ? 'Đã bổ sung mẫu khuôn mặt hoàn tất' : 'Đăng ký khuôn mặt hoàn tất');
-            stopCamera();
+            if (!appendMode) {
+              setPhase('ask_glasses');
+            } else {
+              setPhase('done');
+              stopCamera();
+            }
           },
           onError: (err) => {
             setPhase('error');
@@ -238,7 +245,20 @@ export function EnrollScanner({
   useEffect(() => () => { stopLoop(); stopCamera(); }, [stopCamera]);
 
   const handleExit = () => { stopLoop(); stopCamera(); if (onExit) onExit(); else router.push('/dashboard/cham-cong'); };
-  const handleRetry = () => { stopLoop(); setCount(0); setPhase('idle'); setHint(defaultHint); retry(); };
+  const handleRetry = () => { stopLoop(); setCount(0); setPhase('idle'); setHint(idleHint(appendMode)); retry(); };
+  const handleAddGlasses = () => {
+    stopLoop();
+    setAppendMode(true);
+    setCount(0);
+    setPhase('idle');
+    setHint(idleHint(true));
+  };
+  const handleDone = () => {
+    stopLoop();
+    stopCamera();
+    if (onComplete) onComplete();
+    else router.push('/dashboard/cham-cong');
+  };
 
   return <FaceEnrollmentCameraView
     videoRef={videoRef}
@@ -249,11 +269,12 @@ export function EnrollScanner({
     ready={ready}
     hasCameraError={Boolean(error)}
     statusMessage={error ?? hint}
-    append={append}
+    append={appendMode}
     onExit={handleExit}
     onStart={start}
     onRetry={handleRetry}
     onSwitchCamera={() => { stopLoop(); setPhase('idle'); switchCamera(); }}
-    onDone={() => (onComplete ? onComplete() : router.push('/dashboard/cham-cong'))}
+    onAddGlasses={handleAddGlasses}
+    onDone={handleDone}
   />;
 }

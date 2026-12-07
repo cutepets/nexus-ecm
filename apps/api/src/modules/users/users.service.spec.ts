@@ -57,4 +57,43 @@ describe('UsersService.findByLoginIdentifier', () => {
     expect(result?.id).toBe(user.id);
     expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { username: 'nguyen.van_a' } }));
   });
+
+  it('unlocks account login failures when admin resets password', async () => {
+    const unlockAccount = jest.fn();
+    const updateUser = jest.fn().mockResolvedValue({});
+    const updateManyTokens = jest.fn().mockResolvedValue({ count: 1 });
+    const resetService = new UsersService(
+      {
+        user: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: 'u-lthuong',
+            username: 'lthuong',
+            email: 'lthuong@petshop.vn',
+            phone: '+84912345678',
+            fullName: 'Lê Thị Hương',
+            avatarUrl: null,
+            isActive: true,
+            roles: [],
+            employee: null,
+          }),
+          update: updateUser,
+        },
+        refreshToken: { updateMany: updateManyTokens },
+      } as unknown as PrismaService,
+      { record: jest.fn() } as never,
+      {} as never,
+      undefined,
+      undefined,
+      { unlockAccount } as never,
+    );
+
+    await resetService.resetPassword('u-lthuong', 'MatKhauMoi123!', { actorId: 'admin-1' });
+
+    expect(unlockAccount).toHaveBeenCalledWith({
+      userId: 'u-lthuong',
+      username: 'lthuong',
+      email: 'lthuong@petshop.vn',
+      phone: '+84912345678',
+    });
+  });
 });

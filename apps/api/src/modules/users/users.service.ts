@@ -7,6 +7,7 @@ import { StorageService } from '../../core/storage/storage.service';
 import { StorageCleanupService } from '../../core/storage/storage-cleanup.service';
 import { normalizeLoginIdentifier, normalizeVietnamesePhone } from '../../common/utils/login-identifier';
 import { SecurityPolicyService } from '../security/security-policy.service';
+import { IpSecurityService } from '../security/ip-security.service';
 import {
   assertValidPassword,
   DEFAULT_PASSWORD_POLICY,
@@ -60,6 +61,7 @@ export class UsersService {
     private readonly storage: StorageService,
     @Optional() private readonly storageCleanup?: StorageCleanupService,
     @Optional() private readonly securityPolicy?: SecurityPolicyService,
+    @Optional() private readonly ipSecurity?: IpSecurityService,
   ) {}
 
   private async loadPasswordPolicy(): Promise<PasswordPolicyConfig> {
@@ -349,6 +351,14 @@ export class UsersService {
       data: { isActive },
       include: ACCOUNT_INCLUDE,
     });
+    if (isActive) {
+      this.ipSecurity?.unlockAccount({
+        userId: user.id,
+        username: user.username,
+        email: user.email,
+        phone: user.phone,
+      });
+    }
     await this.revokeActiveSessions(id);
     await this.audit.record({ action: 'UPDATE', entity: 'User', entityId: id, before: this.auditSnapshot(before), after: this.auditSnapshot(user), ctx });
     return this.toAccount(user);
@@ -368,6 +378,12 @@ export class UsersService {
         mustChangePassword,
         passwordChangedAt: new Date(),
       },
+    });
+    this.ipSecurity?.unlockAccount({
+      userId: before.id,
+      username: before.username,
+      email: before.email,
+      phone: before.phone,
     });
     const revoked = await this.revokeActiveSessions(id);
     await this.audit.record({ action: 'UPDATE', entity: 'User', entityId: id, before: this.auditSnapshot(before), after: { passwordReset: true, mustChangePassword, sessionsRevoked: revoked }, ctx });

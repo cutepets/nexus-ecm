@@ -175,10 +175,14 @@ function EmployeeDetailPageContent() {
   );
   const resetPassword = useResetEmployeePassword(id, data?.user?.id ?? '');
   const hasPermission = useAuthStore((state) => state.hasPermission);
-  const canManageFace = user?.roles.some((role) => ['admin', 'ADMIN'].includes(role))
-    || hasPermission('attendance:face:enroll');
+  const isAdminRole = Boolean(
+    user?.isSuperAdmin ||
+      user?.roles.some((role) => ['admin', 'ADMIN'].includes(role)),
+  );
+  const canManageFace = isAdminRole || hasPermission('attendance:face:enroll');
   const canEnrollOrAppendFace = canManageFace || isOwnProfile;
-  const { data: faceStatus } = useFaceStatus(id, canManageFace);
+  const canPurgeFace = canManageFace && (!isOwnProfile || isAdminRole);
+  const { data: faceStatus } = useFaceStatus(id, canEnrollOrAppendFace);
   const purgeFace = usePurgeFace();
   const canPermanentlyDelete = (user?.roles.includes('admin') || user?.roles.includes('ADMIN')) && hasPermission('employee:delete');
   const { data: eligibility } = useDeletionEligibility(id, canPermanentlyDelete);
@@ -217,6 +221,7 @@ function EmployeeDetailPageContent() {
   const [resetPasswordOpen, setResetPasswordOpen] = useState(false);
   const [deleteFaceOpen, setDeleteFaceOpen] = useState(false);
   const [appendFaceOpen, setAppendFaceOpen] = useState(false);
+  const [enrollFaceAppendMode, setEnrollFaceAppendMode] = useState(false);
   const [portraitOpen, setPortraitOpen] = useState(false);
   const [portraitImgError, setPortraitImgError] = useState(false);
   const [faceSampleImgError, setFaceSampleImgError] = useState(false);
@@ -520,7 +525,28 @@ function EmployeeDetailPageContent() {
               </Link>
             </Button>}
             {!isOwnProfile && canResetPassword && data.user && <Button variant="secondary" aria-label="Đặt lại mật khẩu" title="Đặt lại mật khẩu" onClick={() => setResetPasswordOpen(true)}><KeyRound /></Button>}
-            {canManageFace && faceStatus?.enrolled && <Button size="sm" variant="danger" onClick={() => setDeleteFaceOpen(true)}><ScanFace /> Xóa</Button>}
+            {canEnrollOrAppendFace && faceStatus && (
+              <Button
+                variant="secondary"
+                aria-label="Khuôn mặt chấm công"
+                title={faceStatus.enrolled ? 'Khuôn mặt chấm công' : 'Đăng ký khuôn mặt'}
+                className={
+                  faceStatus.enrolled
+                    ? 'border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:text-sky-800'
+                    : 'text-ink-muted'
+                }
+                onClick={() => {
+                  if (faceStatus.enrolled) {
+                    setDeleteFaceOpen(true);
+                  } else {
+                    setEnrollFaceAppendMode(false);
+                    setAppendFaceOpen(true);
+                  }
+                }}
+              >
+                <ScanFace />
+              </Button>
+            )}
             {canUpdateEmployment && <Button aria-label="Cập nhật quá trình làm việc" title="Cập nhật quá trình làm việc" onClick={() => setEmploymentUpdateOpen(true)}><Clock3 /></Button>}
             {canPermanentlyDelete && (
               <Button variant="danger" onClick={() => setPermanentDeleteOpen(true)} disabled={del.isPending}><Trash2 /></Button>
@@ -580,53 +606,6 @@ function EmployeeDetailPageContent() {
                 </button>
               ))}
             </div>
-            {canManageFace && faceStatus?.enrolled && (
-              <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card">
-                <button
-                  type="button"
-                  disabled={!faceStatus.sampleImageUrl || faceSampleImgError}
-                  onClick={() => faceStatus.sampleImageUrl && !faceSampleImgError && setFullImageUrl(faceStatus.sampleImageUrl)}
-                  className="block w-full text-left disabled:cursor-default"
-                >
-                  <div className="aspect-[4/3] w-full overflow-hidden bg-canvas">
-                    {faceStatus.sampleImageUrl && !faceSampleImgError ? (
-                      <img
-                        src={faceStatus.sampleImageUrl}
-                        alt={`Ảnh mẫu khuôn mặt của ${data.fullName}`}
-                        onError={() => setFaceSampleImgError(true)}
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center text-xs text-ink-muted">
-                        Đã đăng ký ({faceStatus.profiles} mẫu)
-                      </div>
-                    )}
-                  </div>
-                </button>
-                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-                  <span className="text-xs text-ink-muted">Khuôn mặt ({faceStatus.profiles} mẫu)</span>
-                  <div className="flex items-center gap-2.5">
-                    {canEnrollOrAppendFace && (
-                      <button
-                        type="button"
-                        onClick={() => setAppendFaceOpen(true)}
-                        className="text-xs font-medium text-purple-700 hover:underline"
-                        title="Thêm mẫu khi đeo kính hoặc thay đổi ánh sáng"
-                      >
-                        + Thêm mẫu
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setDeleteFaceOpen(true)}
-                      className="text-xs font-medium text-red-600 hover:underline"
-                    >
-                      Xóa
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
           </aside>
           <div className="space-y-5">
             <ProfileCard icon={<ContactIcon />} title="Thông tin liên hệ & cá nhân">
@@ -847,46 +826,55 @@ function EmployeeDetailPageContent() {
       </section>
 
       <Dialog open={deleteFaceOpen} onOpenChange={setDeleteFaceOpen}>
-        <DialogContent className="p-6">
-          <DialogTitle>Xóa khuôn mặt chấm công</DialogTitle>
-          <DialogDescription className="mt-1 text-sm text-ink-muted">Xóa mẫu khuôn mặt của {data.fullName}. Nhân viên sẽ được mời đăng ký khuôn mặt mới ở lần mở trang chấm công tiếp theo.</DialogDescription>
-          {faceStatus?.sampleImageUrl && !faceSampleImgError && (
+        <DialogContent className="max-w-md p-6">
+          <DialogTitle>Khuôn mặt chấm công</DialogTitle>
+          <DialogDescription className="sr-only">
+            Ảnh mẫu khuôn mặt của {data.fullName}
+          </DialogDescription>
+          {faceStatus?.sampleImageUrl && !faceSampleImgError ? (
             <div className="mt-4 overflow-hidden rounded-xl border border-border bg-canvas">
               <img
                 src={faceStatus.sampleImageUrl}
                 alt={`Ảnh mẫu khuôn mặt của ${data.fullName}`}
                 onError={() => setFaceSampleImgError(true)}
-                className="mx-auto max-h-56 w-full object-contain"
+                className="mx-auto max-h-60 w-full object-contain"
               />
+            </div>
+          ) : (
+            <div className="mt-4 flex h-32 items-center justify-center rounded-xl border border-border bg-canvas text-sm text-ink-muted">
+              Đã đăng ký khuôn mặt
             </div>
           )}
           <div className="mt-5 flex flex-wrap justify-end gap-2">
-            <DialogClose asChild><Button type="button" variant="secondary">Hủy</Button></DialogClose>
+            <DialogClose asChild><Button type="button" variant="secondary">Đóng</Button></DialogClose>
             {canEnrollOrAppendFace && (
               <Button
                 type="button"
                 variant="secondary"
                 onClick={() => {
                   setDeleteFaceOpen(false);
+                  setEnrollFaceAppendMode(true);
                   setAppendFaceOpen(true);
                 }}
               >
                 Thêm mẫu (đeo kính)
               </Button>
             )}
-            <Button variant="danger" disabled={purgeFace.isPending} onClick={() => purgeFace.mutate(id, { onSuccess: () => setDeleteFaceOpen(false) })}>{purgeFace.isPending ? 'Đang xóa…' : 'Xóa'}</Button>
+            {canPurgeFace && (
+              <Button variant="danger" disabled={purgeFace.isPending} onClick={() => purgeFace.mutate(id, { onSuccess: () => setDeleteFaceOpen(false) })}>{purgeFace.isPending ? 'Đang xóa…' : 'Xóa'}</Button>
+            )}
           </div>
         </DialogContent>
       </Dialog>
 
       <Dialog open={appendFaceOpen} onOpenChange={setAppendFaceOpen}>
         <DialogContent className="left-0 top-0 h-[100dvh] max-h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 md:left-1/2 md:top-1/2 md:h-[min(88dvh,48rem)] md:max-h-[88dvh] md:w-[min(92vw,60rem)] md:max-w-[60rem] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl md:border">
-          <DialogTitle className="sr-only">Bổ sung mẫu khuôn mặt</DialogTitle>
+          <DialogTitle className="sr-only">Khuôn mặt chấm công</DialogTitle>
           {appendFaceOpen && (
             <EnrollScanner
-              key={`${id}-append`}
+              key={`${id}-${enrollFaceAppendMode ? 'append' : 'new'}`}
               employeeId={id}
-              append
+              append={enrollFaceAppendMode}
               onExit={() => setAppendFaceOpen(false)}
               onComplete={() => setAppendFaceOpen(false)}
             />

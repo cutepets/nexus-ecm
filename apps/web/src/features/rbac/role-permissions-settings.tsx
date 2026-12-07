@@ -54,7 +54,7 @@ const permissionSections: PermissionSectionDefinition[] = [
       {
         label: "Chấm công & duyệt",
         rows: [
-          { label: "Sửa bản ghi và ca làm trong chấm công", matches: (key) => key === "attendance:update" },
+          { label: "Sửa giờ chấm công trực tiếp (giờ vào/ra)", matches: (key) => key === "attendance:update" },
           { label: "Xóa phiếu xin duyệt chấm công", matches: (key) => key === "attendance:delete" },
           { label: "Duyệt phiếu duyệt (chấm công và nghỉ phép)", matches: (key) => ["attendance:review", "leave:approve"].includes(key) },
           { label: "Sửa nội dung phiếu duyệt (chấm công và nghỉ phép)", matches: (key) => ["attendance-correction:update", "leave:update"].includes(key) },

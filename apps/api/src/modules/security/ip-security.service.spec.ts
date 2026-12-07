@@ -210,4 +210,53 @@ describe('IpSecurityService (allowlist + strict mode)', () => {
       else process.env.TRUST_PROXY_HOPS = origHops;
     }
   });
+
+  it('lists locked accounts and unlocks all identifier variants + bumps throttle epoch', async () => {
+    const { prisma, service } = createMockDeps();
+    (prisma as Record<string, unknown>).user = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'u-lthuong',
+          username: 'lthuong',
+          fullName: 'Lê Thị Hương',
+          employee: { employeeNo: 'NV025' },
+        },
+      ]),
+      findFirst: jest.fn().mockResolvedValue({
+        id: 'u-lthuong',
+        username: 'lthuong',
+        email: 'lthuong@petshop.vn',
+        phone: '+84912345678',
+      }),
+    };
+
+    for (let i = 0; i < 5; i += 1) {
+      await service.recordLoginAttemptFailure({
+        ipAddress: '127.0.0.1',
+        identifier: 'lthuong',
+        accountId: 'u-lthuong',
+      });
+    }
+
+    expect(service.checkAccountLoginLock(['ident:lthuong', 'id:u-lthuong']).locked).toBe(true);
+
+    const locked = await service.listLockedAccounts();
+    expect(locked).toHaveLength(1);
+    expect(locked[0]).toMatchObject({
+      key: 'id:u-lthuong',
+      userId: 'u-lthuong',
+      username: 'lthuong',
+      fullName: 'Lê Thị Hương',
+      employeeNo: 'NV025',
+      failedAttempts: 5,
+    });
+
+    const epochBefore = service.getLoginThrottleEpoch('lthuong');
+    await service.unlockAccountByAdmin('id:u-lthuong', 'admin-1', '127.0.0.1');
+
+    expect(service.checkAccountLoginLock(['ident:lthuong', 'id:u-lthuong']).locked).toBe(false);
+    expect(service.getLoginThrottleEpoch('lthuong')).toBeGreaterThan(epochBefore);
+    expect(service.getLoginThrottleEpoch('0912345678')).toBeGreaterThan(0);
+    expect(await service.listLockedAccounts()).toHaveLength(0);
+  });
 });

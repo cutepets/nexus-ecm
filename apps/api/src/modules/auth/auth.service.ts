@@ -53,6 +53,7 @@ export class AuthService {
     if (lockState?.locked) {
       throw new ForbiddenException({
         statusCode: 403,
+        errorCode: 'ACCOUNT_TEMPORARILY_LOCKED',
         message: 'ACCOUNT_TEMPORARILY_LOCKED',
         retryAfterSeconds: lockState.retryAfterSeconds,
       });
@@ -75,6 +76,7 @@ export class AuthService {
       if (outcome.accountLocked) {
         throw new ForbiddenException({
           statusCode: 403,
+          errorCode: 'ACCOUNT_TEMPORARILY_LOCKED',
           message: 'ACCOUNT_TEMPORARILY_LOCKED',
           retryAfterSeconds: outcome.retryAfterSeconds,
         });
@@ -101,6 +103,7 @@ export class AuthService {
       if (outcome.accountLocked) {
         throw new ForbiddenException({
           statusCode: 403,
+          errorCode: 'ACCOUNT_TEMPORARILY_LOCKED',
           message: 'ACCOUNT_TEMPORARILY_LOCKED',
           retryAfterSeconds: outcome.retryAfterSeconds,
         });
