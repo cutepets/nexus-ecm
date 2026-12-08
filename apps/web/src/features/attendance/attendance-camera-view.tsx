@@ -1,32 +1,25 @@
-"use client";
+'use client';
 
-import type { RefObject } from "react";
-import {
-  AlertTriangle,
-  FilePenLine,
-  Loader2,
-  RefreshCw,
-  SwitchCamera,
-  X,
-} from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import type { LivenessChallenge } from "./face/liveness";
-import { CHALLENGE_LABEL } from "./face/liveness";
+import type { RefObject } from 'react';
+import { AlertTriangle, FilePenLine, Loader2, RefreshCw, SwitchCamera, X } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import type { LivenessChallenge } from './face/liveness';
+import { CHALLENGE_LABEL } from './face/liveness';
 import {
   ATTENDANCE_INCIDENT_LABELS,
   type AttendanceIncidentCounterResult,
   type AttendanceIncidentPrefill,
-} from "./incident-suggestion";
+} from './incident-suggestion';
 
-type Phase = "init" | "liveness" | "submitting" | "done" | "error";
+type Phase = 'init' | 'liveness' | 'submitting' | 'done' | 'error';
 
 interface AttendanceCameraViewProps {
   videoRef: RefObject<HTMLVideoElement>;
-  kind: "check-in" | "check-out";
+  kind: 'check-in' | 'check-out';
   phase: Phase;
   challenge: LivenessChallenge | null;
-  facingMode: "user" | "environment";
+  facingMode: 'user' | 'environment';
   gpsRequired: boolean;
   hasLocation: boolean;
   locationLoading: boolean;
@@ -73,18 +66,15 @@ export function AttendanceCameraView({
   onSwitchCamera,
   onDone,
 }: AttendanceCameraViewProps) {
-  const isCheckIn = kind === "check-in";
+  const isCheckIn = kind === 'check-in';
   const showCamera = hasLocation || !gpsRequired;
   const hasAnyError =
-    phase === "error" || hasCameraError || (gpsRequired && Boolean(locationError));
+    phase === 'error' || hasCameraError || (gpsRequired && Boolean(locationError));
   const showSuggestionCard = Boolean(
     hasAnyError && activeIncident?.suggestApproval && activeIncident.prefill,
   );
   const showAttemptProgress = Boolean(
-    hasAnyError &&
-      activeIncident &&
-      activeIncident.failureCount > 0 &&
-      !showSuggestionCard,
+    hasAnyError && activeIncident && activeIncident.failureCount > 0 && !showSuggestionCard,
   );
 
   return (
@@ -93,7 +83,7 @@ export function AttendanceCameraView({
         <>
           <video
             ref={videoRef}
-            className={`absolute inset-0 h-full w-full object-cover object-center ${facingMode === "user" ? "-scale-x-100" : ""}`}
+            className={`absolute inset-0 h-full w-full object-cover object-center ${facingMode === 'user' ? '-scale-x-100' : ''}`}
             autoPlay
             muted
             playsInline
@@ -111,13 +101,11 @@ export function AttendanceCameraView({
         </>
       ) : (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
-          {locationLoading || !locationError ? (
-            <Loader2 className="h-8 w-8 animate-spin" />
-          ) : null}
+          {locationLoading || !locationError ? <Loader2 className="h-8 w-8 animate-spin" /> : null}
           <p className="font-medium">
             {locationLoading || !locationError
-              ? "Đang lấy vị trí GPS…"
-              : "Chưa xác định được vị trí"}
+              ? 'Đang lấy vị trí GPS…'
+              : 'Chưa xác định được vị trí'}
           </p>
         </div>
       )}
@@ -133,17 +121,12 @@ export function AttendanceCameraView({
           >
             <X />
           </Button>
-          <span className="text-sm font-semibold md:text-base">
-            Chấm công cá nhân
-          </span>
+          <span className="text-sm font-semibold md:text-base">Chấm công cá nhân</span>
         </div>
         <div className="max-w-[70%] text-right">
-          <Badge tone={isCheckIn ? "mint" : "purple"}>
-            {isCheckIn ? "Checkin" : "Checkout"}
-          </Badge>
+          <Badge tone={isCheckIn ? 'mint' : 'purple'}>{isCheckIn ? 'Checkin' : 'Checkout'}</Badge>
           <p className="mt-1 truncate text-sm font-medium">
-            {branchName ??
-              (gpsRequired ? "Đang xác định chi nhánh" : "Không yêu cầu GPS")}
+            {branchName ?? (gpsRequired ? 'Đang xác định chi nhánh' : 'Không yêu cầu GPS')}
           </p>
           {hasLocation && outsideRange ? (
             <p className="truncate text-xs text-white/75">Ngoài phạm vi</p>
@@ -160,17 +143,14 @@ export function AttendanceCameraView({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-semibold text-amber-900">
                 <AlertTriangle className="size-4 shrink-0 text-amber-600" />
-                <span>
-                  {ATTENDANCE_INCIDENT_LABELS[activeIncident.exceptionType]}
-                </span>
+                <span>{ATTENDANCE_INCIDENT_LABELS[activeIncident.exceptionType]}</span>
               </div>
               <Badge tone="amber">
                 Lần {activeIncident.failureCount}/{activeIncident.threshold}
               </Badge>
             </div>
             <p className="mt-2 text-sm text-ink-muted">
-              Bạn đã thử chấm công {activeIncident.failureCount} lần không thành
-              công do{" "}
+              Bạn đã thử chấm công {activeIncident.failureCount} lần không thành công do{' '}
               <span className="font-medium text-ink">
                 {ATTENDANCE_INCIDENT_LABELS[activeIncident.exceptionType].toLowerCase()}
               </span>
@@ -181,9 +161,7 @@ export function AttendanceCameraView({
                 <Button
                   type="button"
                   className="min-h-10 flex-1 sm:flex-none"
-                  onClick={() =>
-                    onOpenIncidentApproval(activeIncident.prefill!)
-                  }
+                  onClick={() => onOpenIncidentApproval(activeIncident.prefill!)}
                 >
                   <FilePenLine className="size-4" /> Mở đơn duyệt
                 </Button>
@@ -192,18 +170,11 @@ export function AttendanceCameraView({
                 type="button"
                 variant="secondary"
                 className="min-h-10"
-                onClick={
-                  cameraPermissionDenied ? onRequestCameraPermission : onRetry
-                }
+                onClick={cameraPermissionDenied ? onRequestCameraPermission : onRetry}
               >
                 <RefreshCw className="size-4" /> Thử lại
               </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                className="min-h-10"
-                onClick={onExit}
-              >
+              <Button type="button" variant="ghost" className="min-h-10" onClick={onExit}>
                 Thoát
               </Button>
             </div>
@@ -226,14 +197,12 @@ export function AttendanceCameraView({
             ) : null}
 
             <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-center gap-2">
-              {phase === "liveness" && challenge ? (
+              {phase === 'liveness' && challenge ? (
                 <Badge tone="purple">{CHALLENGE_LABEL[challenge]}</Badge>
               ) : null}
-              <p className="text-base font-medium text-white md:text-lg">
-                {statusMessage}
-              </p>
+              <p className="text-base font-medium text-white md:text-lg">{statusMessage}</p>
             </div>
-            {countdown !== null && phase === "liveness" ? (
+            {countdown !== null && phase === 'liveness' ? (
               <div
                 className="mx-auto flex size-16 items-center justify-center rounded-full border-2 border-white/80 bg-black/45 text-3xl font-bold tabular-nums"
                 aria-live="polite"
@@ -266,12 +235,12 @@ export function AttendanceCameraView({
                   </Button>
                 </>
               ) : null}
-              {phase === "submitting" ? (
+              {phase === 'submitting' ? (
                 <Button type="button" disabled>
                   <Loader2 className="animate-spin" /> Đang xác minh…
                 </Button>
               ) : null}
-              {phase === "done" ? (
+              {phase === 'done' ? (
                 <Button type="button" onClick={onDone}>
                   Hoàn tất
                 </Button>

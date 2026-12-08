@@ -1,4 +1,5 @@
-jest.mock('../prisma/prisma.service', () => ({ PrismaService: class PrismaService {} }));
+import { vi } from 'vitest';
+vi.mock('../prisma/prisma.service', () => ({ PrismaService: class PrismaService {} }));
 
 import { StorageCleanupService } from './storage-cleanup.service';
 
@@ -7,30 +8,41 @@ describe('StorageCleanupService worker conflicts', () => {
     const job = { id: 'job-1', key: 'photos/orphan.jpg', attempts: 0 };
     let claimed = false;
     const deletionJobModel = {
-      findMany: jest.fn().mockResolvedValue([job]),
-      updateMany: jest.fn().mockImplementation(async () => {
+      findMany: vi.fn().mockResolvedValue([job]),
+      updateMany: vi.fn().mockImplementation(async () => {
         if (claimed) return { count: 0 };
         claimed = true;
         return { count: 1 };
       }),
-      update: jest.fn().mockResolvedValue({}),
+      update: vi.fn().mockResolvedValue({}),
     };
     const prisma: Record<string, unknown> = {
       storageDeletionJob: deletionJobModel,
       storageUpload: {
-        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
-        findMany: jest.fn().mockResolvedValue([]),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        findMany: vi.fn().mockResolvedValue([]),
       },
     };
     for (const model of [
-      'user', 'employee', 'employeeAsset', 'employeeDocument', 'faceProfile',
-      'attendance', 'attendanceSession', 'attendanceCorrectionRequest', 'leaveRequest',
-      'candidate', 'taskAttachment', 'documentVersion', 'companySetting', 'messageAttachment',
+      'user',
+      'employee',
+      'employeeAsset',
+      'employeeDocument',
+      'faceProfile',
+      'attendance',
+      'attendanceSession',
+      'attendanceCorrectionRequest',
+      'leaveRequest',
+      'candidate',
+      'taskAttachment',
+      'documentVersion',
+      'companySetting',
+      'messageAttachment',
       'rewardPenaltyAttachment',
     ]) {
-      prisma[model] = { count: jest.fn().mockResolvedValue(0) };
+      prisma[model] = { count: vi.fn().mockResolvedValue(0) };
     }
-    const storage = { removeStrict: jest.fn().mockResolvedValue(undefined) };
+    const storage = { removeStrict: vi.fn().mockResolvedValue(undefined) };
     const workerA = new StorageCleanupService(prisma as never, storage as never);
     const workerB = new StorageCleanupService(prisma as never, storage as never);
 
@@ -48,35 +60,46 @@ describe('StorageCleanupService worker conflicts', () => {
     const referencedKey = 'payroll/reward-penalty/attached-proof.jpg';
     const expiredOrphanKey = 'payroll/reward-penalty/abandoned-upload.jpg';
     const deletionJobModel = {
-      findMany: jest.fn().mockResolvedValue([{ id: 'job-ref', key: referencedKey, attempts: 0 }]),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      update: jest.fn().mockResolvedValue({}),
+      findMany: vi.fn().mockResolvedValue([{ id: 'job-ref', key: referencedKey, attempts: 0 }]),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      update: vi.fn().mockResolvedValue({}),
     };
     const storageUploadModel = {
-      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
-      findMany: jest.fn().mockResolvedValue([
-        { id: 'upl-orphan', key: expiredOrphanKey, attempts: 0 },
-      ]),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      update: jest.fn().mockResolvedValue({}),
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi
+        .fn()
+        .mockResolvedValue([{ id: 'upl-orphan', key: expiredOrphanKey, attempts: 0 }]),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      update: vi.fn().mockResolvedValue({}),
     };
     const prisma: Record<string, unknown> = {
       storageDeletionJob: deletionJobModel,
       storageUpload: storageUploadModel,
     };
     for (const model of [
-      'user', 'employee', 'employeeAsset', 'employeeDocument', 'faceProfile',
-      'attendance', 'attendanceSession', 'attendanceCorrectionRequest', 'leaveRequest',
-      'candidate', 'taskAttachment', 'documentVersion', 'companySetting', 'messageAttachment',
+      'user',
+      'employee',
+      'employeeAsset',
+      'employeeDocument',
+      'faceProfile',
+      'attendance',
+      'attendanceSession',
+      'attendanceCorrectionRequest',
+      'leaveRequest',
+      'candidate',
+      'taskAttachment',
+      'documentVersion',
+      'companySetting',
+      'messageAttachment',
     ]) {
-      prisma[model] = { count: jest.fn().mockResolvedValue(0) };
+      prisma[model] = { count: vi.fn().mockResolvedValue(0) };
     }
     prisma.rewardPenaltyAttachment = {
-      count: jest.fn(({ where }: { where: { storageKey: string } }) =>
+      count: vi.fn(({ where }: { where: { storageKey: string } }) =>
         Promise.resolve(where.storageKey === referencedKey ? 1 : 0),
       ),
     };
-    const storage = { removeStrict: jest.fn().mockResolvedValue(undefined) };
+    const storage = { removeStrict: vi.fn().mockResolvedValue(undefined) };
     const worker = new StorageCleanupService(prisma as never, storage as never);
 
     const result = await worker.processOnce();

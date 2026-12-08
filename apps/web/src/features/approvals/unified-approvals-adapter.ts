@@ -1,7 +1,7 @@
-"use client";
+'use client';
 
-import { useMemo } from "react";
-import type { BadgeProps } from "@/components/ui/badge";
+import { useMemo } from 'react';
+import type { BadgeProps } from '@/components/ui/badge';
 import {
   useWorkApprovalRequestsSummary,
   type AttendanceCorrectionRequest,
@@ -15,9 +15,9 @@ import {
   type WorkApprovalListFilters,
   type WorkApprovalSource,
   type WorkApprovalViewMode,
-} from "@/features/attendance/api";
-import { formatLeaveTypeName, type LeaveRequest } from "@/features/leave/api";
-import { formatVnTime } from "@/lib/vn-time";
+} from '@/features/attendance/api';
+import { formatLeaveTypeName, type LeaveRequest } from '@/features/leave/api';
+import { formatVnTime } from '@/lib/vn-time';
 
 export type UnifiedApprovalSource = WorkApprovalSource;
 export type UnifiedApprovalCategory = WorkApprovalCategory;
@@ -25,9 +25,9 @@ export type UnifiedApprovalStatus = UnifiedWorkApprovalStatus;
 export type UnifiedApprovalViewMode = WorkApprovalViewMode;
 
 export type UnifiedApprovalRaw =
-  | { kind: "CORRECTION"; request: AttendanceCorrectionRequest }
-  | { kind: "LEAVE"; request: LeaveRequest }
-  | { kind: "ATTENDANCE"; request: AttendanceRecord };
+  | { kind: 'CORRECTION'; request: AttendanceCorrectionRequest }
+  | { kind: 'LEAVE'; request: LeaveRequest }
+  | { kind: 'ATTENDANCE'; request: AttendanceRecord };
 
 export interface EmployeeBranchHint {
   branchId: string;
@@ -54,7 +54,7 @@ export interface UnifiedApprovalItem {
   requestType: string;
   category: UnifiedApprovalCategory;
   typeLabel: string;
-  typeTone: NonNullable<BadgeProps["tone"]>;
+  typeTone: NonNullable<BadgeProps['tone']>;
   status: UnifiedApprovalStatus;
   employeeId: string;
   employee: {
@@ -109,17 +109,17 @@ export interface UnifiedApprovalAdapterOptions {
 }
 
 export const UNIFIED_CATEGORY_OPTIONS: Array<{
-  value: "" | UnifiedApprovalCategory;
+  value: '' | UnifiedApprovalCategory;
   label: string;
 }> = [
-  { value: "", label: "Tất cả loại phiếu" },
-  { value: "LEAVE", label: "Nghỉ phép" },
-  { value: "MISSED_PUNCH", label: "Bù công" },
-  { value: "SCHEDULE_CHANGE", label: "Đổi ca" },
-  { value: "LATE_EARLY", label: "Đi muộn / Về sớm" },
-  { value: "OVERTIME", label: "Làm thêm" },
-  { value: "INCIDENT", label: "Sự cố chấm công" },
-  { value: "OTHER", label: "Khác" },
+  { value: '', label: 'Tất cả loại phiếu' },
+  { value: 'LEAVE', label: 'Nghỉ phép' },
+  { value: 'MISSED_PUNCH', label: 'Bù công' },
+  { value: 'SCHEDULE_CHANGE', label: 'Đổi ca' },
+  { value: 'LATE_EARLY', label: 'Đi muộn / Về sớm' },
+  { value: 'OVERTIME', label: 'Làm thêm' },
+  { value: 'INCIDENT', label: 'Sự cố chấm công' },
+  { value: 'OTHER', label: 'Khác' },
 ];
 
 const ATTENDANCE_TYPE_META: Record<
@@ -127,80 +127,77 @@ const ATTENDANCE_TYPE_META: Record<
   {
     label: string;
     category: UnifiedApprovalCategory;
-    tone: NonNullable<BadgeProps["tone"]>;
+    tone: NonNullable<BadgeProps['tone']>;
   }
 > = {
-  MISSED_PUNCH: { label: "Bù công", category: "MISSED_PUNCH", tone: "cyan" },
+  MISSED_PUNCH: { label: 'Bù công', category: 'MISSED_PUNCH', tone: 'cyan' },
   SCHEDULE_CHANGE: {
-    label: "Đổi ca",
-    category: "SCHEDULE_CHANGE",
-    tone: "cyan",
+    label: 'Đổi ca',
+    category: 'SCHEDULE_CHANGE',
+    tone: 'cyan',
   },
   WRONG_SCHEDULE: {
-    label: "Đổi ca",
-    category: "SCHEDULE_CHANGE",
-    tone: "cyan",
+    label: 'Đổi ca',
+    category: 'SCHEDULE_CHANGE',
+    tone: 'cyan',
   },
   LATE_ARRIVAL: {
-    label: "Đi muộn",
-    category: "LATE_EARLY",
-    tone: "amber",
+    label: 'Đi muộn',
+    category: 'LATE_EARLY',
+    tone: 'amber',
   },
   EARLY_LEAVE: {
-    label: "Về sớm",
-    category: "LATE_EARLY",
-    tone: "amber",
+    label: 'Về sớm',
+    category: 'LATE_EARLY',
+    tone: 'amber',
   },
   OVERTIME: {
-    label: "Làm thêm",
-    category: "OVERTIME",
-    tone: "amber",
+    label: 'Làm thêm',
+    category: 'OVERTIME',
+    tone: 'amber',
   },
   GPS_UNAVAILABLE: {
-    label: "Lỗi GPS",
-    category: "INCIDENT",
-    tone: "pink",
+    label: 'Lỗi GPS',
+    category: 'INCIDENT',
+    tone: 'pink',
   },
   GPS_PERMISSION_DENIED: {
-    label: "Chưa cấp GPS",
-    category: "INCIDENT",
-    tone: "pink",
+    label: 'Chưa cấp GPS',
+    category: 'INCIDENT',
+    tone: 'pink',
   },
   OUTSIDE_GEOFENCE: {
-    label: "Ngoài điểm chấm",
-    category: "INCIDENT",
-    tone: "pink",
+    label: 'Ngoài điểm chấm',
+    category: 'INCIDENT',
+    tone: 'pink',
   },
   CAMERA_PERMISSION_DENIED: {
-    label: "Lỗi camera",
-    category: "INCIDENT",
-    tone: "pink",
+    label: 'Lỗi camera',
+    category: 'INCIDENT',
+    tone: 'pink',
   },
   FACE_UNRECOGNIZED: {
-    label: "Lỗi khuôn mặt",
-    category: "INCIDENT",
-    tone: "pink",
+    label: 'Lỗi khuôn mặt',
+    category: 'INCIDENT',
+    tone: 'pink',
   },
   MANUAL_ATTENDANCE: {
-    label: "Chấm công thủ công",
-    category: "INCIDENT",
-    tone: "pink",
+    label: 'Chấm công thủ công',
+    category: 'INCIDENT',
+    tone: 'pink',
   },
   OTHER: {
-    label: "Khác",
-    category: "OTHER",
-    tone: "neutral",
+    label: 'Khác',
+    category: 'OTHER',
+    tone: 'neutral',
   },
 };
 
-function formatShiftInline(
-  checkIn?: string | null,
-  checkOut?: string | null,
-): string {
+function formatShiftInline(checkIn?: string | null, checkOut?: string | null): string {
   const i = formatVnTime(checkIn, { seconds: false });
   const o = formatVnTime(checkOut, { seconds: false });
-  if (!i && !o) return "";
-  return `${i || "—"} – ${o || "—"}`;
+  if (!i && !o) return '';
+  return `${i || '—'} – ${o || '—'}`;
 }
 
 function toTimestamp(value?: string | null): number {
@@ -216,7 +213,7 @@ function resolveTypeMeta(type?: string | null) {
 
 function toRecordApprovalItems(
   items?: UnifiedAttendanceApprovalDetailItem[] | null,
-): AttendanceRecord["approvalItems"] {
+): AttendanceRecord['approvalItems'] {
   if (!items?.length) return [];
   return items.map((entry) => ({
     type: entry.type,
@@ -252,8 +249,8 @@ function toRecordApprovalItems(
 export function unifiedItemToCorrectionRequest(
   item: UnifiedWorkApprovalItem,
 ): AttendanceCorrectionRequest {
-  const status: AttendanceCorrectionRequest["status"] =
-    item.status === "WITHDRAWN" ? "REJECTED" : item.status;
+  const status: AttendanceCorrectionRequest['status'] =
+    item.status === 'WITHDRAWN' ? 'REJECTED' : item.status;
 
   return {
     id: item.id,
@@ -298,14 +295,12 @@ export function unifiedItemToCorrectionRequest(
       ...(entry.editedByManager ? { editedByManager: true } : {}),
       ...(entry.editNote !== undefined ? { editNote: entry.editNote } : {}),
       ...(entry.changes?.length ? { changes: entry.changes } : {}),
-    })) as AttendanceCorrectionRequest["history"],
+    })) as AttendanceCorrectionRequest['history'],
     employee: item.employee,
   };
 }
 
-export function unifiedItemToLeaveRequest(
-  item: UnifiedWorkApprovalItem,
-): LeaveRequest {
+export function unifiedItemToLeaveRequest(item: UnifiedWorkApprovalItem): LeaveRequest {
   return {
     id: item.id,
     startDate: item.startDate,
@@ -323,46 +318,41 @@ export function unifiedItemToLeaveRequest(
       employeeNo: item.employee.employeeNo,
     },
     leaveType: item.leaveType ?? {
-      id: item.leaveTypeId ?? "",
-      name: "Nghỉ phép",
+      id: item.leaveTypeId ?? '',
+      name: 'Nghỉ phép',
       requiresDoc: false,
     },
     events: (item.history ?? []).map((entry) => ({
       id: entry.id,
       action: entry.action,
       actorUserId: entry.actorId,
-      actor: entry.actorName
-        ? { id: entry.actorId ?? "", fullName: entry.actorName }
-        : null,
+      actor: entry.actorName ? { id: entry.actorId ?? '', fullName: entry.actorName } : null,
       comment: entry.note,
       createdAt: entry.createdAt,
       ...(entry.editedByManager ? { editedByManager: true } : {}),
       ...(entry.editNote !== undefined ? { editNote: entry.editNote } : {}),
       ...(entry.changes?.length ? { changes: entry.changes } : {}),
-    })) as LeaveRequest["events"],
+    })) as LeaveRequest['events'],
   };
 }
 
-export function unifiedItemToAttendanceRecord(
-  item: UnifiedWorkApprovalItem,
-): AttendanceRecord {
+export function unifiedItemToAttendanceRecord(item: UnifiedWorkApprovalItem): AttendanceRecord {
   const meta = item.attendanceApproval;
-  const fallbackApprovalStatus: AttendanceRecord["approvalStatus"] =
-    item.status === "APPROVED"
-      ? "APPROVED"
-      : item.status === "REJECTED" || item.status === "WITHDRAWN"
-        ? "REJECTED"
-        : "PENDING";
-  const fallbackDisplayStatus: AttendanceRecord["approvalDisplayStatus"] =
-    item.status === "WITHDRAWN" ? "REJECTED" : item.status;
+  const fallbackApprovalStatus: AttendanceRecord['approvalStatus'] =
+    item.status === 'APPROVED'
+      ? 'APPROVED'
+      : item.status === 'REJECTED' || item.status === 'WITHDRAWN'
+        ? 'REJECTED'
+        : 'PENDING';
+  const fallbackDisplayStatus: AttendanceRecord['approvalDisplayStatus'] =
+    item.status === 'WITHDRAWN' ? 'REJECTED' : item.status;
 
   const rawApprovalItems = meta?.approvalItems ?? item.approvalItems ?? [];
-  const rawEvidencePhotos =
-    meta?.approvalEvidencePhotos?.length
-      ? meta.approvalEvidencePhotos
-      : item.evidencePhotos ?? [];
+  const rawEvidencePhotos = meta?.approvalEvidencePhotos?.length
+    ? meta.approvalEvidencePhotos
+    : (item.evidencePhotos ?? []);
   const rawReasons = (meta?.approvalReasons ?? []) as NonNullable<
-    AttendanceRecord["approvalReasons"]
+    AttendanceRecord['approvalReasons']
   >;
 
   return {
@@ -373,22 +363,18 @@ export function unifiedItemToAttendanceRecord(
     status: item.status,
     livenessPassed: true,
     approvalStatus: meta?.approvalStatus ?? fallbackApprovalStatus,
-    approvalDisplayStatus:
-      meta?.approvalDisplayStatus ?? fallbackDisplayStatus,
+    approvalDisplayStatus: meta?.approvalDisplayStatus ?? fallbackDisplayStatus,
     exceptionType: (meta?.exceptionType ??
       item.exceptionType ??
-      null) as AttendanceRecord["exceptionType"],
+      null) as AttendanceRecord['exceptionType'],
     approvalReasons: rawReasons,
     approvalItems: toRecordApprovalItems(rawApprovalItems),
     approvalRequestNote: meta?.approvalRequestNote ?? item.reason,
     approvalReviewNote: meta?.approvalReviewNote ?? item.reviewNote,
     approvalEvidencePhotos: rawEvidencePhotos,
-    manualWorkScheduleName:
-      meta?.manualWorkScheduleName ?? item.workSchedule?.name ?? null,
-    workScheduleName:
-      item.workSchedule?.name ?? meta?.manualWorkScheduleName ?? null,
-    attendanceBranchName:
-      meta?.attendanceBranchName ?? item.branch?.name ?? null,
+    manualWorkScheduleName: meta?.manualWorkScheduleName ?? item.workSchedule?.name ?? null,
+    workScheduleName: item.workSchedule?.name ?? meta?.manualWorkScheduleName ?? null,
+    attendanceBranchName: meta?.attendanceBranchName ?? item.branch?.name ?? null,
     sessions: (meta?.sessions ?? []).map((session) => ({
       id: session.id,
       sequence: session.sequence,
@@ -413,16 +399,14 @@ export function mapUnifiedWorkApprovalItem(
 ): UnifiedApprovalItem {
   const empId = item.employee?.id ?? item.employeeId;
   const branchHint = empId ? employeeBranchMap?.get(empId) : undefined;
-  const primaryBranchId =
-    item.employee?.primaryBranchId ?? branchHint?.branchId ?? null;
+  const primaryBranchId = item.employee?.primaryBranchId ?? branchHint?.branchId ?? null;
   const workDate = item.workDate.slice(0, 10);
   const startDate = (item.startDate || item.workDate).slice(0, 10);
   const endDate = (item.endDate || item.workDate).slice(0, 10);
 
-  if (item.source === "LEAVE") {
+  if (item.source === 'LEAVE') {
     const leaveRequest = unifiedItemToLeaveRequest(item);
-    const leaveTypeName =
-      formatLeaveTypeName(item.leaveType?.name) || "Nghỉ phép";
+    const leaveTypeName = formatLeaveTypeName(item.leaveType?.name) || 'Nghỉ phép';
     const totalDays = Math.max(1, item.totalDays || 1);
     const branchId = item.branchId ?? item.branch?.id ?? primaryBranchId;
     const branchName = item.branch?.name ?? branchHint?.branchName ?? null;
@@ -435,11 +419,11 @@ export function mapUnifiedWorkApprovalItem(
     return {
       key: `leave:${item.id}`,
       id: item.id,
-      source: "LEAVE",
-      requestType: "LEAVE",
-      category: "LEAVE",
+      source: 'LEAVE',
+      requestType: 'LEAVE',
+      category: 'LEAVE',
       typeLabel: leaveTypeName,
-      typeTone: "purple",
+      typeTone: 'purple',
       status: item.status,
       employeeId: empId,
       employee: {
@@ -468,16 +452,16 @@ export function mapUnifiedWorkApprovalItem(
       leaveTypeName,
       detailPrimary: `${leaveTypeName} · ${totalDays} ngày`,
       detailSecondary: branchName,
-      reason: item.reason ?? "",
+      reason: item.reason ?? '',
       evidenceCount,
       hasDocument: Boolean(item.documentUrl),
       createdAt: item.createdAt,
       sortTimestamp: toTimestamp(item.createdAt) || toTimestamp(startDate),
-      raw: { kind: "LEAVE", request: leaveRequest },
+      raw: { kind: 'LEAVE', request: leaveRequest },
     };
   }
 
-  if (item.source === "CORRECTION") {
+  if (item.source === 'CORRECTION') {
     const correctionRequest = unifiedItemToCorrectionRequest(item);
     const meta = resolveTypeMeta(item.requestType);
     const branchId = item.branchId ?? item.branch?.id ?? null;
@@ -490,23 +474,15 @@ export function mapUnifiedWorkApprovalItem(
           (secondBranchId && secondBranchId !== primaryBranchId)),
     );
 
-    const shift1 = formatShiftInline(
-      item.proposedCheckIn,
-      item.proposedCheckOut,
-    );
-    const shift2 = formatShiftInline(
-      item.proposedCheckIn2,
-      item.proposedCheckOut2,
-    );
+    const shift1 = formatShiftInline(item.proposedCheckIn, item.proposedCheckOut);
+    const shift2 = formatShiftInline(item.proposedCheckIn2, item.proposedCheckOut2);
     const schedulePart = item.workSchedule?.name ?? null;
     const branchPart = [
       branchName,
-      secondBranchName && secondBranchName !== branchName
-        ? `Ca 2: ${secondBranchName}`
-        : null,
+      secondBranchName && secondBranchName !== branchName ? `Ca 2: ${secondBranchName}` : null,
     ]
       .filter(Boolean)
-      .join(" · ");
+      .join(' · ');
 
     const timeParts: string[] = [];
     if (shift1) timeParts.push(shift2 ? `Ca 1: ${shift1}` : shift1);
@@ -515,15 +491,14 @@ export function mapUnifiedWorkApprovalItem(
       const otText =
         item.overtimeApprovedMinutes !== null &&
         item.overtimeApprovedMinutes !== undefined &&
-        item.status === "APPROVED"
+        item.status === 'APPROVED'
           ? `OT ${item.overtimeApprovedMinutes}/${item.overtimeMinutes}p`
           : `OT ${item.overtimeMinutes}p`;
       timeParts.push(otText);
     }
 
-    const detailPrimary =
-      [schedulePart, branchPart].filter(Boolean).join(" · ") || "—";
-    const detailSecondary = timeParts.length > 0 ? timeParts.join(" · ") : null;
+    const detailPrimary = [schedulePart, branchPart].filter(Boolean).join(' · ') || '—';
+    const detailSecondary = timeParts.length > 0 ? timeParts.join(' · ') : null;
     const evidenceCount = item.evidencePhotos?.length
       ? item.evidencePhotos.length
       : item.evidencePhoto || item.hasEvidencePhoto
@@ -533,7 +508,7 @@ export function mapUnifiedWorkApprovalItem(
     return {
       key: `correction:${item.id}`,
       id: item.id,
-      source: "CORRECTION",
+      source: 'CORRECTION',
       requestType: item.requestType,
       category: meta.category,
       typeLabel: meta.label,
@@ -566,12 +541,12 @@ export function mapUnifiedWorkApprovalItem(
       leaveTypeName: null,
       detailPrimary,
       detailSecondary,
-      reason: item.reason ?? "",
+      reason: item.reason ?? '',
       evidenceCount,
       hasDocument: false,
       createdAt: item.createdAt,
       sortTimestamp: toTimestamp(item.createdAt) || toTimestamp(workDate),
-      raw: { kind: "CORRECTION", request: correctionRequest },
+      raw: { kind: 'CORRECTION', request: correctionRequest },
     };
   }
 
@@ -585,7 +560,7 @@ export function mapUnifiedWorkApprovalItem(
     firstItem?.type ||
     metaObj?.exceptionType ||
     item.exceptionType ||
-    (metaObj?.isManualAttendance ? "MANUAL_ATTENDANCE" : "OTHER");
+    (metaObj?.isManualAttendance ? 'MANUAL_ATTENDANCE' : 'OTHER');
   const typeMeta = resolveTypeMeta(primaryType);
 
   const scheduleName =
@@ -604,9 +579,9 @@ export function mapUnifiedWorkApprovalItem(
   const itemDetails: string[] = [];
   if (approvalItems.length) {
     for (const entry of approvalItems) {
-      if (entry.type === "WRONG_SCHEDULE" && entry.workScheduleName) {
+      if (entry.type === 'WRONG_SCHEDULE' && entry.workScheduleName) {
         itemDetails.push(`Ca mới: ${entry.workScheduleName}`);
-      } else if (entry.type === "OVERTIME") {
+      } else if (entry.type === 'OVERTIME') {
         if (entry.manualScheduleTimes?.startTime && entry.manualScheduleTimes?.endTime) {
           const m = entry.manualScheduleTimes;
           itemDetails.push(
@@ -617,36 +592,23 @@ export function mapUnifiedWorkApprovalItem(
         } else {
           const mins = entry.overtimeMinutes ?? 0;
           itemDetails.push(
-            entry.decision === "APPROVED" && entry.overtimeApprovedMinutes != null
+            entry.decision === 'APPROVED' && entry.overtimeApprovedMinutes != null
               ? `OT ${entry.overtimeApprovedMinutes}/${mins}p`
               : `OT ${mins}p`,
           );
         }
-      } else if (entry.type === "LATE_ARRIVAL" && entry.proposedCheckIn) {
-        itemDetails.push(
-          `Giờ vào: ${formatVnTime(entry.proposedCheckIn, { seconds: false })}`,
-        );
-      } else if (entry.type === "MISSED_PUNCH") {
-        const s1 = formatShiftInline(
-          entry.proposedCheckIn,
-          entry.proposedCheckOut,
-        );
-        const s2 = formatShiftInline(
-          entry.proposedCheckIn2,
-          entry.proposedCheckOut2,
-        );
+      } else if (entry.type === 'LATE_ARRIVAL' && entry.proposedCheckIn) {
+        itemDetails.push(`Giờ vào: ${formatVnTime(entry.proposedCheckIn, { seconds: false })}`);
+      } else if (entry.type === 'MISSED_PUNCH') {
+        const s1 = formatShiftInline(entry.proposedCheckIn, entry.proposedCheckOut);
+        const s2 = formatShiftInline(entry.proposedCheckIn2, entry.proposedCheckOut2);
         if (s1) itemDetails.push(s2 ? `Ca 1: ${s1}` : s1);
         if (s2) itemDetails.push(`Ca 2: ${s2}`);
       } else if (approvalItems.length > 1) {
         itemDetails.push(resolveTypeMeta(entry.type).label);
       }
     }
-  } else if (
-    metaObj?.checkInAt ||
-    metaObj?.checkOutAt ||
-    item.checkInAt ||
-    item.checkOutAt
-  ) {
+  } else if (metaObj?.checkInAt || metaObj?.checkOutAt || item.checkInAt || item.checkOutAt) {
     const actual = formatShiftInline(
       metaObj?.checkInAt ?? item.checkInAt,
       metaObj?.checkOutAt ?? item.checkOutAt,
@@ -654,10 +616,8 @@ export function mapUnifiedWorkApprovalItem(
     if (actual) itemDetails.push(actual);
   }
 
-  const detailPrimary =
-    [scheduleName, branchName].filter(Boolean).join(" · ") || typeMeta.label;
-  const detailSecondary =
-    itemDetails.length > 0 ? itemDetails.join(" · ") : null;
+  const detailPrimary = [scheduleName, branchName].filter(Boolean).join(' · ') || typeMeta.label;
+  const detailSecondary = itemDetails.length > 0 ? itemDetails.join(' · ') : null;
   const reason =
     metaObj?.approvalRequestNote?.trim() ||
     firstItem?.note?.trim() ||
@@ -674,7 +634,7 @@ export function mapUnifiedWorkApprovalItem(
   return {
     key: `attendance:${item.id}`,
     id: item.id,
-    source: "ATTENDANCE",
+    source: 'ATTENDANCE',
     requestType: primaryType,
     category: typeMeta.category,
     typeLabel: typeMeta.label,
@@ -698,23 +658,13 @@ export function mapUnifiedWorkApprovalItem(
     secondBranchId: null,
     secondBranchName: null,
     isCoverBranch: false,
-    proposedCheckIn:
-      firstItem?.proposedCheckIn ??
-      metaObj?.checkInAt ??
-      item.checkInAt ??
-      null,
-    proposedCheckOut:
-      firstItem?.proposedCheckOut ??
-      metaObj?.checkOutAt ??
-      item.checkOutAt ??
-      null,
+    proposedCheckIn: firstItem?.proposedCheckIn ?? metaObj?.checkInAt ?? item.checkInAt ?? null,
+    proposedCheckOut: firstItem?.proposedCheckOut ?? metaObj?.checkOutAt ?? item.checkOutAt ?? null,
     proposedCheckIn2: firstItem?.proposedCheckIn2 ?? null,
     proposedCheckOut2: firstItem?.proposedCheckOut2 ?? null,
     overtimeMinutes: firstItem?.overtimeMinutes ?? item.overtimeMinutes ?? null,
     overtimeApprovedMinutes:
-      firstItem?.overtimeApprovedMinutes ??
-      item.overtimeApprovedMinutes ??
-      null,
+      firstItem?.overtimeApprovedMinutes ?? item.overtimeApprovedMinutes ?? null,
     leaveTypeName: null,
     detailPrimary,
     detailSecondary,
@@ -723,7 +673,7 @@ export function mapUnifiedWorkApprovalItem(
     hasDocument: false,
     createdAt: item.createdAt,
     sortTimestamp: toTimestamp(item.createdAt) || toTimestamp(workDate),
-    raw: { kind: "ATTENDANCE", request: attendanceRecord },
+    raw: { kind: 'ATTENDANCE', request: attendanceRecord },
   };
 }
 
@@ -756,10 +706,7 @@ export function useUnifiedApprovalsAdapter({
       source: source || undefined,
       requestType: requestType || undefined,
       category: category || undefined,
-      employeeId:
-        view !== "mine" && employeeIds?.length
-          ? employeeIds.join(",")
-          : undefined,
+      employeeId: view !== 'mine' && employeeIds?.length ? employeeIds.join(',') : undefined,
       branchId: branchId || undefined,
       from: from || undefined,
       to: to || undefined,
@@ -787,13 +734,10 @@ export function useUnifiedApprovalsAdapter({
 
   const items = useMemo<UnifiedApprovalItem[]>(() => {
     const rawItems = summaryQuery.data?.items ?? [];
-    return rawItems.map((entry) =>
-      mapUnifiedWorkApprovalItem(entry, employeeBranchMap),
-    );
+    return rawItems.map((entry) => mapUnifiedWorkApprovalItem(entry, employeeBranchMap));
   }, [employeeBranchMap, summaryQuery.data?.items]);
 
-  const countsByStatus =
-    summaryQuery.data?.countsByStatus ?? EMPTY_COUNTS_BY_STATUS;
+  const countsByStatus = summaryQuery.data?.countsByStatus ?? EMPTY_COUNTS_BY_STATUS;
   const total = summaryQuery.data?.total ?? 0;
   const resolvedPage = summaryQuery.data?.page ?? page;
   const resolvedPageSize = summaryQuery.data?.pageSize ?? pageSize;

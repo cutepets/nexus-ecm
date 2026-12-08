@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import type { ExecutionContext } from '@nestjs/common';
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -22,11 +23,11 @@ function makeLoginContext(
     headers: {},
   };
   const res = {
-    header: jest.fn((k: string, v: string) => {
+    header: vi.fn((k: string, v: string) => {
       resHeaders[k.toLowerCase()] = v;
       headers[k.toLowerCase()] = v;
     }),
-    getHeader: jest.fn((k: string) => resHeaders[k.toLowerCase()]),
+    getHeader: vi.fn((k: string) => resHeaders[k.toLowerCase()]),
   };
   return {
     getHandler: () => function loginHandler() {},
@@ -90,7 +91,7 @@ describe('AppThrottlerGuard', () => {
     const storage = new ThrottlerStorageService();
     const allowlisted = new Set<string>();
     const ipSecurity = {
-      isIpAllowlisted: jest.fn(async (ip: string) => allowlisted.has(ip)),
+      isIpAllowlisted: vi.fn(async (ip: string) => allowlisted.has(ip)),
     };
 
     const guard = new AppThrottlerGuard(
@@ -113,9 +114,7 @@ describe('AppThrottlerGuard', () => {
     try {
       // 30 employees sharing 203.0.113.50 all succeed simultaneously
       for (let i = 1; i <= 30; i += 1) {
-        const ok = await guard.canActivate(
-          makeLoginContext('203.0.113.50', `nv${i}@store.vn`),
-        );
+        const ok = await guard.canActivate(makeLoginContext('203.0.113.50', `nv${i}@store.vn`));
         expect(ok).toBe(true);
       }
 

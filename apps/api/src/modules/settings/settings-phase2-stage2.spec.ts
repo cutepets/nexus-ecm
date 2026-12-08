@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import { plainToInstance } from 'class-transformer';
@@ -77,9 +78,9 @@ const employeeSelfUser: RequestUser = {
 describe('Settings Phase 2 Stage 2 — Controller RBAC (company:read / company:update ALL)', () => {
   function createControllerHarness() {
     const service = {
-      getCompany: jest.fn().mockResolvedValue({ id: 'default', companyName: 'Cutepets' }),
-      updateCompany: jest.fn().mockResolvedValue({ id: 'default', companyName: 'Cutepets' }),
-      getBranding: jest.fn().mockResolvedValue({
+      getCompany: vi.fn().mockResolvedValue({ id: 'default', companyName: 'Cutepets' }),
+      updateCompany: vi.fn().mockResolvedValue({ id: 'default', companyName: 'Cutepets' }),
+      getBranding: vi.fn().mockResolvedValue({
         companyName: 'Cutepets',
         logoUrl: null,
         shareImageUrl: null,
@@ -103,9 +104,9 @@ describe('Settings Phase 2 Stage 2 — Controller RBAC (company:read / company:u
     const { controller, service } = createControllerHarness();
 
     await controller.getCompany(managerReadOnlyUser);
-    expect(() =>
-      controller.updateCompany({ address: 'Hà Nội' }, managerReadOnlyUser),
-    ).toThrow(ForbiddenException);
+    expect(() => controller.updateCompany({ address: 'Hà Nội' }, managerReadOnlyUser)).toThrow(
+      ForbiddenException,
+    );
 
     await controller.getCompany(adminAllUser);
     await controller.updateCompany({ address: 'Hà Nội', timezone: 'Asia/Tokyo' }, adminAllUser);
@@ -236,23 +237,23 @@ describe('Settings Phase 2 Stage 2 — SettingsService company, timezone & brand
 
     const prisma = {
       companySetting: {
-        upsert: jest.fn().mockImplementation(async () => ({ ...record })),
-        update: jest.fn().mockImplementation(async ({ data }) => {
+        upsert: vi.fn().mockImplementation(async () => ({ ...record })),
+        update: vi.fn().mockImplementation(async ({ data }) => {
           Object.assign(record, data, { updatedAt: new Date() });
           return { ...record };
         }),
       },
     };
-    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const audit = { record: vi.fn().mockResolvedValue(undefined) };
     const storage = {
-      presignedDownload: jest
+      presignedDownload: vi
         .fn()
         .mockImplementation(async (key: string) => `https://cdn.local/${key}`),
-      putBase64Image: jest.fn().mockResolvedValue('company/brand/new.png'),
-      remove: jest.fn().mockResolvedValue(undefined),
+      putBase64Image: vi.fn().mockResolvedValue('company/brand/new.png'),
+      remove: vi.fn().mockResolvedValue(undefined),
     };
     const payslipSync = {
-      markAllDraftsDirty: jest.fn().mockResolvedValue(10),
+      markAllDraftsDirty: vi.fn().mockResolvedValue(10),
     };
 
     const service = new SettingsService(
@@ -293,9 +294,7 @@ describe('Settings Phase 2 Stage 2 — SettingsService company, timezone & brand
     expect(updated1.showCompanyTaxOnPayslip).toBe(false);
     expect(updated1.payslipFooterNote).toBe('Ghi chú kiểm tra');
     expect(payslipSync.markAllDraftsDirty).toHaveBeenCalledTimes(1);
-    expect(payslipSync.markAllDraftsDirty).toHaveBeenCalledWith(
-      'company-timezone:update',
-    );
+    expect(payslipSync.markAllDraftsDirty).toHaveBeenCalledWith('company-timezone:update');
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'UPDATE',
@@ -354,9 +353,7 @@ describe('Settings Phase 2 Stage 2 — SettingsService company, timezone & brand
     expect(updated3.payslipFooterNote).toBeNull();
     expect(updated3.timezone).toBe('Asia/Ho_Chi_Minh');
     expect(payslipSync.markAllDraftsDirty).toHaveBeenCalledTimes(1);
-    expect(payslipSync.markAllDraftsDirty).toHaveBeenCalledWith(
-      'company-timezone:update',
-    );
+    expect(payslipSync.markAllDraftsDirty).toHaveBeenCalledWith('company-timezone:update');
   });
 
   it('rejects invalid timezone and invalid email at service layer with 400 BadRequestException', async () => {
@@ -412,7 +409,7 @@ describe('Settings Phase 2 Stage 2 — Safe timezone helpers & dynamic worker ti
 
     const tzFromDb = await loadCompanyTimezone({
       companySetting: {
-        findUnique: jest.fn().mockResolvedValue({ timezone: 'Asia/Tokyo' }),
+        findUnique: vi.fn().mockResolvedValue({ timezone: 'Asia/Tokyo' }),
       },
     });
     expect(tzFromDb).toBe('Asia/Tokyo');
@@ -429,25 +426,19 @@ describe('Settings Phase 2 Stage 2 — Safe timezone helpers & dynamic worker ti
   it('PayslipRecalcWorkerService nightly sweep reads company_settings.timezone dynamically', async () => {
     const prisma = {
       companySetting: {
-        findUnique: jest.fn().mockResolvedValue({ timezone: 'Asia/Tokyo' }),
+        findUnique: vi.fn().mockResolvedValue({ timezone: 'Asia/Tokyo' }),
       },
       attendance: {
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
       payslip: {
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
     };
-    const worker = new PayslipRecalcWorkerService(
-      prisma as never,
-      {} as never,
-      {} as never,
-    );
+    const worker = new PayslipRecalcWorkerService(prisma as never, {} as never, {} as never);
 
     // 2026-12-04T16:05:00Z = 2026-12-05 01:05 in Asia/Tokyo (+09:00), while only 2026-12-04 23:05 in Asia/Ho_Chi_Minh (+07:00)
-    const summary = await worker.maybeRunNightlySweep(
-      new Date('2026-12-04T16:05:00.000Z'),
-    );
+    const summary = await worker.maybeRunNightlySweep(new Date('2026-12-04T16:05:00.000Z'));
     expect(summary.ran).toBe(true);
     expect(summary.dateKey).toBe('2026-12-05');
   });
@@ -579,33 +570,33 @@ describe('Settings Phase 2 Stage 2 — PayslipsService companyInfo (getById, pri
 
     const prisma = {
       companySetting: {
-        findUnique: jest.fn().mockResolvedValue(companySetting),
+        findUnique: vi.fn().mockResolvedValue(companySetting),
       },
       payslip: {
-        findUnique: jest.fn().mockImplementation(async ({ where }) => {
+        findUnique: vi.fn().mockImplementation(async ({ where }) => {
           if (where.id === 'ps-1') return row1;
           if (where.id === 'ps-2') return row2;
           return null;
         }),
-        findMany: jest.fn().mockImplementation(async ({ where }) => {
+        findMany: vi.fn().mockImplementation(async ({ where }) => {
           if (where?.id?.in) {
             return [row1, row2].filter((r) => where.id.in.includes(r.id));
           }
           if (where?.employeeId === 'emp-1') return [row1];
           return [row1, row2];
         }),
-        count: jest.fn().mockResolvedValue(1),
+        count: vi.fn().mockResolvedValue(1),
       },
       payslipHistory: {
-        createMany: jest.fn().mockResolvedValue({ count: 2 }),
+        createMany: vi.fn().mockResolvedValue({ count: 2 }),
       },
       rewardPenaltyLine: {
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
     };
-    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const audit = { record: vi.fn().mockResolvedValue(undefined) };
     const storage = {
-      presignedDownload: jest
+      presignedDownload: vi
         .fn()
         .mockImplementation(async (key: string) => `https://cdn.local/${key}`),
     };
@@ -652,11 +643,9 @@ describe('Settings Phase 2 Stage 2 — PayslipsService companyInfo (getById, pri
 
     // HR calls printBatch (loads companySetting only once for the entire batch!)
     prisma.companySetting.findUnique.mockClear();
-    const batch = await service.printBatch(
-      { payslipIds: ['ps-1', 'ps-2'] },
-      hrWithoutCompanyPerm,
-      { actorId: hrWithoutCompanyPerm.id },
-    );
+    const batch = await service.printBatch({ payslipIds: ['ps-1', 'ps-2'] }, hrWithoutCompanyPerm, {
+      actorId: hrWithoutCompanyPerm.id,
+    });
     expect(batch.items).toHaveLength(2);
     expect(batch.companyInfo?.taxCode).toBe('0101234567');
     expect(batch.items[0].companyInfo).toEqual(batch.companyInfo);

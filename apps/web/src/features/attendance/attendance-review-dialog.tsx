@@ -1,41 +1,38 @@
-"use client";
+'use client';
 
-import { useEffect, useRef, useState } from "react";
-import {
-  EvidencePhotoAddButton,
-  EvidencePhotoGrid,
-} from "@/components/shared/evidence-photo-grid";
-import { Button } from "@/components/ui/button";
+import { useEffect, useRef, useState } from 'react';
+import { EvidencePhotoAddButton, EvidencePhotoGrid } from '@/components/shared/evidence-photo-grid';
+import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogClose,
   DialogContent,
   DialogDescription,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
-import { TimeInput } from "@/components/ui/time-input";
-import { useEmployees } from "@/features/employees/api";
-import { useBranches } from "@/features/settings/api";
-import { vnIsoFromWorkDateAndTime } from "@/lib/vn-time";
+} from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
+import { TimeInput } from '@/components/ui/time-input';
+import { useEmployees } from '@/features/employees/api';
+import { useBranches } from '@/features/settings/api';
+import { vnIsoFromWorkDateAndTime } from '@/lib/vn-time';
 import {
   type AttendanceCheckResult,
   useCreateAttendanceApprovalRequest,
   useCreateAttendanceCorrection,
   useEligibleLocations,
   useManualAttendanceWorkSchedules,
-} from "./api";
+} from './api';
 
 const REVIEW_REASON_OPTIONS: Array<{
-  value: NonNullable<AttendanceCheckResult["exceptionType"]>;
+  value: NonNullable<AttendanceCheckResult['exceptionType']>;
   label: string;
 }> = [
-  { value: "WRONG_SCHEDULE", label: "Đổi ca / sai ca" },
-  { value: "GPS_UNAVAILABLE", label: "Lỗi GPS hoặc vị trí" },
-  { value: "FACE_UNRECOGNIZED", label: "Lỗi nhận diện khuôn mặt" },
-  { value: "MISSED_PUNCH", label: "Quên chấm công" },
-  { value: "LATE_ARRIVAL", label: "Xin đi muộn (miễn phạt)" },
+  { value: 'WRONG_SCHEDULE', label: 'Đổi ca / sai ca' },
+  { value: 'GPS_UNAVAILABLE', label: 'Lỗi GPS hoặc vị trí' },
+  { value: 'FACE_UNRECOGNIZED', label: 'Lỗi nhận diện khuôn mặt' },
+  { value: 'MISSED_PUNCH', label: 'Quên chấm công' },
+  { value: 'LATE_ARRIVAL', label: 'Xin đi muộn (miễn phạt)' },
 ];
 
 interface AttendanceReviewDialogProps {
@@ -43,7 +40,7 @@ interface AttendanceReviewDialogProps {
   onOpenChange: (open: boolean) => void;
   record: AttendanceCheckResult;
   employeeId?: string;
-  kind: "check-in" | "check-out";
+  kind: 'check-in' | 'check-out';
   coords: { lat: number; lng: number; accuracyMeters: number } | null;
   photo?: string;
   onSubmitted: () => void;
@@ -51,13 +48,13 @@ interface AttendanceReviewDialogProps {
 
 function inputTimeOf(value?: string | null) {
   return value
-    ? new Date(value).toLocaleTimeString("en-GB", {
-        timeZone: "Asia/Ho_Chi_Minh",
-        hour: "2-digit",
-        minute: "2-digit",
+    ? new Date(value).toLocaleTimeString('en-GB', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        hour: '2-digit',
+        minute: '2-digit',
         hour12: false,
       })
-    : "";
+    : '';
 }
 
 function isCompleteTime(value: string) {
@@ -75,20 +72,17 @@ export function AttendanceReviewDialog({
   onSubmitted,
 }: AttendanceReviewDialogProps) {
   const [reviewReason, setReviewReason] = useState<
-    NonNullable<AttendanceCheckResult["exceptionType"]> | ""
-  >("");
-  const [reviewNote, setReviewNote] = useState("");
-  const [reviewTargetEmployeeId, setReviewTargetEmployeeId] = useState("");
-  const [reviewBranchLocationId, setReviewBranchLocationId] = useState("");
-  const [reviewWorkScheduleId, setReviewWorkScheduleId] = useState("");
-  const [reviewWorkScheduleBranchIds, setReviewWorkScheduleBranchIds] =
-    useState<string[]>([]);
-  const [reviewCheckInTime, setReviewCheckInTime] = useState("");
-  const [reviewCheckOutTime, setReviewCheckOutTime] = useState("");
-  const [reviewLateArrivalTime, setReviewLateArrivalTime] = useState("");
-  const [reviewEvidencePhotos, setReviewEvidencePhotos] = useState<string[]>(
-    [],
-  );
+    NonNullable<AttendanceCheckResult['exceptionType']> | ''
+  >('');
+  const [reviewNote, setReviewNote] = useState('');
+  const [reviewTargetEmployeeId, setReviewTargetEmployeeId] = useState('');
+  const [reviewBranchLocationId, setReviewBranchLocationId] = useState('');
+  const [reviewWorkScheduleId, setReviewWorkScheduleId] = useState('');
+  const [reviewWorkScheduleBranchIds, setReviewWorkScheduleBranchIds] = useState<string[]>([]);
+  const [reviewCheckInTime, setReviewCheckInTime] = useState('');
+  const [reviewCheckOutTime, setReviewCheckOutTime] = useState('');
+  const [reviewLateArrivalTime, setReviewLateArrivalTime] = useState('');
+  const [reviewEvidencePhotos, setReviewEvidencePhotos] = useState<string[]>([]);
   const [compressingPhotos, setCompressingPhotos] = useState(false);
   const requestApproval = useCreateAttendanceApprovalRequest();
   const createCorrection = useCreateAttendanceCorrection();
@@ -100,55 +94,48 @@ export function AttendanceReviewDialog({
     }
   }, [open]);
   const { data: employees } = useEmployees(
-    { pageSize: 100, sortBy: "fullName", sortOrder: "asc" },
-    reviewReason === "FACE_UNRECOGNIZED",
+    { pageSize: 100, sortBy: 'fullName', sortOrder: 'asc' },
+    reviewReason === 'FACE_UNRECOGNIZED',
   );
-  const selectedEmployeeId = employeeId ?? "";
+  const selectedEmployeeId = employeeId ?? '';
   const { data: eligibleLocations } = useEligibleLocations(selectedEmployeeId);
   const { data: workSchedules } = useManualAttendanceWorkSchedules(
     Boolean(selectedEmployeeId) &&
-      (reviewReason === "WRONG_SCHEDULE" || reviewReason === "MISSED_PUNCH"),
+      (reviewReason === 'WRONG_SCHEDULE' || reviewReason === 'MISSED_PUNCH'),
   );
-  const { data: branches } = useBranches(reviewReason === "WRONG_SCHEDULE");
+  const { data: branches } = useBranches(reviewReason === 'WRONG_SCHEDULE');
 
   const selectedWrongSchedule = workSchedules?.find(
     (schedule) => schedule.id === reviewWorkScheduleId,
   );
   const wrongScheduleSegmentCount =
-    selectedWrongSchedule?.secondStartTime &&
-    selectedWrongSchedule?.secondEndTime
-      ? 2
-      : 1;
+    selectedWrongSchedule?.secondStartTime && selectedWrongSchedule?.secondEndTime ? 2 : 1;
 
   useEffect(() => {
-    if (reviewReason !== "WRONG_SCHEDULE" || !selectedWrongSchedule || !branches?.length) return;
+    if (reviewReason !== 'WRONG_SCHEDULE' || !selectedWrongSchedule || !branches?.length) return;
     setReviewWorkScheduleBranchIds((current) =>
       Array.from(
         { length: wrongScheduleSegmentCount },
-        (_, index) => current[index] || branches[0]?.id || "",
+        (_, index) => current[index] || branches[0]?.id || '',
       ),
     );
   }, [branches, reviewReason, selectedWrongSchedule, wrongScheduleSegmentCount]);
 
   useEffect(() => {
-    if (reviewReason !== "LATE_ARRIVAL") return;
-    setReviewLateArrivalTime((current) => current || inputTimeOf(record.checkInAt) || "");
+    if (reviewReason !== 'LATE_ARRIVAL') return;
+    setReviewLateArrivalTime((current) => current || inputTimeOf(record.checkInAt) || '');
   }, [record.checkInAt, reviewReason]);
 
   useEffect(() => {
-    if (reviewReason !== "MISSED_PUNCH") return;
+    if (reviewReason !== 'MISSED_PUNCH') return;
     const assignedSchedule = workSchedules?.find(
-      (schedule) =>
-        schedule.name ===
-        (record.manualWorkScheduleName ?? record.workScheduleName),
+      (schedule) => schedule.name === (record.manualWorkScheduleName ?? record.workScheduleName),
     );
     setReviewCheckInTime(
-      (current) =>
-        current || inputTimeOf(record.checkInAt) || assignedSchedule?.startTime || "",
+      (current) => current || inputTimeOf(record.checkInAt) || assignedSchedule?.startTime || '',
     );
     setReviewCheckOutTime(
-      (current) =>
-        current || inputTimeOf(record.checkOutAt) || assignedSchedule?.endTime || "",
+      (current) => current || inputTimeOf(record.checkOutAt) || assignedSchedule?.endTime || '',
     );
   }, [record, reviewReason, workSchedules]);
 
@@ -164,7 +151,7 @@ export function AttendanceReviewDialog({
     const workDate = record.workDate.slice(0, 10);
     const toIso = (time: string) => vnIsoFromWorkDateAndTime(workDate, time);
     submittingRef.current = true;
-    if (reviewReason === "MISSED_PUNCH") {
+    if (reviewReason === 'MISSED_PUNCH') {
       createCorrection.mutate(
         {
           workDate,
@@ -191,26 +178,24 @@ export function AttendanceReviewDialog({
       {
         employeeId: record.employee.id,
         attendanceId: record.id,
-        action: "REVIEW",
+        action: 'REVIEW',
         exceptionType: reviewReason,
         note: reviewNote.trim(),
         lat: coords?.lat,
         lng: coords?.lng,
         accuracyMeters: coords?.accuracyMeters,
         photo,
-        ...(reviewEvidencePhotos.length
-          ? { evidencePhotos: reviewEvidencePhotos }
-          : {}),
-        ...(reviewReason === "FACE_UNRECOGNIZED" && reviewTargetEmployeeId
+        ...(reviewEvidencePhotos.length ? { evidencePhotos: reviewEvidencePhotos } : {}),
+        ...(reviewReason === 'FACE_UNRECOGNIZED' && reviewTargetEmployeeId
           ? { targetEmployeeId: reviewTargetEmployeeId }
           : {}),
-        ...(reviewReason === "GPS_UNAVAILABLE" && reviewBranchLocationId
+        ...(reviewReason === 'GPS_UNAVAILABLE' && reviewBranchLocationId
           ? {
               branchLocationId: reviewBranchLocationId,
-              appliesTo: kind === "check-in" ? ("CHECK_IN" as const) : ("CHECK_OUT" as const),
+              appliesTo: kind === 'check-in' ? ('CHECK_IN' as const) : ('CHECK_OUT' as const),
             }
           : {}),
-        ...(reviewReason === "WRONG_SCHEDULE" && reviewWorkScheduleId
+        ...(reviewReason === 'WRONG_SCHEDULE' && reviewWorkScheduleId
           ? {
               workScheduleId: reviewWorkScheduleId,
               workScheduleBranchIds: reviewWorkScheduleBranchIds.slice(
@@ -219,8 +204,7 @@ export function AttendanceReviewDialog({
               ),
             }
           : {}),
-        ...(reviewReason === "LATE_ARRIVAL" &&
-        isCompleteTime(reviewLateArrivalTime)
+        ...(reviewReason === 'LATE_ARRIVAL' && isCompleteTime(reviewLateArrivalTime)
           ? {
               proposedCheckIn: toIso(reviewLateArrivalTime),
             }
@@ -251,32 +235,54 @@ export function AttendanceReviewDialog({
             <legend className="text-sm font-medium">Lý do</legend>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {REVIEW_REASON_OPTIONS.map((option) => (
-                <label key={option.value} className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm">
-                  <input type="radio" name="attendance-review-reason" checked={reviewReason === option.value} onChange={() => setReviewReason(option.value)} />
+                <label
+                  key={option.value}
+                  className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm"
+                >
+                  <input
+                    type="radio"
+                    name="attendance-review-reason"
+                    checked={reviewReason === option.value}
+                    onChange={() => setReviewReason(option.value)}
+                  />
                   {option.label}
                 </label>
               ))}
             </div>
           </fieldset>
-          {reviewReason === "FACE_UNRECOGNIZED" ? (
+          {reviewReason === 'FACE_UNRECOGNIZED' ? (
             <div>
               <Label>Tài khoản cần ghi nhận lượt chấm</Label>
-              <Select value={reviewTargetEmployeeId} onChange={(event) => setReviewTargetEmployeeId(event.target.value)}>
+              <Select
+                value={reviewTargetEmployeeId}
+                onChange={(event) => setReviewTargetEmployeeId(event.target.value)}
+              >
                 <option value="">Chọn nhân viên</option>
-                {employees?.items.map((employee) => <option key={employee.id} value={employee.id}>{employee.fullName} · {employee.employeeNo}</option>)}
+                {employees?.items.map((employee) => (
+                  <option key={employee.id} value={employee.id}>
+                    {employee.fullName} · {employee.employeeNo}
+                  </option>
+                ))}
               </Select>
             </div>
           ) : null}
-          {reviewReason === "GPS_UNAVAILABLE" ? (
+          {reviewReason === 'GPS_UNAVAILABLE' ? (
             <div>
               <Label>Chi nhánh</Label>
-              <Select value={reviewBranchLocationId} onChange={(event) => setReviewBranchLocationId(event.target.value)}>
+              <Select
+                value={reviewBranchLocationId}
+                onChange={(event) => setReviewBranchLocationId(event.target.value)}
+              >
                 <option value="">Chọn điểm chấm công</option>
-                {eligibleLocations?.map((location) => <option key={location.id} value={location.id}>{location.branchName}</option>)}
+                {eligibleLocations?.map((location) => (
+                  <option key={location.id} value={location.id}>
+                    {location.branchName}
+                  </option>
+                ))}
               </Select>
             </div>
           ) : null}
-          {reviewReason === "WRONG_SCHEDULE" ? (
+          {reviewReason === 'WRONG_SCHEDULE' ? (
             <div className="space-y-3">
               <div>
                 <Label htmlFor="review-work-schedule">Ca làm thay thế *</Label>
@@ -292,7 +298,7 @@ export function AttendanceReviewDialog({
                       {schedule.name} · {schedule.startTime}–{schedule.endTime}
                       {schedule.secondStartTime && schedule.secondEndTime
                         ? ` · ${schedule.secondStartTime}–${schedule.secondEndTime}`
-                        : ""}
+                        : ''}
                     </option>
                   ))}
                 </Select>
@@ -300,54 +306,45 @@ export function AttendanceReviewDialog({
               {reviewWorkScheduleId ? (
                 <div
                   className={
-                    wrongScheduleSegmentCount === 2
-                      ? "grid gap-3 sm:grid-cols-2"
-                      : "space-y-3"
+                    wrongScheduleSegmentCount === 2 ? 'grid gap-3 sm:grid-cols-2' : 'space-y-3'
                   }
                 >
-                  {Array.from(
-                    { length: wrongScheduleSegmentCount },
-                    (_, index) => (
-                      <div key={index}>
-                        <Label htmlFor={`review-schedule-branch-${index}`}>
-                          {wrongScheduleSegmentCount === 2
-                            ? `Chi nhánh ca ${index + 1} *`
-                            : "Chi nhánh làm việc *"}
-                        </Label>
-                        <Select
-                          id={`review-schedule-branch-${index}`}
-                          className="mt-1"
-                          value={
-                            reviewWorkScheduleBranchIds[index] ??
-                            branches?.[0]?.id ??
-                            ""
-                          }
-                          onChange={(event) =>
-                            setReviewWorkScheduleBranchIds((current) => {
-                              const next = Array.from(
-                                { length: wrongScheduleSegmentCount },
-                                (_, i) => current[i] ?? branches?.[0]?.id ?? "",
-                              );
-                              next[index] = event.target.value;
-                              return next;
-                            })
-                          }
-                        >
-                          <option value="">Chọn chi nhánh</option>
-                          {branches?.map((branch) => (
-                            <option key={branch.id} value={branch.id}>
-                              {branch.name}
-                            </option>
-                          ))}
-                        </Select>
-                      </div>
-                    ),
-                  )}
+                  {Array.from({ length: wrongScheduleSegmentCount }, (_, index) => (
+                    <div key={index}>
+                      <Label htmlFor={`review-schedule-branch-${index}`}>
+                        {wrongScheduleSegmentCount === 2
+                          ? `Chi nhánh ca ${index + 1} *`
+                          : 'Chi nhánh làm việc *'}
+                      </Label>
+                      <Select
+                        id={`review-schedule-branch-${index}`}
+                        className="mt-1"
+                        value={reviewWorkScheduleBranchIds[index] ?? branches?.[0]?.id ?? ''}
+                        onChange={(event) =>
+                          setReviewWorkScheduleBranchIds((current) => {
+                            const next = Array.from(
+                              { length: wrongScheduleSegmentCount },
+                              (_, i) => current[i] ?? branches?.[0]?.id ?? '',
+                            );
+                            next[index] = event.target.value;
+                            return next;
+                          })
+                        }
+                      >
+                        <option value="">Chọn chi nhánh</option>
+                        {branches?.map((branch) => (
+                          <option key={branch.id} value={branch.id}>
+                            {branch.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  ))}
                 </div>
               ) : null}
             </div>
           ) : null}
-          {reviewReason === "LATE_ARRIVAL" ? (
+          {reviewReason === 'LATE_ARRIVAL' ? (
             <div>
               <Label htmlFor="review-late-time">Giờ dự kiến đến *</Label>
               <TimeInput
@@ -361,7 +358,7 @@ export function AttendanceReviewDialog({
               />
             </div>
           ) : null}
-          {reviewReason === "MISSED_PUNCH" ? (
+          {reviewReason === 'MISSED_PUNCH' ? (
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label htmlFor="review-check-in">Giờ vào</Label>
@@ -389,16 +386,21 @@ export function AttendanceReviewDialog({
           ) : null}
           <div>
             <Label>Nội dung giải trình</Label>
-            <textarea value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} minLength={5} maxLength={1000} placeholder="Ví dụ: Hôm nay làm thay ca chiều theo phân công của quản lý." className="min-h-24 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm" />
+            <textarea
+              value={reviewNote}
+              onChange={(event) => setReviewNote(event.target.value)}
+              minLength={5}
+              maxLength={1000}
+              placeholder="Ví dụ: Hôm nay làm thay ca chiều theo phân công của quản lý."
+              className="min-h-24 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm"
+            />
           </div>
           <div className="space-y-2">
             <Label>Ảnh chứng minh (tùy chọn, {reviewEvidencePhotos.length}/5 ảnh)</Label>
             <EvidencePhotoAddButton
               remainingSlots={Math.max(0, 5 - reviewEvidencePhotos.length)}
               onAddPhotos={(photos) =>
-                setReviewEvidencePhotos((current) =>
-                  [...current, ...photos].slice(0, 5),
-                )
+                setReviewEvidencePhotos((current) => [...current, ...photos].slice(0, 5))
               }
               onProcessingChange={setCompressingPhotos}
             />
@@ -414,7 +416,11 @@ export function AttendanceReviewDialog({
             />
           </div>
           <div className="flex justify-end gap-2">
-            <DialogClose asChild><Button type="button" variant="secondary">Hủy</Button></DialogClose>
+            <DialogClose asChild>
+              <Button type="button" variant="secondary">
+                Hủy
+              </Button>
+            </DialogClose>
             <Button
               type="button"
               disabled={
@@ -423,24 +429,21 @@ export function AttendanceReviewDialog({
                 createCorrection.isPending ||
                 !reviewReason ||
                 reviewNote.trim().length < 5 ||
-                (reviewReason === "FACE_UNRECOGNIZED" && !reviewTargetEmployeeId) ||
-                (reviewReason === "GPS_UNAVAILABLE" && !reviewBranchLocationId) ||
-                (reviewReason === "WRONG_SCHEDULE" &&
+                (reviewReason === 'FACE_UNRECOGNIZED' && !reviewTargetEmployeeId) ||
+                (reviewReason === 'GPS_UNAVAILABLE' && !reviewBranchLocationId) ||
+                (reviewReason === 'WRONG_SCHEDULE' &&
                   (!reviewWorkScheduleId ||
                     reviewWorkScheduleBranchIds
                       .slice(0, wrongScheduleSegmentCount)
                       .some((id) => !id))) ||
-                (reviewReason === "LATE_ARRIVAL" &&
-                  !isCompleteTime(reviewLateArrivalTime)) ||
-                (reviewReason === "MISSED_PUNCH" &&
+                (reviewReason === 'LATE_ARRIVAL' && !isCompleteTime(reviewLateArrivalTime)) ||
+                (reviewReason === 'MISSED_PUNCH' &&
                   !isCompleteTime(reviewCheckInTime) &&
                   !isCompleteTime(reviewCheckOutTime))
               }
               onClick={submitReviewRequest}
             >
-              {requestApproval.isPending || createCorrection.isPending
-                ? "Đang gửi…"
-                : "Gửi phiếu"}
+              {requestApproval.isPending || createCorrection.isPending ? 'Đang gửi…' : 'Gửi phiếu'}
             </Button>
           </div>
         </div>

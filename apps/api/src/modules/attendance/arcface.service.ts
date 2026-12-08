@@ -1,26 +1,24 @@
-import { BadRequestException, Injectable, Logger } from "@nestjs/common";
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import * as path from "node:path";
-import * as ort from "onnxruntime-node";
-import sharp from "sharp";
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import * as path from 'node:path';
+import * as ort from 'onnxruntime-node';
+import sharp from 'sharp';
 
-const DET_MODEL_FILE = "det_500m.onnx";
-const REC_MODEL_FILE = "w600k_mbf.onnx";
+const DET_MODEL_FILE = 'det_500m.onnx';
+const REC_MODEL_FILE = 'w600k_mbf.onnx';
 
 const EXPECTED_SHA256: Record<string, string> = {
-  [DET_MODEL_FILE]:
-    "5e4447f50245bbd7966bd6c0fa52938c61474a04ec7def48753668a9d8b4ea3a",
-  [REC_MODEL_FILE]:
-    "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f",
+  [DET_MODEL_FILE]: '5e4447f50245bbd7966bd6c0fa52938c61474a04ec7def48753668a9d8b4ea3a',
+  [REC_MODEL_FILE]: '9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f',
 };
 
 const DET_INPUT_SIZE = 640;
 const REC_INPUT_SIZE = 112;
 const STRIDES = [8, 16, 32] as const;
-const SCORE_OUTPUTS = ["443", "468", "493"] as const;
-const BBOX_OUTPUTS = ["446", "471", "496"] as const;
-const KPS_OUTPUTS = ["449", "474", "499"] as const;
+const SCORE_OUTPUTS = ['443', '468', '493'] as const;
+const BBOX_OUTPUTS = ['446', '471', '496'] as const;
+const KPS_OUTPUTS = ['449', '474', '499'] as const;
 
 /** Standard InsightFace 112x112 5-point reference landmarks. */
 const ARCFACE_REF_PTS: ReadonlyArray<readonly [number, number]> = [
@@ -44,28 +42,23 @@ export interface ExtractedArcFaceResult extends DetectedArcFace {
 function resolveModelsDir(): string {
   const candidates = [
     process.env.ARCFACE_MODELS_DIR,
-    path.resolve(__dirname, "../../../../assets/models"),
-    path.resolve(__dirname, "../../../assets/models"),
-    path.resolve(process.cwd(), "apps/api/assets/models"),
-    path.resolve(process.cwd(), "assets/models"),
+    path.resolve(__dirname, '../../../../assets/models'),
+    path.resolve(__dirname, '../../../assets/models'),
+    path.resolve(process.cwd(), 'apps/api/assets/models'),
+    path.resolve(process.cwd(), 'assets/models'),
   ].filter((p): p is string => Boolean(p));
 
   for (const dir of candidates) {
-    if (
-      existsSync(path.join(dir, DET_MODEL_FILE)) &&
-      existsSync(path.join(dir, REC_MODEL_FILE))
-    ) {
+    if (existsSync(path.join(dir, DET_MODEL_FILE)) && existsSync(path.join(dir, REC_MODEL_FILE))) {
       return dir;
     }
   }
-  throw new Error(
-    `ArcFace ONNX models not found. Checked: ${candidates.join(", ")}`,
-  );
+  throw new Error(`ArcFace ONNX models not found. Checked: ${candidates.join(', ')}`);
 }
 
 function verifyModelIntegrity(filePath: string, expectedSha256: string): Buffer {
   const bytes = readFileSync(filePath);
-  const actual = createHash("sha256").update(bytes).digest("hex");
+  const actual = createHash('sha256').update(bytes).digest('hex');
   if (actual !== expectedSha256) {
     throw new Error(
       `Model checksum mismatch for ${path.basename(filePath)}: expected ${expectedSha256}, got ${actual}`,
@@ -74,10 +67,7 @@ function verifyModelIntegrity(filePath: string, expectedSha256: string): Buffer 
   return bytes;
 }
 
-function iou(
-  a: [number, number, number, number],
-  b: [number, number, number, number],
-): number {
+function iou(a: [number, number, number, number], b: [number, number, number, number]): number {
   const xx1 = Math.max(a[0], b[0]);
   const yy1 = Math.max(a[1], b[1]);
   const xx2 = Math.min(a[2], b[2]);
@@ -156,10 +146,7 @@ function warpAlignedFaceTensor(
   imgH: number,
   keypoints: ReadonlyArray<readonly [number, number]>,
 ): Float32Array {
-  const [m0, m1, m2, m3, m4, m5] = estimateInverseSimilarityTransform(
-    keypoints,
-    ARCFACE_REF_PTS,
-  );
+  const [m0, m1, m2, m3, m4, m5] = estimateInverseSimilarityTransform(keypoints, ARCFACE_REF_PTS);
   const out = new Float32Array(3 * REC_INPUT_SIZE * REC_INPUT_SIZE);
   const plane = REC_INPUT_SIZE * REC_INPUT_SIZE;
 
@@ -193,10 +180,7 @@ function warpAlignedFaceTensor(
       const dstIdx = y * REC_INPUT_SIZE + x;
       for (let c = 0; c < 3; c++) {
         const val =
-          rgb[i00 + c] * w00 +
-          rgb[i10 + c] * w10 +
-          rgb[i01 + c] * w01 +
-          rgb[i11 + c] * w11;
+          rgb[i00 + c] * w00 + rgb[i10 + c] * w10 + rgb[i01 + c] * w01 + rgb[i11 + c] * w11;
         out[c * plane + dstIdx] = (val - 127.5) / 127.5;
       }
     }
@@ -212,7 +196,7 @@ function l2Normalize(vec: Float32Array | number[]): number[] {
   const norm = Math.sqrt(sumSq);
   if (!Number.isFinite(norm) || norm < 1e-8) {
     throw new BadRequestException(
-      "Không trích xuất được đặc trưng khuôn mặt hợp lệ. Hãy thử chụp lại ở nơi đủ sáng.",
+      'Không trích xuất được đặc trưng khuôn mặt hợp lệ. Hãy thử chụp lại ở nơi đủ sáng.',
     );
   }
   const out = new Array<number>(vec.length);
@@ -253,24 +237,24 @@ export class ArcFaceService {
     const opts: ort.InferenceSession.SessionOptions = {
       intraOpNumThreads: 2,
       interOpNumThreads: 1,
-      graphOptimizationLevel: "all",
+      graphOptimizationLevel: 'all',
     };
     const [det, rec] = await Promise.all([
       ort.InferenceSession.create(detBytes, opts),
       ort.InferenceSession.create(recBytes, opts),
     ]);
-    this.logger.log("Loaded InsightFace SCRFD + ArcFace 512-d ONNX models");
+    this.logger.log('Loaded InsightFace SCRFD + ArcFace 512-d ONNX models');
     return { det, rec };
   }
 
   private decodeImageBuffer(imageInput: string | Buffer): Buffer {
     if (Buffer.isBuffer(imageInput)) return imageInput;
     const trimmed = imageInput.trim();
-    const base64 = trimmed.includes(",") ? trimmed.split(",")[1] : trimmed;
+    const base64 = trimmed.includes(',') ? trimmed.split(',')[1] : trimmed;
     if (!base64) {
-      throw new BadRequestException("Ảnh khuôn mặt không hợp lệ hoặc bị trống.");
+      throw new BadRequestException('Ảnh khuôn mặt không hợp lệ hoặc bị trống.');
     }
-    return Buffer.from(base64, "base64");
+    return Buffer.from(base64, 'base64');
   }
 
   /**
@@ -289,14 +273,14 @@ export class ArcFaceService {
     const { data: origRgb, info } = await sharp(rawBuffer)
       .rotate()
       .removeAlpha()
-      .toColourspace("srgb")
+      .toColourspace('srgb')
       .raw()
       .toBuffer({ resolveWithObject: true });
 
     const origW = info.width;
     const origH = info.height;
     if (!origW || !origH) {
-      throw new BadRequestException("Không đọc được kích thước ảnh khuôn mặt.");
+      throw new BadRequestException('Không đọc được kích thước ảnh khuôn mặt.');
     }
 
     // Letterbox resize onto 640x640 top-left canvas (standard SCRFD preprocessing)
@@ -315,7 +299,7 @@ export class ArcFaceService {
     const resizedRgb = await sharp(origRgb, {
       raw: { width: origW, height: origH, channels: 3 },
     })
-      .resize(newW, newH, { fit: "fill" })
+      .resize(newW, newH, { fit: 'fill' })
       .raw()
       .toBuffer();
 
@@ -329,17 +313,11 @@ export class ArcFaceService {
         const dstIdx = y * DET_INPUT_SIZE + x;
         detInput[dstIdx] = (resizedRgb[srcIdx] - 127.5) / 128.0;
         detInput[detPlane + dstIdx] = (resizedRgb[srcIdx + 1] - 127.5) / 128.0;
-        detInput[2 * detPlane + dstIdx] =
-          (resizedRgb[srcIdx + 2] - 127.5) / 128.0;
+        detInput[2 * detPlane + dstIdx] = (resizedRgb[srcIdx + 2] - 127.5) / 128.0;
       }
     }
 
-    const detTensor = new ort.Tensor("float32", detInput, [
-      1,
-      3,
-      DET_INPUT_SIZE,
-      DET_INPUT_SIZE,
-    ]);
+    const detTensor = new ort.Tensor('float32', detInput, [1, 3, DET_INPUT_SIZE, DET_INPUT_SIZE]);
     const detOutputs = await det.run({ [det.inputNames[0]]: detTensor });
 
     const candidates: DetectedArcFace[] = [];
@@ -361,18 +339,9 @@ export class ArcFaceService {
               const cy = r * stride;
               const bOff = anchorIdx * 4;
               const x1 = Math.max(0, (cx - bboxes[bOff] * stride) / detScale);
-              const y1 = Math.max(
-                0,
-                (cy - bboxes[bOff + 1] * stride) / detScale,
-              );
-              const x2 = Math.min(
-                origW,
-                (cx + bboxes[bOff + 2] * stride) / detScale,
-              );
-              const y2 = Math.min(
-                origH,
-                (cy + bboxes[bOff + 3] * stride) / detScale,
-              );
+              const y1 = Math.max(0, (cy - bboxes[bOff + 1] * stride) / detScale);
+              const x2 = Math.min(origW, (cx + bboxes[bOff + 2] * stride) / detScale);
+              const y2 = Math.min(origH, (cy + bboxes[bOff + 3] * stride) / detScale);
 
               const kOff = anchorIdx * 10;
               const pts: Array<[number, number]> = [];
@@ -398,7 +367,7 @@ export class ArcFaceService {
 
     if (!faces.length) {
       throw new BadRequestException(
-        "Không tìm thấy khuôn mặt rõ nét trong ảnh. Hãy nhìn thẳng vào giữa camera và đảm bảo đủ ánh sáng.",
+        'Không tìm thấy khuôn mặt rõ nét trong ảnh. Hãy nhìn thẳng vào giữa camera và đảm bảo đủ ánh sáng.',
       );
     }
 
@@ -415,27 +384,20 @@ export class ArcFaceService {
     faces.sort((a, b) => centerScore(b) - centerScore(a));
 
     const primary = faces[0];
-    const primaryArea =
-      (primary.box[2] - primary.box[0]) * (primary.box[3] - primary.box[1]);
+    const primaryArea = (primary.box[2] - primary.box[0]) * (primary.box[3] - primary.box[1]);
 
     if (options.strictSingleForegroundFace && faces.length > 1) {
       const second = faces[1];
-      const secondArea =
-        (second.box[2] - second.box[0]) * (second.box[3] - second.box[1]);
+      const secondArea = (second.box[2] - second.box[0]) * (second.box[3] - second.box[1]);
       if (secondArea >= primaryArea * 0.35 && second.score >= 0.6) {
         throw new BadRequestException(
-          "Có nhiều khuôn mặt gần camera — chỉ để 1 người trong khung hình khi đăng ký.",
+          'Có nhiều khuôn mặt gần camera — chỉ để 1 người trong khung hình khi đăng ký.',
         );
       }
     }
 
-    const alignedTensorData = warpAlignedFaceTensor(
-      origRgb,
-      origW,
-      origH,
-      primary.keypoints,
-    );
-    const recTensor = new ort.Tensor("float32", alignedTensorData, [
+    const alignedTensorData = warpAlignedFaceTensor(origRgb, origW, origH, primary.keypoints);
+    const recTensor = new ort.Tensor('float32', alignedTensorData, [
       1,
       3,
       REC_INPUT_SIZE,

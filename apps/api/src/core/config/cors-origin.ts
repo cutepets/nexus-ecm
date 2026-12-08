@@ -62,10 +62,7 @@ export async function getCachedTrustedOrigins(
   return normalized;
 }
 
-export function normalizeAndValidateOrigin(
-  raw: unknown,
-  fieldLabel = 'Origin',
-): string {
+export function normalizeAndValidateOrigin(raw: unknown, fieldLabel = 'Origin'): string {
   if (typeof raw !== 'string') {
     throw new BadRequestException(`${fieldLabel}: Mỗi origin phải là chuỗi ký tự hợp lệ`);
   }
@@ -116,9 +113,7 @@ export function normalizeAndValidateOrigin(
     );
   }
   if (!parsed.hostname || parsed.hostname.includes('*')) {
-    throw new BadRequestException(
-      `${fieldLabel}: Tên miền trong origin không hợp lệ (${trimmed})`,
-    );
+    throw new BadRequestException(`${fieldLabel}: Tên miền trong origin không hợp lệ (${trimmed})`);
   }
 
   return parsed.origin;
@@ -134,9 +129,7 @@ export function normalizeAndValidateOriginList(
     throw new BadRequestException(`${fieldLabel} phải là một mảng chuỗi origin`);
   }
   if (raw.length > maxItems) {
-    throw new BadRequestException(
-      `${fieldLabel} chỉ cho phép tối đa ${maxItems} origin`,
-    );
+    throw new BadRequestException(`${fieldLabel} chỉ cho phép tối đa ${maxItems} origin`);
   }
   const result: string[] = [];
   const seen = new Set<string>();
@@ -165,10 +158,7 @@ export function isLocalDevLanOrigin(
     if (host === 'localhost' || host === '127.0.0.1') return true;
     if (host.length <= 253 && MAGIC_DNS_HOST_PATTERN.test(host)) return true;
     const octets = host.split('.').map(Number);
-    if (
-      octets.length !== 4 ||
-      octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)
-    ) {
+    if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
       return false;
     }
     const [a, b] = octets;

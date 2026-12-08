@@ -1,5 +1,5 @@
-import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { Type } from "class-transformer";
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
   ArrayMaxSize,
@@ -18,7 +18,7 @@ import {
   IsString,
   MaxLength,
   MinLength,
-} from "class-validator";
+} from 'class-validator';
 
 export class CheckDto {
   @ApiProperty()
@@ -27,29 +27,29 @@ export class CheckDto {
 
   @ApiPropertyOptional({
     type: [Number],
-    description: "128-d descriptor; omitted when recognition is disabled",
+    description: '128-d descriptor; omitted when recognition is disabled',
   })
   @IsOptional()
   @IsArray()
   @ArrayMinSize(1)
   embedding?: number[];
 
-  @ApiPropertyOptional({ description: "Anti-spoofing challenge result" })
+  @ApiPropertyOptional({ description: 'Anti-spoofing challenge result' })
   @IsOptional()
   @IsBoolean()
   livenessPassed?: boolean;
 
   @ApiProperty({
     required: false,
-    enum: ["NONE", "TURN_LEFT", "TURN_RIGHT", "SMILE", "NOD"],
+    enum: ['NONE', 'TURN_LEFT', 'TURN_RIGHT', 'SMILE', 'NOD'],
   })
   @IsOptional()
-  @IsIn(["NONE", "TURN_LEFT", "TURN_RIGHT", "SMILE", "NOD"])
-  livenessChallenge?: "NONE" | "TURN_LEFT" | "TURN_RIGHT" | "SMILE" | "NOD";
+  @IsIn(['NONE', 'TURN_LEFT', 'TURN_RIGHT', 'SMILE', 'NOD'])
+  livenessChallenge?: 'NONE' | 'TURN_LEFT' | 'TURN_RIGHT' | 'SMILE' | 'NOD';
 
   @ApiProperty({
     required: false,
-    description: "Short-lived signed liveness challenge",
+    description: 'Short-lived signed liveness challenge',
   })
   @IsOptional()
   @IsString()
@@ -67,13 +67,13 @@ export class CheckDto {
 
   @ApiProperty({
     required: false,
-    description: "GPS horizontal accuracy in meters",
+    description: 'GPS horizontal accuracy in meters',
   })
   @IsOptional()
   @IsNumber()
   accuracyMeters?: number;
 
-  @ApiProperty({ required: false, description: "Base64 JPEG audit photo" })
+  @ApiProperty({ required: false, description: 'Base64 JPEG audit photo' })
   @IsOptional()
   @IsString()
   photo?: string;
@@ -85,7 +85,7 @@ export class CheckDto {
 
   @ApiPropertyOptional({
     description:
-      "Optional per-attempt idempotency key to prevent double-counting attendance incidents",
+      'Optional per-attempt idempotency key to prevent double-counting attendance incidents',
   })
   @IsOptional()
   @IsString()
@@ -123,32 +123,32 @@ export class CreateAttendanceApprovalRequestDto {
   @IsString()
   attendanceId?: string;
 
-  @IsIn(["CHECK_IN", "CHECK_OUT", "REVIEW"])
-  action!: "CHECK_IN" | "CHECK_OUT" | "REVIEW";
+  @IsIn(['CHECK_IN', 'CHECK_OUT', 'REVIEW'])
+  action!: 'CHECK_IN' | 'CHECK_OUT' | 'REVIEW';
 
   @IsIn([
-    "OUTSIDE_GEOFENCE",
-    "WRONG_SCHEDULE",
-    "FACE_UNRECOGNIZED",
-    "GPS_UNAVAILABLE",
-    "GPS_PERMISSION_DENIED",
-    "CAMERA_PERMISSION_DENIED",
-    "MISSED_PUNCH",
-    "LATE_ARRIVAL",
-    "OTHER",
-    "OVERTIME",
+    'OUTSIDE_GEOFENCE',
+    'WRONG_SCHEDULE',
+    'FACE_UNRECOGNIZED',
+    'GPS_UNAVAILABLE',
+    'GPS_PERMISSION_DENIED',
+    'CAMERA_PERMISSION_DENIED',
+    'MISSED_PUNCH',
+    'LATE_ARRIVAL',
+    'OTHER',
+    'OVERTIME',
   ])
   exceptionType!:
-    | "OUTSIDE_GEOFENCE"
-    | "WRONG_SCHEDULE"
-    | "FACE_UNRECOGNIZED"
-    | "GPS_UNAVAILABLE"
-    | "GPS_PERMISSION_DENIED"
-    | "CAMERA_PERMISSION_DENIED"
-    | "MISSED_PUNCH"
-    | "LATE_ARRIVAL"
-    | "OTHER"
-    | "OVERTIME";
+    | 'OUTSIDE_GEOFENCE'
+    | 'WRONG_SCHEDULE'
+    | 'FACE_UNRECOGNIZED'
+    | 'GPS_UNAVAILABLE'
+    | 'GPS_PERMISSION_DENIED'
+    | 'CAMERA_PERMISSION_DENIED'
+    | 'MISSED_PUNCH'
+    | 'LATE_ARRIVAL'
+    | 'OTHER'
+    | 'OVERTIME';
 
   @IsOptional()
   @IsInt()
@@ -217,8 +217,8 @@ export class CreateAttendanceApprovalRequestDto {
   workScheduleBranchIds?: string[];
 
   @IsOptional()
-  @IsIn(["CHECK_IN", "CHECK_OUT"])
-  appliesTo?: "CHECK_IN" | "CHECK_OUT";
+  @IsIn(['CHECK_IN', 'CHECK_OUT'])
+  appliesTo?: 'CHECK_IN' | 'CHECK_OUT';
 
   @IsOptional()
   @IsDateString()
@@ -246,8 +246,8 @@ export class CreateManualAttendanceRequestDto {
   @IsString()
   employeeId!: string;
 
-  @IsIn(["CHECK_IN", "CHECK_OUT"])
-  action!: "CHECK_IN" | "CHECK_OUT";
+  @IsIn(['CHECK_IN', 'CHECK_OUT'])
+  action!: 'CHECK_IN' | 'CHECK_OUT';
 
   @IsString()
   workScheduleId!: string;
@@ -258,20 +258,20 @@ export class CreateManualAttendanceRequestDto {
 
   @IsOptional()
   @IsIn([
-    "GPS_UNAVAILABLE",
-    "GPS_PERMISSION_DENIED",
-    "OUTSIDE_GEOFENCE",
-    "CAMERA_PERMISSION_DENIED",
-    "FACE_UNRECOGNIZED",
-    "OTHER",
+    'GPS_UNAVAILABLE',
+    'GPS_PERMISSION_DENIED',
+    'OUTSIDE_GEOFENCE',
+    'CAMERA_PERMISSION_DENIED',
+    'FACE_UNRECOGNIZED',
+    'OTHER',
   ])
   exceptionType?:
-    | "GPS_UNAVAILABLE"
-    | "GPS_PERMISSION_DENIED"
-    | "OUTSIDE_GEOFENCE"
-    | "CAMERA_PERMISSION_DENIED"
-    | "FACE_UNRECOGNIZED"
-    | "OTHER";
+    | 'GPS_UNAVAILABLE'
+    | 'GPS_PERMISSION_DENIED'
+    | 'OUTSIDE_GEOFENCE'
+    | 'CAMERA_PERMISSION_DENIED'
+    | 'FACE_UNRECOGNIZED'
+    | 'OTHER';
 
   @IsString()
   @MinLength(5)
@@ -301,8 +301,8 @@ export class CreateManualAttendanceRequestDto {
 
 export class ReviewAttendanceDto {
   @IsOptional()
-  @IsIn(["APPROVED", "REJECTED", "NEEDS_MORE_INFO"])
-  decision?: "APPROVED" | "REJECTED" | "NEEDS_MORE_INFO";
+  @IsIn(['APPROVED', 'REJECTED', 'NEEDS_MORE_INFO'])
+  decision?: 'APPROVED' | 'REJECTED' | 'NEEDS_MORE_INFO';
 
   @IsOptional()
   @IsBoolean()
@@ -424,51 +424,46 @@ export class UpdateAttendanceAdjustmentDto {
 }
 
 export const ATTENDANCE_CORRECTION_TYPE_VALUES = [
-  "MISSED_PUNCH",
-  "LATE_ARRIVAL",
-  "EARLY_LEAVE",
-  "OVERTIME",
-  "SCHEDULE_CHANGE",
+  'MISSED_PUNCH',
+  'LATE_ARRIVAL',
+  'EARLY_LEAVE',
+  'OVERTIME',
+  'SCHEDULE_CHANGE',
 ] as const;
 
-export type AttendanceCorrectionTypeDtoValue =
-  (typeof ATTENDANCE_CORRECTION_TYPE_VALUES)[number];
+export type AttendanceCorrectionTypeDtoValue = (typeof ATTENDANCE_CORRECTION_TYPE_VALUES)[number];
 
 export const ATTENDANCE_EXCEPTION_APPROVAL_TYPE_VALUES = [
-  "WRONG_SCHEDULE",
-  "GPS_UNAVAILABLE",
-  "GPS_PERMISSION_DENIED",
-  "OUTSIDE_GEOFENCE",
-  "CAMERA_PERMISSION_DENIED",
-  "FACE_UNRECOGNIZED",
-  "MANUAL_ATTENDANCE",
-  "OTHER",
+  'WRONG_SCHEDULE',
+  'GPS_UNAVAILABLE',
+  'GPS_PERMISSION_DENIED',
+  'OUTSIDE_GEOFENCE',
+  'CAMERA_PERMISSION_DENIED',
+  'FACE_UNRECOGNIZED',
+  'MANUAL_ATTENDANCE',
+  'OTHER',
 ] as const;
 
 export const ATTENDANCE_INCIDENT_TYPE_VALUES = [
-  "GPS_UNAVAILABLE",
-  "GPS_PERMISSION_DENIED",
-  "OUTSIDE_GEOFENCE",
-  "CAMERA_PERMISSION_DENIED",
-  "FACE_UNRECOGNIZED",
-  "OTHER",
+  'GPS_UNAVAILABLE',
+  'GPS_PERMISSION_DENIED',
+  'OUTSIDE_GEOFENCE',
+  'CAMERA_PERMISSION_DENIED',
+  'FACE_UNRECOGNIZED',
+  'OTHER',
 ] as const;
 
-export type AttendanceIncidentTypeDtoValue =
-  (typeof ATTENDANCE_INCIDENT_TYPE_VALUES)[number];
+export type AttendanceIncidentTypeDtoValue = (typeof ATTENDANCE_INCIDENT_TYPE_VALUES)[number];
 
 export const ATTENDANCE_INCIDENT_THRESHOLD = 3;
 
-export const ATTENDANCE_INCIDENT_LABELS: Record<
-  AttendanceIncidentTypeDtoValue,
-  string
-> = {
-  GPS_UNAVAILABLE: "Lỗi GPS",
-  GPS_PERMISSION_DENIED: "Chưa cấp quyền GPS",
-  OUTSIDE_GEOFENCE: "Ngoài điểm chấm công",
-  CAMERA_PERMISSION_DENIED: "Không cấp quyền camera",
-  FACE_UNRECOGNIZED: "Lỗi nhận diện khuôn mặt",
-  OTHER: "Sự cố chấm công khác",
+export const ATTENDANCE_INCIDENT_LABELS: Record<AttendanceIncidentTypeDtoValue, string> = {
+  GPS_UNAVAILABLE: 'Lỗi GPS',
+  GPS_PERMISSION_DENIED: 'Chưa cấp quyền GPS',
+  OUTSIDE_GEOFENCE: 'Ngoài điểm chấm công',
+  CAMERA_PERMISSION_DENIED: 'Không cấp quyền camera',
+  FACE_UNRECOGNIZED: 'Lỗi nhận diện khuôn mặt',
+  OTHER: 'Sự cố chấm công khác',
 };
 
 export function isAttendanceIncidentTypeValue(
@@ -477,10 +472,10 @@ export function isAttendanceIncidentTypeValue(
   return (ATTENDANCE_INCIDENT_TYPE_VALUES as readonly string[]).includes(value);
 }
 
-export type AttendanceIncidentAppliesToDtoValue = "CHECK_IN" | "CHECK_OUT";
+export type AttendanceIncidentAppliesToDtoValue = 'CHECK_IN' | 'CHECK_OUT';
 
 export interface AttendanceIncidentPrefill {
-  source: "ATTENDANCE";
+  source: 'ATTENDANCE';
   requestType: AttendanceIncidentTypeDtoValue;
   incidentType: AttendanceIncidentTypeDtoValue;
   incidentLabel: string;
@@ -532,14 +527,14 @@ export class RecordAttendanceIncidentDto {
   @IsIn(ATTENDANCE_INCIDENT_TYPE_VALUES)
   incidentType!: AttendanceIncidentTypeDtoValue;
 
-  @ApiPropertyOptional({ enum: ["CHECK_IN", "CHECK_OUT"] })
+  @ApiPropertyOptional({ enum: ['CHECK_IN', 'CHECK_OUT'] })
   @IsOptional()
-  @IsIn(["CHECK_IN", "CHECK_OUT"])
+  @IsIn(['CHECK_IN', 'CHECK_OUT'])
   appliesTo?: AttendanceIncidentAppliesToDtoValue;
 
   @ApiPropertyOptional({
     description:
-      "Per-attempt idempotency key (e.g. UUID) to prevent double-counting retries/double-clicks",
+      'Per-attempt idempotency key (e.g. UUID) to prevent double-counting retries/double-clicks',
   })
   @IsOptional()
   @IsString()
@@ -581,7 +576,7 @@ export class RecordAttendanceIncidentDto {
 }
 
 export class AttendanceIncidentStatusQueryDto {
-  @ApiPropertyOptional({ example: "2026-12-05" })
+  @ApiPropertyOptional({ example: '2026-12-05' })
   @IsOptional()
   @IsDateString()
   workDate?: string;
@@ -594,7 +589,7 @@ export class AttendanceIncidentStatusQueryDto {
 
 export const CREATE_WORK_APPROVAL_REQUEST_TYPE_VALUES = [
   ...ATTENDANCE_CORRECTION_TYPE_VALUES,
-  "LEAVE",
+  'LEAVE',
   ...ATTENDANCE_INCIDENT_TYPE_VALUES,
 ] as const;
 
@@ -603,51 +598,43 @@ export type CreateWorkApprovalRequestTypeDtoValue =
 
 export const WORK_APPROVAL_REQUEST_TYPE_VALUES = [
   ...ATTENDANCE_CORRECTION_TYPE_VALUES,
-  "LEAVE",
+  'LEAVE',
   ...ATTENDANCE_EXCEPTION_APPROVAL_TYPE_VALUES,
 ] as const;
 
-export type WorkApprovalRequestTypeDtoValue =
-  (typeof WORK_APPROVAL_REQUEST_TYPE_VALUES)[number];
+export type WorkApprovalRequestTypeDtoValue = (typeof WORK_APPROVAL_REQUEST_TYPE_VALUES)[number];
 
-export const WORK_APPROVAL_SOURCE_VALUES = [
-  "CORRECTION",
-  "LEAVE",
-  "ATTENDANCE",
-] as const;
+export const WORK_APPROVAL_SOURCE_VALUES = ['CORRECTION', 'LEAVE', 'ATTENDANCE'] as const;
 
-export type WorkApprovalSourceDtoValue =
-  (typeof WORK_APPROVAL_SOURCE_VALUES)[number];
+export type WorkApprovalSourceDtoValue = (typeof WORK_APPROVAL_SOURCE_VALUES)[number];
 
 export const WORK_APPROVAL_CATEGORY_VALUES = [
-  "LEAVE",
-  "MISSED_PUNCH",
-  "SCHEDULE_CHANGE",
-  "LATE_EARLY",
-  "OVERTIME",
-  "INCIDENT",
-  "OTHER",
+  'LEAVE',
+  'MISSED_PUNCH',
+  'SCHEDULE_CHANGE',
+  'LATE_EARLY',
+  'OVERTIME',
+  'INCIDENT',
+  'OTHER',
 ] as const;
 
-export type WorkApprovalCategoryDtoValue =
-  (typeof WORK_APPROVAL_CATEGORY_VALUES)[number];
+export type WorkApprovalCategoryDtoValue = (typeof WORK_APPROVAL_CATEGORY_VALUES)[number];
 
 export const WORK_APPROVAL_STATUS_VALUES = [
-  "PENDING",
-  "NEEDS_MORE_INFO",
-  "APPROVED",
-  "REJECTED",
-  "WITHDRAWN",
+  'PENDING',
+  'NEEDS_MORE_INFO',
+  'APPROVED',
+  'REJECTED',
+  'WITHDRAWN',
 ] as const;
 
-export type UnifiedWorkApprovalStatus =
-  (typeof WORK_APPROVAL_STATUS_VALUES)[number];
+export type UnifiedWorkApprovalStatus = (typeof WORK_APPROVAL_STATUS_VALUES)[number];
 
-export type WorkApprovalViewModeDtoValue = "all" | "mine" | "actionable";
+export type WorkApprovalViewModeDtoValue = 'all' | 'mine' | 'actionable';
 
 export interface UnifiedAttendanceApprovalDetailItem {
   type: string;
-  decision: "PENDING" | "APPROVED" | "REJECTED";
+  decision: 'PENDING' | 'APPROVED' | 'REJECTED';
   note?: string | null;
   proposedCheckIn?: string | null;
   proposedCheckOut?: string | null;
@@ -672,19 +659,14 @@ export interface UnifiedAttendanceApprovalDetailItem {
 
 export interface UnifiedAttendanceApprovalMeta {
   exceptionType: string | null;
-  approvalStatus: "APPROVED" | "PENDING" | "REJECTED";
-  approvalDisplayStatus:
-    | "APPROVED"
-    | "PENDING"
-    | "REJECTED"
-    | "NEEDS_MORE_INFO"
-    | null;
+  approvalStatus: 'APPROVED' | 'PENDING' | 'REJECTED';
+  approvalDisplayStatus: 'APPROVED' | 'PENDING' | 'REJECTED' | 'NEEDS_MORE_INFO' | null;
   approvalRequestNote: string | null;
   approvalReviewNote: string | null;
   approvalReasons: string[];
   approvalItems: UnifiedAttendanceApprovalDetailItem[];
   approvalEvidencePhotos: string[];
-  appliesTo: "CHECK_IN" | "CHECK_OUT" | null;
+  appliesTo: 'CHECK_IN' | 'CHECK_OUT' | null;
   targetEmployeeId: string | null;
   isManualAttendance: boolean;
   checkInAt: string | null;
@@ -823,7 +805,7 @@ export interface UnifiedWorkApprovalItem {
   documentDownloadUrl?: string | null;
   history: UnifiedWorkApprovalHistoryItem[];
   exceptionType?: string | null;
-  appliesTo?: "CHECK_IN" | "CHECK_OUT" | null;
+  appliesTo?: 'CHECK_IN' | 'CHECK_OUT' | null;
   targetEmployeeId?: string | null;
   approvalItems?: UnifiedAttendanceApprovalDetailItem[];
   checkInAt?: string | null;
@@ -836,27 +818,27 @@ export interface UnifiedWorkApprovalItem {
 export class CreateAttendanceCorrectionDto {
   @ApiPropertyOptional({
     enum: ATTENDANCE_CORRECTION_TYPE_VALUES,
-    default: "MISSED_PUNCH",
+    default: 'MISSED_PUNCH',
   })
   @IsOptional()
   @IsIn(ATTENDANCE_CORRECTION_TYPE_VALUES)
   requestType?: AttendanceCorrectionTypeDtoValue;
 
   @ApiPropertyOptional({
-    description: "Optional employeeId (privileged users may submit on behalf of an employee)",
+    description: 'Optional employeeId (privileged users may submit on behalf of an employee)',
   })
   @IsOptional()
   @IsString()
   employeeId?: string;
 
   @ApiPropertyOptional({
-    description: "Existing attendanceId; if omitted, workDate is required",
+    description: 'Existing attendanceId; if omitted, workDate is required',
   })
   @IsOptional()
   @IsString()
   attendanceId?: string;
 
-  @ApiPropertyOptional({ example: "2026-12-05" })
+  @ApiPropertyOptional({ example: '2026-12-05' })
   @IsOptional()
   @IsDateString()
   workDate?: string;
@@ -867,25 +849,25 @@ export class CreateAttendanceCorrectionDto {
   workScheduleId?: string;
 
   @ApiPropertyOptional({
-    description: "Primary / session-1 branch ID (any active branch allowed for cross-branch work)",
+    description: 'Primary / session-1 branch ID (any active branch allowed for cross-branch work)',
   })
   @IsOptional()
   @IsString()
   branchId?: string;
 
-  @ApiPropertyOptional({ description: "Optional explicit branch location ID for session 1" })
+  @ApiPropertyOptional({ description: 'Optional explicit branch location ID for session 1' })
   @IsOptional()
   @IsString()
   branchLocationId?: string;
 
   @ApiPropertyOptional({
-    description: "Optional session-2 branch ID when split-shift is worked at a different branch",
+    description: 'Optional session-2 branch ID when split-shift is worked at a different branch',
   })
   @IsOptional()
   @IsString()
   secondBranchId?: string;
 
-  @ApiPropertyOptional({ description: "Optional explicit branch location ID for session 2" })
+  @ApiPropertyOptional({ description: 'Optional explicit branch location ID for session 2' })
   @IsOptional()
   @IsString()
   secondBranchLocationId?: string;
@@ -911,13 +893,13 @@ export class CreateAttendanceCorrectionDto {
   proposedCheckOut2?: string;
 
   @ApiPropertyOptional({
-    description: "Alias for proposedCheckIn when requestType is LATE_ARRIVAL",
+    description: 'Alias for proposedCheckIn when requestType is LATE_ARRIVAL',
   })
   @IsOptional()
   @IsDateString()
   lateArrivalTime?: string;
 
-  @ApiPropertyOptional({ description: "Requested overtime minutes (for OVERTIME)" })
+  @ApiPropertyOptional({ description: 'Requested overtime minutes (for OVERTIME)' })
   @IsOptional()
   @IsInt()
   @Min(1)
@@ -936,7 +918,7 @@ export class CreateAttendanceCorrectionDto {
   @MaxLength(1000)
   reason!: string;
 
-  @ApiPropertyOptional({ description: "Legacy single base64 evidence photo" })
+  @ApiPropertyOptional({ description: 'Legacy single base64 evidence photo' })
   @IsOptional()
   @IsString()
   @MaxLength(8_000_000)
@@ -944,7 +926,7 @@ export class CreateAttendanceCorrectionDto {
 
   @ApiPropertyOptional({
     type: [String],
-    description: "Up to 5 base64 evidence photos",
+    description: 'Up to 5 base64 evidence photos',
   })
   @IsOptional()
   @IsArray()
@@ -1047,8 +1029,8 @@ export class UpdateAttendanceCorrectionDto {
 }
 
 export class ReviewAttendanceCorrectionDto {
-  @IsIn(["APPROVED", "REJECTED", "NEEDS_MORE_INFO"])
-  decision!: "APPROVED" | "REJECTED" | "NEEDS_MORE_INFO";
+  @IsIn(['APPROVED', 'REJECTED', 'NEEDS_MORE_INFO'])
+  decision!: 'APPROVED' | 'REJECTED' | 'NEEDS_MORE_INFO';
 
   @IsOptional()
   @IsString()
@@ -1056,7 +1038,7 @@ export class ReviewAttendanceCorrectionDto {
   note?: string;
 
   @ApiPropertyOptional({
-    description: "Optional approved overtime minutes override for OVERTIME requests",
+    description: 'Optional approved overtime minutes override for OVERTIME requests',
   })
   @IsOptional()
   @IsInt()
@@ -1073,18 +1055,18 @@ export class ReviewAttendanceCorrectionDto {
 
 export class AttendanceCorrectionQueryDto {
   @ApiPropertyOptional({
-    enum: ["PENDING", "NEEDS_MORE_INFO", "APPROVED", "REJECTED"],
+    enum: ['PENDING', 'NEEDS_MORE_INFO', 'APPROVED', 'REJECTED'],
   })
   @IsOptional()
-  @IsIn(["PENDING", "NEEDS_MORE_INFO", "APPROVED", "REJECTED"])
-  status?: "PENDING" | "NEEDS_MORE_INFO" | "APPROVED" | "REJECTED";
+  @IsIn(['PENDING', 'NEEDS_MORE_INFO', 'APPROVED', 'REJECTED'])
+  status?: 'PENDING' | 'NEEDS_MORE_INFO' | 'APPROVED' | 'REJECTED';
 
   @ApiPropertyOptional({ enum: ATTENDANCE_CORRECTION_TYPE_VALUES })
   @IsOptional()
   @IsIn(ATTENDANCE_CORRECTION_TYPE_VALUES)
   requestType?: AttendanceCorrectionTypeDtoValue;
 
-  @ApiPropertyOptional({ description: "Employee ID or comma-separated employee IDs" })
+  @ApiPropertyOptional({ description: 'Employee ID or comma-separated employee IDs' })
   @IsOptional()
   @IsString()
   employeeId?: string;
@@ -1094,34 +1076,33 @@ export class AttendanceCorrectionQueryDto {
   @IsString()
   branchId?: string;
 
-  @ApiPropertyOptional({ example: "2026-12-01" })
+  @ApiPropertyOptional({ example: '2026-12-01' })
   @IsOptional()
   @IsDateString()
   from?: string;
 
-  @ApiPropertyOptional({ example: "2026-12-31" })
+  @ApiPropertyOptional({ example: '2026-12-31' })
   @IsOptional()
   @IsDateString()
   to?: string;
 
-  @ApiPropertyOptional({ description: "Search by employee name, employeeNo, or reason" })
+  @ApiPropertyOptional({ description: 'Search by employee name, employeeNo, or reason' })
   @IsOptional()
   @IsString()
   @MaxLength(100)
   search?: string;
 
   @ApiPropertyOptional({
-    description: "Set true to include LeaveRequest rows in unified format",
+    description: 'Set true to include LeaveRequest rows in unified format',
   })
   @IsOptional()
-  @IsIn(["true", "false", "1", "0"])
-  includeLeave?: "true" | "false" | "1" | "0";
+  @IsIn(['true', 'false', '1', '0'])
+  includeLeave?: 'true' | 'false' | '1' | '0';
 }
 
 export class WorkApprovalQueryDto {
   @ApiPropertyOptional({
-    description:
-      "Source or comma-separated sources (CORRECTION, LEAVE, ATTENDANCE)",
+    description: 'Source or comma-separated sources (CORRECTION, LEAVE, ATTENDANCE)',
   })
   @IsOptional()
   @IsString()
@@ -1129,14 +1110,14 @@ export class WorkApprovalQueryDto {
 
   @ApiPropertyOptional({
     description:
-      "Status or comma-separated statuses (PENDING, NEEDS_MORE_INFO, APPROVED, REJECTED, WITHDRAWN)",
+      'Status or comma-separated statuses (PENDING, NEEDS_MORE_INFO, APPROVED, REJECTED, WITHDRAWN)',
   })
   @IsOptional()
   @IsString()
   status?: string;
 
   @ApiPropertyOptional({
-    description: "Request type or comma-separated request types",
+    description: 'Request type or comma-separated request types',
   })
   @IsOptional()
   @IsString()
@@ -1144,13 +1125,13 @@ export class WorkApprovalQueryDto {
 
   @ApiPropertyOptional({
     description:
-      "Category or comma-separated categories (LEAVE, MISSED_PUNCH, SCHEDULE_CHANGE, LATE_EARLY, OVERTIME, INCIDENT, OTHER)",
+      'Category or comma-separated categories (LEAVE, MISSED_PUNCH, SCHEDULE_CHANGE, LATE_EARLY, OVERTIME, INCIDENT, OTHER)',
   })
   @IsOptional()
   @IsString()
   category?: string;
 
-  @ApiPropertyOptional({ description: "Employee ID or comma-separated employee IDs" })
+  @ApiPropertyOptional({ description: 'Employee ID or comma-separated employee IDs' })
   @IsOptional()
   @IsString()
   employeeId?: string;
@@ -1160,53 +1141,53 @@ export class WorkApprovalQueryDto {
   @IsString()
   branchId?: string;
 
-  @ApiPropertyOptional({ example: "2026-12-01" })
+  @ApiPropertyOptional({ example: '2026-12-01' })
   @IsOptional()
   @IsDateString()
   from?: string;
 
-  @ApiPropertyOptional({ example: "2026-12-31" })
+  @ApiPropertyOptional({ example: '2026-12-31' })
   @IsOptional()
   @IsDateString()
   to?: string;
 
-  @ApiPropertyOptional({ description: "Search by employee name, employeeNo, or reason" })
+  @ApiPropertyOptional({ description: 'Search by employee name, employeeNo, or reason' })
   @IsOptional()
   @IsString()
   @MaxLength(100)
   search?: string;
 
   @ApiPropertyOptional({
-    description: "Set true/1 to restrict results strictly to currentUser.employeeId",
+    description: 'Set true/1 to restrict results strictly to currentUser.employeeId',
   })
   @IsOptional()
-  @IsIn(["true", "false", "1", "0"])
-  mine?: "true" | "false" | "1" | "0";
+  @IsIn(['true', 'false', '1', '0'])
+  mine?: 'true' | 'false' | '1' | '0';
 
   @ApiPropertyOptional({
-    enum: ["all", "mine", "actionable"],
-    description: "View mode: all | mine | actionable",
+    enum: ['all', 'mine', 'actionable'],
+    description: 'View mode: all | mine | actionable',
   })
   @IsOptional()
-  @IsIn(["all", "mine", "actionable"])
+  @IsIn(['all', 'mine', 'actionable'])
   view?: WorkApprovalViewModeDtoValue;
 
   @ApiPropertyOptional({
     description:
-      "Set true/1 to return WorkApprovalListResponse ({ items, total, page, pageSize, totalPages, countsByStatus })",
+      'Set true/1 to return WorkApprovalListResponse ({ items, total, page, pageSize, totalPages, countsByStatus })',
   })
   @IsOptional()
-  @IsIn(["true", "false", "1", "0"])
-  includeMeta?: "true" | "false" | "1" | "0";
+  @IsIn(['true', 'false', '1', '0'])
+  includeMeta?: 'true' | 'false' | '1' | '0';
 
-  @ApiPropertyOptional({ description: "Page number (1-based); triggers meta response" })
+  @ApiPropertyOptional({ description: 'Page number (1-based); triggers meta response' })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
   page?: number;
 
-  @ApiPropertyOptional({ description: "Items per page (1-200); triggers meta response" })
+  @ApiPropertyOptional({ description: 'Items per page (1-200); triggers meta response' })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -1230,7 +1211,7 @@ export class CreateWorkApprovalRequestDto {
   @IsString()
   attendanceId?: string;
 
-  @ApiPropertyOptional({ example: "2026-12-05" })
+  @ApiPropertyOptional({ example: '2026-12-05' })
   @IsOptional()
   @IsDateString()
   workDate?: string;
@@ -1241,12 +1222,12 @@ export class CreateWorkApprovalRequestDto {
   @IsString()
   leaveTypeId?: string;
 
-  @ApiPropertyOptional({ example: "2026-12-06" })
+  @ApiPropertyOptional({ example: '2026-12-06' })
   @IsOptional()
   @IsDateString()
   startDate?: string;
 
-  @ApiPropertyOptional({ example: "2026-12-07" })
+  @ApiPropertyOptional({ example: '2026-12-07' })
   @IsOptional()
   @IsDateString()
   endDate?: string;
@@ -1320,9 +1301,9 @@ export class CreateWorkApprovalRequestDto {
   @Type(() => ManualScheduleTimesDto)
   manualScheduleTimes?: ManualScheduleTimesDto;
 
-  @ApiPropertyOptional({ enum: ["CHECK_IN", "CHECK_OUT"] })
+  @ApiPropertyOptional({ enum: ['CHECK_IN', 'CHECK_OUT'] })
   @IsOptional()
-  @IsIn(["CHECK_IN", "CHECK_OUT"])
+  @IsIn(['CHECK_IN', 'CHECK_OUT'])
   appliesTo?: AttendanceIncidentAppliesToDtoValue;
 
   @ApiPropertyOptional()
@@ -1352,8 +1333,8 @@ export class CreateWorkApprovalRequestDto {
 }
 
 export class ReviewWorkApprovalRequestDto {
-  @IsIn(["APPROVED", "REJECTED", "NEEDS_MORE_INFO", "CANCEL_APPROVAL"])
-  decision!: "APPROVED" | "REJECTED" | "NEEDS_MORE_INFO" | "CANCEL_APPROVAL";
+  @IsIn(['APPROVED', 'REJECTED', 'NEEDS_MORE_INFO', 'CANCEL_APPROVAL'])
+  decision!: 'APPROVED' | 'REJECTED' | 'NEEDS_MORE_INFO' | 'CANCEL_APPROVAL';
 
   @IsOptional()
   @IsString()
@@ -1374,17 +1355,17 @@ export class ReviewWorkApprovalRequestDto {
 }
 
 export const MANAGER_EDIT_ATTENDANCE_EXCEPTION_TYPE_VALUES = [
-  "WRONG_SCHEDULE",
-  "MISSED_PUNCH",
-  "LATE_ARRIVAL",
-  "OVERTIME",
-  "OUTSIDE_GEOFENCE",
-  "GPS_UNAVAILABLE",
-  "GPS_PERMISSION_DENIED",
-  "CAMERA_PERMISSION_DENIED",
-  "FACE_UNRECOGNIZED",
-  "MANUAL_ATTENDANCE",
-  "OTHER",
+  'WRONG_SCHEDULE',
+  'MISSED_PUNCH',
+  'LATE_ARRIVAL',
+  'OVERTIME',
+  'OUTSIDE_GEOFENCE',
+  'GPS_UNAVAILABLE',
+  'GPS_PERMISSION_DENIED',
+  'CAMERA_PERMISSION_DENIED',
+  'FACE_UNRECOGNIZED',
+  'MANUAL_ATTENDANCE',
+  'OTHER',
 ] as const;
 
 export type ManagerEditAttendanceExceptionTypeValue =
@@ -1393,7 +1374,7 @@ export type ManagerEditAttendanceExceptionTypeValue =
 export class UpdateWorkApprovalRequestDto {
   @ApiPropertyOptional({
     enum: MANAGER_EDIT_ATTENDANCE_EXCEPTION_TYPE_VALUES,
-    description: "Exception type for ATTENDANCE source",
+    description: 'Exception type for ATTENDANCE source',
   })
   @IsOptional()
   @IsIn(MANAGER_EDIT_ATTENDANCE_EXCEPTION_TYPE_VALUES)
@@ -1401,13 +1382,13 @@ export class UpdateWorkApprovalRequestDto {
 
   @ApiPropertyOptional({
     description:
-      "Request type for CORRECTION source (or alias for exceptionType on ATTENDANCE source)",
+      'Request type for CORRECTION source (or alias for exceptionType on ATTENDANCE source)',
   })
   @IsOptional()
   @IsString()
   requestType?: string;
 
-  @ApiPropertyOptional({ example: "2026-12-06" })
+  @ApiPropertyOptional({ example: '2026-12-06' })
   @IsOptional()
   @IsDateString()
   workDate?: string;
@@ -1496,12 +1477,12 @@ export class UpdateWorkApprovalRequestDto {
   @IsString()
   leaveTypeId?: string;
 
-  @ApiPropertyOptional({ example: "2026-12-10" })
+  @ApiPropertyOptional({ example: '2026-12-10' })
   @IsOptional()
   @IsDateString()
   startDate?: string;
 
-  @ApiPropertyOptional({ example: "2026-12-11" })
+  @ApiPropertyOptional({ example: '2026-12-11' })
   @IsOptional()
   @IsDateString()
   endDate?: string;
@@ -1512,13 +1493,13 @@ export class UpdateWorkApprovalRequestDto {
   @MaxLength(1000)
   reason?: string;
 
-  @ApiPropertyOptional({ description: "Alias for reason on ATTENDANCE source" })
+  @ApiPropertyOptional({ description: 'Alias for reason on ATTENDANCE source' })
   @IsOptional()
   @IsString()
   @MaxLength(1000)
   note?: string;
 
-  @ApiPropertyOptional({ description: "Optional manager edit note recorded in timeline" })
+  @ApiPropertyOptional({ description: 'Optional manager edit note recorded in timeline' })
   @IsOptional()
   @IsString()
   @MaxLength(300)
@@ -1532,7 +1513,7 @@ export interface UpdateWorkApprovalRequestResponse extends UnifiedWorkApprovalIt
 }
 
 export class AttendanceQueryDto {
-  @ApiProperty({ required: false, description: "ISO date, defaults to today" })
+  @ApiProperty({ required: false, description: 'ISO date, defaults to today' })
   @IsOptional()
   @IsDateString()
   date?: string;
@@ -1563,6 +1544,6 @@ export class AttendanceQueryDto {
   status?: string;
 
   @IsOptional()
-  @IsIn(["APPROVED", "PENDING", "REJECTED"])
-  approvalStatus?: "APPROVED" | "PENDING" | "REJECTED";
+  @IsIn(['APPROVED', 'PENDING', 'REJECTED'])
+  approvalStatus?: 'APPROVED' | 'PENDING' | 'REJECTED';
 }

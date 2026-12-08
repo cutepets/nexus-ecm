@@ -7,12 +7,7 @@ import {
   type RewardPenaltySlipDetailResponse,
 } from '@nexus/shared';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuthStore } from '@/stores/auth-store';
 import { isForbiddenError, useRewardPenaltySlip } from './api';
@@ -24,10 +19,7 @@ export interface RewardPenaltySlipDialogProps {
   mode: 'create' | 'edit';
   editSlipId?: string | null;
   onOpenChange: (open: boolean) => void;
-  onSuccess?: (
-    slip: RewardPenaltySlipDetailResponse,
-    action: 'draft' | 'submit',
-  ) => void;
+  onSuccess?: (slip: RewardPenaltySlipDetailResponse, action: 'draft' | 'submit') => void;
 }
 
 export function RewardPenaltySlipDialog({
@@ -40,13 +32,9 @@ export function RewardPenaltySlipDialog({
   const user = useAuthStore((state) => state.user);
   const hasPermission = useAuthStore((state) => state.hasPermission);
 
-  const readScope = getPayrollAdjustmentScope(
-    user,
-    PAYROLL_ADJUSTMENT_PERMISSIONS.READ,
-  );
+  const readScope = getPayrollAdjustmentScope(user, PAYROLL_ADJUSTMENT_PERMISSIONS.READ);
   const isSelfScope = readScope === 'SELF';
-  const canCreate =
-    hasPermission(PAYROLL_ADJUSTMENT_PERMISSIONS.CREATE) && !isSelfScope;
+  const canCreate = hasPermission(PAYROLL_ADJUSTMENT_PERMISSIONS.CREATE) && !isSelfScope;
   const canEdit =
     (hasPermission(PAYROLL_ADJUSTMENT_PERMISSIONS.UPDATE) ||
       hasPermission(PAYROLL_ADJUSTMENT_PERMISSIONS.CREATE)) &&
@@ -55,10 +43,7 @@ export function RewardPenaltySlipDialog({
   const isEditMode = mode === 'edit' && Boolean(editSlipId);
   const allowed = isEditMode ? canEdit : canCreate;
 
-  const detailQuery = useRewardPenaltySlip(
-    editSlipId ?? '',
-    open && isEditMode && allowed,
-  );
+  const detailQuery = useRewardPenaltySlip(editSlipId ?? '', open && isEditMode && allowed);
   const slip = detailQuery.data;
 
   const [isDirty, setIsDirty] = useState(false);
@@ -200,8 +185,8 @@ export function RewardPenaltySlipDialog({
         <DialogContent className="max-w-md p-6">
           <DialogTitle className="text-lg">Bỏ thay đổi chưa lưu?</DialogTitle>
           <DialogDescription className="mt-2 text-sm text-ink-muted">
-            Bạn đang có thông tin chưa được lưu trên phiếu thưởng phạt. Nếu đóng cửa
-            sổ lúc này, các thay đổi sẽ bị mất.
+            Bạn đang có thông tin chưa được lưu trên phiếu thưởng phạt. Nếu đóng cửa sổ lúc này, các
+            thay đổi sẽ bị mất.
           </DialogDescription>
           <div className="mt-5 flex justify-end gap-2">
             <Button

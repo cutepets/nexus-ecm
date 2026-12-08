@@ -1,11 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsArray,
-  IsBoolean,
-  IsObject,
-  IsOptional,
-  IsString,
-} from 'class-validator';
+import { IsArray, IsBoolean, IsObject, IsOptional, IsString } from 'class-validator';
 
 export type ConfigBackupSectionKey =
   | 'company'
@@ -89,10 +83,7 @@ export interface EmploymentPolicyBackupBranchDto {
   socialInsuranceDefaultEnabled: boolean;
   socialInsuranceEmployeeRate: number;
   socialInsuranceEmployerRate: number;
-  socialInsuranceBaseMode:
-    | 'COMPENSATION_SI_SALARY'
-    | 'BASE_SALARY'
-    | 'FIXED_AMOUNT';
+  socialInsuranceBaseMode: 'COMPENSATION_SI_SALARY' | 'BASE_SALARY' | 'FIXED_AMOUNT';
   socialInsuranceFixedBase: number;
   socialInsuranceApplyProbation: boolean;
   socialInsuranceMinMonthlyHours: number | null;
@@ -356,7 +347,8 @@ export class ImportConfigPreviewDto {
   bundle!: Record<string, unknown>;
 
   @ApiPropertyOptional({
-    description: 'Danh sách nhóm cấu hình cần xem trước (mặc định kiểm tra tất cả nhóm có trong tệp)',
+    description:
+      'Danh sách nhóm cấu hình cần xem trước (mặc định kiểm tra tất cả nhóm có trong tệp)',
     type: [String],
     enum: ALL_CONFIG_BACKUP_SECTIONS,
   })
@@ -369,7 +361,8 @@ export class ImportConfigPreviewDto {
 export class ImportConfigDto extends ImportConfigPreviewDto {
   @ApiPropertyOptional({
     format: 'password',
-    description: 'Mật khẩu tài khoản Quản trị viên xác nhận khôi phục cấu hình (bắt buộc khi dryRun !== true)',
+    description:
+      'Mật khẩu tài khoản Quản trị viên xác nhận khôi phục cấu hình (bắt buộc khi dryRun !== true)',
   })
   @IsOptional()
   @IsString({ message: 'Mật khẩu quản trị phải là chuỗi ký tự' })

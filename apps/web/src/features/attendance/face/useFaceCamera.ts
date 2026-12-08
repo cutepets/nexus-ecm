@@ -21,7 +21,7 @@ interface UseFaceCameraOptions {
   enabled?: boolean;
   modelPolicyReady?: boolean;
   faceRecognitionEnabled?: boolean;
-  livenessMode?: "NONE" | "TURN_HEAD" | "SMILE" | "NOD" | "RANDOM";
+  livenessMode?: 'NONE' | 'TURN_HEAD' | 'SMILE' | 'NOD' | 'RANDOM';
 }
 
 // Camera hardware can only serve one reliable stream per app.  Keeping both
@@ -32,57 +32,63 @@ const managedVideos = new Set<HTMLVideoElement>();
 let cameraOperation: Promise<void> = Promise.resolve();
 
 const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
-const stopStream = (stream: MediaStream | null | undefined) => stream?.getTracks().forEach((track) => track.stop());
+const stopStream = (stream: MediaStream | null | undefined) =>
+  stream?.getTracks().forEach((track) => track.stop());
 
 function closeAppCameras() {
-  managedVideos.forEach((video) => { video.pause(); video.srcObject = null; });
+  managedVideos.forEach((video) => {
+    video.pause();
+    video.srcObject = null;
+  });
   managedVideos.clear();
   managedStreams.forEach(stopStream);
   managedStreams.clear();
 }
 
 function releaseStream(stream: MediaStream | null, video: HTMLVideoElement | null) {
-  if (video) { video.pause(); video.srcObject = null; managedVideos.delete(video); }
+  if (video) {
+    video.pause();
+    video.srcObject = null;
+    managedVideos.delete(video);
+  }
   stopStream(stream);
   if (stream) managedStreams.delete(stream);
 }
 
 async function acquireStream(facingMode: 'user' | 'environment') {
   if (!navigator.mediaDevices?.getUserMedia) {
-    throw new Error(
-      window.isSecureContext
-        ? 'CAMERA_API_UNAVAILABLE'
-        : 'CAMERA_REQUIRES_HTTPS',
-    );
+    throw new Error(window.isSecureContext ? 'CAMERA_API_UNAVAILABLE' : 'CAMERA_REQUIRES_HTTPS');
   }
   let acquired: MediaStream | null = null;
-  cameraOperation = cameraOperation.catch(() => undefined).then(async () => {
-    const hadActiveCamera = managedStreams.size > 0 || managedVideos.size > 0;
-    if (hadActiveCamera) {
-      closeAppCameras();
-      // Mobile browsers often need a short release interval after stop().
-      await wait(250);
-    }
-    try {
-      acquired = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: facingMode },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-        audio: false,
-      });
-    } catch (error) {
-      const name = error instanceof Error ? error.name : '';
-      if (name !== 'OverconstrainedError' && name !== 'TypeError') throw error;
-      // Older/mobile cameras may reject resolution hints. Retry without them.
-      acquired = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: facingMode } },
-        audio: false,
-      });
-    }
-    managedStreams.add(acquired);
-  });
+  cameraOperation = cameraOperation
+    .catch(() => undefined)
+    .then(async () => {
+      const hadActiveCamera = managedStreams.size > 0 || managedVideos.size > 0;
+      if (hadActiveCamera) {
+        closeAppCameras();
+        // Mobile browsers often need a short release interval after stop().
+        await wait(250);
+      }
+      try {
+        acquired = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: facingMode },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        });
+      } catch (error) {
+        const name = error instanceof Error ? error.name : '';
+        if (name !== 'OverconstrainedError' && name !== 'TypeError') throw error;
+        // Older/mobile cameras may reject resolution hints. Retry without them.
+        acquired = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facingMode } },
+          audio: false,
+        });
+      }
+      managedStreams.add(acquired);
+    });
   await cameraOperation;
   return acquired;
 }
@@ -101,7 +107,12 @@ function cameraErrorMessage(error: unknown) {
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
     return 'Thiết bị không tìm thấy camera. Kiểm tra camera của máy hoặc thử thiết bị khác.';
   }
-  if (name === 'NotReadableError' || name === 'AbortError' || name === 'TrackStartError' || name === 'DevicesNotReadableError') {
+  if (
+    name === 'NotReadableError' ||
+    name === 'AbortError' ||
+    name === 'TrackStartError' ||
+    name === 'DevicesNotReadableError'
+  ) {
     return 'Camera đang được ứng dụng khác sử dụng hoặc bị hệ điều hành khóa. Đóng ứng dụng gọi video/tab khác rồi thử lại.';
   }
   if (name === 'OverconstrainedError' || name === 'TypeError' || name === 'NotSupportedError') {
@@ -117,7 +128,7 @@ export function useFaceCamera({
   enabled = true,
   modelPolicyReady = true,
   faceRecognitionEnabled = true,
-  livenessMode = "NONE",
+  livenessMode = 'NONE',
 }: UseFaceCameraOptions = {}): UseFaceCameraResult {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -146,12 +157,19 @@ export function useFaceCamera({
         try {
           localStream = await acquireStream(facingMode);
         } catch (firstError) {
-          if (!(firstError instanceof DOMException) || !['NotReadableError', 'AbortError', 'TrackStartError'].includes(firstError.name)) throw firstError;
+          if (
+            !(firstError instanceof DOMException) ||
+            !['NotReadableError', 'AbortError', 'TrackStartError'].includes(firstError.name)
+          )
+            throw firstError;
           await wait(600);
           if (cancelled) return;
           localStream = await acquireStream(facingMode);
         }
-        if (cancelled) { releaseStream(localStream, video); return; }
+        if (cancelled) {
+          releaseStream(localStream, video);
+          return;
+        }
         streamRef.current = localStream;
         if (!video) throw new DOMException('Không tìm thấy khung camera', 'AbortError');
         managedVideos.add(video);
@@ -162,9 +180,14 @@ export function useFaceCamera({
         try {
           await video.play();
         } catch {
-          throw new Error('Đã mở được camera nhưng trình duyệt không phát được hình xem trước. Hãy tải lại trang hoặc mở bằng Safari/Chrome.');
+          throw new Error(
+            'Đã mở được camera nhưng trình duyệt không phát được hình xem trước. Hãy tải lại trang hoặc mở bằng Safari/Chrome.',
+          );
         }
-        if (cancelled) { releaseStream(localStream, video); return; }
+        if (cancelled) {
+          releaseStream(localStream, video);
+          return;
+        }
         setCameraReady(true);
       } catch (caught) {
         cancelled = true;
@@ -207,7 +230,7 @@ export function useFaceCamera({
     setRecognitionReady(false);
     setRecognitionError(null);
     void loadModels({
-      includeExpressions: livenessMode !== "NONE",
+      includeExpressions: livenessMode !== 'NONE',
     })
       .then(() => {
         if (!cancelled) setRecognitionReady(true);
@@ -215,7 +238,7 @@ export function useFaceCamera({
       .catch(() => {
         if (!cancelled) {
           setRecognitionError(
-            "Không tải được bộ nhận diện khuôn mặt. Kiểm tra kết nối mạng rồi thử lại.",
+            'Không tải được bộ nhận diện khuôn mặt. Kiểm tra kết nối mạng rồi thử lại.',
           );
         }
       });
@@ -223,13 +246,7 @@ export function useFaceCamera({
     return () => {
       cancelled = true;
     };
-  }, [
-    attempt,
-    enabled,
-    faceRecognitionEnabled,
-    livenessMode,
-    modelPolicyReady,
-  ]);
+  }, [attempt, enabled, faceRecognitionEnabled, livenessMode, modelPolicyReady]);
 
   const capturePhoto = useCallback((maxWidth = 960): string | null => {
     const video = videoRef.current;
@@ -283,7 +300,7 @@ export function useFaceCamera({
     error: cameraError ?? recognitionError,
     capturePhoto,
     facingMode,
-    switchCamera: () => setFacingMode((value) => value === 'user' ? 'environment' : 'user'),
+    switchCamera: () => setFacingMode((value) => (value === 'user' ? 'environment' : 'user')),
     retry: () => setAttempt((value) => value + 1),
     requestPermission,
     stopCamera,

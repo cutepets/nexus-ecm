@@ -6,6 +6,8 @@
   "types": "./src/index.ts",
   "scripts": {
     "build": "tsc --project tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "type-check": "tsc --noEmit",
     "generate": "prisma generate --schema=./schema.prisma",
     "migrate": "prisma migrate dev --schema=./schema.prisma",
     "migrate:deploy": "prisma migrate deploy --schema=./schema.prisma",

@@ -74,7 +74,8 @@ export function useCandidateBranches() {
 export function useCreateCandidate() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (input: CandidateInput) => (await api.post<Candidate>('/candidates', input)).data,
+    mutationFn: async (input: CandidateInput) =>
+      (await api.post<Candidate>('/candidates', input)).data,
     onSuccess: () => {
       void client.invalidateQueries({ queryKey });
       toast.success('Đã thêm ứng viên');
@@ -86,7 +87,8 @@ export function useCreateCandidate() {
 export function useUpdateCandidate() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...input }: CandidateUpdateInput & { id: string }) => (await api.patch<Candidate>(`/candidates/${id}`, input)).data,
+    mutationFn: async ({ id, ...input }: CandidateUpdateInput & { id: string }) =>
+      (await api.patch<Candidate>(`/candidates/${id}`, input)).data,
     onSuccess: () => {
       void client.invalidateQueries({ queryKey });
       toast.success('Đã lưu ứng viên');
@@ -108,7 +110,8 @@ export function useDeleteCandidate() {
 }
 
 function candidateErrorMessage(error: unknown, fallback: string) {
-  const message = (error as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message;
+  const message = (error as { response?: { data?: { message?: string | string[] } } })?.response
+    ?.data?.message;
   return Array.isArray(message) ? message.join('; ') : message || fallback;
 }
 
@@ -118,9 +121,15 @@ export async function uploadCandidatePhoto(file: File) {
   }
   if (file.size > 5 * 1024 * 1024) throw new Error('Ảnh không được lớn hơn 5 MB');
 
-  const extensions: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+  const extensions: Record<string, string> = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp',
+  };
   const fileName = file.name.includes('.') ? file.name : `candidate-photo.${extensions[file.type]}`;
-  const { data: upload } = await api.post<{ url: string; key: string }>('/candidates/uploads', { fileName });
+  const { data: upload } = await api.post<{ url: string; key: string }>('/candidates/uploads', {
+    fileName,
+  });
   const response = await fetch(upload.url, {
     method: 'PUT',
     body: file,

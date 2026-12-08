@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { createHash } from 'node:crypto';
 import { Prisma } from '@nexus/database';
@@ -176,9 +172,7 @@ export class SecurityPolicyService {
         dto.maxConcurrentSessions < 0 ||
         dto.maxConcurrentSessions > 20
       ) {
-        throw new BadRequestException(
-          'Số thiết bị đồng thời tối đa phải là số nguyên từ 0 đến 20',
-        );
+        throw new BadRequestException('Số thiết bị đồng thời tối đa phải là số nguyên từ 0 đến 20');
       }
     }
 
@@ -191,14 +185,10 @@ export class SecurityPolicyService {
     };
 
     const next: SessionPolicyConfig = {
-      accessTokenTtlMinutes:
-        dto.accessTokenTtlMinutes ?? current.accessTokenTtlMinutes,
-      refreshTokenTtlDays:
-        dto.refreshTokenTtlDays ?? current.refreshTokenTtlDays,
-      idleTimeoutMinutes:
-        dto.idleTimeoutMinutes ?? current.idleTimeoutMinutes,
-      maxConcurrentSessions:
-        dto.maxConcurrentSessions ?? current.maxConcurrentSessions,
+      accessTokenTtlMinutes: dto.accessTokenTtlMinutes ?? current.accessTokenTtlMinutes,
+      refreshTokenTtlDays: dto.refreshTokenTtlDays ?? current.refreshTokenTtlDays,
+      idleTimeoutMinutes: dto.idleTimeoutMinutes ?? current.idleTimeoutMinutes,
+      maxConcurrentSessions: dto.maxConcurrentSessions ?? current.maxConcurrentSessions,
     };
 
     const changed =
@@ -293,10 +283,7 @@ export class SecurityPolicyService {
     const [rows, total] = await Promise.all([
       this.prisma.refreshToken.findMany({
         where,
-        orderBy: [
-          { lastActivityAt: { sort: 'desc', nulls: 'last' } },
-          { createdAt: 'desc' },
-        ],
+        orderBy: [{ lastActivityAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
         take: limit,
         select: {
           id: true,
@@ -350,10 +337,7 @@ export class SecurityPolicyService {
     return { items, total, limit };
   }
 
-  async revokeSession(
-    sessionId: string,
-    ctx: AuditContext,
-  ): Promise<RevokeSessionResponse> {
+  async revokeSession(sessionId: string, ctx: AuditContext): Promise<RevokeSessionResponse> {
     const existing = await this.prisma.refreshToken.findUnique({
       where: { id: sessionId },
       select: {
@@ -424,9 +408,7 @@ export class SecurityPolicyService {
       revokedAt: null,
       expiresAt: { gt: now },
       ...(targetUserId ? { userId: targetUserId } : {}),
-      ...(keepCurrentSession && currentSessionId
-        ? { id: { not: currentSessionId } }
-        : {}),
+      ...(keepCurrentSession && currentSessionId ? { id: { not: currentSessionId } } : {}),
     };
 
     const { count } = await this.prisma.refreshToken.updateMany({
@@ -481,11 +463,7 @@ export class SecurityPolicyService {
     ctx: AuditContext,
   ): Promise<PasswordPolicyResponse> {
     if (dto.minLength !== undefined) {
-      if (
-        !Number.isInteger(dto.minLength) ||
-        dto.minLength < 6 ||
-        dto.minLength > 64
-      ) {
+      if (!Number.isInteger(dto.minLength) || dto.minLength < 6 || dto.minLength > 64) {
         throw new BadRequestException(
           'Độ dài mật khẩu tối thiểu phải là số nguyên từ 6 đến 64 ký tự',
         );
@@ -497,9 +475,7 @@ export class SecurityPolicyService {
         dto.passwordMaxAgeDays < 0 ||
         dto.passwordMaxAgeDays > 365
       ) {
-        throw new BadRequestException(
-          'Thời hạn đổi mật khẩu phải là số nguyên từ 0 đến 365 ngày',
-        );
+        throw new BadRequestException('Thời hạn đổi mật khẩu phải là số nguyên từ 0 đến 365 ngày');
       }
     }
 
@@ -522,10 +498,8 @@ export class SecurityPolicyService {
       requireNumbers: dto.requireNumbers ?? current.passwordRequireNumbers,
       requireSpecialChars: dto.requireSpecialChars ?? current.passwordRequireSpecial,
       passwordMaxAgeDays: dto.passwordMaxAgeDays ?? current.passwordMaxAgeDays,
-      forceChangeOnFirstLogin:
-        dto.forceChangeOnFirstLogin ?? current.forceChangeOnFirstLogin,
-      forceChangeOnAdminReset:
-        dto.forceChangeOnAdminReset ?? current.forceChangeOnAdminReset,
+      forceChangeOnFirstLogin: dto.forceChangeOnFirstLogin ?? current.forceChangeOnFirstLogin,
+      forceChangeOnAdminReset: dto.forceChangeOnAdminReset ?? current.forceChangeOnAdminReset,
     };
 
     const changed =

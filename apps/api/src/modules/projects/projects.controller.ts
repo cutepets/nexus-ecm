@@ -1,9 +1,19 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ProjectsService } from './projects.service';
-import { AddMemberDto, CreateProjectDto, UpdateProjectDto, UpsertMilestoneDto } from './dto/project.dto';
+import {
+  AddMemberDto,
+  CreateProjectDto,
+  UpdateProjectDto,
+  UpsertMilestoneDto,
+} from './dto/project.dto';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
-import { branchIdsForPeriod, CurrentUser, permissionScope, RequestUser } from '../../common/decorators/current-user.decorator';
+import {
+  branchIdsForPeriod,
+  CurrentUser,
+  permissionScope,
+  RequestUser,
+} from '../../common/decorators/current-user.decorator';
 
 @ApiTags('projects')
 @ApiBearerAuth()
@@ -92,6 +102,12 @@ export class ProjectsController {
     from.setDate(1);
     from.setHours(0, 0, 0, 0);
     const to = new Date(from.getFullYear(), from.getMonth() + 1, 0, 23, 59, 59, 999);
-    return { scope, employeeId: user.employeeId, branchIds: branchIdsForPeriod(user, from, to), from, to };
+    return {
+      scope,
+      employeeId: user.employeeId,
+      branchIds: branchIdsForPeriod(user, from, to),
+      from,
+      to,
+    };
   }
 }

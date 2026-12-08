@@ -2,7 +2,12 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Prisma } from '@nexus/database';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { AuditService, AuditContext } from '../../core/audit/audit.service';
-import { AddMemberDto, CreateProjectDto, UpdateProjectDto, UpsertMilestoneDto } from './dto/project.dto';
+import {
+  AddMemberDto,
+  CreateProjectDto,
+  UpdateProjectDto,
+  UpsertMilestoneDto,
+} from './dto/project.dto';
 
 const DETAIL_INCLUDE = {
   members: { include: { employee: { select: { id: true, fullName: true, employeeNo: true } } } },
@@ -28,7 +33,10 @@ export class ProjectsService {
   list(status?: string, access?: EmployeeReadScope) {
     const scopeWhere = this.projectReadScopeWhere(access);
     return this.prisma.project.findMany({
-      where: { ...(status ? { status: status as Prisma.ProjectWhereInput['status'] } : {}), ...(scopeWhere ? { AND: [scopeWhere] } : {}) },
+      where: {
+        ...(status ? { status: status as Prisma.ProjectWhereInput['status'] } : {}),
+        ...(scopeWhere ? { AND: [scopeWhere] } : {}),
+      },
       include: { _count: { select: { tasks: true, members: true } } },
       orderBy: { createdAt: 'desc' },
     });
@@ -36,14 +44,23 @@ export class ProjectsService {
 
   async getById(id: string, access?: EmployeeReadScope) {
     const scopeWhere = this.projectReadScopeWhere(access);
-    const project = await this.prisma.project.findFirst({ where: { id, ...(scopeWhere ? { AND: [scopeWhere] } : {}) }, include: DETAIL_INCLUDE });
+    const project = await this.prisma.project.findFirst({
+      where: { id, ...(scopeWhere ? { AND: [scopeWhere] } : {}) },
+      include: DETAIL_INCLUDE,
+    });
     if (!project) throw new NotFoundException('Project not found');
     return project;
   }
 
   private projectReadScopeWhere(access?: EmployeeReadScope): Prisma.ProjectWhereInput | null {
     if (!access || access.scope === 'ALL') return null;
-    if (access.scope === 'SELF') return { OR: [{ managerId: access.employeeId ?? '__none__' }, { members: { some: { employeeId: access.employeeId ?? '__none__' } } }] };
+    if (access.scope === 'SELF')
+      return {
+        OR: [
+          { managerId: access.employeeId ?? '__none__' },
+          { members: { some: { employeeId: access.employeeId ?? '__none__' } } },
+        ],
+      };
     if (access.scope === 'NONE' || !access.branchIds.length) return { id: '__none__' };
     return {
       members: {
@@ -79,7 +96,13 @@ export class ProjectsService {
         managerId: dto.managerId,
       },
     });
-    await this.audit.record({ action: 'CREATE', entity: 'Project', entityId: project.id, after: project, ctx });
+    await this.audit.record({
+      action: 'CREATE',
+      entity: 'Project',
+      entityId: project.id,
+      after: project,
+      ctx,
+    });
     return project;
   }
 
@@ -105,7 +128,14 @@ export class ProjectsService {
         managerId: dto.managerId,
       },
     });
-    await this.audit.record({ action: 'UPDATE', entity: 'Project', entityId: id, before, after: project, ctx });
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'Project',
+      entityId: id,
+      before,
+      after: project,
+      ctx,
+    });
     return project;
   }
 
@@ -113,7 +143,13 @@ export class ProjectsService {
     const project = await this.prisma.project.findUnique({ where: { id } });
     if (!project) throw new NotFoundException('Project not found');
     await this.prisma.project.delete({ where: { id } });
-    await this.audit.record({ action: 'DELETE', entity: 'Project', entityId: id, before: project, ctx });
+    await this.audit.record({
+      action: 'DELETE',
+      entity: 'Project',
+      entityId: id,
+      before: project,
+      ctx,
+    });
     return { success: true };
   }
 

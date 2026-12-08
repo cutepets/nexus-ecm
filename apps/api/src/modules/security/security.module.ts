@@ -10,17 +10,7 @@ import { SecurityController } from './security.controller';
 @Module({
   imports: [PrismaModule, AuditModule],
   controllers: [SecurityController],
-  providers: [
-    GeoIpCountryService,
-    IpSecurityService,
-    IpSecurityGuard,
-    SecurityPolicyService,
-  ],
-  exports: [
-    GeoIpCountryService,
-    IpSecurityService,
-    IpSecurityGuard,
-    SecurityPolicyService,
-  ],
+  providers: [GeoIpCountryService, IpSecurityService, IpSecurityGuard, SecurityPolicyService],
+  exports: [GeoIpCountryService, IpSecurityService, IpSecurityGuard, SecurityPolicyService],
 })
 export class SecurityModule {}

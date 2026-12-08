@@ -19,10 +19,7 @@ export type GraceExcessRule = (typeof GRACE_EXCESS_RULES)[number];
 export const WORK_ROUNDING_STEPS = [0, 5, 10, 15, 30, 60] as const;
 export type WorkRoundingStepMinutes = (typeof WORK_ROUNDING_STEPS)[number];
 
-export const PENALTY_CALCULATION_MODES = [
-  'PER_MINUTE',
-  'FIXED_PER_OCCURRENCE',
-] as const;
+export const PENALTY_CALCULATION_MODES = ['PER_MINUTE', 'FIXED_PER_OCCURRENCE'] as const;
 export type PenaltyCalculationMode = (typeof PENALTY_CALCULATION_MODES)[number];
 
 export const SOCIAL_INSURANCE_BASE_MODES = [
@@ -30,8 +27,7 @@ export const SOCIAL_INSURANCE_BASE_MODES = [
   'BASE_SALARY',
   'FIXED_AMOUNT',
 ] as const;
-export type SocialInsuranceBaseMode =
-  (typeof SOCIAL_INSURANCE_BASE_MODES)[number];
+export type SocialInsuranceBaseMode = (typeof SOCIAL_INSURANCE_BASE_MODES)[number];
 
 export const CUTOFF_MONTH_TARGETS = ['SAME_MONTH', 'NEXT_MONTH'] as const;
 export type CutoffMonthTarget = (typeof CUTOFF_MONTH_TARGETS)[number];

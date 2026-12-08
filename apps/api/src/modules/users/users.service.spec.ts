@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { UsersService } from './users.service';
 import { PrismaService } from '../../core/prisma/prisma.service';
 
@@ -13,15 +14,15 @@ const user = {
 };
 
 describe('UsersService.findByLoginIdentifier', () => {
-  const findUnique = jest.fn();
-  const findFirst = jest.fn();
+  const findUnique = vi.fn();
+  const findFirst = vi.fn();
   const service = new UsersService(
     { user: { findUnique, findFirst } } as unknown as PrismaService,
-    { record: jest.fn() } as never,
+    { record: vi.fn() } as never,
     {} as never,
   );
 
-  beforeEach(() => jest.resetAllMocks());
+  beforeEach(() => vi.resetAllMocks());
 
   it('finds email case-insensitively', async () => {
     findFirst.mockResolvedValue(user);
@@ -30,7 +31,9 @@ describe('UsersService.findByLoginIdentifier', () => {
 
     expect(result?.id).toBe(user.id);
     expect(findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { email: { equals: 'admin@gmail.com', mode: 'insensitive' } } }),
+      expect.objectContaining({
+        where: { email: { equals: 'admin@gmail.com', mode: 'insensitive' } },
+      }),
     );
   });
 
@@ -40,7 +43,10 @@ describe('UsersService.findByLoginIdentifier', () => {
     const result = await service.findByLoginIdentifier('0901234567');
 
     expect(result?.id).toBe(user.id);
-    expect(findUnique).toHaveBeenNthCalledWith(1, expect.objectContaining({ where: { phone: '+84901234567' } }));
+    expect(findUnique).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ where: { phone: '+84901234567' } }),
+    );
   });
 
   it('rejects a phone-shaped identifier that refers to two accounts', async () => {
@@ -55,17 +61,19 @@ describe('UsersService.findByLoginIdentifier', () => {
     const result = await service.findByLoginIdentifier('Nguyen.Van_A');
 
     expect(result?.id).toBe(user.id);
-    expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { username: 'nguyen.van_a' } }));
+    expect(findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { username: 'nguyen.van_a' } }),
+    );
   });
 
   it('unlocks account login failures when admin resets password', async () => {
-    const unlockAccount = jest.fn();
-    const updateUser = jest.fn().mockResolvedValue({});
-    const updateManyTokens = jest.fn().mockResolvedValue({ count: 1 });
+    const unlockAccount = vi.fn();
+    const updateUser = vi.fn().mockResolvedValue({});
+    const updateManyTokens = vi.fn().mockResolvedValue({ count: 1 });
     const resetService = new UsersService(
       {
         user: {
-          findFirst: jest.fn().mockResolvedValue({
+          findFirst: vi.fn().mockResolvedValue({
             id: 'u-lthuong',
             username: 'lthuong',
             email: 'lthuong@petshop.vn',
@@ -80,7 +88,7 @@ describe('UsersService.findByLoginIdentifier', () => {
         },
         refreshToken: { updateMany: updateManyTokens },
       } as unknown as PrismaService,
-      { record: jest.fn() } as never,
+      { record: vi.fn() } as never,
       {} as never,
       undefined,
       undefined,

@@ -1,18 +1,19 @@
+import { vi } from 'vitest';
 import { AttendanceService } from './attendance.service';
 import { DailyAttendanceCalculator } from '../payroll/payslips/daily-attendance.calculator';
 
 describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', () => {
   const storage = {
-    putBase64Image: jest.fn(async () => 'attendance/emp-1/evidence.jpg'),
-    presignedDownload: jest.fn(async (key: string) => `https://signed.local/${key}`),
-    remove: jest.fn(async () => undefined),
+    putBase64Image: vi.fn(async () => 'attendance/emp-1/evidence.jpg'),
+    presignedDownload: vi.fn(async (key: string) => `https://signed.local/${key}`),
+    remove: vi.fn(async () => undefined),
   };
   const audit = {
-    record: jest.fn(async () => undefined),
+    record: vi.fn(async () => undefined),
   };
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it('allows pre-shift overtime (15:20-22:01 on 17:00-22:00 shift) via manualScheduleTimes and counts full worked hours', async () => {
@@ -37,7 +38,7 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
 
     const prisma: Record<string, unknown> = {
       companySetting: {
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           id: 'default',
           timezone: 'Asia/Ho_Chi_Minh',
           overtimeTriggerMinutes: 15,
@@ -45,14 +46,14 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
         }),
       },
       employee: {
-        findFirst: jest.fn().mockResolvedValue({
+        findFirst: vi.fn().mockResolvedValue({
           id: 'emp-1',
           employeeNo: 'NV001',
           fullName: 'Nhân viên A',
           primaryBranchId: 'b-1',
           employmentType: 'PART_TIME',
         }),
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           id: 'emp-1',
           employeeNo: 'NV001',
           fullName: 'Nhân viên A',
@@ -61,19 +62,19 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
         }),
       },
       timesheetPeriod: {
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
       payslip: {
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
       attendance: {
-        findFirst: jest.fn(async () => ({
+        findFirst: vi.fn(async () => ({
           ...storedAttendance,
           sessions: [{ sequence: 1, checkInAt, checkOutAt }],
         })),
-        findUnique: jest.fn(async () => ({ ...storedAttendance })),
-        findUniqueOrThrow: jest.fn(async () => ({ ...storedAttendance })),
-        update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        findUnique: vi.fn(async () => ({ ...storedAttendance })),
+        findUniqueOrThrow: vi.fn(async () => ({ ...storedAttendance })),
+        update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
           storedAttendance = { ...storedAttendance, ...data };
           return {
             ...storedAttendance,
@@ -81,7 +82,7 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
           };
         }),
       },
-      $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prisma)),
+      $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prisma)),
     };
 
     const service = new AttendanceService(
@@ -92,8 +93,8 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
       {} as never,
       {} as never,
       {
-        notifyPermission: jest.fn(async () => undefined),
-        notifyEmployee: jest.fn(async () => undefined),
+        notifyPermission: vi.fn(async () => undefined),
+        notifyEmployee: vi.fn(async () => undefined),
       } as never,
     );
 
@@ -292,7 +293,7 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
 
     const prisma: Record<string, unknown> = {
       companySetting: {
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           id: 'default',
           timezone: 'Asia/Ho_Chi_Minh',
           overtimeTriggerMinutes: 15,
@@ -300,14 +301,14 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
         }),
       },
       employee: {
-        findFirst: jest.fn().mockResolvedValue({
+        findFirst: vi.fn().mockResolvedValue({
           id: 'emp-1',
           employeeNo: 'NV001',
           fullName: 'Nhân viên A',
           primaryBranchId: 'b-1',
           employmentType: 'PART_TIME',
         }),
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           id: 'emp-1',
           employeeNo: 'NV001',
           fullName: 'Nhân viên A',
@@ -315,29 +316,30 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
           employmentType: 'PART_TIME',
         }),
       },
-      timesheetPeriod: { findMany: jest.fn().mockResolvedValue([]) },
-      payslip: { findMany: jest.fn().mockResolvedValue([]) },
+      timesheetPeriod: { findMany: vi.fn().mockResolvedValue([]) },
+      payslip: { findMany: vi.fn().mockResolvedValue([]) },
       attendanceSession: {
-        findUnique: jest.fn(async ({ where }: { where: { attendanceId_sequence?: { sequence: number } } }) =>
-          where.attendanceId_sequence?.sequence === 1 ? storedSession : null,
+        findUnique: vi.fn(
+          async ({ where }: { where: { attendanceId_sequence?: { sequence: number } } }) =>
+            where.attendanceId_sequence?.sequence === 1 ? storedSession : null,
         ),
-        findMany: jest.fn(async () => (storedSession ? [storedSession] : [])),
-        update: jest.fn(async ({ data }: { data: { checkInAt: Date; checkOutAt: Date | null } }) => {
+        findMany: vi.fn(async () => (storedSession ? [storedSession] : [])),
+        update: vi.fn(async ({ data }: { data: { checkInAt: Date; checkOutAt: Date | null } }) => {
           storedSession = storedSession ? { ...storedSession, ...data } : null;
           return storedSession;
         }),
       },
       attendance: {
-        findFirst: jest.fn(async () => ({
+        findFirst: vi.fn(async () => ({
           ...storedAttendance,
           sessions: storedSession ? [storedSession] : [],
         })),
-        findUnique: jest.fn(async () => ({
+        findUnique: vi.fn(async () => ({
           ...storedAttendance,
           sessions: storedSession ? [storedSession] : [],
         })),
-        findUniqueOrThrow: jest.fn(async () => ({ ...storedAttendance })),
-        update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        findUniqueOrThrow: vi.fn(async () => ({ ...storedAttendance })),
+        update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
           storedAttendance = { ...storedAttendance, ...data };
           return {
             ...storedAttendance,
@@ -345,7 +347,7 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
           };
         }),
       },
-      $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prisma)),
+      $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prisma)),
     };
 
     const service = new AttendanceService(
@@ -354,7 +356,7 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
       audit as never,
       {} as never,
       {
-        resolve: jest.fn(async () => ({
+        resolve: vi.fn(async () => ({
           workSchedule: {
             id: 'sched-evening',
             name: 'Ca chiều',
@@ -367,8 +369,8 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
       } as never,
       {} as never,
       {
-        notifyPermission: jest.fn(async () => undefined),
-        notifyEmployee: jest.fn(async () => undefined),
+        notifyPermission: vi.fn(async () => undefined),
+        notifyEmployee: vi.fn(async () => undefined),
       } as never,
     );
 

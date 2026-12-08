@@ -55,7 +55,8 @@ export class CreateEmployeeDto {
   @ApiProperty({ example: 'nguyen.van.a' })
   @IsString()
   @Matches(/^[a-z0-9][a-z0-9._-]{1,30}[a-z0-9]$/, {
-    message: 'Username must be 3-32 lowercase characters and contain only letters, numbers, dot, underscore, or hyphen',
+    message:
+      'Username must be 3-32 lowercase characters and contain only letters, numbers, dot, underscore, or hyphen',
   })
   username!: string;
 
@@ -88,7 +89,7 @@ export class CreateEmployeeDto {
   dateOfBirth?: string;
 
   @ApiProperty({ required: false, description: 'Vietnamese identity card number (9 or 12 digits)' })
-  @Transform(({ value }) => typeof value === 'string' ? value.trim() || null : value)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() || null : value))
   @IsOptional()
   @Matches(/^\d{9}$|^\d{12}$/, { message: 'CCCD/CMND must contain 9 or 12 digits' })
   identityCode?: string | null;
@@ -106,7 +107,9 @@ export class CreateEmployeeDto {
 
   @ApiProperty({ required: false, description: 'Tax code; visible only to payroll users' })
   @IsOptional()
-  @Matches(/^\d{10}(-\d{3})?$/, { message: 'Tax code must contain 10 digits, optionally followed by - and 3 digits' })
+  @Matches(/^\d{10}(-\d{3})?$/, {
+    message: 'Tax code must contain 10 digits, optionally followed by - and 3 digits',
+  })
   taxCode?: string;
 
   @ApiProperty({ required: false, description: 'Salary bank; visible only to payroll users' })
@@ -114,7 +117,10 @@ export class CreateEmployeeDto {
   @IsString()
   salaryBankName?: string;
 
-  @ApiProperty({ required: false, description: 'Salary bank account; visible only to payroll users' })
+  @ApiProperty({
+    required: false,
+    description: 'Salary bank account; visible only to payroll users',
+  })
   @IsOptional()
   @IsString()
   salaryBankAccount?: string;
@@ -131,21 +137,37 @@ export class CreateEmployeeDto {
   @IsNumber()
   spaBonusPercent?: number;
 
-  @ApiProperty({ required: false, example: 45000, minimum: 0, description: 'Initial hourly rate in VND (Part-time)' })
+  @ApiProperty({
+    required: false,
+    example: 45000,
+    minimum: 0,
+    description: 'Initial hourly rate in VND (Part-time)',
+  })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
   @Min(0)
   hourlyRate?: number;
 
-  @ApiProperty({ required: false, example: 5800000, minimum: 0, description: 'Initial monthly base salary in VND (Full-time)' })
+  @ApiProperty({
+    required: false,
+    example: 5800000,
+    minimum: 0,
+    description: 'Initial monthly base salary in VND (Full-time)',
+  })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
   @Min(0)
   monthlySalary?: number;
 
-  @ApiProperty({ required: false, example: 5, minimum: 0.01, maximum: 24, description: 'Initial hours per work unit' })
+  @ApiProperty({
+    required: false,
+    example: 5,
+    minimum: 0.01,
+    maximum: 24,
+    description: 'Initial hours per work unit',
+  })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
@@ -262,14 +284,21 @@ export class CreateEmployeeDto {
   @IsString()
   identityCardBackUrl?: string;
 
-  @ApiProperty({ required: false, type: [String], description: 'Active branch assignments; managed only by branch administrators' })
+  @ApiProperty({
+    required: false,
+    type: [String],
+    description: 'Active branch assignments; managed only by branch administrators',
+  })
   @IsOptional()
   @IsArray()
   @ArrayUnique()
   @IsString({ each: true })
   branchIds?: string[];
 
-  @ApiProperty({ required: false, description: 'Active work schedule; managed only by attendance-policy administrators' })
+  @ApiProperty({
+    required: false,
+    description: 'Active work schedule; managed only by attendance-policy administrators',
+  })
   @IsOptional()
   @IsString()
   workScheduleId?: string;
@@ -366,14 +395,24 @@ export class EmployeeQueryDto {
   @IsString()
   branchId?: string;
 
-  @ApiProperty({ required: false, description: 'Filter employees whose exit date is today or in the future' })
+  @ApiProperty({
+    required: false,
+    description: 'Filter employees whose exit date is today or in the future',
+  })
   @Transform(({ value }) => value === true || value === 'true')
   @IsOptional()
   @IsBoolean()
   upcomingExit?: boolean;
 
   @ApiProperty({ enum: WORK_STATUS, isArray: true, required: false })
-  @Transform(({ value }) => value === undefined || value === null ? value : (Array.isArray(value) ? value : String(value).split(',')).flatMap((item) => String(item).split(',')).map((item) => item.trim()).filter(Boolean))
+  @Transform(({ value }) =>
+    value === undefined || value === null
+      ? value
+      : (Array.isArray(value) ? value : String(value).split(','))
+          .flatMap((item) => String(item).split(','))
+          .map((item) => item.trim())
+          .filter(Boolean),
+  )
   @IsOptional()
   @IsArray()
   @IsEnum(WORK_STATUS, { each: true })

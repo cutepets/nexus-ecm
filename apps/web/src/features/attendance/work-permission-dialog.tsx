@@ -1,47 +1,33 @@
-"use client";
+'use client';
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  EvidencePhotoAddButton,
-  EvidencePhotoGrid,
-} from "@/components/shared/evidence-photo-grid";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
-import { TimeInput } from "@/components/ui/time-input";
-import { useCreateLeave, useLeaveTypes } from "@/features/leave/api";
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { EvidencePhotoAddButton, EvidencePhotoGrid } from '@/components/shared/evidence-photo-grid';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { TimeInput } from '@/components/ui/time-input';
+import { useCreateLeave, useLeaveTypes } from '@/features/leave/api';
 import {
   useAttendanceList,
   useAttendanceBranchOptions,
   useCreateAttendanceApprovalRequest,
   useCreateAttendanceCorrection,
   useManualAttendanceWorkSchedules,
-} from "@/features/attendance/api";
-import type { RosterEntry } from "@/features/attendance/work-roster-api";
+} from '@/features/attendance/api';
+import type { RosterEntry } from '@/features/attendance/work-roster-api';
 
-type RequestKind =
-  | "MISSED_PUNCH"
-  | "WRONG_SCHEDULE"
-  | "OVERTIME"
-  | "LEAVE"
-  | "LATE_ARRIVAL";
+type RequestKind = 'MISSED_PUNCH' | 'WRONG_SCHEDULE' | 'OVERTIME' | 'LEAVE' | 'LATE_ARRIVAL';
 
 function todayInVietnam() {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
   }).formatToParts(new Date());
-  const value = (type: string) =>
-    parts.find((part) => part.type === type)?.value ?? "";
-  return `${value("year")}-${value("month")}-${value("day")}`;
+  const value = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return `${value('year')}-${value('month')}-${value('day')}`;
 }
 
 function isComplete24hTime(value: string) {
@@ -60,11 +46,7 @@ function dateRange(from: string, to: string, maxDays: number) {
   const cursor = new Date(`${from}T12:00:00+07:00`);
   const last = new Date(`${to}T12:00:00+07:00`);
   while (cursor <= last) {
-    dates.push(
-      new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(
-        cursor,
-      ),
-    );
+    dates.push(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(cursor));
     if (dates.length > maxDays) return [];
     cursor.setDate(cursor.getDate() + 1);
   }
@@ -90,18 +72,18 @@ export function WorkPermissionDialog({
   canRequestAttendance: boolean;
   canRequestLeave: boolean;
 }) {
-  const [kind, setKind] = useState<RequestKind>("MISSED_PUNCH");
+  const [kind, setKind] = useState<RequestKind>('MISSED_PUNCH');
   const [fromDate, setFromDate] = useState(workDate);
   const [toDate, setToDate] = useState(workDate);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState('');
   const [evidencePhotos, setEvidencePhotos] = useState<string[]>([]);
-  const [checkIn, setCheckIn] = useState("");
-  const [checkOut, setCheckOut] = useState("");
-  const [lateArrivalTime, setLateArrivalTime] = useState("");
-  const [overtimeMinutes, setOvertimeMinutes] = useState("");
-  const [workScheduleId, setWorkScheduleId] = useState("");
+  const [checkIn, setCheckIn] = useState('');
+  const [checkOut, setCheckOut] = useState('');
+  const [lateArrivalTime, setLateArrivalTime] = useState('');
+  const [overtimeMinutes, setOvertimeMinutes] = useState('');
+  const [workScheduleId, setWorkScheduleId] = useState('');
   const [branchIds, setBranchIds] = useState<string[]>([]);
-  const [leaveTypeId, setLeaveTypeId] = useState("");
+  const [leaveTypeId, setLeaveTypeId] = useState('');
 
   const isHistorical = workDate <= todayInVietnam();
   const canRequestLateArrival = workDate >= todayInVietnam();
@@ -110,7 +92,7 @@ export function WorkPermissionDialog({
     (item) =>
       item.employee.id === employeeId &&
       !item.isScheduledPlaceholder &&
-      !item.id.startsWith("scheduled:"),
+      !item.id.startsWith('scheduled:'),
   );
   const schedules = useManualAttendanceWorkSchedules(open);
   const branches = useAttendanceBranchOptions(open);
@@ -119,19 +101,14 @@ export function WorkPermissionDialog({
   const createCorrection = useCreateAttendanceCorrection();
   const createLeave = useCreateLeave();
   const submittingRef = useRef(false);
-  const selectedSchedule = schedules.data?.find(
-    (item) => item.id === workScheduleId,
-  );
-  const selectedLeaveType = leaveTypes.data?.find(
-    (item) => item.id === leaveTypeId,
-  );
-  const segmentCount =
-    selectedSchedule?.secondStartTime && selectedSchedule.secondEndTime ? 2 : 1;
+  const selectedSchedule = schedules.data?.find((item) => item.id === workScheduleId);
+  const selectedLeaveType = leaveTypes.data?.find((item) => item.id === leaveTypeId);
+  const segmentCount = selectedSchedule?.secondStartTime && selectedSchedule.secondEndTime ? 2 : 1;
   const dates = useMemo(
-    () => dateRange(fromDate, toDate, kind === "LATE_ARRIVAL" ? 10 : 31),
+    () => dateRange(fromDate, toDate, kind === 'LATE_ARRIVAL' ? 10 : 31),
     [fromDate, kind, toDate],
   );
-  const isRangeKind = kind === "LEAVE" || kind === "LATE_ARRIVAL";
+  const isRangeKind = kind === 'LEAVE' || kind === 'LATE_ARRIVAL';
   const noteValid = note.trim().length >= 5;
 
   useEffect(() => {
@@ -140,29 +117,22 @@ export function WorkPermissionDialog({
       return;
     }
     submittingRef.current = false;
-    setKind(
-      isHistorical
-        ? "MISSED_PUNCH"
-        : canRequestLeave
-          ? "LEAVE"
-          : "WRONG_SCHEDULE",
-    );
+    setKind(isHistorical ? 'MISSED_PUNCH' : canRequestLeave ? 'LEAVE' : 'WRONG_SCHEDULE');
     setFromDate(workDate);
     setToDate(workDate);
-    setNote("");
+    setNote('');
     setEvidencePhotos([]);
-    setCheckIn(entry?.segments[0]?.startTime ?? "");
-    setCheckOut("");
-    setLateArrivalTime("");
-    setOvertimeMinutes("");
-    setWorkScheduleId("");
+    setCheckIn(entry?.segments[0]?.startTime ?? '');
+    setCheckOut('');
+    setLateArrivalTime('');
+    setOvertimeMinutes('');
+    setWorkScheduleId('');
     setBranchIds(entry?.segments.map((segment) => segment.branch.id) ?? []);
-    setLeaveTypeId("");
+    setLeaveTypeId('');
   }, [canRequestLeave, entry, isHistorical, open, workDate]);
 
   useEffect(() => {
-    if (!workScheduleId && schedules.data?.length)
-      setWorkScheduleId(schedules.data[0].id);
+    if (!workScheduleId && schedules.data?.length) setWorkScheduleId(schedules.data[0].id);
   }, [schedules.data, workScheduleId]);
 
   useEffect(() => {
@@ -172,34 +142,24 @@ export function WorkPermissionDialog({
 
   useEffect(() => {
     if (!selectedSchedule) return;
-    const count =
-      selectedSchedule.secondStartTime && selectedSchedule.secondEndTime
-        ? 2
-        : 1;
+    const count = selectedSchedule.secondStartTime && selectedSchedule.secondEndTime ? 2 : 1;
     setBranchIds((current) =>
       Array.from(
         { length: count },
         (_, index) =>
-          current[index] ??
-          entry?.segments[0]?.branch.id ??
-          branches.data?.[0]?.id ??
-          "",
+          current[index] ?? entry?.segments[0]?.branch.id ?? branches.data?.[0]?.id ?? '',
       ),
     );
   }, [branches.data, entry?.segments, selectedSchedule]);
 
-  const pending =
-    createApproval.isPending ||
-    createCorrection.isPending ||
-    createLeave.isPending;
+  const pending = createApproval.isPending || createCorrection.isPending || createLeave.isPending;
 
   const submit = async () => {
     if (submittingRef.current || pending || !noteValid || !dates.length) return;
-    if (kind === "OVERTIME" && (!record?.checkOutAt || Number(overtimeMinutes) < 1))
-      return;
+    if (kind === 'OVERTIME' && (!record?.checkOutAt || Number(overtimeMinutes) < 1)) return;
     submittingRef.current = true;
     try {
-      if (kind === "LEAVE") {
+      if (kind === 'LEAVE') {
         await createLeave.mutateAsync({
           leaveTypeId,
           startDate: fromDate,
@@ -207,7 +167,7 @@ export function WorkPermissionDialog({
           reason: note.trim(),
           evidencePhotos,
         });
-      } else if (kind === "MISSED_PUNCH") {
+      } else if (kind === 'MISSED_PUNCH') {
         await createCorrection.mutateAsync({
           workDate,
           proposedCheckIn: isoTime(workDate, checkIn),
@@ -215,36 +175,34 @@ export function WorkPermissionDialog({
           reason: note.trim(),
           ...(evidencePhotos[0] ? { evidencePhoto: evidencePhotos[0] } : {}),
         });
-      } else if (kind === "OVERTIME") {
+      } else if (kind === 'OVERTIME') {
         if (!record?.checkOutAt) return;
         await createApproval.mutateAsync({
           employeeId,
           attendanceId: record.id,
           workDate,
-          action: "REVIEW",
-          exceptionType: "OVERTIME",
+          action: 'REVIEW',
+          exceptionType: 'OVERTIME',
           overtimeMinutes: Number(overtimeMinutes),
           note: note.trim(),
           evidencePhotos,
         });
       } else {
-        const requestDates = kind === "LATE_ARRIVAL" ? dates : [workDate];
+        const requestDates = kind === 'LATE_ARRIVAL' ? dates : [workDate];
         await Promise.all(
           requestDates.map((date) =>
             createApproval.mutateAsync({
               employeeId,
-              ...(date === workDate && record
-                ? { attendanceId: record.id }
-                : {}),
+              ...(date === workDate && record ? { attendanceId: record.id } : {}),
               workDate: date,
-              action: "REVIEW",
+              action: 'REVIEW',
               exceptionType: kind,
               note: note.trim(),
               evidencePhotos,
-              ...(kind === "LATE_ARRIVAL"
+              ...(kind === 'LATE_ARRIVAL'
                 ? { proposedCheckIn: isoTime(date, lateArrivalTime) }
                 : {}),
-              ...(kind === "WRONG_SCHEDULE"
+              ...(kind === 'WRONG_SCHEDULE'
                 ? { workScheduleId, workScheduleBranchIds: branchIds }
                 : {}),
             }),
@@ -262,25 +220,22 @@ export function WorkPermissionDialog({
     pending ||
     !noteValid ||
     !dates.length ||
-    (kind === "MISSED_PUNCH" &&
+    (kind === 'MISSED_PUNCH' &&
       ((!isComplete24hTime(checkIn) && !isComplete24hTime(checkOut)) ||
         (Boolean(checkIn.trim()) && !isComplete24hTime(checkIn)) ||
         (Boolean(checkOut.trim()) && !isComplete24hTime(checkOut)))) ||
-    (kind === "WRONG_SCHEDULE" &&
-      (!workScheduleId || branchIds.some((id) => !id))) ||
-    (kind === "OVERTIME" &&
-      (!record?.checkOutAt || Number(overtimeMinutes) < 1)) ||
-    (kind === "LATE_ARRIVAL" && !isComplete24hTime(lateArrivalTime)) ||
-    (kind === "LEAVE" &&
-      (!leaveTypeId ||
-        (selectedLeaveType?.requiresDoc && !evidencePhotos.length)));
+    (kind === 'WRONG_SCHEDULE' && (!workScheduleId || branchIds.some((id) => !id))) ||
+    (kind === 'OVERTIME' && (!record?.checkOutAt || Number(overtimeMinutes) < 1)) ||
+    (kind === 'LATE_ARRIVAL' && !isComplete24hTime(lateArrivalTime)) ||
+    (kind === 'LEAVE' &&
+      (!leaveTypeId || (selectedLeaveType?.requiresDoc && !evidencePhotos.length)));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto border-amber-200 bg-amber-50/40 p-6">
         <DialogTitle>Xin phép</DialogTitle>
         <DialogDescription>
-          {employeeName} · {workDate} · {entry?.scheduleName ?? "Chưa xếp ca"}
+          {employeeName} · {workDate} · {entry?.scheduleName ?? 'Chưa xếp ca'}
         </DialogDescription>
         <div className="mt-5 space-y-4">
           <label className="block text-sm font-medium">
@@ -305,9 +260,7 @@ export function WorkPermissionDialog({
                 </>
               ) : (
                 <>
-                  {canRequestLeave ? (
-                    <option value="LEAVE">Xin nghỉ</option>
-                  ) : null}
+                  {canRequestLeave ? <option value="LEAVE">Xin nghỉ</option> : null}
                   {canRequestAttendance ? (
                     <>
                       <option value="WRONG_SCHEDULE">Đổi/Bổ sung ca</option>
@@ -344,7 +297,7 @@ export function WorkPermissionDialog({
             </div>
           ) : null}
 
-          {kind === "MISSED_PUNCH" ? (
+          {kind === 'MISSED_PUNCH' ? (
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-sm">
                 Giờ vào
@@ -369,7 +322,7 @@ export function WorkPermissionDialog({
             </div>
           ) : null}
 
-          {kind === "LATE_ARRIVAL" ? (
+          {kind === 'LATE_ARRIVAL' ? (
             <label className="block text-sm">
               Giờ dự kiến đến
               <TimeInput
@@ -382,7 +335,7 @@ export function WorkPermissionDialog({
             </label>
           ) : null}
 
-          {kind === "WRONG_SCHEDULE" ? (
+          {kind === 'WRONG_SCHEDULE' ? (
             <div className="space-y-3">
               <label className="block text-sm">
                 Ca muốn đổi sang
@@ -403,12 +356,10 @@ export function WorkPermissionDialog({
                   Chi nhánh
                   <Select
                     className="mt-1"
-                    value={branchIds[index] ?? ""}
+                    value={branchIds[index] ?? ''}
                     onChange={(event) =>
                       setBranchIds((current) =>
-                        current.map((id, item) =>
-                          item === index ? event.target.value : id,
-                        ),
+                        current.map((id, item) => (item === index ? event.target.value : id)),
                       )
                     }
                   >
@@ -423,7 +374,7 @@ export function WorkPermissionDialog({
             </div>
           ) : null}
 
-          {kind === "OVERTIME" ? (
+          {kind === 'OVERTIME' ? (
             <label className="block text-sm">
               Số phút xin làm thêm
               <Input
@@ -463,22 +414,20 @@ export function WorkPermissionDialog({
               }
             />
             <EvidencePhotoGrid
-                photos={evidencePhotos}
-                altPrefix="Ảnh chứng minh"
-                columnsClassName="grid-cols-3 gap-2"
-                onRemove={(index) =>
-                  setEvidencePhotos((current) =>
-                    current.filter((_, item) => item !== index),
-                  )
-                }
-              />
+              photos={evidencePhotos}
+              altPrefix="Ảnh chứng minh"
+              columnsClassName="grid-cols-3 gap-2"
+              onRemove={(index) =>
+                setEvidencePhotos((current) => current.filter((_, item) => item !== index))
+              }
+            />
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => onOpenChange(false)}>
               Hủy
             </Button>
             <Button disabled={invalid} onClick={() => void submit()}>
-              {pending ? "Đang gửi…" : "Gửi xin phép"}
+              {pending ? 'Đang gửi…' : 'Gửi xin phép'}
             </Button>
           </div>
         </div>

@@ -46,15 +46,27 @@ export interface EmployeeListItem {
   employmentType?: 'FULL_TIME' | 'PART_TIME';
   exitDate?: string | null;
   primaryBranch?: { id: string; code: string; name: string; address?: string | null } | null;
-  branchAssignments?: { id: string; branch: { id: string; code: string; name: string; address?: string | null } }[];
-  workScheduleAssignments?: { id: string; workSchedule: { id: string; name: string; startTime: string; endTime: string } }[];
+  branchAssignments?: {
+    id: string;
+    branch: { id: string; code: string; name: string; address?: string | null };
+  }[];
+  workScheduleAssignments?: {
+    id: string;
+    workSchedule: { id: string; name: string; startTime: string; endTime: string };
+  }[];
   workStatus: WorkStatus;
   probationDays?: number;
   joinDate: string;
   officialDate?: string | null;
   department?: Pick<Department, 'id' | 'name' | 'code'> | null;
   position?: Pick<Position, 'id' | 'title'> | null;
-  user?: { username: string; email: string; isActive: boolean; lastLoginAt?: string | null; roles: { role: { id: string; code: string; name: string } }[] } | null;
+  user?: {
+    username: string;
+    email: string;
+    isActive: boolean;
+    lastLoginAt?: string | null;
+    roles: { role: { id: string; code: string; name: string } }[];
+  } | null;
   _count?: { faceProfiles: number };
 }
 
@@ -104,5 +116,13 @@ export interface EmployeeDetail extends EmployeeListItem {
   documents: EmployeeDocument[];
   createdAt: string;
   updatedAt: string;
-  user?: { id: string; username: string; email: string; phone?: string | null; isActive: boolean; lastLoginAt?: string | null; roles: { role: { id: string; code: string; name: string } }[] } | null;
+  user?: {
+    id: string;
+    username: string;
+    email: string;
+    phone?: string | null;
+    isActive: boolean;
+    lastLoginAt?: string | null;
+    roles: { role: { id: string; code: string; name: string } }[];
+  } | null;
 }

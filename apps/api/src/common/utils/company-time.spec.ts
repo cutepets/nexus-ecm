@@ -1,4 +1,9 @@
-import { isoDateInTimeZone, minutesInTimeZone, monthStartInTimeZone, workDateInTimeZone } from './company-time';
+import {
+  isoDateInTimeZone,
+  minutesInTimeZone,
+  monthStartInTimeZone,
+  workDateInTimeZone,
+} from './company-time';
 
 describe('company timezone helpers', () => {
   const vietnam = 'Asia/Ho_Chi_Minh';

@@ -1,29 +1,16 @@
-"use client";
+'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import {
-  ArrowLeft,
-  ChevronRight,
-  Lock,
-  RotateCcw,
-  Save,
-  Search,
-  X,
-} from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { cn } from "@/lib/utils";
-import { useAuthStore } from "@/stores/auth-store";
-import { RolePermissionsSettings } from "@/features/rbac/role-permissions-settings";
-import { RewardPenaltyReasonSettings } from "@/features/reward-penalty/reward-penalty-reason-settings";
-import { BranchSettings } from "./branch-settings";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { ArrowLeft, ChevronRight, Lock, RotateCcw, Save, Search, X } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { cn } from '@/lib/utils';
+import { useAuthStore } from '@/stores/auth-store';
+import { RolePermissionsSettings } from '@/features/rbac/role-permissions-settings';
+import { RewardPenaltyReasonSettings } from '@/features/reward-penalty/reward-penalty-reason-settings';
+import { BranchSettings } from './branch-settings';
 import {
   SETTINGS_GROUPS,
   filterSettingsItems,
@@ -31,44 +18,39 @@ import {
   getVisibleSettingsItems,
   resolveSettingsSection,
   type SettingsSectionId,
-} from "./config";
-import { EmployeeStructureSettings } from "./employee-structure-settings";
-import { isAdminUser } from "./permissions";
+} from './config';
+import { EmployeeStructureSettings } from './employee-structure-settings';
+import { isAdminUser } from './permissions';
 import {
   AttendanceRulesSettingsSection,
   AttendanceVerifySettingsSection,
   SchedulesSettingsSection,
   TimesheetCutoffSettingsSection,
-} from "./sections-attendance";
+} from './sections-attendance';
 import {
   CompanySettingsSection,
   HolidaysSettingsSection,
   LeaveTypesSettingsSection,
-} from "./sections-general-hr";
+} from './sections-general-hr';
 import {
   AttendancePenaltiesSettingsSection,
   PayrollCutoffSettingsSection,
   PayrollParamsSettingsSection,
   SocialInsuranceSettingsSection,
-} from "./sections-payroll";
+} from './sections-payroll';
 import {
   AuditLogSettingsSection,
   BackupMaintenanceSection,
   IntegrationSettingsSection,
   NotificationChannelsSettingsSection,
-} from "./sections-security-system";
-import { PasswordPolicySettingsSection } from "./password-policy-settings";
-import { SecurityAccessSettings } from "./security-access-settings";
-import { SecuritySessionsSettingsSection } from "./security-sessions-settings";
-import { StorageSettings } from "./storage-settings";
-import {
-  ReadOnlyBanner,
-  type SettingsFormRegistration,
-} from "./ui";
+} from './sections-security-system';
+import { PasswordPolicySettingsSection } from './password-policy-settings';
+import { SecurityAccessSettings } from './security-access-settings';
+import { SecuritySessionsSettingsSection } from './security-sessions-settings';
+import { StorageSettings } from './storage-settings';
+import { ReadOnlyBanner, type SettingsFormRegistration } from './ui';
 
-type PendingNavigation =
-  | { type: "section"; sectionId: SettingsSectionId }
-  | { type: "back" };
+type PendingNavigation = { type: 'section'; sectionId: SettingsSectionId } | { type: 'back' };
 
 interface FormBarState {
   hasSaveBar: boolean;
@@ -84,13 +66,10 @@ export function SettingsShell() {
   const isAdmin = isAdminUser(user);
   const desktopSearchRef = useRef<HTMLInputElement>(null);
 
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState('');
   const [formState, setFormState] = useState<FormBarState | null>(null);
-  const formActionsRef = useRef<{ save: () => void; reset: () => void } | null>(
-    null,
-  );
-  const [pendingNavigation, setPendingNavigation] =
-    useState<PendingNavigation | null>(null);
+  const formActionsRef = useRef<{ save: () => void; reset: () => void } | null>(null);
+  const [pendingNavigation, setPendingNavigation] = useState<PendingNavigation | null>(null);
 
   const visibleItems = useMemo(() => getVisibleSettingsItems(user), [user]);
   const filteredItems = useMemo(
@@ -98,17 +77,14 @@ export function SettingsShell() {
     [visibleItems, searchQuery],
   );
 
-  const rawSectionParam =
-    searchParams.get("section") ?? searchParams.get("tab");
-  const normalizedRawParam = rawSectionParam?.trim().toLowerCase() ?? "";
+  const rawSectionParam = searchParams.get('section') ?? searchParams.get('tab');
+  const normalizedRawParam = rawSectionParam?.trim().toLowerCase() ?? '';
   const isLegacySoundAlias =
-    normalizedRawParam === "notifications" ||
-    normalizedRawParam === "notification-sound";
+    normalizedRawParam === 'notifications' || normalizedRawParam === 'notification-sound';
   const resolvedParamSection = resolveSettingsSection(rawSectionParam);
 
   const isParamVisible = Boolean(
-    resolvedParamSection &&
-      visibleItems.some((item) => item.id === resolvedParamSection),
+    resolvedParamSection && visibleItems.some((item) => item.id === resolvedParamSection),
   );
 
   const explicitSection: SettingsSectionId | null = isParamVisible
@@ -117,14 +93,10 @@ export function SettingsShell() {
       ? visibleItems[0].id
       : null;
 
-  const fallbackSection: SettingsSectionId | null =
-    visibleItems[0]?.id ?? null;
-  const activeSectionId: SettingsSectionId | null =
-    explicitSection ?? fallbackSection;
+  const fallbackSection: SettingsSectionId | null = visibleItems[0]?.id ?? null;
+  const activeSectionId: SettingsSectionId | null = explicitSection ?? fallbackSection;
 
-  const activeMeta = activeSectionId
-    ? getSettingsItemById(activeSectionId)
-    : null;
+  const activeMeta = activeSectionId ? getSettingsItemById(activeSectionId) : null;
   const activeCanRead = Boolean(activeMeta?.canRead(user));
   const activeCanUpdate = Boolean(activeMeta?.canUpdate(user));
 
@@ -134,37 +106,34 @@ export function SettingsShell() {
     formActionsRef.current = null;
   }, [activeSectionId]);
 
-  const registerForm = useCallback(
-    (registration: SettingsFormRegistration | null) => {
-      if (!registration) {
-        setFormState(null);
-        formActionsRef.current = null;
-        return;
+  const registerForm = useCallback((registration: SettingsFormRegistration | null) => {
+    if (!registration) {
+      setFormState(null);
+      formActionsRef.current = null;
+      return;
+    }
+    formActionsRef.current = {
+      save: registration.save,
+      reset: registration.reset,
+    };
+    setFormState((prev) => {
+      if (
+        prev &&
+        prev.hasSaveBar === registration.hasSaveBar &&
+        prev.isDirty === registration.isDirty &&
+        prev.isSaving === registration.isSaving &&
+        prev.savedAt === registration.savedAt
+      ) {
+        return prev;
       }
-      formActionsRef.current = {
-        save: registration.save,
-        reset: registration.reset,
+      return {
+        hasSaveBar: registration.hasSaveBar,
+        isDirty: registration.isDirty,
+        isSaving: registration.isSaving,
+        savedAt: registration.savedAt,
       };
-      setFormState((prev) => {
-        if (
-          prev &&
-          prev.hasSaveBar === registration.hasSaveBar &&
-          prev.isDirty === registration.isDirty &&
-          prev.isSaving === registration.isSaving &&
-          prev.savedAt === registration.savedAt
-        ) {
-          return prev;
-        }
-        return {
-          hasSaveBar: registration.hasSaveBar,
-          isDirty: registration.isDirty,
-          isSaving: registration.isSaving,
-          savedAt: registration.savedAt,
-        };
-      });
-    },
-    [],
-  );
+    });
+  }, []);
 
   const groupedFiltered = useMemo(
     () =>
@@ -178,17 +147,12 @@ export function SettingsShell() {
   // Shortcut "/" on PC to focus search input
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) {
         return;
       }
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
-      if (
-        tag === "input" ||
-        tag === "textarea" ||
-        tag === "select" ||
-        target?.isContentEditable
-      ) {
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
         return;
       }
       if (window.innerWidth >= 1024 && desktopSearchRef.current) {
@@ -196,8 +160,8 @@ export function SettingsShell() {
         desktopSearchRef.current.focus();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   const navigateToSection = useCallback(
@@ -210,11 +174,11 @@ export function SettingsShell() {
   );
 
   const navigateBackToMobileList = useCallback(() => {
-    router.replace("/dashboard/cai-dat", { scroll: false });
+    router.replace('/dashboard/cai-dat', { scroll: false });
   }, [router]);
 
   const executeNavigation = (action: PendingNavigation) => {
-    if (action.type === "section") {
+    if (action.type === 'section') {
       navigateToSection(action.sectionId);
       return;
     }
@@ -222,7 +186,7 @@ export function SettingsShell() {
   };
 
   const guardAndRun = (action: PendingNavigation) => {
-    if (action.type === "section" && action.sectionId === activeSectionId) {
+    if (action.type === 'section' && action.sectionId === activeSectionId) {
       if (!explicitSection) navigateToSection(action.sectionId);
       return;
     }
@@ -247,16 +211,11 @@ export function SettingsShell() {
         <div className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-canvas text-ink-muted">
           <Lock className="size-6" />
         </div>
-        <h1 className="mt-3 text-lg font-bold text-ink">
-          Không có quyền truy cập Cài đặt
-        </h1>
+        <h1 className="mt-3 text-lg font-bold text-ink">Không có quyền truy cập Cài đặt</h1>
         <p className="mt-2 text-sm text-ink-muted">
-          Tài khoản hiện tại không có quyền xem mục cài đặt hệ thống nào. Nếu
-          bạn muốn tùy chỉnh âm thanh thông báo cá nhân, hãy mở{" "}
-          <strong className="text-ink">
-            menu ô hồ sơ ở góc trên bên phải
-          </strong>
-          .
+          Tài khoản hiện tại không có quyền xem mục cài đặt hệ thống nào. Nếu bạn muốn tùy chỉnh âm
+          thanh thông báo cá nhân, hãy mở{' '}
+          <strong className="text-ink">menu ô hồ sơ ở góc trên bên phải</strong>.
         </p>
       </div>
     );
@@ -270,7 +229,7 @@ export function SettingsShell() {
 
   const renderSectionContent = () => {
     switch (activeSectionId) {
-      case "company":
+      case 'company':
         return (
           <CompanySettingsSection
             canRead={activeCanRead}
@@ -278,7 +237,7 @@ export function SettingsShell() {
             registerForm={registerForm}
           />
         );
-      case "holidays":
+      case 'holidays':
         return (
           <HolidaysSettingsSection
             canRead={activeCanRead}
@@ -286,11 +245,11 @@ export function SettingsShell() {
             registerForm={registerForm}
           />
         );
-      case "branches":
+      case 'branches':
         return <BranchSettings embedded />;
-      case "departments":
+      case 'departments':
         return <EmployeeStructureSettings />;
-      case "leave-types":
+      case 'leave-types':
         return (
           <LeaveTypesSettingsSection
             canRead={activeCanRead}
@@ -298,9 +257,9 @@ export function SettingsShell() {
             registerForm={registerForm}
           />
         );
-      case "schedules":
+      case 'schedules':
         return <SchedulesSettingsSection canRead={activeCanRead} />;
-      case "attendance-verify":
+      case 'attendance-verify':
         return (
           <AttendanceVerifySettingsSection
             canRead={activeCanRead}
@@ -308,7 +267,7 @@ export function SettingsShell() {
             registerForm={registerForm}
           />
         );
-      case "attendance-rules":
+      case 'attendance-rules':
         return (
           <AttendanceRulesSettingsSection
             canRead={activeCanRead}
@@ -316,7 +275,7 @@ export function SettingsShell() {
             registerForm={registerForm}
           />
         );
-      case "timesheet-cutoff":
+      case 'timesheet-cutoff':
         return (
           <TimesheetCutoffSettingsSection
             canRead={activeCanRead}
@@ -324,7 +283,7 @@ export function SettingsShell() {
             registerForm={registerForm}
           />
         );
-      case "payroll-params":
+      case 'payroll-params':
         return (
           <PayrollParamsSettingsSection
             canRead={activeCanRead}
@@ -332,7 +291,7 @@ export function SettingsShell() {
             registerForm={registerForm}
           />
         );
-      case "social-insurance":
+      case 'social-insurance':
         return (
           <SocialInsuranceSettingsSection
             canRead={activeCanRead}
@@ -340,7 +299,7 @@ export function SettingsShell() {
             registerForm={registerForm}
           />
         );
-      case "attendance-penalties":
+      case 'attendance-penalties':
         return (
           <AttendancePenaltiesSettingsSection
             canRead={activeCanRead}
@@ -348,9 +307,9 @@ export function SettingsShell() {
             registerForm={registerForm}
           />
         );
-      case "reward-penalty-reasons":
+      case 'reward-penalty-reasons':
         return <RewardPenaltyReasonSettings embedded />;
-      case "payroll-cutoff":
+      case 'payroll-cutoff':
         return (
           <PayrollCutoffSettingsSection
             canRead={activeCanRead}
@@ -358,11 +317,11 @@ export function SettingsShell() {
             registerForm={registerForm}
           />
         );
-      case "roles":
+      case 'roles':
         return <RolePermissionsSettings registerForm={registerForm} />;
-      case "ip-security":
+      case 'ip-security':
         return <SecurityAccessSettings />;
-      case "sessions":
+      case 'sessions':
         return (
           <SecuritySessionsSettingsSection
             canRead={activeCanRead}
@@ -370,7 +329,7 @@ export function SettingsShell() {
             registerForm={registerForm}
           />
         );
-      case "password-policy":
+      case 'password-policy':
         return (
           <PasswordPolicySettingsSection
             canRead={activeCanRead}
@@ -378,7 +337,7 @@ export function SettingsShell() {
             registerForm={registerForm}
           />
         );
-      case "notification-channels":
+      case 'notification-channels':
         return (
           <NotificationChannelsSettingsSection
             canRead={activeCanRead}
@@ -386,7 +345,7 @@ export function SettingsShell() {
             registerForm={registerForm}
           />
         );
-      case "integration":
+      case 'integration':
         return (
           <IntegrationSettingsSection
             canRead={activeCanRead}
@@ -394,7 +353,7 @@ export function SettingsShell() {
             registerForm={registerForm}
           />
         );
-      case "storage":
+      case 'storage':
         return (
           <StorageSettings
             canRead={activeCanRead}
@@ -403,7 +362,7 @@ export function SettingsShell() {
             registerForm={registerForm}
           />
         );
-      case "backup-maintenance":
+      case 'backup-maintenance':
         return (
           <BackupMaintenanceSection
             canRead={activeCanRead}
@@ -411,7 +370,7 @@ export function SettingsShell() {
             canBulkDelete={activeCanUpdate}
           />
         );
-      case "audit-log":
+      case 'audit-log':
         return <AuditLogSettingsSection canRead={activeCanRead} />;
       default:
         return null;
@@ -441,7 +400,7 @@ export function SettingsShell() {
                 <button
                   type="button"
                   aria-label="Xóa từ khóa"
-                  onClick={() => setSearchQuery("")}
+                  onClick={() => setSearchQuery('')}
                   className="absolute right-2 top-1/2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-ink-muted hover:bg-canvas hover:text-ink"
                 >
                   <X className="size-3.5" />
@@ -457,19 +416,17 @@ export function SettingsShell() {
           <nav className="flex-1 space-y-4 overflow-y-auto p-3">
             {groupedFiltered.length === 0 ? (
               <div className="rounded-xl border border-dashed border-border bg-canvas/50 p-4 text-center">
-                <p className="text-sm font-medium text-ink">
-                  Không tìm thấy mục phù hợp
-                </p>
+                <p className="text-sm font-medium text-ink">Không tìm thấy mục phù hợp</p>
                 <p className="mt-1 text-xs text-ink-muted">
-                  Thử từ khóa khác như &ldquo;bhxh&rdquo;, &ldquo;tăng ca&rdquo;,
-                  &ldquo;ip&rdquo; hoặc &ldquo;drive&rdquo;.
+                  Thử từ khóa khác như &ldquo;bhxh&rdquo;, &ldquo;tăng ca&rdquo;, &ldquo;ip&rdquo;
+                  hoặc &ldquo;drive&rdquo;.
                 </p>
                 <Button
                   type="button"
                   variant="secondary"
                   size="sm"
                   className="mt-3"
-                  onClick={() => setSearchQuery("")}
+                  onClick={() => setSearchQuery('')}
                 >
                   Xóa lọc
                 </Button>
@@ -489,15 +446,13 @@ export function SettingsShell() {
                         <button
                           key={item.id}
                           type="button"
-                          aria-current={active ? "page" : undefined}
-                          onClick={() =>
-                            guardAndRun({ type: "section", sectionId: item.id })
-                          }
+                          aria-current={active ? 'page' : undefined}
+                          onClick={() => guardAndRun({ type: 'section', sectionId: item.id })}
                           className={cn(
-                            "relative flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium transition-colors",
+                            'relative flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium transition-colors',
                             active
-                              ? "bg-accent-purple/12 text-purple-900"
-                              : "text-ink-muted hover:bg-canvas hover:text-ink",
+                              ? 'bg-accent-purple/12 text-purple-900'
+                              : 'text-ink-muted hover:bg-canvas hover:text-ink',
                           )}
                         >
                           {active ? (
@@ -508,13 +463,11 @@ export function SettingsShell() {
                           ) : null}
                           <Icon
                             className={cn(
-                              "size-4 shrink-0",
-                              active ? "text-purple-700" : "text-ink-subtle",
+                              'size-4 shrink-0',
+                              active ? 'text-purple-700' : 'text-ink-subtle',
                             )}
                           />
-                          <span className="min-w-0 flex-1 truncate">
-                            {item.label}
-                          </span>
+                          <span className="min-w-0 flex-1 truncate">{item.label}</span>
                           {item.comingSoon ? (
                             <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
                               Sắp có
@@ -537,16 +490,9 @@ export function SettingsShell() {
         </aside>
 
         {/* Mobile Screen 1: Master List (< 1024px when no explicit ?section=) */}
-        <div
-          className={cn(
-            "space-y-4 lg:hidden",
-            explicitSection ? "hidden" : "block",
-          )}
-        >
+        <div className={cn('space-y-4 lg:hidden', explicitSection ? 'hidden' : 'block')}>
           <div className="sticky top-0 z-10 -mx-4 space-y-2.5 border-b border-border/80 bg-canvas/95 px-4 pb-3 pt-1 backdrop-blur sm:-mx-6 sm:px-6">
-            <h1 className="text-xl font-bold tracking-tight text-ink">
-              Cài đặt
-            </h1>
+            <h1 className="text-xl font-bold tracking-tight text-ink">Cài đặt</h1>
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
               <input
@@ -560,7 +506,7 @@ export function SettingsShell() {
                 <button
                   type="button"
                   aria-label="Xóa từ khóa"
-                  onClick={() => setSearchQuery("")}
+                  onClick={() => setSearchQuery('')}
                   className="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-lg text-ink-muted hover:bg-canvas"
                 >
                   <X className="size-4" />
@@ -571,19 +517,17 @@ export function SettingsShell() {
 
           {groupedFiltered.length === 0 ? (
             <div className="rounded-card border border-dashed border-border bg-card p-6 text-center shadow-card">
-              <p className="text-sm font-semibold text-ink">
-                Không có mục cài đặt phù hợp
-              </p>
+              <p className="text-sm font-semibold text-ink">Không có mục cài đặt phù hợp</p>
               <p className="mt-1 text-xs text-ink-muted">
-                Thử tìm &ldquo;bhxh&rdquo;, &ldquo;phạt&rdquo;, &ldquo;tăng
-                ca&rdquo; hoặc &ldquo;ip&rdquo;.
+                Thử tìm &ldquo;bhxh&rdquo;, &ldquo;phạt&rdquo;, &ldquo;tăng ca&rdquo; hoặc
+                &ldquo;ip&rdquo;.
               </p>
               <Button
                 type="button"
                 variant="secondary"
                 size="sm"
                 className="mt-3"
-                onClick={() => setSearchQuery("")}
+                onClick={() => setSearchQuery('')}
               >
                 Xóa lọc
               </Button>
@@ -611,9 +555,7 @@ export function SettingsShell() {
                           </span>
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-sm font-semibold text-ink">
-                                {item.label}
-                              </span>
+                              <span className="text-sm font-semibold text-ink">{item.label}</span>
                               {item.comingSoon ? (
                                 <Badge tone="amber">Sắp có</Badge>
                               ) : !itemCanUpdate ? (
@@ -636,17 +578,12 @@ export function SettingsShell() {
         </div>
 
         {/* Right Column (PC always visible) / Mobile Screen 2 (visible when explicitSection) */}
-        <div
-          className={cn(
-            "min-w-0",
-            explicitSection ? "block" : "hidden lg:block",
-          )}
-        >
+        <div className={cn('min-w-0', explicitSection ? 'block' : 'hidden lg:block')}>
           <div
             className={cn(
-              "space-y-4",
-              activeMeta.wideLayout ? "max-w-full" : "max-w-4xl",
-              showSaveBar ? "pb-24 lg:pb-6" : "pb-6",
+              'space-y-4',
+              activeMeta.wideLayout ? 'max-w-full' : 'max-w-4xl',
+              showSaveBar ? 'pb-24 lg:pb-6' : 'pb-6',
             )}
           >
             {/* Mobile Sticky Detail Header */}
@@ -657,27 +594,19 @@ export function SettingsShell() {
                   variant="ghost"
                   size="sm"
                   className="-ml-2 px-2"
-                  onClick={() => guardAndRun({ type: "back" })}
+                  onClick={() => guardAndRun({ type: 'back' })}
                 >
                   <ArrowLeft /> Quay lại
                 </Button>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <h1 className="truncate text-base font-bold text-ink">
-                      {activeMeta.label}
-                    </h1>
-                    {activeMeta.comingSoon ? (
-                      <Badge tone="amber">Sắp có</Badge>
-                    ) : null}
-                    {showReadOnlyState ? (
-                      <Badge tone="neutral">Chỉ đọc</Badge>
-                    ) : null}
+                    <h1 className="truncate text-base font-bold text-ink">{activeMeta.label}</h1>
+                    {activeMeta.comingSoon ? <Badge tone="amber">Sắp có</Badge> : null}
+                    {showReadOnlyState ? <Badge tone="neutral">Chỉ đọc</Badge> : null}
                   </div>
                 </div>
               </div>
-              <p className="mt-1 text-xs text-ink-muted">
-                {activeMeta.description}
-              </p>
+              <p className="mt-1 text-xs text-ink-muted">{activeMeta.description}</p>
             </div>
 
             {/* PC Section Header */}
@@ -691,16 +620,10 @@ export function SettingsShell() {
                     <h1 className="text-xl font-bold tracking-tight text-ink">
                       {activeMeta.label}
                     </h1>
-                    {activeMeta.comingSoon ? (
-                      <Badge tone="amber">Sắp có</Badge>
-                    ) : null}
-                    {showReadOnlyState ? (
-                      <Badge tone="neutral">Chỉ đọc</Badge>
-                    ) : null}
+                    {activeMeta.comingSoon ? <Badge tone="amber">Sắp có</Badge> : null}
+                    {showReadOnlyState ? <Badge tone="neutral">Chỉ đọc</Badge> : null}
                   </div>
-                  <p className="mt-1 text-sm text-ink-muted">
-                    {activeMeta.description}
-                  </p>
+                  <p className="mt-1 text-sm text-ink-muted">{activeMeta.description}</p>
                 </div>
               </div>
             </header>
@@ -708,9 +631,9 @@ export function SettingsShell() {
             {/* Legacy ?section=notifications / notification-sound info notice */}
             {isLegacySoundAlias ? (
               <div className="rounded-xl border border-cyan-200 bg-accent-cyan/15 px-3.5 py-2.5 text-xs text-cyan-950 sm:text-sm">
-                Cài đặt <strong>Âm thanh thông báo cá nhân</strong> đã được
-                chuyển sang <strong>menu ô hồ sơ góc trên bên phải</strong> để
-                mọi tài khoản tự tùy chỉnh theo thiết bị.
+                Cài đặt <strong>Âm thanh thông báo cá nhân</strong> đã được chuyển sang{' '}
+                <strong>menu ô hồ sơ góc trên bên phải</strong> để mọi tài khoản tự tùy chỉnh theo
+                thiết bị.
               </div>
             ) : null}
 
@@ -727,21 +650,15 @@ export function SettingsShell() {
                   {currentDirty ? (
                     <>
                       <span className="size-2.5 rounded-full bg-amber-500" />
-                      <span className="font-medium text-amber-800">
-                        Chưa lưu thay đổi
-                      </span>
+                      <span className="font-medium text-amber-800">Chưa lưu thay đổi</span>
                     </>
                   ) : formState?.savedAt ? (
                     <>
                       <span className="size-2.5 rounded-full bg-emerald-500" />
-                      <span className="text-ink-muted">
-                        Đã lưu lúc {formState.savedAt}
-                      </span>
+                      <span className="text-ink-muted">Đã lưu lúc {formState.savedAt}</span>
                     </>
                   ) : (
-                    <span className="text-ink-subtle">
-                      Chưa có thay đổi mới
-                    </span>
+                    <span className="text-ink-subtle">Chưa có thay đổi mới</span>
                   )}
                 </div>
                 <div className="flex items-center gap-2">
@@ -762,7 +679,7 @@ export function SettingsShell() {
                     disabled={!currentDirty || currentSaving}
                     onClick={() => formActionsRef.current?.save()}
                   >
-                    <Save /> {currentSaving ? "Đang lưu…" : "Lưu"}
+                    <Save /> {currentSaving ? 'Đang lưu…' : 'Lưu'}
                   </Button>
                 </div>
               </div>
@@ -790,7 +707,7 @@ export function SettingsShell() {
                   disabled={!currentDirty || currentSaving}
                   onClick={() => formActionsRef.current?.save()}
                 >
-                  <Save /> {currentSaving ? "Đang lưu…" : "Lưu"}
+                  <Save /> {currentSaving ? 'Đang lưu…' : 'Lưu'}
                 </Button>
               </div>
             </div>
@@ -808,23 +725,15 @@ export function SettingsShell() {
         <DialogContent className="max-w-md p-5 sm:p-6">
           <DialogTitle>Chưa lưu thay đổi</DialogTitle>
           <DialogDescription>
-            Bạn đang có chỉnh sửa chưa lưu ở mục{" "}
-            <strong className="text-ink">{activeMeta.label}</strong>. Bạn muốn ở
-            lại lưu hay bỏ các thay đổi này?
+            Bạn đang có chỉnh sửa chưa lưu ở mục{' '}
+            <strong className="text-ink">{activeMeta.label}</strong>. Bạn muốn ở lại lưu hay bỏ các
+            thay đổi này?
           </DialogDescription>
           <div className="mt-5 flex flex-wrap justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setPendingNavigation(null)}
-            >
+            <Button type="button" variant="secondary" onClick={() => setPendingNavigation(null)}>
               Ở lại
             </Button>
-            <Button
-              type="button"
-              variant="danger"
-              onClick={handleDiscardAndContinue}
-            >
+            <Button type="button" variant="danger" onClick={handleDiscardAndContinue}>
               Bỏ thay đổi
             </Button>
           </div>

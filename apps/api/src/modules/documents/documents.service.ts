@@ -5,7 +5,12 @@ import { StorageService } from '../../core/storage/storage.service';
 import { StorageCleanupService } from '../../core/storage/storage-cleanup.service';
 import { AuditService, AuditContext } from '../../core/audit/audit.service';
 import { NotificationService } from '../../core/notification/notification.service';
-import { AddVersionDto, CreateDocumentDto, CreateFolderDto, ShareDocumentDto } from './dto/document.dto';
+import {
+  AddVersionDto,
+  CreateDocumentDto,
+  CreateFolderDto,
+  ShareDocumentDto,
+} from './dto/document.dto';
 
 interface DocumentReadScope {
   scope: 'ALL' | 'BRANCH' | 'SELF' | 'NONE';
@@ -72,14 +77,20 @@ export class DocumentsService {
     if (!doc) throw new NotFoundException('Document not found');
     // Sign the current version for download.
     const versions = await Promise.all(
-      doc.versions.map(async (v) => ({ ...v, downloadUrl: await this.storage.presignedDownload(v.fileUrl) })),
+      doc.versions.map(async (v) => ({
+        ...v,
+        downloadUrl: await this.storage.presignedDownload(v.fileUrl),
+      })),
     );
     return { ...doc, versions };
   }
 
   private documentReadScopeWhere(access?: DocumentReadScope): Prisma.DocumentWhereInput | null {
     if (!access || access.scope === 'ALL') return null;
-    if (access.scope === 'SELF') return { OR: [{ ownerId: access.userId }, { shares: { some: { sharedWithUserId: access.userId } } }] };
+    if (access.scope === 'SELF')
+      return {
+        OR: [{ ownerId: access.userId }, { shares: { some: { sharedWithUserId: access.userId } } }],
+      };
     if (access.scope === 'NONE' || !access.branchIds.length) return { id: '__none__' };
     const branchEmployee = {
       branchAssignments: {
@@ -107,7 +118,13 @@ export class DocumentsService {
         ownerId,
       },
     });
-    await this.audit.record({ action: 'CREATE', entity: 'Document', entityId: doc.id, after: doc, ctx });
+    await this.audit.record({
+      action: 'CREATE',
+      entity: 'Document',
+      entityId: doc.id,
+      after: doc,
+      ctx,
+    });
     return doc;
   }
 
@@ -116,7 +133,12 @@ export class DocumentsService {
   }
 
   /** Append a new version, bumping the version number and pointer. */
-  async addVersion(documentId: string, dto: AddVersionDto, uploadedById: string, ctx: AuditContext) {
+  async addVersion(
+    documentId: string,
+    dto: AddVersionDto,
+    uploadedById: string,
+    ctx: AuditContext,
+  ) {
     const doc = await this.prisma.document.findUnique({
       where: { id: documentId },
       include: { versions: { orderBy: { version: 'desc' }, take: 1 } },
@@ -134,8 +156,17 @@ export class DocumentsService {
         uploadedById,
       },
     });
-    await this.prisma.document.update({ where: { id: documentId }, data: { currentVersionId: version.id } });
-    await this.audit.record({ action: 'UPDATE', entity: 'Document', entityId: documentId, after: { version: nextVersion }, ctx });
+    await this.prisma.document.update({
+      where: { id: documentId },
+      data: { currentVersionId: version.id },
+    });
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'Document',
+      entityId: documentId,
+      after: { version: nextVersion },
+      ctx,
+    });
     return { ...version, downloadUrl: await this.storage.presignedDownload(version.fileUrl) };
   }
 
@@ -159,7 +190,11 @@ export class DocumentsService {
       action: 'DELETE',
       entity: 'Document',
       entityId: documentId,
-      before: { id: deleted.doc.id, title: deleted.doc.title, versionCount: deleted.fileKeys.length },
+      before: {
+        id: deleted.doc.id,
+        title: deleted.doc.title,
+        versionCount: deleted.fileKeys.length,
+      },
       ctx,
     });
     return { success: true };
@@ -167,7 +202,10 @@ export class DocumentsService {
 
   // ---- Sharing ----
   async share(documentId: string, dto: ShareDocumentDto, ctx: AuditContext) {
-    const doc = await this.prisma.document.findUnique({ where: { id: documentId }, select: { id: true, title: true } });
+    const doc = await this.prisma.document.findUnique({
+      where: { id: documentId },
+      select: { id: true, title: true },
+    });
     if (!doc) throw new NotFoundException('Document not found');
 
     const share = await this.prisma.documentShare.upsert({
@@ -181,7 +219,13 @@ export class DocumentsService {
       body: doc.title,
       data: { documentId },
     });
-    await this.audit.record({ action: 'UPDATE', entity: 'Document', entityId: documentId, after: { sharedWith: dto.userId }, ctx });
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'Document',
+      entityId: documentId,
+      after: { sharedWith: dto.userId },
+      ctx,
+    });
     return share;
   }
 

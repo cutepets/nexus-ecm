@@ -39,7 +39,9 @@ export class ChatController {
 
   @Post('conversations/:id/messages')
   @RequirePermissions('chat:create')
-  @ApiOperation({ summary: 'Send a message via REST (also broadcast over Socket.IO when sent there)' })
+  @ApiOperation({
+    summary: 'Send a message via REST (also broadcast over Socket.IO when sent there)',
+  })
   send(@Param('id') id: string, @Body() dto: SendMessageDto, @CurrentUser() user: RequestUser) {
     return this.chat.sendMessage(id, user.id, dto);
   }

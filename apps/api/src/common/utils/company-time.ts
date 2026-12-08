@@ -110,8 +110,15 @@ export function zonedDateParts(at: Date, timeZone: string) {
     hourCycle: 'h23',
   }).formatToParts(at);
 
-  const value = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((part) => part.type === type)?.value);
-  return { year: value('year'), month: value('month'), day: value('day'), hour: value('hour'), minute: value('minute') };
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((part) => part.type === type)?.value);
+  return {
+    year: value('year'),
+    month: value('month'),
+    day: value('day'),
+    hour: value('hour'),
+    minute: value('minute'),
+  };
 }
 
 export function workDateInTimeZone(at: Date, timeZone: string) {
@@ -146,36 +153,17 @@ export function zonedDateTimeToUtc(
   const safeTz = resolveSafeTimezone(timeZone);
   const utcGuess = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
   const parts = zonedDateParts(new Date(utcGuess), safeTz);
-  const asUtc = Date.UTC(
-    parts.year,
-    parts.month - 1,
-    parts.day,
-    parts.hour,
-    parts.minute,
-    0,
-    0,
-  );
+  const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, 0, 0);
   const offsetMs = asUtc - utcGuess;
   const candidate = utcGuess - offsetMs;
   const check = zonedDateParts(new Date(candidate), safeTz);
-  const checkUtc = Date.UTC(
-    check.year,
-    check.month - 1,
-    check.day,
-    check.hour,
-    check.minute,
-    0,
-    0,
-  );
+  const checkUtc = Date.UTC(check.year, check.month - 1, check.day, check.hour, check.minute, 0, 0);
   const offsetMs2 = checkUtc - candidate;
   return new Date(utcGuess - offsetMs2);
 }
 
 /** Returns UTC `[start, end)` bounds for a YYYY-MM-DD local date in the given IANA timezone. */
-export function zonedDayBoundsUtc(
-  isoDate: string,
-  timeZone: string,
-): { start: Date; end: Date } {
+export function zonedDayBoundsUtc(isoDate: string, timeZone: string): { start: Date; end: Date } {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
   if (!match) throw new Error('Invalid work date');
   const year = Number(match[1]);

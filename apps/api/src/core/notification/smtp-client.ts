@@ -232,7 +232,9 @@ class SmtpLineSession {
     await this.writeRaw(`${cmd}\r\n`);
     const res = await this.readResponse();
     if (!expectedCodes.includes(res.code)) {
-      throw new Error(`SMTP phản hồi lỗi (${res.code}): ${res.lines[res.lines.length - 1] ?? res.raw}`);
+      throw new Error(
+        `SMTP phản hồi lỗi (${res.code}): ${res.lines[res.lines.length - 1] ?? res.raw}`,
+      );
     }
     return res;
   }
@@ -384,14 +386,18 @@ export async function sendSmtpEmail(
     const smtpPassword = config.password ?? null;
     if (smtpUser && smtpPassword !== null && smtpPassword !== '') {
       if (caps.authMethods.has('PLAIN') && !caps.authMethods.has('LOGIN')) {
-        const token = Buffer.from(`\u0000${smtpUser}\u0000${smtpPassword}`, 'utf8').toString('base64');
+        const token = Buffer.from(`\u0000${smtpUser}\u0000${smtpPassword}`, 'utf8').toString(
+          'base64',
+        );
         await session.command(`AUTH PLAIN ${token}`, [235]);
       } else if (caps.authMethods.has('LOGIN')) {
         await session.command('AUTH LOGIN', [334]);
         await session.command(Buffer.from(smtpUser, 'utf8').toString('base64'), [334]);
         await session.command(Buffer.from(smtpPassword, 'utf8').toString('base64'), [235]);
       } else if (caps.authMethods.has('PLAIN')) {
-        const token = Buffer.from(`\u0000${smtpUser}\u0000${smtpPassword}`, 'utf8').toString('base64');
+        const token = Buffer.from(`\u0000${smtpUser}\u0000${smtpPassword}`, 'utf8').toString(
+          'base64',
+        );
         await session.command(`AUTH PLAIN ${token}`, [235]);
       } else {
         // Fallback to AUTH LOGIN when server omits explicit AUTH capabilities

@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { plainToInstance } from 'class-transformer';
@@ -40,9 +41,9 @@ describe('SettingsController.completeGoogleDriveOAuth', () => {
   it('redirects to /dashboard/cai-dat with success when OAuth completes', async () => {
     process.env.WEB_URL = 'https://app.example.com///';
     const settingsService = {
-      completeGoogleDriveOAuth: jest.fn().mockResolvedValue(undefined),
+      completeGoogleDriveOAuth: vi.fn().mockResolvedValue(undefined),
     };
-    const redirect = jest.fn();
+    const redirect = vi.fn();
     const response = { redirect } as unknown as Response;
 
     const controller = new SettingsController(settingsService as unknown as SettingsService);
@@ -57,9 +58,9 @@ describe('SettingsController.completeGoogleDriveOAuth', () => {
   it('redirects to /dashboard/cai-dat with error when OAuth callback receives an error', async () => {
     delete process.env.WEB_URL;
     const settingsService = {
-      completeGoogleDriveOAuth: jest.fn(),
+      completeGoogleDriveOAuth: vi.fn(),
     };
-    const redirect = jest.fn();
+    const redirect = vi.fn();
     const response = { redirect } as unknown as Response;
 
     const controller = new SettingsController(settingsService as unknown as SettingsService);
@@ -74,9 +75,9 @@ describe('SettingsController.completeGoogleDriveOAuth', () => {
   it('redirects to /dashboard/cai-dat with error when completing OAuth throws', async () => {
     process.env.WEB_URL = 'http://localhost:3100/';
     const settingsService = {
-      completeGoogleDriveOAuth: jest.fn().mockRejectedValue(new Error('invalid_state')),
+      completeGoogleDriveOAuth: vi.fn().mockRejectedValue(new Error('invalid_state')),
     };
-    const redirect = jest.fn();
+    const redirect = vi.fn();
     const response = { redirect } as unknown as Response;
 
     const controller = new SettingsController(settingsService as unknown as SettingsService);
@@ -94,22 +95,22 @@ describe('SettingsController RBAC & Phase 1 scope enforcement', () => {
 
   function createHarness() {
     const service = {
-      getCompany: jest.fn().mockResolvedValue({ id: 'default' }),
-      updateCompany: jest.fn().mockResolvedValue({ id: 'default' }),
-      getStorageSettings: jest.fn().mockResolvedValue({ auditRetentionDays: 90 }),
-      updateStorageSettings: jest.fn().mockResolvedValue({ auditRetentionDays: 30 }),
-      cleanupOrphanStorage: jest.fn().mockResolvedValue({ queued: 0 }),
-      bulkDeleteOperationalData: jest.fn().mockResolvedValue({ attendance: 0 }),
-      createBranch: jest.fn().mockResolvedValue({ id: 'b1' }),
-      updateBranch: jest.fn().mockResolvedValue({ id: 'b1' }),
-      reorderBranches: jest.fn().mockResolvedValue([]),
-      removeBranch: jest.fn().mockResolvedValue({ success: true }),
-      getAttendancePolicy: jest.fn().mockResolvedValue({ auditRetentionDays: 90 }),
-      updateAttendancePolicy: jest.fn().mockResolvedValue({ auditRetentionDays: 90 }),
-      getPayroll: jest.fn().mockResolvedValue({ workUnitMode: 'DAILY' }),
-      updatePayroll: jest.fn().mockResolvedValue({ workUnitMode: 'HOURLY' }),
-      getIntegration: jest.fn().mockResolvedValue({ integrationApiEnabled: false }),
-      updateIntegration: jest.fn().mockResolvedValue({ integrationApiEnabled: true }),
+      getCompany: vi.fn().mockResolvedValue({ id: 'default' }),
+      updateCompany: vi.fn().mockResolvedValue({ id: 'default' }),
+      getStorageSettings: vi.fn().mockResolvedValue({ auditRetentionDays: 90 }),
+      updateStorageSettings: vi.fn().mockResolvedValue({ auditRetentionDays: 30 }),
+      cleanupOrphanStorage: vi.fn().mockResolvedValue({ queued: 0 }),
+      bulkDeleteOperationalData: vi.fn().mockResolvedValue({ attendance: 0 }),
+      createBranch: vi.fn().mockResolvedValue({ id: 'b1' }),
+      updateBranch: vi.fn().mockResolvedValue({ id: 'b1' }),
+      reorderBranches: vi.fn().mockResolvedValue([]),
+      removeBranch: vi.fn().mockResolvedValue({ success: true }),
+      getAttendancePolicy: vi.fn().mockResolvedValue({ auditRetentionDays: 90 }),
+      updateAttendancePolicy: vi.fn().mockResolvedValue({ auditRetentionDays: 90 }),
+      getPayroll: vi.fn().mockResolvedValue({ workUnitMode: 'DAILY' }),
+      updatePayroll: vi.fn().mockResolvedValue({ workUnitMode: 'HOURLY' }),
+      getIntegration: vi.fn().mockResolvedValue({ integrationApiEnabled: false }),
+      updateIntegration: vi.fn().mockResolvedValue({ integrationApiEnabled: true }),
     };
     const controller = new SettingsController(service as unknown as SettingsService);
     return { controller, service };
@@ -342,12 +343,12 @@ describe('SettingsService privileged admin / isSuperAdmin checks', () => {
   function createService() {
     const prisma = {
       user: {
-        findFirst: jest.fn().mockResolvedValue(null),
+        findFirst: vi.fn().mockResolvedValue(null),
       },
     };
     const service = new SettingsService(
       prisma as never,
-      { record: jest.fn() } as never,
+      { record: vi.fn() } as never,
       {} as never,
       {} as never,
       {} as never,
@@ -360,7 +361,11 @@ describe('SettingsService privileged admin / isSuperAdmin checks', () => {
     const { service, prisma } = createService();
 
     await expect(
-      service.cleanupOrphanStorage('pw', { actorId: 'hr-1', actorRoles: ['hr'], isSuperAdmin: false }),
+      service.cleanupOrphanStorage('pw', {
+        actorId: 'hr-1',
+        actorRoles: ['hr'],
+        isSuperAdmin: false,
+      }),
     ).rejects.toThrow(ForbiddenException);
     await expect(
       service.bulkDeleteOperationalData(
@@ -369,7 +374,11 @@ describe('SettingsService privileged admin / isSuperAdmin checks', () => {
       ),
     ).rejects.toThrow(ForbiddenException);
     await expect(
-      service.removeBranch('b1', 'pw', { actorId: 'hr-1', actorRoles: ['hr'], isSuperAdmin: false }),
+      service.removeBranch('b1', 'pw', {
+        actorId: 'hr-1',
+        actorRoles: ['hr'],
+        isSuperAdmin: false,
+      }),
     ).rejects.toThrow(ForbiddenException);
 
     expect(prisma.user.findFirst).not.toHaveBeenCalled();

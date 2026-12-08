@@ -121,14 +121,18 @@ async function cropFile(file: File, corners: Corners) {
         0,
         Math.min(
           image.naturalWidth - 1,
-          Math.round(((transform[0] * u + transform[1] * v + transform[2]) / divisor) * image.naturalWidth),
+          Math.round(
+            ((transform[0] * u + transform[1] * v + transform[2]) / divisor) * image.naturalWidth,
+          ),
         ),
       );
       const sourceY = Math.max(
         0,
         Math.min(
           image.naturalHeight - 1,
-          Math.round(((transform[3] * u + transform[4] * v + transform[5]) / divisor) * image.naturalHeight),
+          Math.round(
+            ((transform[3] * u + transform[4] * v + transform[5]) / divisor) * image.naturalHeight,
+          ),
         ),
       );
       const sourceIndex = (sourceY * image.naturalWidth + sourceX) * 4;
@@ -211,8 +215,12 @@ function CropFrame({
     <div
       className="relative aspect-[85.6/53.98] w-full touch-none overflow-hidden rounded-xl bg-neutral-900"
       onPointerMove={move}
-      onPointerUp={() => { activeCorner.current = undefined; }}
-      onPointerCancel={() => { activeCorner.current = undefined; }}
+      onPointerUp={() => {
+        activeCorner.current = undefined;
+      }}
+      onPointerCancel={() => {
+        activeCorner.current = undefined;
+      }}
     >
       <img
         src={preview}
@@ -224,7 +232,11 @@ function CropFrame({
           if (naturalWidth && naturalHeight) setRatio(naturalWidth / naturalHeight);
         }}
       />
-      <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none">
+      <svg
+        className="absolute inset-0 h-full w-full"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+      >
         <path
           fill="rgba(0,0,0,.45)"
           fillRule="evenodd"
@@ -472,9 +484,7 @@ export function IdCardQrCapture({
         setConfirmedBack(undefined);
       }
     } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : 'Không thể đọc tệp ảnh đã chọn.',
-      );
+      setErrorMessage(error instanceof Error ? error.message : 'Không thể đọc tệp ảnh đã chọn.');
     }
   };
 
@@ -489,9 +499,7 @@ export function IdCardQrCapture({
       const prepared = await prepareSelectedImageFile(rawFile);
       setQrScanFile(prepared);
     } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : 'Không thể đọc ảnh QR đã chọn.',
-      );
+      setErrorMessage(error instanceof Error ? error.message : 'Không thể đọc ảnh QR đã chọn.');
     }
   };
 
@@ -721,11 +729,7 @@ export function IdCardQrCapture({
                 </Button>
               </div>
               <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => setEditingSide(undefined)}
-                >
+                <Button type="button" variant="secondary" onClick={() => setEditingSide(undefined)}>
                   Để sau
                 </Button>
                 <Button
@@ -856,11 +860,7 @@ function CardInput({
             aria-label={`Xem lớn ${label}`}
             className="h-full w-full"
           >
-            <img
-              src={image}
-              alt={label}
-              className="h-full w-full object-contain"
-            />
+            <img src={image} alt={label} className="h-full w-full object-contain" />
           </button>
         ) : (
           <div className="flex flex-col items-center justify-center gap-1 text-purple-400">

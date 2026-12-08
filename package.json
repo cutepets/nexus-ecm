@@ -10,9 +10,16 @@
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
-    "lint": "turbo run lint",
+    "format": "biome format --write .",
+    "lint": "biome check .",
     "typecheck": "turbo run typecheck",
-    "test": "turbo run test",
+    "type-check": "turbo run type-check",
+    "test": "vitest run",
+    "test:api": "pnpm --filter @nexus/api test",
+    "test:web": "pnpm --filter @nexus/web test",
+    "test:e2e": "playwright test",
+    "gate:fast": "node scripts/quality-gate/gate-runner.mjs --mode fast",
+    "gate:full": "node scripts/quality-gate/gate-runner.mjs --mode full",
     "db:generate": "pnpm --filter @nexus/database generate",
     "db:migrate": "pnpm --filter @nexus/database migrate",
     "db:seed": "pnpm --filter @nexus/database seed",
@@ -22,8 +29,19 @@
     "admin:unblock-ip": "pnpm --dir apps/api run admin:unblock-ip --"
   },
   "devDependencies": {
+    "@ast-grep/cli": "0.51.3",
+    "@biomejs/biome": "2.6.10",
+    "@next/eslint-plugin-next": "15.5.29",
+    "@playwright/test": "1.65.2",
+    "@swc/core": "1.16.30",
+    "@vitest/coverage-v8": "5.1.2",
+    "dependency-cruiser": "18.9.0",
+    "eslint": "10.16.0",
+    "knip": "6.53.0",
     "turbo": "^2.1.3",
-    "prettier": "^3.3.3",
-    "typescript": "^5.6.2"
+    "typescript": "^5.6.2",
+    "typescript-eslint": "8.75.0",
+    "unplugin-swc": "2.0.0",
+    "vitest": "5.1.2"
   }
 }

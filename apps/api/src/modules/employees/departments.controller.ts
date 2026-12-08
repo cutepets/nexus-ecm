@@ -1,9 +1,22 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Param, Post, Put } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  ForbiddenException,
+  Get,
+  Param,
+  Post,
+  Put,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { DepartmentsService } from './departments.service';
 import { CreateDepartmentDto, UpdateDepartmentDto } from './dto/department.dto';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
-import { CurrentUser, permissionScope, RequestUser } from '../../common/decorators/current-user.decorator';
+import {
+  CurrentUser,
+  permissionScope,
+  RequestUser,
+} from '../../common/decorators/current-user.decorator';
 
 @ApiTags('departments')
 @ApiBearerAuth()
@@ -37,7 +50,11 @@ export class DepartmentsController {
   @Put(':id')
   @RequirePermissions('department:update')
   @ApiOperation({ summary: 'Update a department' })
-  update(@Param('id') id: string, @Body() dto: UpdateDepartmentDto, @CurrentUser() user: RequestUser) {
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateDepartmentDto,
+    @CurrentUser() user: RequestUser,
+  ) {
     this.assertAllScope(user, 'department:update');
     return this.departments.update(id, dto, { actorId: user.id });
   }

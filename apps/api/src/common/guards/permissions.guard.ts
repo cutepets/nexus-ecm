@@ -28,24 +28,25 @@ export class PermissionsGuard implements CanActivate {
     // Write endpoints currently use object-level checks in their services only
     // for the scopes they explicitly implement. Keep scoped write grants from
     // silently becoming global writes until those endpoints validate targets.
-    const unscopedWrite = required.find((permission) =>
-      /:(create|update|delete|export)$/.test(permission) &&
-      ![
-        "employee:create",
-        "employee:manage:update",
-        "employee-history:update",
-        "employee-assets:update",
-        "employee-assets:delete",
-        "attendance:review",
-        "attendance:update",
-        "attendance-correction:update",
-        "leave:update",
-        "leave:approve",
-        "payroll-adjustment:create",
-        "payroll-adjustment:update",
-        "payslip:update",
-      ].includes(permission) &&
-      (user.permissionScopes?.[permission] ?? 'ALL') !== 'ALL',
+    const unscopedWrite = required.find(
+      (permission) =>
+        /:(create|update|delete|export)$/.test(permission) &&
+        ![
+          'employee:create',
+          'employee:manage:update',
+          'employee-history:update',
+          'employee-assets:update',
+          'employee-assets:delete',
+          'attendance:review',
+          'attendance:update',
+          'attendance-correction:update',
+          'leave:update',
+          'leave:approve',
+          'payroll-adjustment:create',
+          'payroll-adjustment:update',
+          'payslip:update',
+        ].includes(permission) &&
+        (user.permissionScopes?.[permission] ?? 'ALL') !== 'ALL',
     );
     if (unscopedWrite) {
       throw new ForbiddenException(`This action requires the All scope: ${unscopedWrite}`);

@@ -19,7 +19,11 @@ export interface ProjectListItem {
 export interface ProjectDetail extends ProjectListItem {
   description?: string | null;
   startDate?: string | null;
-  members: { employeeId: string; role?: string | null; employee: { id: string; fullName: string; employeeNo: string } }[];
+  members: {
+    employeeId: string;
+    role?: string | null;
+    employee: { id: string; fullName: string; employeeNo: string };
+  }[];
   milestones: { id: string; title: string; dueDate?: string | null; completed: boolean }[];
 }
 
@@ -32,7 +36,9 @@ const keys = {
 export function useProjects(status?: string) {
   return useQuery({
     queryKey: keys.list(status),
-    queryFn: async () => (await api.get<ProjectListItem[]>('/projects', { params: status ? { status } : undefined })).data,
+    queryFn: async () =>
+      (await api.get<ProjectListItem[]>('/projects', { params: status ? { status } : undefined }))
+        .data,
   });
 }
 
@@ -70,14 +76,22 @@ export function useAddMilestone(projectId: string) {
 export function useToggleMilestone(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, title, completed }: { id: string; title: string; completed: boolean }) =>
-      (await api.put(`/projects/milestones/${id}`, { title, completed })).data,
+    mutationFn: async ({
+      id,
+      title,
+      completed,
+    }: {
+      id: string;
+      title: string;
+      completed: boolean;
+    }) => (await api.put(`/projects/milestones/${id}`, { title, completed })).data,
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.detail(projectId) }),
   });
 }
 
 function errMsg(e: unknown, fallback: string) {
-  const msg = (e as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message;
+  const msg = (e as { response?: { data?: { message?: string | string[] } } })?.response?.data
+    ?.message;
   if (Array.isArray(msg)) return msg.join(', ');
   return msg ?? fallback;
 }

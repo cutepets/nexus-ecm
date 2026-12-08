@@ -1,13 +1,13 @@
-"use client";
+'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { useAuthStore } from "@/stores/auth-store";
-import dynamic from "next/dynamic";
-import { CheckCircle2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { useFaceCamera } from "./face/useFaceCamera";
-import { captureAttendancePhoto } from "./attendance-photo";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useAuthStore } from '@/stores/auth-store';
+import dynamic from 'next/dynamic';
+import { CheckCircle2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { useFaceCamera } from './face/useFaceCamera';
+import { captureAttendancePhoto } from './attendance-photo';
 import {
   findPreferredAttendanceLocation,
   getAttendanceLocation,
@@ -15,15 +15,15 @@ import {
   readAttendanceLocation,
   type AttendanceLocationFix,
   type PreferredAttendanceLocation,
-} from "./attendance-location";
-import { detectSingleFace } from "./face/detectFace";
-import { checkQuality } from "./face/quality";
+} from './attendance-location';
+import { detectSingleFace } from './face/detectFace';
+import { checkQuality } from './face/quality';
 import {
   CHALLENGE_LABEL,
   FaceStabilityTracker,
   LivenessTracker,
   type LivenessChallenge,
-} from "./face/liveness";
+} from './face/liveness';
 import {
   type AttendanceCheckResult,
   type AttendanceRecord,
@@ -33,11 +33,11 @@ import {
   useAttendanceLivenessChallenge,
   useManualAttendanceSuggestions,
   useRecordAttendanceIncident,
-} from "./api";
-import { api } from "@/lib/api-client";
-import { formatCurrency } from "@/lib/utils";
-import { formatVnDate, formatVnDateTime } from "@/lib/vn-time";
-import { AttendanceCameraView } from "./attendance-camera-view";
+} from './api';
+import { api } from '@/lib/api-client';
+import { formatCurrency } from '@/lib/utils';
+import { formatVnDate, formatVnDateTime } from '@/lib/vn-time';
+import { AttendanceCameraView } from './attendance-camera-view';
 import {
   classifyAttendanceErrorToIncidentType,
   createIncidentAttemptKey,
@@ -51,15 +51,12 @@ import {
   type AttendanceIncidentPrefill,
   type AttendanceIncidentType,
   type BackendAttendanceIncidentState,
-} from "./incident-suggestion";
+} from './incident-suggestion';
 
-type Phase = "init" | "liveness" | "submitting" | "done" | "error";
+type Phase = 'init' | 'liveness' | 'submitting' | 'done' | 'error';
 
 const AttendanceReviewDialog = dynamic(
-  () =>
-    import("./attendance-review-dialog").then(
-      (module) => module.AttendanceReviewDialog,
-    ),
+  () => import('./attendance-review-dialog').then((module) => module.AttendanceReviewDialog),
   { ssr: false },
 );
 
@@ -76,20 +73,23 @@ export function CheckScanner({
   onIncidentUpdated,
   onExit,
 }: {
-  kind: "check-in" | "check-out";
+  kind: 'check-in' | 'check-out';
   approvalEmployeeId?: string;
   initialLocation?: AttendanceLocationFix | null;
   preflightLocation?: PreferredAttendanceLocation | null;
   compactReceipt?: boolean;
   onReceiptVisibleChange?: (visible: boolean) => void;
   onPunchCompleted?: () => void;
-  onManualRequired: (
-    data: {
-      photo?: string;
-      coords: { lat: number; lng: number; accuracyMeters: number } | null;
-      exceptionType: "GPS_UNAVAILABLE" | "GPS_PERMISSION_DENIED" | "OUTSIDE_GEOFENCE" | "CAMERA_PERMISSION_DENIED" | "FACE_UNRECOGNIZED";
-    },
-  ) => void;
+  onManualRequired: (data: {
+    photo?: string;
+    coords: { lat: number; lng: number; accuracyMeters: number } | null;
+    exceptionType:
+      | 'GPS_UNAVAILABLE'
+      | 'GPS_PERMISSION_DENIED'
+      | 'OUTSIDE_GEOFENCE'
+      | 'CAMERA_PERMISSION_DENIED'
+      | 'FACE_UNRECOGNIZED';
+  }) => void;
   onOpenIncidentApproval?: (prefill: AttendanceIncidentPrefill) => void;
   onIncidentUpdated?: (state: AttendanceIncidentCounterResult | null) => void;
   onExit: () => void;
@@ -102,15 +102,15 @@ export function CheckScanner({
   const recordIncidentMutation = useRecordAttendanceIncident();
   const recordIncidentMutateRef = useRef(recordIncidentMutation.mutateAsync);
   recordIncidentMutateRef.current = recordIncidentMutation.mutateAsync;
-  const selectedEmployeeId = approvalEmployeeId ?? "";
+  const selectedEmployeeId = approvalEmployeeId ?? '';
   const { data: eligibleLocations, isLoading: eligibleLocationsLoading } =
     useEligibleLocations(selectedEmployeeId);
   const { data: manualSuggestions } = useManualAttendanceSuggestions(
     selectedEmployeeId,
     Boolean(selectedEmployeeId),
   );
-  const [phase, setPhase] = useState<Phase>("init");
-  const [hint, setHint] = useState("Đang khởi động camera…");
+  const [phase, setPhase] = useState<Phase>('init');
+  const [hint, setHint] = useState('Đang khởi động camera…');
   const [challenge, setChallenge] = useState<LivenessChallenge | null>(null);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [coords, setCoords] = useState<{
@@ -123,14 +123,15 @@ export function CheckScanner({
       return findPreferredAttendanceLocation(coords, eligibleLocations);
     return preflightLocation ?? null;
   }, [coords, eligibleLocations, preflightLocation]);
-  const matchedLocation = nearestLocation?.inRange
-    ? nearestLocation.location
-    : null;
-  const [locationError, setLocationError] = useState("");
+  const matchedLocation = nearestLocation?.inRange ? nearestLocation.location : null;
+  const [locationError, setLocationError] = useState('');
   const [locationLoading, setLocationLoading] = useState(false);
-  const [gpsExceptionType, setGpsExceptionType] = useState<"GPS_UNAVAILABLE" | "GPS_PERMISSION_DENIED" | "OUTSIDE_GEOFENCE">("GPS_UNAVAILABLE");
-  const [activeIncident, setActiveIncident] =
-    useState<AttendanceIncidentCounterResult | null>(null);
+  const [gpsExceptionType, setGpsExceptionType] = useState<
+    'GPS_UNAVAILABLE' | 'GPS_PERMISSION_DENIED' | 'OUTSIDE_GEOFENCE'
+  >('GPS_UNAVAILABLE');
+  const [activeIncident, setActiveIncident] = useState<AttendanceIncidentCounterResult | null>(
+    null,
+  );
   const [cameraAttemptSeq, setCameraAttemptSeq] = useState(1);
   const lastRecordedCameraSeqRef = useRef(0);
   const gpsRequired = policy?.requireGps ?? true;
@@ -149,7 +150,7 @@ export function CheckScanner({
     enabled: Boolean(coords) || (Boolean(policy) && !gpsRequired),
     modelPolicyReady: Boolean(policy),
     faceRecognitionEnabled: policy?.faceRecognitionEnabled ?? true,
-    livenessMode: policy?.livenessMode ?? "NONE",
+    livenessMode: policy?.livenessMode ?? 'NONE',
   });
   const capturePhoto = useCallback(() => {
     if (!policy?.attendancePhotoEnhancementEnabled) return captureRawPhoto();
@@ -161,13 +162,10 @@ export function CheckScanner({
       return captureRawPhoto();
     }
   }, [captureRawPhoto, policy?.attendancePhotoEnhancementEnabled, videoRef]);
-  const [checkedRecord, setCheckedRecord] =
-    useState<AttendanceCheckResult | null>(null);
+  const [checkedRecord, setCheckedRecord] = useState<AttendanceCheckResult | null>(null);
   // Keep the action that produced the receipt. The dashboard summary refetches
   // after a successful punch and can change the next action immediately.
-  const [completedKind, setCompletedKind] = useState<
-    "check-in" | "check-out" | null
-  >(null);
+  const [completedKind, setCompletedKind] = useState<'check-in' | 'check-out' | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewRequested, setReviewRequested] = useState(false);
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
@@ -206,10 +204,9 @@ export function CheckScanner({
     }) => {
       if (!selectedEmployeeId) return null;
       const appliesTo: AttendanceIncidentAppliesTo =
-        kind === "check-out" ? "CHECK_OUT" : "CHECK_IN";
+        kind === 'check-out' ? 'CHECK_OUT' : 'CHECK_IN';
       const attemptKey =
-        params.attemptKey ??
-        createIncidentAttemptKey(params.exceptionType.toLowerCase());
+        params.attemptKey ?? createIncidentAttemptKey(params.exceptionType.toLowerCase());
       const loc = matchedLocation ?? nearestLocation?.location ?? null;
       const effectiveCoords = params.coordsOverride ?? coords;
       const fallbackContext = {
@@ -217,35 +214,21 @@ export function CheckScanner({
         attemptKey,
         workScheduleId: manualSuggestions?.workScheduleId ?? undefined,
         workScheduleName: manualSuggestions?.workScheduleName ?? undefined,
-        branchId:
-          params.branchId ??
-          loc?.branchId ??
-          manualSuggestions?.branchId ??
-          undefined,
+        branchId: params.branchId ?? loc?.branchId ?? manualSuggestions?.branchId ?? undefined,
         branchLocationId:
-          params.branchLocationId ??
-          loc?.id ??
-          manualSuggestions?.branchLocationId ??
-          undefined,
+          params.branchLocationId ?? loc?.id ?? manualSuggestions?.branchLocationId ?? undefined,
         branchName: params.branchName ?? loc?.branchName ?? undefined,
-        branchLocationName:
-          params.branchLocationName ?? loc?.name ?? undefined,
+        branchLocationName: params.branchLocationName ?? loc?.name ?? undefined,
         detail: params.detail,
-        distanceMeters:
-          params.distanceMeters ?? nearestLocation?.distanceMeters,
-        radiusMeters:
-          params.radiusMeters ?? nearestLocation?.location.radiusMeters,
+        distanceMeters: params.distanceMeters ?? nearestLocation?.distanceMeters,
+        radiusMeters: params.radiusMeters ?? nearestLocation?.location.radiusMeters,
         targetEmployeeId:
-          params.exceptionType === "FACE_UNRECOGNIZED"
-            ? selectedEmployeeId
-            : undefined,
+          params.exceptionType === 'FACE_UNRECOGNIZED' ? selectedEmployeeId : undefined,
         lat: effectiveCoords?.lat,
         lng: effectiveCoords?.lng,
         accuracyMeters: effectiveCoords?.accuracyMeters,
         initialEvidencePhoto:
-          params.exceptionType === "CAMERA_PERMISSION_DENIED"
-            ? undefined
-            : params.evidencePhoto,
+          params.exceptionType === 'CAMERA_PERMISSION_DENIED' ? undefined : params.evidencePhoto,
       };
 
       if (params.backendState) {
@@ -276,12 +259,12 @@ export function CheckScanner({
           branchLocationId: fallbackContext.branchLocationId,
           workScheduleId: fallbackContext.workScheduleId,
           distanceMeters:
-            typeof fallbackContext.distanceMeters === "number" &&
+            typeof fallbackContext.distanceMeters === 'number' &&
             Number.isFinite(fallbackContext.distanceMeters)
               ? Math.round(fallbackContext.distanceMeters)
               : undefined,
           radiusMeters:
-            typeof fallbackContext.radiusMeters === "number" &&
+            typeof fallbackContext.radiusMeters === 'number' &&
             Number.isFinite(fallbackContext.radiusMeters)
               ? Math.round(fallbackContext.radiusMeters)
               : undefined,
@@ -318,8 +301,7 @@ export function CheckScanner({
     const granted = await requestCameraPermission();
     if (granted) {
       setActiveIncident((current) =>
-        current?.exceptionType === "CAMERA_PERMISSION_DENIED" ||
-        current?.exceptionType === "OTHER"
+        current?.exceptionType === 'CAMERA_PERMISSION_DENIED' || current?.exceptionType === 'OTHER'
           ? null
           : current,
       );
@@ -341,10 +323,9 @@ export function CheckScanner({
     if (!cameraError || !selectedEmployeeId) return;
     if (lastRecordedCameraSeqRef.current === cameraAttemptSeq) return;
     lastRecordedCameraSeqRef.current = cameraAttemptSeq;
-    const isPermDenied =
-      /quyền\s*(truy cập\s*)?camera/i.test(cameraError);
+    const isPermDenied = /quyền\s*(truy cập\s*)?camera/i.test(cameraError);
     void recordIncidentAttempt({
-      exceptionType: isPermDenied ? "CAMERA_PERMISSION_DENIED" : "OTHER",
+      exceptionType: isPermDenied ? 'CAMERA_PERMISSION_DENIED' : 'OTHER',
       detail: cameraError,
       attemptKey: createIncidentAttemptKey(`cam-${cameraAttemptSeq}`),
     });
@@ -354,8 +335,7 @@ export function CheckScanner({
     if (!cameraReady) return;
     setActiveIncident((current) =>
       current &&
-      (current.exceptionType === "CAMERA_PERMISSION_DENIED" ||
-        current.exceptionType === "OTHER")
+      (current.exceptionType === 'CAMERA_PERMISSION_DENIED' || current.exceptionType === 'OTHER')
         ? null
         : current,
     );
@@ -363,18 +343,19 @@ export function CheckScanner({
 
   useEffect(() => {
     if (!initialLocation) return;
-    setCoords((current) =>
-      current ?? {
-        lat: initialLocation.lat,
-        lng: initialLocation.lng,
-        accuracyMeters: initialLocation.accuracyMeters,
-      },
+    setCoords(
+      (current) =>
+        current ?? {
+          lat: initialLocation.lat,
+          lng: initialLocation.lng,
+          accuracyMeters: initialLocation.accuracyMeters,
+        },
     );
   }, [initialLocation]);
 
   const requestLocation = useCallback(
     (forceFresh = true) => {
-      const attemptKey = createIncidentAttemptKey("gps");
+      const attemptKey = createIncidentAttemptKey('gps');
       const cached = forceFresh ? null : readAttendanceLocation();
       if (
         cached &&
@@ -386,25 +367,22 @@ export function CheckScanner({
           lng: cached.lng,
           accuracyMeters: cached.accuracyMeters,
         });
-        setLocationError("");
+        setLocationError('');
         setLocationLoading(false);
         setActiveIncident((current) =>
-          current && isGpsAttendanceIncident(current.exceptionType)
-            ? null
-            : current,
+          current && isGpsAttendanceIncident(current.exceptionType) ? null : current,
         );
-        setHint("Đang khởi động camera…");
+        setHint('Đang khởi động camera…');
         return;
       }
 
-      setLocationError("");
+      setLocationError('');
       setLocationLoading(true);
-      setHint("Đang xác định vị trí…");
+      setHint('Đang xác định vị trí…');
       void getAttendanceLocation(forceFresh || Boolean(cached))
         .then((fix) => {
           const isNearBranch = Boolean(
-            eligibleLocations?.length &&
-            isNearAttendanceLocation(fix, eligibleLocations),
+            eligibleLocations?.length && isNearAttendanceLocation(fix, eligibleLocations),
           );
           const nextCoords = {
             lat: fix.lat,
@@ -413,25 +391,20 @@ export function CheckScanner({
           };
           setCoords(nextCoords);
           if (isNearBranch || !eligibleLocations?.length) {
-            setLocationError("");
-            setGpsExceptionType("GPS_UNAVAILABLE");
+            setLocationError('');
+            setGpsExceptionType('GPS_UNAVAILABLE');
             setActiveIncident((current) =>
-              current && isGpsAttendanceIncident(current.exceptionType)
-                ? null
-                : current,
+              current && isGpsAttendanceIncident(current.exceptionType) ? null : current,
             );
           } else {
             const msg =
-              "Vị trí vẫn ngoài phạm vi các điểm chấm công. Hãy đến gần chi nhánh rồi định vị lại.";
+              'Vị trí vẫn ngoài phạm vi các điểm chấm công. Hãy đến gần chi nhánh rồi định vị lại.';
             setLocationError(msg);
-            setGpsExceptionType("OUTSIDE_GEOFENCE");
+            setGpsExceptionType('OUTSIDE_GEOFENCE');
             if (gpsRequired) {
-              const preferred = findPreferredAttendanceLocation(
-                fix,
-                eligibleLocations,
-              );
+              const preferred = findPreferredAttendanceLocation(fix, eligibleLocations);
               void recordIncidentAttempt({
-                exceptionType: "OUTSIDE_GEOFENCE",
+                exceptionType: 'OUTSIDE_GEOFENCE',
                 detail: msg,
                 attemptKey,
                 distanceMeters: preferred?.distanceMeters,
@@ -445,20 +418,20 @@ export function CheckScanner({
             }
           }
           setLocationLoading(false);
-          setHint("Đang khởi động camera…");
+          setHint('Đang khởi động camera…');
         })
         .catch((error: unknown) => {
           const geolocationError = error as GeolocationPositionError;
           const exType =
             geolocationError.code === geolocationError.PERMISSION_DENIED
-              ? "GPS_PERMISSION_DENIED"
-              : "GPS_UNAVAILABLE";
+              ? 'GPS_PERMISSION_DENIED'
+              : 'GPS_UNAVAILABLE';
           const msg =
             geolocationError.code === geolocationError.PERMISSION_DENIED
-              ? "Quyền Vị trí đang bị từ chối. Hãy bật quyền Vị trí cho trình duyệt rồi thử lại."
+              ? 'Quyền Vị trí đang bị từ chối. Hãy bật quyền Vị trí cho trình duyệt rồi thử lại.'
               : error instanceof Error
                 ? error.message
-                : "Không lấy được vị trí GPS. Hãy bật Dịch vụ định vị và thử lại.";
+                : 'Không lấy được vị trí GPS. Hãy bật Dịch vụ định vị và thử lại.';
           setGpsExceptionType(exType);
           setLocationError(msg);
           setLocationLoading(false);
@@ -476,7 +449,7 @@ export function CheckScanner({
 
   useEffect(() => {
     if (selectedEmployeeId && eligibleLocationsLoading) return;
-    const requestKey = selectedEmployeeId || "no-employee";
+    const requestKey = selectedEmployeeId || 'no-employee';
     if (autoLocationRequestedForRef.current === requestKey) return;
     autoLocationRequestedForRef.current = requestKey;
     requestLocation(false);
@@ -485,18 +458,15 @@ export function CheckScanner({
   const registerAutomaticFailure = useCallback(
     (
       message: string,
-      exceptionType: AttendanceIncidentType = "FACE_UNRECOGNIZED",
+      exceptionType: AttendanceIncidentType = 'FACE_UNRECOGNIZED',
       backendState?: BackendAttendanceIncidentState | null,
     ) => {
       failedAttemptsRef.current += 1;
       stopLoop();
-      setPhase("error");
+      setPhase('error');
       setHint(message);
       const evidencePhoto =
-        lastPhotoRef.current ??
-        attendancePhotoRef.current ??
-        capturePhoto() ??
-        undefined;
+        lastPhotoRef.current ?? attendancePhotoRef.current ?? capturePhoto() ?? undefined;
       void recordIncidentAttempt({
         exceptionType,
         detail: message,
@@ -521,37 +491,37 @@ export function CheckScanner({
         return;
       submittingRef.current = true;
       stopLoop();
-      setPhase("submitting");
+      setPhase('submitting');
       setHint(
         policy.faceRecognitionEnabled
-          ? "Đang xác minh an toàn…"
-          : "Đang gửi ảnh chấm công để quản lý kiểm tra…",
+          ? 'Đang xác minh an toàn…'
+          : 'Đang gửi ảnh chấm công để quản lý kiểm tra…',
       );
       const photo = attendancePhotoRef.current ?? capturePhoto() ?? undefined;
       lastPhotoRef.current = photo;
       const livenessChallenge =
-        policy.livenessMode === "NONE"
-          ? "NONE"
-          : activeChallenge === "turnLeft"
-            ? "TURN_LEFT"
-            : activeChallenge === "turnRight"
-              ? "TURN_RIGHT"
-              : activeChallenge === "nod"
-                ? "NOD"
-                : "SMILE";
+        policy.livenessMode === 'NONE'
+          ? 'NONE'
+          : activeChallenge === 'turnLeft'
+            ? 'TURN_LEFT'
+            : activeChallenge === 'turnRight'
+              ? 'TURN_RIGHT'
+              : activeChallenge === 'nod'
+                ? 'NOD'
+                : 'SMILE';
       check.mutate(
         {
           employeeId: approvalEmployeeId,
           livenessPassed:
             policy.faceRecognitionEnabled &&
-            (policy.livenessMode === "NONE" || Boolean(activeChallenge)),
+            (policy.livenessMode === 'NONE' || Boolean(activeChallenge)),
           livenessChallenge,
           livenessToken: livenessTokenRef.current,
           lat: coords?.lat,
           lng: coords?.lng,
           accuracyMeters: coords?.accuracyMeters,
           photo,
-          attemptKey: createIncidentAttemptKey("check"),
+          attemptKey: createIncidentAttemptKey('check'),
           deviceInfo: {
             userAgent: navigator.userAgent,
             camera: facingMode,
@@ -567,11 +537,11 @@ export function CheckScanner({
             onIncidentUpdated?.(null);
             setCheckedRecord(record);
             setCompletedKind(kind);
-            setPhase("done");
+            setPhase('done');
             setHint(
               policy.faceRecognitionEnabled
-                ? "Đã chấm công thành công"
-                : "Đã gửi ảnh chấm công, đang chờ quản lý kiểm tra",
+                ? 'Đã chấm công thành công'
+                : 'Đã gửi ảnh chấm công, đang chờ quản lý kiểm tra',
             );
             enrichAttendanceResult(record);
           },
@@ -584,17 +554,17 @@ export function CheckScanner({
               }
             ).response?.data?.message;
             const message = Array.isArray(rawMessage)
-              ? rawMessage.join(", ")
-              : String(rawMessage ?? "");
+              ? rawMessage.join(', ')
+              : String(rawMessage ?? '');
             const gpsFailure = /gps|định vị|vị trí|phạm vi|điểm chấm/i.test(message);
             const fallbackType: AttendanceIncidentType = gpsFailure
               ? gpsExceptionType
-              : "FACE_UNRECOGNIZED";
+              : 'FACE_UNRECOGNIZED';
             const resolvedType =
               backendState?.incidentType ??
               classifyAttendanceErrorToIncidentType(message, fallbackType);
             registerAutomaticFailure(
-              message || "Không nhận diện được khuôn mặt. Hãy thử lại.",
+              message || 'Không nhận diện được khuôn mặt. Hãy thử lại.',
               resolvedType,
               backendState,
             );
@@ -620,10 +590,9 @@ export function CheckScanner({
 
   const beginScanning = useCallback(() => {
     const start = async () => {
-      if (!policy || !cameraReady || !recognitionReady || startedRef.current)
-        return;
+      if (!policy || !cameraReady || !recognitionReady || startedRef.current) return;
       if (policy.requireGps && !coords) {
-        setHint("Đang lấy vị trí GPS chính xác…");
+        setHint('Đang lấy vị trí GPS chính xác…');
         return;
       }
       startedRef.current = true;
@@ -632,43 +601,38 @@ export function CheckScanner({
       attendancePhotoRef.current = undefined;
       livenessTokenRef.current = undefined;
       let activeChallenge: LivenessChallenge | null = null;
-      if (policy.faceRecognitionEnabled && policy.livenessMode !== "NONE") {
+      if (policy.faceRecognitionEnabled && policy.livenessMode !== 'NONE') {
         try {
           const issued = await livenessChallengeRequest.mutateAsync();
           const challengeMap: Record<
-            "TURN_LEFT" | "TURN_RIGHT" | "SMILE" | "NOD",
+            'TURN_LEFT' | 'TURN_RIGHT' | 'SMILE' | 'NOD',
             LivenessChallenge
           > = {
-            TURN_LEFT: "turnLeft",
-            TURN_RIGHT: "turnRight",
-            SMILE: "smile",
-            NOD: "nod",
+            TURN_LEFT: 'turnLeft',
+            TURN_RIGHT: 'turnRight',
+            SMILE: 'smile',
+            NOD: 'nod',
           };
           activeChallenge = challengeMap[issued.challenge];
           livenessTokenRef.current = issued.token;
         } catch {
-          registerAutomaticFailure(
-            "Không thể khởi tạo xác minh sống. Hãy thử lại.",
-            "OTHER",
-          );
+          registerAutomaticFailure('Không thể khởi tạo xác minh sống. Hãy thử lại.', 'OTHER');
           return;
         }
       }
       setChallenge(null);
-      trackerRef.current = activeChallenge
-        ? new LivenessTracker(activeChallenge)
-        : null;
+      trackerRef.current = activeChallenge ? new LivenessTracker(activeChallenge) : null;
       stabilityTrackerRef.current = new FaceStabilityTracker(policy.attendanceMovementSensitivity);
-      setPhase("liveness");
+      setPhase('liveness');
       setHint(
         !policy.faceRecognitionEnabled
-          ? "Đang chụp ảnh để quản lý kiểm tra thủ công…"
+          ? 'Đang chụp ảnh để quản lý kiểm tra thủ công…'
           : activeChallenge
-            ? "Giữ điện thoại thẳng, đặt khuôn mặt giữa khung và giữ yên…"
-            : "Đang tìm khuôn mặt…",
+            ? 'Giữ điện thoại thẳng, đặt khuôn mặt giữa khung và giữ yên…'
+            : 'Đang tìm khuôn mặt…',
       );
       if (!policy.faceRecognitionEnabled) {
-        setHint("Giữ yên 3 giây để chụp ảnh chấm công thủ công.");
+        setHint('Giữ yên 3 giây để chụp ảnh chấm công thủ công.');
       }
       const captureAndSubmit = async (
         activeChallenge: LivenessChallenge | null,
@@ -677,66 +641,65 @@ export function CheckScanner({
       ) => {
         const video = videoRef.current;
         if (!video || !video.videoWidth) return;
-        const frozen = document.createElement("canvas");
+        const frozen = document.createElement('canvas');
         frozen.width = video.videoWidth;
         frozen.height = video.videoHeight;
-        const context = frozen.getContext("2d");
+        const context = frozen.getContext('2d');
         if (!context) return;
         context.drawImage(video, 0, 0);
         setCountdown(null);
-        setPhase("submitting");
-        setHint("Đang xử lý ảnh chấm công…");
+        setPhase('submitting');
+        setHint('Đang xử lý ảnh chấm công…');
         if (manualMode) {
-          attendancePhotoRef.current = captureAttendancePhoto(frozen, {
-            employeeName: currentUser?.fullName ?? "Nhân viên",
-            branchName: nearestLocation?.location.branchName ?? "Chi nhánh",
-            kind,
-            capturedAt: new Date(),
-          }) ?? frozen.toDataURL("image/jpeg", 0.92);
+          attendancePhotoRef.current =
+            captureAttendancePhoto(frozen, {
+              employeeName: currentUser?.fullName ?? 'Nhân viên',
+              branchName: nearestLocation?.location.branchName ?? 'Chi nhánh',
+              kind,
+              capturedAt: new Date(),
+            }) ?? frozen.toDataURL('image/jpeg', 0.92);
           lastPhotoRef.current = attendancePhotoRef.current;
           stopLoop();
           stopCamera();
           onManualRequired({
             photo: attendancePhotoRef.current,
             coords,
-            exceptionType: "FACE_UNRECOGNIZED",
+            exceptionType: 'FACE_UNRECOGNIZED',
           });
           return;
         }
-        const frozenDetection = capturedDetection ?? await detectSingleFace(frozen, {
-          includeExpressions: policy.livenessMode !== "NONE",
-        });
+        const frozenDetection =
+          capturedDetection ??
+          (await detectSingleFace(frozen, {
+            includeExpressions: policy.livenessMode !== 'NONE',
+          }));
         const frozenBox = frozenDetection?.detection.box;
         const frozenFrameIsSafe = Boolean(
           frozenDetection &&
-          frozenBox &&
-          frozenBox.x >= frozen.width * 0.05 &&
-          frozenBox.y >= frozen.height * 0.04 &&
-          frozenBox.x + frozenBox.width <= frozen.width * 0.95 &&
-          frozenBox.y + frozenBox.height <= frozen.height * 0.78 &&
-          Math.abs(frozenBox.x + frozenBox.width / 2 - frozen.width / 2) <=
-            frozen.width * 0.22 &&
-          Math.abs(frozenBox.y + frozenBox.height / 2 - frozen.height * 0.38) <=
-            frozen.height * 0.23,
+            frozenBox &&
+            frozenBox.x >= frozen.width * 0.05 &&
+            frozenBox.y >= frozen.height * 0.04 &&
+            frozenBox.x + frozenBox.width <= frozen.width * 0.95 &&
+            frozenBox.y + frozenBox.height <= frozen.height * 0.78 &&
+            Math.abs(frozenBox.x + frozenBox.width / 2 - frozen.width / 2) <= frozen.width * 0.22 &&
+            Math.abs(frozenBox.y + frozenBox.height / 2 - frozen.height * 0.38) <=
+              frozen.height * 0.23,
         );
-        if (
-          !frozenDetection ||
-          !checkQuality(frozenDetection).ok ||
-          !frozenFrameIsSafe
-        ) {
-          setPhase("liveness");
+        if (!frozenDetection || !checkQuality(frozenDetection).ok || !frozenFrameIsSafe) {
+          setPhase('liveness');
           stabilityTrackerRef.current?.reset();
           setCountdown(3);
-          setHint("Giữ trọn khuôn mặt trong khung phía trên nhãn; chụp lại sau 3 giây.");
+          setHint('Giữ trọn khuôn mặt trong khung phía trên nhãn; chụp lại sau 3 giây.');
           rafRef.current = requestAnimationFrame(tick);
           return;
         }
-        attendancePhotoRef.current = captureAttendancePhoto(frozen, {
-          employeeName: currentUser?.fullName ?? "Nhân viên",
-          branchName: nearestLocation?.location.branchName ?? "Chi nhánh",
-          kind,
-          capturedAt: new Date(),
-        }) ?? frozen.toDataURL("image/jpeg", 0.92);
+        attendancePhotoRef.current =
+          captureAttendancePhoto(frozen, {
+            employeeName: currentUser?.fullName ?? 'Nhân viên',
+            branchName: nearestLocation?.location.branchName ?? 'Chi nhánh',
+            kind,
+            capturedAt: new Date(),
+          }) ?? frozen.toDataURL('image/jpeg', 0.92);
         lastPhotoRef.current = attendancePhotoRef.current;
         stopLoop();
         submit(frozenDetection, activeChallenge);
@@ -757,18 +720,18 @@ export function CheckScanner({
         }
         lastDetectionAtRef.current = now;
         const detection = await detectSingleFace(video, {
-          includeExpressions: policy.livenessMode !== "NONE",
+          includeExpressions: policy.livenessMode !== 'NONE',
         });
         if (!detection) {
           stabilityTrackerRef.current?.reset();
           setCountdown(null);
           if (Date.now() - startedAtRef.current > 20_000) {
             lastPhotoRef.current = capturePhoto() ?? undefined;
-            registerAutomaticFailure("Không nhận diện được khuôn mặt.");
+            registerAutomaticFailure('Không nhận diện được khuôn mặt.');
             stopLoop();
             return;
           }
-          setHint("Đặt một khuôn mặt vào trong khung và nhìn thẳng camera");
+          setHint('Đặt một khuôn mặt vào trong khung và nhìn thẳng camera');
           rafRef.current = requestAnimationFrame(tick);
           return;
         }
@@ -776,7 +739,11 @@ export function CheckScanner({
           const stableMs = stabilityTrackerRef.current?.update(detection, performance.now()) ?? 0;
           const seconds = Math.max(0, Math.ceil((3000 - stableMs) / 1000));
           setCountdown(seconds);
-          setHint(seconds > 0 ? `Giữ yên ${seconds} giây để chụp ảnh. Nếu rung, thời gian sẽ đếm lại.` : "Đang xử lý ảnh chấm công thủ công…");
+          setHint(
+            seconds > 0
+              ? `Giữ yên ${seconds} giây để chụp ảnh. Nếu rung, thời gian sẽ đếm lại.`
+              : 'Đang xử lý ảnh chấm công thủ công…',
+          );
           if (stableMs >= 3000) await captureAndSubmit(null, true, detection);
           else rafRef.current = requestAnimationFrame(tick);
           return;
@@ -785,7 +752,7 @@ export function CheckScanner({
         if (!quality.ok) {
           stabilityTrackerRef.current?.reset();
           setCountdown(null);
-          setHint(quality.reason ?? "Điều chỉnh vị trí khuôn mặt");
+          setHint(quality.reason ?? 'Điều chỉnh vị trí khuôn mặt');
           rafRef.current = requestAnimationFrame(tick);
           return;
         }
@@ -793,23 +760,19 @@ export function CheckScanner({
         const box = detection.detection.box;
         const insideSafeFrame = Boolean(
           frame?.videoWidth &&
-          frame.videoHeight &&
-          box.x >= frame.videoWidth * 0.05 &&
-          box.y >= frame.videoHeight * 0.04 &&
-          box.x + box.width <= frame.videoWidth * 0.95 &&
-          box.y + box.height <= frame.videoHeight * 0.78 &&
-          Math.abs(box.x + box.width / 2 - frame.videoWidth / 2) <=
-            frame.videoWidth * 0.22 &&
-          Math.abs(box.y + box.height / 2 - frame.videoHeight * 0.38) <=
-            frame.videoHeight * 0.23,
+            frame.videoHeight &&
+            box.x >= frame.videoWidth * 0.05 &&
+            box.y >= frame.videoHeight * 0.04 &&
+            box.x + box.width <= frame.videoWidth * 0.95 &&
+            box.y + box.height <= frame.videoHeight * 0.78 &&
+            Math.abs(box.x + box.width / 2 - frame.videoWidth / 2) <= frame.videoWidth * 0.22 &&
+            Math.abs(box.y + box.height / 2 - frame.videoHeight * 0.38) <= frame.videoHeight * 0.23,
         );
         if (!insideSafeFrame) {
-          trackerRef.current = activeChallenge
-            ? new LivenessTracker(activeChallenge)
-            : null;
+          trackerRef.current = activeChallenge ? new LivenessTracker(activeChallenge) : null;
           stabilityTrackerRef.current?.reset();
           setCountdown(null);
-          setHint("Đưa trọn khuôn mặt vào giữa khung, phía trên nhãn bên dưới");
+          setHint('Đưa trọn khuôn mặt vào giữa khung, phía trên nhãn bên dưới');
           rafRef.current = requestAnimationFrame(tick);
           return;
         }
@@ -817,8 +780,7 @@ export function CheckScanner({
           const centered = Boolean(
             frame?.videoWidth &&
               frame.videoHeight &&
-              Math.abs(box.x + box.width / 2 - frame.videoWidth / 2) <=
-                frame.videoWidth * 0.18 &&
+              Math.abs(box.x + box.width / 2 - frame.videoWidth / 2) <= frame.videoWidth * 0.18 &&
               Math.abs(box.y + box.height / 2 - frame.videoHeight * 0.38) <=
                 frame.videoHeight * 0.23,
           );
@@ -826,7 +788,7 @@ export function CheckScanner({
             trackerRef.current = new LivenessTracker(activeChallenge);
             stabilityTrackerRef.current?.reset();
             setCountdown(null);
-            setHint("Đưa khuôn mặt vào giữa khung, phía trên nhãn bên dưới");
+            setHint('Đưa khuôn mặt vào giữa khung, phía trên nhãn bên dưới');
             rafRef.current = requestAnimationFrame(tick);
             return;
           }
@@ -835,22 +797,24 @@ export function CheckScanner({
           const stableMs = stabilityTrackerRef.current?.update(detection, performance.now()) ?? 0;
           const seconds = Math.max(0, Math.ceil((3000 - stableMs) / 1000));
           setCountdown(seconds);
-          setHint(seconds > 0 ? `Giữ yên ${seconds} giây để chụp ảnh. Nếu rung, thời gian sẽ đếm lại.` : "Đang xử lý ảnh chấm công…");
+          setHint(
+            seconds > 0
+              ? `Giữ yên ${seconds} giây để chụp ảnh. Nếu rung, thời gian sẽ đếm lại.`
+              : 'Đang xử lý ảnh chấm công…',
+          );
           if (stableMs >= 3000) await captureAndSubmit(null, false, detection);
           else rafRef.current = requestAnimationFrame(tick);
           return;
         }
-        const stage = trackerRef.current?.update(detection) ?? "baseline";
-        if (stage === "baseline") {
+        const stage = trackerRef.current?.update(detection) ?? 'baseline';
+        if (stage === 'baseline') {
           stabilityTrackerRef.current?.reset();
           setCountdown(null);
-          setHint(
-            "Giữ mặt thẳng, mở mắt, nhìn vào camera và giữ yên để chụp chân dung…",
-          );
+          setHint('Giữ mặt thẳng, mở mắt, nhìn vào camera và giữ yên để chụp chân dung…');
           rafRef.current = requestAnimationFrame(tick);
           return;
         }
-        if (stage === "challenge") {
+        if (stage === 'challenge') {
           stabilityTrackerRef.current?.reset();
           setCountdown(null);
           setChallenge(activeChallenge);
@@ -861,7 +825,11 @@ export function CheckScanner({
         const stableMs = stabilityTrackerRef.current?.update(detection, performance.now()) ?? 0;
         const seconds = Math.max(0, Math.ceil((3000 - stableMs) / 1000));
         setCountdown(seconds);
-        setHint(seconds > 0 ? "Giữ yên " + seconds + " giây để chụp ảnh. Nếu rung, thời gian sẽ đếm lại." : "Đang xử lý ảnh chấm công…");
+        setHint(
+          seconds > 0
+            ? 'Giữ yên ' + seconds + ' giây để chụp ảnh. Nếu rung, thời gian sẽ đếm lại.'
+            : 'Đang xử lý ảnh chấm công…',
+        );
         if (stableMs >= 3000) await captureAndSubmit(activeChallenge, false, detection);
         else rafRef.current = requestAnimationFrame(tick);
       };
@@ -891,7 +859,7 @@ export function CheckScanner({
   }, [beginScanning]);
   useEffect(() => () => stopLoop(), [stopLoop]);
   useEffect(() => {
-    if (phase !== "done") return;
+    if (phase !== 'done') return;
     stopLoop();
     stopCamera();
   }, [phase, stopCamera, stopLoop]);
@@ -901,8 +869,8 @@ export function CheckScanner({
     stopLoop();
     startedRef.current = false;
     submittingRef.current = false;
-    setPhase("init");
-    setHint("Đang khởi động lại camera…");
+    setPhase('init');
+    setHint('Đang khởi động lại camera…');
     retry();
   };
   const exitScanner = () => {
@@ -914,14 +882,14 @@ export function CheckScanner({
   const changeCamera = () => {
     stopLoop();
     startedRef.current = false;
-    setPhase("init");
-    setHint("Đang đổi camera…");
+    setPhase('init');
+    setHint('Đang đổi camera…');
     switchCamera();
   };
   const enrichAttendanceResult = (record: AttendanceCheckResult) => {
     const workDate = new Date(record.workDate).toISOString().slice(0, 10);
     void api
-      .get<AttendanceRecord[]>("/attendance", { params: { date: workDate } })
+      .get<AttendanceRecord[]>('/attendance', { params: { date: workDate } })
       .then(({ data }) => {
         const detailed = data.find((item) => item.id === record.id);
         if (detailed) setCheckedRecord({ ...record, ...detailed });
@@ -930,44 +898,35 @@ export function CheckScanner({
       .catch(() => undefined);
   };
 
-  const isReceiptVisible = phase === "done" && Boolean(checkedRecord);
+  const isReceiptVisible = phase === 'done' && Boolean(checkedRecord);
   useEffect(() => {
     onReceiptVisibleChange?.(isReceiptVisible);
   }, [isReceiptVisible, onReceiptVisibleChange]);
 
-  if (phase === "done" && checkedRecord) {
+  if (phase === 'done' && checkedRecord) {
     const receiptKind = completedKind ?? kind;
     const punchedAt =
-      receiptKind === "check-in"
-        ? checkedRecord.checkInAt
-        : checkedRecord.checkOutAt;
-    const isPendingApproval = checkedRecord.approvalStatus === "PENDING";
+      receiptKind === 'check-in' ? checkedRecord.checkInAt : checkedRecord.checkOutAt;
+    const isPendingApproval = checkedRecord.approvalStatus === 'PENDING';
     const totalHours =
-      typeof checkedRecord.totalMinutes === "number" &&
-      checkedRecord.totalMinutes > 0
-        ? `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(checkedRecord.totalMinutes / 60)} giờ`
+      typeof checkedRecord.totalMinutes === 'number' && checkedRecord.totalMinutes > 0
+        ? `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(checkedRecord.totalMinutes / 60)} giờ`
         : null;
     const latePenalty =
-      checkedRecord.latePenalty == null
-        ? null
-        : formatCurrency(checkedRecord.latePenalty);
+      checkedRecord.latePenalty == null ? null : formatCurrency(checkedRecord.latePenalty);
     const receiptCard = (
       <section
         className={
           compactReceipt
-            ? "w-full p-6 text-center"
-            : "mx-auto w-full max-w-md rounded-card border border-emerald-200 bg-emerald-50 p-6 text-center shadow-card"
+            ? 'w-full p-6 text-center'
+            : 'mx-auto w-full max-w-md rounded-card border border-emerald-200 bg-emerald-50 p-6 text-center shadow-card'
         }
       >
         <CheckCircle2 className="mx-auto size-16 text-emerald-600" />
         <h2 className="mt-3 text-xl font-semibold text-emerald-950">
-          {isPendingApproval
-            ? "Đã gửi yêu cầu chấm công"
-            : "Chấm công thành công"}
+          {isPendingApproval ? 'Đã gửi yêu cầu chấm công' : 'Chấm công thành công'}
         </h2>
-        <p className="mt-1 text-sm text-emerald-800">
-          {checkedRecord.employee.fullName}
-        </p>
+        <p className="mt-1 text-sm text-emerald-800">{checkedRecord.employee.fullName}</p>
         <dl className="mt-5 divide-y divide-emerald-200 rounded-xl border border-emerald-200 bg-white text-left text-sm">
           <div className="flex justify-between gap-4 px-4 py-3">
             <dt className="text-ink-muted">Nhân viên</dt>
@@ -975,33 +934,23 @@ export function CheckScanner({
           </div>
           <div className="flex justify-between gap-4 px-4 py-3">
             <dt className="text-ink-muted">Ngày chấm</dt>
-            <dd className="font-medium">
-              {formatVnDate(checkedRecord.workDate)}
-            </dd>
+            <dd className="font-medium">{formatVnDate(checkedRecord.workDate)}</dd>
           </div>
           <div className="flex justify-between gap-4 px-4 py-3">
             <dt className="text-ink-muted">Lượt chấm</dt>
-            <dd className="font-medium">
-              {receiptKind === "check-in" ? "Checkin" : "Checkout"}
-            </dd>
+            <dd className="font-medium">{receiptKind === 'check-in' ? 'Checkin' : 'Checkout'}</dd>
           </div>
           <div className="flex justify-between gap-4 px-4 py-3">
             <dt className="text-ink-muted">Thời gian</dt>
-            <dd className="font-medium">
-              {formatVnDateTime(punchedAt)}
-            </dd>
+            <dd className="font-medium">{formatVnDateTime(punchedAt)}</dd>
           </div>
           <div className="flex justify-between gap-4 px-4 py-3">
             <dt className="text-ink-muted">Chi nhánh</dt>
-            <dd className="font-medium">
-              {checkedRecord.attendanceBranchName ?? ""}
-            </dd>
+            <dd className="font-medium">{checkedRecord.attendanceBranchName ?? ''}</dd>
           </div>
           <div className="flex justify-between gap-4 px-4 py-3">
             <dt className="text-ink-muted">Ca làm</dt>
-            <dd className="font-medium">
-              {checkedRecord.workScheduleName ?? ""}
-            </dd>
+            <dd className="font-medium">{checkedRecord.workScheduleName ?? ''}</dd>
           </div>
           {totalHours && (
             <div className="flex justify-between gap-4 px-4 py-3">
@@ -1032,7 +981,10 @@ export function CheckScanner({
               type="button"
               variant="secondary"
               className="min-h-11"
-              onClick={() => { setReviewRequested(true); setReviewOpen(true); }}
+              onClick={() => {
+                setReviewRequested(true);
+                setReviewOpen(true);
+              }}
             >
               Xin duyệt / báo ngoại lệ
             </Button>
@@ -1042,7 +994,7 @@ export function CheckScanner({
             className="min-h-11"
             onClick={() => {
               if (onPunchCompleted) onPunchCompleted();
-              else router.push("/dashboard/cham-cong");
+              else router.push('/dashboard/cham-cong');
             }}
           >
             Hoàn tất
@@ -1073,19 +1025,19 @@ export function CheckScanner({
     );
   }
 
-  const effectiveLocationError = gpsRequired ? locationError : "";
+  const effectiveLocationError = gpsRequired ? locationError : '';
   const statusMessage =
     cameraError ||
     effectiveLocationError ||
-    (phase === "init"
+    (phase === 'init'
       ? gpsRequired && !coords
         ? hint
         : !cameraReady
-          ? "Đang mở camera…"
+          ? 'Đang mở camera…'
           : !policy
-            ? "Đang tải cấu hình chấm công…"
+            ? 'Đang tải cấu hình chấm công…'
             : !recognitionReady
-              ? "Camera đã mở, đang tải mô hình nhận diện…"
+              ? 'Camera đã mở, đang tải mô hình nhận diện…'
               : hint
       : hint);
 
@@ -1098,7 +1050,10 @@ export function CheckScanner({
       facingMode={facingMode}
       gpsRequired={gpsRequired}
       countdown={countdown}
-      cameraPermissionDenied={Boolean(cameraError?.toLowerCase().includes("quyền camera") || cameraError?.toLowerCase().includes("quyền truy cập camera"))}
+      cameraPermissionDenied={Boolean(
+        cameraError?.toLowerCase().includes('quyền camera') ||
+          cameraError?.toLowerCase().includes('quyền truy cập camera'),
+      )}
       hasLocation={Boolean(coords)}
       locationLoading={gpsRequired && locationLoading}
       locationError={effectiveLocationError}
@@ -1112,13 +1067,11 @@ export function CheckScanner({
       onExit={exitScanner}
       onRetry={tryAgain}
       onRequestCameraPermission={() => void retryCameraPermission()}
-      onOpenIncidentApproval={
-        onOpenIncidentApproval ? handleOpenIncidentApproval : undefined
-      }
+      onOpenIncidentApproval={onOpenIncidentApproval ? handleOpenIncidentApproval : undefined}
       onSwitchCamera={changeCamera}
       onDone={() => {
         if (onPunchCompleted) onPunchCompleted();
-        else router.push("/dashboard/cham-cong");
+        else router.push('/dashboard/cham-cong');
       }}
     />
   );

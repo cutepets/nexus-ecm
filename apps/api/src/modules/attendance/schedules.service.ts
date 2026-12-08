@@ -1,8 +1,19 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { AuditService, AuditContext } from '../../core/audit/audit.service';
 import { PayslipSyncService } from '../payroll/payslips/payslip-sync.service';
-import { AssignEmployeeScheduleDto, ReorderSchedulesDto, UpsertEmployeeScheduleOverrideDto, UpsertScheduleDto } from './dto/schedule.dto';
+import {
+  AssignEmployeeScheduleDto,
+  ReorderSchedulesDto,
+  UpsertEmployeeScheduleOverrideDto,
+  UpsertScheduleDto,
+} from './dto/schedule.dto';
 import { ScheduleResolverService } from './schedule-resolver.service';
 
 @Injectable()
@@ -17,7 +28,9 @@ export class SchedulesService {
   ) {}
 
   list() {
-    return this.prisma.workSchedule.findMany({ orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }] });
+    return this.prisma.workSchedule.findMany({
+      orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
+    });
   }
 
   async create(dto: UpsertScheduleDto, ctx: AuditContext) {
@@ -66,10 +79,26 @@ export class SchedulesService {
     if (!schedule) throw new NotFoundException('Không tìm thấy ca làm');
     const affectedEmployeeIds = await this.prisma.$transaction(async (tx) => {
       const [overrides, assignments, dailySchedules, manualAttendances] = await Promise.all([
-        tx.employeeScheduleOverride.findMany({ where: { workScheduleId: id }, select: { employeeId: true }, distinct: ['employeeId'] }),
-        tx.employeeWorkScheduleAssignment.findMany({ where: { workScheduleId: id }, select: { employeeId: true }, distinct: ['employeeId'] }),
-        tx.employeeDailySchedule.findMany({ where: { workScheduleId: id }, select: { employeeId: true }, distinct: ['employeeId'] }),
-        tx.attendance.findMany({ where: { manualWorkScheduleId: id }, select: { employeeId: true }, distinct: ['employeeId'] }),
+        tx.employeeScheduleOverride.findMany({
+          where: { workScheduleId: id },
+          select: { employeeId: true },
+          distinct: ['employeeId'],
+        }),
+        tx.employeeWorkScheduleAssignment.findMany({
+          where: { workScheduleId: id },
+          select: { employeeId: true },
+          distinct: ['employeeId'],
+        }),
+        tx.employeeDailySchedule.findMany({
+          where: { workScheduleId: id },
+          select: { employeeId: true },
+          distinct: ['employeeId'],
+        }),
+        tx.attendance.findMany({
+          where: { manualWorkScheduleId: id },
+          select: { employeeId: true },
+          distinct: ['employeeId'],
+        }),
       ]);
       await tx.employeeScheduleOverride.deleteMany({ where: { workScheduleId: id } });
       await tx.employeeWorkScheduleAssignment.deleteMany({ where: { workScheduleId: id } });
@@ -100,14 +129,23 @@ export class SchedulesService {
   async reorder(dto: ReorderSchedulesDto, ctx: AuditContext) {
     const existing = await this.prisma.workSchedule.findMany({ select: { id: true } });
     const existingIds = new Set(existing.map((schedule) => schedule.id));
-    if (dto.scheduleIds.length !== existing.length || dto.scheduleIds.some((id) => !existingIds.has(id)))
+    if (
+      dto.scheduleIds.length !== existing.length ||
+      dto.scheduleIds.some((id) => !existingIds.has(id))
+    )
       throw new BadRequestException('Danh sách sắp xếp ca không hợp lệ');
     await this.prisma.$transaction(
       dto.scheduleIds.map((id, displayOrder) =>
         this.prisma.workSchedule.update({ where: { id }, data: { displayOrder } }),
       ),
     );
-    await this.audit.record({ action: 'UPDATE', entity: 'WorkScheduleOrder', entityId: 'all', after: dto.scheduleIds, ctx });
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'WorkScheduleOrder',
+      entityId: 'all',
+      after: dto.scheduleIds,
+      ctx,
+    });
     return this.list();
   }
 
@@ -231,8 +269,14 @@ export class SchedulesService {
   async setOverride(dto: UpsertEmployeeScheduleOverrideDto, ctx: AuditContext) {
     const workDate = this.dateOnly(dto.workDate);
     const [employee, schedule] = await Promise.all([
-      this.prisma.employee.findFirst({ where: { id: dto.employeeId, deletedAt: null }, select: { id: true } }),
-      this.prisma.workSchedule.findUnique({ where: { id: dto.workScheduleId }, select: { id: true } }),
+      this.prisma.employee.findFirst({
+        where: { id: dto.employeeId, deletedAt: null },
+        select: { id: true },
+      }),
+      this.prisma.workSchedule.findUnique({
+        where: { id: dto.workScheduleId },
+        select: { id: true },
+      }),
     ]);
     if (!employee) throw new NotFoundException('Không tìm thấy nhân viên');
     if (!schedule) throw new NotFoundException('Không tìm thấy ca làm');
@@ -249,7 +293,10 @@ export class SchedulesService {
         createdById: ctx.actorId,
       },
       update: { workScheduleId: dto.workScheduleId, note: dto.note, createdById: ctx.actorId },
-      include: { employee: { select: { id: true, employeeNo: true, fullName: true } }, workSchedule: true },
+      include: {
+        employee: { select: { id: true, employeeNo: true, fullName: true } },
+        workSchedule: true,
+      },
     });
     await this.audit.record({
       action: before ? 'UPDATE' : 'CREATE',
@@ -271,7 +318,13 @@ export class SchedulesService {
     const override = await this.prisma.employeeScheduleOverride.findUnique({ where: { id } });
     if (!override) throw new NotFoundException('Không tìm thấy lịch ghi đè theo ngày');
     await this.prisma.employeeScheduleOverride.delete({ where: { id } });
-    await this.audit.record({ action: 'DELETE', entity: 'EmployeeScheduleOverride', entityId: id, before: override, ctx });
+    await this.audit.record({
+      action: 'DELETE',
+      entity: 'EmployeeScheduleOverride',
+      entityId: id,
+      before: override,
+      ctx,
+    });
     if (this.payslipSync) {
       await this.safeMarkNeedsRecalc(
         [override.employeeId],
@@ -289,10 +342,13 @@ export class SchedulesService {
   private validateSplitShift(dto: UpsertScheduleDto) {
     const hasSecondStart = Boolean(dto.secondStartTime);
     const hasSecondEnd = Boolean(dto.secondEndTime);
-    if (hasSecondStart !== hasSecondEnd) throw new BadRequestException('Ca gãy cần đủ giờ bắt đầu và kết thúc của ca thứ hai');
+    if (hasSecondStart !== hasSecondEnd)
+      throw new BadRequestException('Ca gãy cần đủ giờ bắt đầu và kết thúc của ca thứ hai');
     if (!hasSecondStart || !dto.secondStartTime || !dto.secondEndTime) return;
-    if (dto.secondStartTime <= dto.endTime) throw new BadRequestException('Ca thứ hai phải bắt đầu sau khi ca thứ nhất kết thúc');
-    if (dto.secondEndTime <= dto.secondStartTime) throw new BadRequestException('Giờ kết thúc ca thứ hai phải sau giờ bắt đầu');
+    if (dto.secondStartTime <= dto.endTime)
+      throw new BadRequestException('Ca thứ hai phải bắt đầu sau khi ca thứ nhất kết thúc');
+    if (dto.secondEndTime <= dto.secondStartTime)
+      throw new BadRequestException('Giờ kết thúc ca thứ hai phải sau giờ bắt đầu');
   }
 
   private dateOnly(value: string) {
@@ -308,10 +364,26 @@ export class SchedulesService {
     if (!this.payslipSync) return [];
     try {
       const [overrides, assignments, dailySchedules, manualAttendances] = await Promise.all([
-        this.prisma.employeeScheduleOverride.findMany({ where: { workScheduleId }, select: { employeeId: true }, distinct: ['employeeId'] }),
-        this.prisma.employeeWorkScheduleAssignment.findMany({ where: { workScheduleId }, select: { employeeId: true }, distinct: ['employeeId'] }),
-        this.prisma.employeeDailySchedule.findMany({ where: { workScheduleId }, select: { employeeId: true }, distinct: ['employeeId'] }),
-        this.prisma.attendance.findMany({ where: { manualWorkScheduleId: workScheduleId }, select: { employeeId: true }, distinct: ['employeeId'] }),
+        this.prisma.employeeScheduleOverride.findMany({
+          where: { workScheduleId },
+          select: { employeeId: true },
+          distinct: ['employeeId'],
+        }),
+        this.prisma.employeeWorkScheduleAssignment.findMany({
+          where: { workScheduleId },
+          select: { employeeId: true },
+          distinct: ['employeeId'],
+        }),
+        this.prisma.employeeDailySchedule.findMany({
+          where: { workScheduleId },
+          select: { employeeId: true },
+          distinct: ['employeeId'],
+        }),
+        this.prisma.attendance.findMany({
+          where: { manualWorkScheduleId: workScheduleId },
+          select: { employeeId: true },
+          distinct: ['employeeId'],
+        }),
       ]);
       return [
         ...new Set([
@@ -344,10 +416,7 @@ export class SchedulesService {
     }
   }
 
-  private async safeMarkDraftsForEmployees(
-    employeeIds: string[],
-    reason: string,
-  ): Promise<void> {
+  private async safeMarkDraftsForEmployees(employeeIds: string[], reason: string): Promise<void> {
     if (!this.payslipSync || employeeIds.length === 0) return;
     try {
       await this.payslipSync.markDraftsForEmployees(employeeIds, reason);

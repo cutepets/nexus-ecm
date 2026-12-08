@@ -1,5 +1,5 @@
-﻿import { redirect } from "next/navigation";
+﻿import { redirect } from 'next/navigation';
 
 export default function PhanQuyenRedirectPage() {
-  redirect("/dashboard/cai-dat?section=roles");
+  redirect('/dashboard/cai-dat?section=roles');
 }

@@ -1,107 +1,100 @@
-"use client";
+'use client';
 
-import { useMemo, useState } from "react";
-import type { ColumnDef } from "@tanstack/react-table";
-import { Eye } from "lucide-react";
-import { DataTable } from "@/components/shared/data-table";
-import { StatusBadge } from "@/components/shared/status-badge";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Select } from "@/components/ui/select";
-import { useAuditLogs, type AuditLog } from "@/features/dashboard/api";
-import { formatDate } from "@/lib/utils";
-import { SettingsCard } from "./ui";
+import { useMemo, useState } from 'react';
+import type { ColumnDef } from '@tanstack/react-table';
+import { Eye } from 'lucide-react';
+import { DataTable } from '@/components/shared/data-table';
+import { StatusBadge } from '@/components/shared/status-badge';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Select } from '@/components/ui/select';
+import { useAuditLogs, type AuditLog } from '@/features/dashboard/api';
+import { formatDate } from '@/lib/utils';
+import { SettingsCard } from './ui';
 
 // ============================================================================
 // 1. KÊNH & MẪU THÔNG BÁO (`notification-channels`)
 // ============================================================================
 
-export { NotificationChannelsSettingsSection } from "./notification-channels-settings";
+export { NotificationChannelsSettingsSection } from './notification-channels-settings';
 
 // ============================================================================
 // 2. TÍCH HỢP (`integration`)
 // ============================================================================
 
-export { IntegrationSettingsSection } from "./integration-settings";
+export { IntegrationSettingsSection } from './integration-settings';
 
 // ============================================================================
 // 3. SAO LƯU & BẢO TRÌ (`backup-maintenance`)
 // ============================================================================
 
-export { BackupMaintenanceSection } from "./backup-maintenance-settings";
+export { BackupMaintenanceSection } from './backup-maintenance-settings';
 
 // ============================================================================
 // 4. LỊCH SỬ (`audit-log`)
 // ============================================================================
 
 const AUDIT_ENTITY_GROUPS: ReadonlyArray<{ value: string; label: string }> = [
-  { value: "", label: "Tất cả dữ liệu" },
+  { value: '', label: 'Tất cả dữ liệu' },
   {
-    value: "CompanySetting,CompanyHoliday,WorkCalendarSetting",
-    label: "Cài đặt công ty",
+    value: 'CompanySetting,CompanyHoliday,WorkCalendarSetting',
+    label: 'Cài đặt công ty',
   },
   {
     value:
-      "PayrollSetting,PayrollSettings,PayrollPolicySettings,SocialInsuranceSettings,AttendancePenaltySettings,PayrollCutoffSettings",
-    label: "Lương thưởng",
+      'PayrollSetting,PayrollSettings,PayrollPolicySettings,SocialInsuranceSettings,AttendancePenaltySettings,PayrollCutoffSettings',
+    label: 'Lương thưởng',
   },
   {
     value:
-      "AttendancePolicy,AttendanceRuleSettings,TimesheetCutoffSettings,WorkSchedule,WorkScheduleOrder",
-    label: "Chấm công & Ca làm",
+      'AttendancePolicy,AttendanceRuleSettings,TimesheetCutoffSettings,WorkSchedule,WorkScheduleOrder',
+    label: 'Chấm công & Ca làm',
+  },
+  {
+    value: 'Branch,BranchOrder,Department,Position,LeaveType,LeaveTypeOrder,HrProbationSettings',
+    label: 'Chi nhánh & Nhân sự',
+  },
+  { value: 'RewardPenaltyReason', label: 'Thưởng phạt' },
+  {
+    value:
+      'IntegrationSetting,IntegrationApiKey,IntegrationKpiField,IntegrationWebhookSubscription,IntegrationWebhookDelivery',
+    label: 'Tích hợp',
   },
   {
     value:
-      "Branch,BranchOrder,Department,Position,LeaveType,LeaveTypeOrder,HrProbationSettings",
-    label: "Chi nhánh & Nhân sự",
-  },
-  { value: "RewardPenaltyReason", label: "Thưởng phạt" },
-  {
-    value:
-      "IntegrationSetting,IntegrationApiKey,IntegrationKpiField,IntegrationWebhookSubscription,IntegrationWebhookDelivery",
-    label: "Tích hợp",
+      'StorageSettings,StorageMigration,StorageOrphans,OperationalDataRange,SystemConfigBackup',
+    label: 'Lưu trữ & Bảo trì',
   },
   {
-    value:
-      "StorageSettings,StorageMigration,StorageOrphans,OperationalDataRange,SystemConfigBackup",
-    label: "Lưu trữ & Bảo trì",
-  },
-  {
-    value: "RoleAssignmentRule,RoleAssignmentRules",
-    label: "Vai trò & Quyền",
+    value: 'RoleAssignmentRule,RoleAssignmentRules',
+    label: 'Vai trò & Quyền',
   },
   {
     value:
-      "IpSecuritySettings,IpAllowlistEntry,LoginIpControl,SessionPolicySettings,UserSession,PasswordPolicySettings",
-    label: "Bảo mật",
+      'IpSecuritySettings,IpAllowlistEntry,LoginIpControl,SessionPolicySettings,UserSession,PasswordPolicySettings',
+    label: 'Bảo mật',
   },
   {
-    value:
-      "NotificationChannelSettings,NotificationSmtpTest,NotificationTemplate",
-    label: "Thông báo & SMTP",
+    value: 'NotificationChannelSettings,NotificationSmtpTest,NotificationTemplate',
+    label: 'Thông báo & SMTP',
   },
-  { value: "Employee", label: "Nhân viên" },
-  { value: "Attendance", label: "Bảng công" },
+  { value: 'Employee', label: 'Nhân viên' },
+  { value: 'Attendance', label: 'Bảng công' },
 ];
 
 const AUDIT_ACTION_LABEL: Record<string, string> = {
-  CREATE: "Tạo mới",
-  UPDATE: "Cập nhật",
-  DELETE: "Xóa",
-  APPROVE: "Phê duyệt",
-  REJECT: "Từ chối",
-  LOGIN: "Đăng nhập",
-  LOGOUT: "Đăng xuất",
-  EXPORT: "Xuất dữ liệu",
+  CREATE: 'Tạo mới',
+  UPDATE: 'Cập nhật',
+  DELETE: 'Xóa',
+  APPROVE: 'Phê duyệt',
+  REJECT: 'Từ chối',
+  LOGIN: 'Đăng nhập',
+  LOGOUT: 'Đăng xuất',
+  EXPORT: 'Xuất dữ liệu',
 };
 
 function formatJsonBlock(value: unknown): string {
-  if (value === null || value === undefined) return "—";
+  if (value === null || value === undefined) return '—';
   try {
     return JSON.stringify(value, null, 2);
   } catch {
@@ -110,8 +103,8 @@ function formatJsonBlock(value: unknown): string {
 }
 
 export function AuditLogSettingsSection({ canRead }: { canRead: boolean }) {
-  const [entityType, setEntityType] = useState("");
-  const [action, setAction] = useState("");
+  const [entityType, setEntityType] = useState('');
+  const [action, setAction] = useState('');
   const [detailLog, setDetailLog] = useState<AuditLog | null>(null);
 
   const { data: logs, isLoading } = useAuditLogs(
@@ -126,30 +119,28 @@ export function AuditLogSettingsSection({ canRead }: { canRead: boolean }) {
   const columns = useMemo<ColumnDef<AuditLog>[]>(
     () => [
       {
-        id: "actor",
-        header: "Người thực hiện",
-        cell: ({ row }) => row.original.actor?.fullName ?? "Hệ thống",
+        id: 'actor',
+        header: 'Người thực hiện',
+        cell: ({ row }) => row.original.actor?.fullName ?? 'Hệ thống',
       },
       {
-        accessorKey: "action",
-        header: "Thao tác",
+        accessorKey: 'action',
+        header: 'Thao tác',
         cell: ({ row }) => <StatusBadge status={row.original.action} />,
       },
       {
-        accessorKey: "entity",
-        header: "Dữ liệu",
-        cell: ({ row }) => (
-          <span className="font-medium text-ink">{row.original.entity}</span>
-        ),
+        accessorKey: 'entity',
+        header: 'Dữ liệu',
+        cell: ({ row }) => <span className="font-medium text-ink">{row.original.entity}</span>,
       },
       {
-        id: "when",
-        header: "Thời gian",
+        id: 'when',
+        header: 'Thời gian',
         cell: ({ row }) => formatDate(row.original.createdAt),
       },
       {
-        id: "detail",
-        header: "",
+        id: 'detail',
+        header: '',
         cell: ({ row }) => (
           <div className="text-right">
             <Button
@@ -180,7 +171,7 @@ export function AuditLogSettingsSection({ canRead }: { canRead: boolean }) {
           className="w-full sm:w-64"
         >
           {AUDIT_ENTITY_GROUPS.map((group) => (
-            <option key={group.value || "all"} value={group.value}>
+            <option key={group.value || 'all'} value={group.value}>
               {group.label}
             </option>
           ))}
@@ -217,12 +208,9 @@ export function AuditLogSettingsSection({ canRead }: { canRead: boolean }) {
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="truncate font-semibold text-ink">
-                    {item.entity}
-                  </p>
+                  <p className="truncate font-semibold text-ink">{item.entity}</p>
                   <p className="text-xs text-ink-muted">
-                    {item.actor?.fullName ?? "Hệ thống"} ·{" "}
-                    {formatDate(item.createdAt)}
+                    {item.actor?.fullName ?? 'Hệ thống'} · {formatDate(item.createdAt)}
                   </p>
                 </div>
                 <StatusBadge status={item.action} />
@@ -265,10 +253,8 @@ export function AuditLogSettingsSection({ canRead }: { canRead: boolean }) {
           <DialogDescription>
             {detailLog ? (
               <span>
-                {detailLog.entity} ·{" "}
-                {AUDIT_ACTION_LABEL[detailLog.action] ?? detailLog.action} ·{" "}
-                {detailLog.actor?.fullName ?? "Hệ thống"} ·{" "}
-                {formatDate(detailLog.createdAt)}
+                {detailLog.entity} · {AUDIT_ACTION_LABEL[detailLog.action] ?? detailLog.action} ·{' '}
+                {detailLog.actor?.fullName ?? 'Hệ thống'} · {formatDate(detailLog.createdAt)}
               </span>
             ) : null}
           </DialogDescription>

@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -99,8 +100,8 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
 
       const prisma = {
         ipSecuritySettings: {
-          findUnique: jest.fn(async () => ({ ...settingsRow })),
-          upsert: jest.fn(
+          findUnique: vi.fn(async () => ({ ...settingsRow })),
+          upsert: vi.fn(
             async (args: {
               create?: Partial<typeof settingsRow>;
               update?: Partial<typeof settingsRow>;
@@ -117,14 +118,14 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
           ),
         },
         ipAllowlistEntry: {
-          findMany: jest.fn(async () => []),
+          findMany: vi.fn(async () => []),
         },
         loginIpControl: {
-          findUnique: jest.fn(
+          findUnique: vi.fn(
             async (args: { where: { ipAddress: string } }) =>
               controls.get(args.where.ipAddress) ?? null,
           ),
-          upsert: jest.fn(
+          upsert: vi.fn(
             async (args: {
               where: { ipAddress: string };
               create: Record<string, unknown>;
@@ -148,16 +149,15 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
             },
           ),
         },
-        $transaction: jest.fn(
-          async (fn: (tx: unknown) => Promise<unknown>) =>
-            fn({
-              $queryRaw: jest.fn(async () => [{ lock_result: '' }]),
-              loginIpControl: prisma.loginIpControl,
-            }),
+        $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+          fn({
+            $queryRaw: vi.fn(async () => [{ lock_result: '' }]),
+            loginIpControl: prisma.loginIpControl,
+          }),
         ),
       };
 
-      const audit = { record: jest.fn(async () => undefined) };
+      const audit = { record: vi.fn(async () => undefined) };
       const geoIp = new GeoIpCountryService();
       const service = new IpSecurityService(
         prisma as unknown as PrismaService,
@@ -242,12 +242,12 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
       expect(await validate(validPartial)).toHaveLength(0);
 
       const { service } = createIpHarness();
-      await expect(
-        service.updateSettings({ maxFailedAttempts: 2 }, 'admin-1'),
-      ).rejects.toThrow(BadRequestException);
-      await expect(
-        service.updateSettings({ failureWindowMinutes: 4 }, 'admin-1'),
-      ).rejects.toThrow(BadRequestException);
+      await expect(service.updateSettings({ maxFailedAttempts: 2 }, 'admin-1')).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(service.updateSettings({ failureWindowMinutes: 4 }, 'admin-1')).rejects.toThrow(
+        BadRequestException,
+      );
     });
 
     it('supports partial update via PUT /security/ip-settings, writes AuditLog, and enforces ALL scope', async () => {
@@ -370,9 +370,9 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
 
       const prisma = {
         companySetting: {
-          findUnique: jest.fn(async () => ({ ...companyRow })),
-          upsert: jest.fn(async () => ({ ...companyRow })),
-          update: jest.fn(async (args: { data: Record<string, unknown> }) => {
+          findUnique: vi.fn(async () => ({ ...companyRow })),
+          upsert: vi.fn(async () => ({ ...companyRow })),
+          update: vi.fn(async (args: { data: Record<string, unknown> }) => {
             companyRow = {
               ...companyRow,
               ...args.data,
@@ -381,15 +381,14 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
             return { ...companyRow };
           }),
         },
-        $queryRaw: jest.fn(async () => [
+        $queryRaw: vi.fn(async () => [
           {
             requireGps: companyRow.requireGps,
             livenessMode: companyRow.livenessMode,
             faceDuplicateThreshold: companyRow.faceDuplicateThreshold,
             faceRecognitionEnabled: companyRow.faceRecognitionEnabled,
             attendanceMovementSensitivity: companyRow.attendanceMovementSensitivity,
-            attendancePhotoEnhancementEnabled:
-              companyRow.attendancePhotoEnhancementEnabled,
+            attendancePhotoEnhancementEnabled: companyRow.attendancePhotoEnhancementEnabled,
             auditRetentionDays: companyRow.auditRetentionDays,
             rosterAutoGenerateEnabled: companyRow.rosterAutoGenerateEnabled,
             rosterGenerationDay: companyRow.rosterGenerationDay,
@@ -397,8 +396,8 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
             retroactiveApprovalMaxDays: companyRow.retroactiveApprovalMaxDays,
           },
         ]),
-        $executeRaw: jest.fn(async () => 1),
-        $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+        $executeRaw: vi.fn(async () => 1),
+        $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
           fn({
             companySetting: prisma.companySetting,
             $executeRaw: prisma.$executeRaw,
@@ -406,7 +405,7 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
         ),
       };
 
-      const audit = { record: jest.fn(async () => undefined) };
+      const audit = { record: vi.fn(async () => undefined) };
       const service = new SettingsService(
         prisma as unknown as PrismaService,
         audit as unknown as AuditService,
@@ -420,25 +419,18 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
     }
 
     it('validates bounds on both UpdateTimesheetCutoffSettingsDto and UpdateAttendancePolicyDto', async () => {
-      for (const DtoCls of [
-        UpdateTimesheetCutoffSettingsDto,
-        UpdateAttendancePolicyDto,
-      ]) {
+      for (const DtoCls of [UpdateTimesheetCutoffSettingsDto, UpdateAttendancePolicyDto]) {
         expect(
-          (await validate(plainToInstance(DtoCls, { attendanceIncidentThreshold: 0 })))
-            .length,
+          (await validate(plainToInstance(DtoCls, { attendanceIncidentThreshold: 0 }))).length,
         ).toBeGreaterThan(0);
         expect(
-          (await validate(plainToInstance(DtoCls, { attendanceIncidentThreshold: 21 })))
-            .length,
+          (await validate(plainToInstance(DtoCls, { attendanceIncidentThreshold: 21 }))).length,
         ).toBeGreaterThan(0);
         expect(
-          (await validate(plainToInstance(DtoCls, { retroactiveApprovalMaxDays: -1 })))
-            .length,
+          (await validate(plainToInstance(DtoCls, { retroactiveApprovalMaxDays: -1 }))).length,
         ).toBeGreaterThan(0);
         expect(
-          (await validate(plainToInstance(DtoCls, { retroactiveApprovalMaxDays: 366 })))
-            .length,
+          (await validate(plainToInstance(DtoCls, { retroactiveApprovalMaxDays: 366 }))).length,
         ).toBeGreaterThan(0);
         expect(
           await validate(
@@ -495,28 +487,16 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
     it('rejects out-of-range values directly in SettingsService methods', async () => {
       const { service } = createSettingsHarness();
       await expect(
-        service.updateTimesheetCutoff(
-          { attendanceIncidentThreshold: 0 },
-          { actorId: 'admin-1' },
-        ),
+        service.updateTimesheetCutoff({ attendanceIncidentThreshold: 0 }, { actorId: 'admin-1' }),
       ).rejects.toThrow(BadRequestException);
       await expect(
-        service.updateTimesheetCutoff(
-          { retroactiveApprovalMaxDays: 400 },
-          { actorId: 'admin-1' },
-        ),
+        service.updateTimesheetCutoff({ retroactiveApprovalMaxDays: 400 }, { actorId: 'admin-1' }),
       ).rejects.toThrow(BadRequestException);
       await expect(
-        service.updateAttendancePolicy(
-          { attendanceIncidentThreshold: 25 },
-          { actorId: 'admin-1' },
-        ),
+        service.updateAttendancePolicy({ attendanceIncidentThreshold: 25 }, { actorId: 'admin-1' }),
       ).rejects.toThrow(BadRequestException);
       await expect(
-        service.updateAttendancePolicy(
-          { retroactiveApprovalMaxDays: -5 },
-          { actorId: 'admin-1' },
-        ),
+        service.updateAttendancePolicy({ retroactiveApprovalMaxDays: -5 }, { actorId: 'admin-1' }),
       ).rejects.toThrow(BadRequestException);
     });
   });
@@ -553,20 +533,20 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
 
       const prisma = {
         companySetting: {
-          findUnique: jest.fn(async () => ({ ...companySetting })),
+          findUnique: vi.fn(async () => ({ ...companySetting })),
         },
         timesheetPeriod: {
-          findMany: jest.fn(async () => []),
+          findMany: vi.fn(async () => []),
         },
         payslip: {
-          findFirst: jest.fn(async () => null),
+          findFirst: vi.fn(async () => null),
         },
         employee: {
-          findFirst: jest.fn(async () => employee),
-          findUnique: jest.fn(async () => employee),
+          findFirst: vi.fn(async () => employee),
+          findUnique: vi.fn(async () => employee),
         },
         branch: {
-          findFirst: jest.fn(async () => ({
+          findFirst: vi.fn(async () => ({
             id: 'branch-1',
             name: 'Chi nhánh A',
             isActive: true,
@@ -582,14 +562,14 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
           })),
         },
         branchLocation: {
-          findFirst: jest.fn(async () => ({
+          findFirst: vi.fn(async () => ({
             id: 'loc-1',
             name: 'Điểm A',
             branchId: 'branch-1',
             isActive: true,
             branch: { id: 'branch-1', name: 'Chi nhánh A' },
           })),
-          findMany: jest.fn(async () => [
+          findMany: vi.fn(async () => [
             {
               id: 'loc-1',
               name: 'Điểm A',
@@ -600,7 +580,7 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
           ]),
         },
         workSchedule: {
-          findUnique: jest.fn(async () => ({
+          findUnique: vi.fn(async () => ({
             id: 'sched-1',
             name: 'Ca Sáng',
             startTime: '08:00',
@@ -610,22 +590,22 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
           })),
         },
         employeeDailySchedule: {
-          findFirst: jest.fn(async () => null),
-          findUnique: jest.fn(async () => null),
+          findFirst: vi.fn(async () => null),
+          findUnique: vi.fn(async () => null),
         },
         employeeWorkScheduleAssignment: {
-          findFirst: jest.fn(async () => null),
+          findFirst: vi.fn(async () => null),
         },
         attendance: {
-          findUnique: jest.fn(async () => null),
-          findFirst: jest.fn(async () => null),
-          upsert: jest.fn(async (args: { create: Record<string, unknown> }) => ({
+          findUnique: vi.fn(async () => null),
+          findFirst: vi.fn(async () => null),
+          upsert: vi.fn(async (args: { create: Record<string, unknown> }) => ({
             id: 'att-1',
             ...args.create,
           })),
         },
         attendanceIncidentCounter: {
-          findUnique: jest.fn(
+          findUnique: vi.fn(
             async (args: {
               where: {
                 employeeId_workDate_incidentType: {
@@ -639,7 +619,7 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
               return counters.get(keyFor(k.employeeId, k.workDate, k.incidentType)) ?? null;
             },
           ),
-          upsert: jest.fn(
+          upsert: vi.fn(
             async (args: {
               where: {
                 employeeId_workDate_incidentType: {
@@ -661,11 +641,11 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
               return next;
             },
           ),
-          findMany: jest.fn(async () => Array.from(counters.values())),
+          findMany: vi.fn(async () => Array.from(counters.values())),
         },
         attendanceCorrectionRequest: {
-          findFirst: jest.fn(async () => null),
-          create: jest.fn(async (args: { data: Record<string, unknown> }) => ({
+          findFirst: vi.fn(async () => null),
+          create: vi.fn(async (args: { data: Record<string, unknown> }) => ({
             id: `corr-${Math.random().toString(36).slice(2, 8)}`,
             ...args.data,
             status: 'PENDING',
@@ -688,10 +668,10 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
           })),
         },
         attendanceCorrectionHistory: {
-          create: jest.fn(async () => ({ id: 'hist-1' })),
+          create: vi.fn(async () => ({ id: 'hist-1' })),
         },
         leaveType: {
-          findUnique: jest.fn(async () => ({
+          findUnique: vi.fn(async () => ({
             id: 'lt-annual',
             name: 'Nghỉ phép năm',
             defaultQuota: 12,
@@ -700,8 +680,8 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
           })),
         },
         leaveRequest: {
-          findFirst: jest.fn(async () => null),
-          create: jest.fn(async (args: { data: Record<string, unknown> }) => ({
+          findFirst: vi.fn(async (): Promise<unknown> => null),
+          create: vi.fn(async (args: { data: Record<string, unknown> }) => ({
             id: 'leave-1',
             ...args.data,
             status: 'PENDING',
@@ -711,12 +691,12 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
           })),
         },
         leaveBalance: {
-          upsert: jest.fn(async () => ({ id: 'bal-1', allocated: 12, used: 0 })),
+          upsert: vi.fn(async () => ({ id: 'bal-1', allocated: 12, used: 0 })),
         },
         leaveRequestEvent: {
-          create: jest.fn(async () => ({ id: 'evt-1' })),
+          create: vi.fn(async () => ({ id: 'evt-1' })),
         },
-        $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+        $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
           fn({
             leaveBalance: prisma.leaveBalance,
             leaveRequest: prisma.leaveRequest,
@@ -726,20 +706,20 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
       };
 
       const storage = {
-        presignedDownload: jest.fn(async (k: string) => `https://cdn.local/${k}`),
-        putBase64Image: jest.fn(async () => 'uploaded/key.jpg'),
+        presignedDownload: vi.fn(async (k: string) => `https://cdn.local/${k}`),
+        putBase64Image: vi.fn(async () => 'uploaded/key.jpg'),
       };
-      const audit = { record: jest.fn(async () => undefined) };
+      const audit = { record: vi.fn(async () => undefined) };
       const notifications = {
-        notifyEmployee: jest.fn(async () => undefined),
-        notifyPermission: jest.fn(async () => undefined),
+        notifyEmployee: vi.fn(async () => undefined),
+        notifyPermission: vi.fn(async () => undefined),
       };
 
       const face = {
-        loadEmbeddings: jest.fn(async () => [[1, 0, 0, 0]]),
+        loadEmbeddings: vi.fn(async () => [[1, 0, 0, 0]]),
       };
       const scheduleResolver = {
-        resolve: jest.fn(async () => ({
+        resolve: vi.fn(async () => ({
           workSchedule: {
             id: 'sched-1',
             name: 'Ca Sáng',
@@ -773,8 +753,7 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
     }
 
     it('suggests work approval request on attempt #2 when attendanceIncidentThreshold = 2', async () => {
-      const { companySetting, attendanceService } =
-        createAttendanceAndLeaveHarness();
+      const { companySetting, attendanceService } = createAttendanceAndLeaveHarness();
       companySetting.attendanceIncidentThreshold = 2;
 
       const fixedNow = new Date('2026-12-05T02:00:00.000Z'); // 09:00 VN
@@ -1030,51 +1009,49 @@ describe('Settings Phase 3 — Stage 5/6: IP Thresholds, GeoIP Status, Incident 
 
       const prisma = {
         user: {
-          findFirst: jest.fn(async () => ({ passwordHash })),
+          findFirst: vi.fn(async () => ({ passwordHash })),
         },
         companySetting: {
-          findUnique: jest.fn(async () => ({ ...companyRow })),
-          upsert: jest.fn(async (args: { update?: Record<string, unknown> }) => {
+          findUnique: vi.fn(async () => ({ ...companyRow })),
+          upsert: vi.fn(async (args: { update?: Record<string, unknown> }) => {
             if (args.update) companyRow = { ...companyRow, ...args.update };
             return { ...companyRow };
           }),
         },
         payrollSettings: {
-          findUnique: jest.fn(async () => null),
-          upsert: jest.fn(async () => ({ id: 'default' })),
+          findUnique: vi.fn(async () => null),
+          upsert: vi.fn(async () => ({ id: 'default' })),
         },
         employmentTypePolicy: {
-          findMany: jest.fn(async () => []),
-          upsert: jest.fn(async () => ({})),
+          findMany: vi.fn(async () => []),
+          upsert: vi.fn(async () => ({})),
         },
-        companyHoliday: { findMany: jest.fn(async () => []) },
-        workSchedule: { findMany: jest.fn(async () => []) },
-        leaveType: { findMany: jest.fn(async () => []) },
-        rewardPenaltyReason: { findMany: jest.fn(async () => []) },
+        companyHoliday: { findMany: vi.fn(async () => []) },
+        workSchedule: { findMany: vi.fn(async () => []) },
+        leaveType: { findMany: vi.fn(async () => []) },
+        rewardPenaltyReason: { findMany: vi.fn(async () => []) },
         securityPolicySettings: {
-          findUnique: jest.fn(async () => null),
-          upsert: jest.fn(async () => ({})),
+          findUnique: vi.fn(async () => null),
+          upsert: vi.fn(async () => ({})),
         },
         ipSecuritySettings: {
-          findUnique: jest.fn(async () => ({ ...ipSecurityRow })),
-          upsert: jest.fn(async (args: { update?: Record<string, unknown> }) => {
+          findUnique: vi.fn(async () => ({ ...ipSecurityRow })),
+          upsert: vi.fn(async (args: { update?: Record<string, unknown> }) => {
             if (args.update) ipSecurityRow = { ...ipSecurityRow, ...args.update };
             return { ...ipSecurityRow };
           }),
         },
         ipAllowlistEntry: {
-          findMany: jest.fn(async () => []),
-          upsert: jest.fn(async () => ({})),
+          findMany: vi.fn(async () => []),
+          upsert: vi.fn(async () => ({})),
         },
-        notificationChannelSettings: { findUnique: jest.fn(async () => null) },
-        notificationTemplate: { findMany: jest.fn(async () => []) },
-        integrationKpiField: { findMany: jest.fn(async () => []) },
-        $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
-          fn(prisma),
-        ),
+        notificationChannelSettings: { findUnique: vi.fn(async () => null) },
+        notificationTemplate: { findMany: vi.fn(async () => []) },
+        integrationKpiField: { findMany: vi.fn(async () => []) },
+        $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
       };
 
-      const audit = { record: jest.fn(async () => undefined) };
+      const audit = { record: vi.fn(async () => undefined) };
       const service = new ConfigBackupService(
         prisma as unknown as PrismaService,
         audit as unknown as AuditService,

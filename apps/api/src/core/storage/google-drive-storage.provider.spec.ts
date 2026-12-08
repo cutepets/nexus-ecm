@@ -1,6 +1,9 @@
-jest.mock('../prisma/prisma.service', () => ({ PrismaService: class PrismaService {} }));
-jest.mock('../crypto/crypto.service', () => ({ CryptoService: class CryptoService {} }));
-jest.mock('../notification/notification.service', () => ({ NotificationService: class NotificationService {} }));
+import { vi } from 'vitest';
+vi.mock('../prisma/prisma.service', () => ({ PrismaService: class PrismaService {} }));
+vi.mock('../crypto/crypto.service', () => ({ CryptoService: class CryptoService {} }));
+vi.mock('../notification/notification.service', () => ({
+  NotificationService: class NotificationService {},
+}));
 
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -41,30 +44,34 @@ describe('GoogleDriveStorageProvider error classification & resilience', () => {
     };
 
     const prisma = {
-      $queryRaw: jest.fn().mockImplementation(async () => [{ ...state }]),
-      $executeRaw: jest.fn().mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
-        const sql = strings.join('?');
-        if (sql.includes('"googleDriveConnectionVerifiedAt" = NULL')) {
-          state.googleDriveConnectionVerifiedAt = null;
-          state.googleDriveConfigFingerprint = null;
+      $queryRaw: vi.fn().mockImplementation(async () => [{ ...state }]),
+      $executeRaw: vi
+        .fn()
+        .mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+          const sql = strings.join('?');
+          if (sql.includes('"googleDriveConnectionVerifiedAt" = NULL')) {
+            state.googleDriveConnectionVerifiedAt = null;
+            state.googleDriveConfigFingerprint = null;
+            return 1;
+          }
+          if (sql.includes('"googleDriveOAuthRefreshTokenEnc" =')) {
+            state.googleDriveOAuthRefreshTokenEnc = values[0] as Buffer;
+            state.googleDriveConfigFingerprint = values[1] as string;
+            return 1;
+          }
           return 1;
-        }
-        if (sql.includes('"googleDriveOAuthRefreshTokenEnc" =')) {
-          state.googleDriveOAuthRefreshTokenEnc = values[0] as Buffer;
-          state.googleDriveConfigFingerprint = values[1] as string;
-          return 1;
-        }
-        return 1;
-      }),
+        }),
     };
 
     const crypto = {
-      encrypt: jest.fn((buf: Buffer) => Buffer.from(`enc:${buf.toString('utf8')}`)),
-      decrypt: jest.fn((buf: Buffer) => Buffer.from(buf.toString('utf8').replace(/^enc:/, ''), 'utf8')),
+      encrypt: vi.fn((buf: Buffer) => Buffer.from(`enc:${buf.toString('utf8')}`)),
+      decrypt: vi.fn((buf: Buffer) =>
+        Buffer.from(buf.toString('utf8').replace(/^enc:/, ''), 'utf8'),
+      ),
     };
 
     const notifications = {
-      notifyPermission: jest.fn().mockResolvedValue(undefined),
+      notifyPermission: vi.fn().mockResolvedValue(undefined),
     };
 
     const provider = new GoogleDriveStorageProvider(
@@ -77,7 +84,7 @@ describe('GoogleDriveStorageProvider error classification & resilience', () => {
   }
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('classifies invalid_grant and transient Drive errors accurately', () => {
@@ -105,22 +112,29 @@ describe('GoogleDriveStorageProvider error classification & resilience', () => {
   it('invalidates verification, records last failure, alerts admins once, and throws GoogleDriveAuthError on invalid_grant', async () => {
     const { provider, prisma, notifications, state } = createHarness();
     const fakeAuth = Object.assign(new EventEmitter(), {
-      setCredentials: jest.fn(),
+      setCredentials: vi.fn(),
     });
     const fakeDrive = {
       files: {
-        list: jest.fn().mockRejectedValue(new Error('invalid_grant')),
-        create: jest.fn(),
-        update: jest.fn(),
-        get: jest.fn(),
-        delete: jest.fn(),
+        list: vi.fn().mockRejectedValue(new Error('invalid_grant')),
+        create: vi.fn(),
+        update: vi.fn(),
+        get: vi.fn(),
+        delete: vi.fn(),
       },
     };
-    jest.spyOn(google.auth, 'OAuth2').mockImplementation(() => fakeAuth as never);
-    jest.spyOn(google, 'drive').mockReturnValue(fakeDrive as never);
+    vi.spyOn(google.auth, 'OAuth2').mockImplementation(function () {
+      return fakeAuth as never;
+    });
+    vi.spyOn(google, 'drive').mockReturnValue(fakeDrive as never);
 
     await expect(
-      provider.putObjectStream('attendance/emp-1/in/photo.jpg', Readable.from(Buffer.from('jpg')), 3, 'image/jpeg'),
+      provider.putObjectStream(
+        'attendance/emp-1/in/photo.jpg',
+        Readable.from(Buffer.from('jpg')),
+        3,
+        'image/jpeg',
+      ),
     ).rejects.toBeInstanceOf(GoogleDriveAuthError);
 
     expect(state.googleDriveConnectionVerifiedAt).toBeNull();
@@ -154,25 +168,27 @@ describe('GoogleDriveStorageProvider error classification & resilience', () => {
   it('persists rotated refresh_token emitted via OAuth2Client tokens event and updates fingerprint', async () => {
     const { provider, crypto, state } = createHarness();
     const fakeAuth = Object.assign(new EventEmitter(), {
-      setCredentials: jest.fn(),
+      setCredentials: vi.fn(),
     });
     const fakeDrive = {
       files: {
-        list: jest.fn(({ q }: { q: string }) =>
+        list: vi.fn(({ q }: { q: string }) =>
           Promise.resolve({
             data: {
               files: q.includes('nexusFolderPath') ? [{ id: 'folder-1' }] : [],
             },
           }),
         ),
-        create: jest.fn().mockResolvedValue({
+        create: vi.fn().mockResolvedValue({
           data: { id: 'file-1', size: '3', mimeType: 'image/jpeg' },
         }),
-        update: jest.fn(),
+        update: vi.fn(),
       },
     };
-    jest.spyOn(google.auth, 'OAuth2').mockImplementation(() => fakeAuth as never);
-    jest.spyOn(google, 'drive').mockReturnValue(fakeDrive as never);
+    vi.spyOn(google.auth, 'OAuth2').mockImplementation(function () {
+      return fakeAuth as never;
+    });
+    vi.spyOn(google, 'drive').mockReturnValue(fakeDrive as never);
 
     await provider.putObjectStream(
       'payroll/reward-penalty/proof.jpg',
@@ -194,15 +210,19 @@ describe('GoogleDriveStorageProvider error classification & resilience', () => {
   it('wraps transient Drive outages as GoogleDriveUnavailableError', async () => {
     const { provider } = createHarness();
     const fakeAuth = Object.assign(new EventEmitter(), {
-      setCredentials: jest.fn(),
+      setCredentials: vi.fn(),
     });
     const fakeDrive = {
       files: {
-        list: jest.fn().mockRejectedValue(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })),
+        list: vi
+          .fn()
+          .mockRejectedValue(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })),
       },
     };
-    jest.spyOn(google.auth, 'OAuth2').mockImplementation(() => fakeAuth as never);
-    jest.spyOn(google, 'drive').mockReturnValue(fakeDrive as never);
+    vi.spyOn(google.auth, 'OAuth2').mockImplementation(function () {
+      return fakeAuth as never;
+    });
+    vi.spyOn(google, 'drive').mockReturnValue(fakeDrive as never);
 
     await expect(provider.getObject('attendance/emp-1/in/photo.jpg')).rejects.toBeInstanceOf(
       GoogleDriveUnavailableError,

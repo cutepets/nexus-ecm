@@ -1,9 +1,23 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Param, Post, Put, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  ForbiddenException,
+  Get,
+  Param,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { PositionsService } from './positions.service';
 import { CreatePositionDto, UpdatePositionDto } from './dto/position.dto';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
-import { CurrentUser, permissionScope, RequestUser } from '../../common/decorators/current-user.decorator';
+import {
+  CurrentUser,
+  permissionScope,
+  RequestUser,
+} from '../../common/decorators/current-user.decorator';
 
 @ApiTags('positions')
 @ApiBearerAuth()
@@ -38,7 +52,11 @@ export class PositionsController {
   @Put(':id')
   @RequirePermissions('position:update')
   @ApiOperation({ summary: 'Update a position' })
-  update(@Param('id') id: string, @Body() dto: UpdatePositionDto, @CurrentUser() user: RequestUser) {
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdatePositionDto,
+    @CurrentUser() user: RequestUser,
+  ) {
     this.assertAllScope(user, 'position:update');
     return this.positions.update(id, dto, { actorId: user.id });
   }

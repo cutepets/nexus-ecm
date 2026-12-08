@@ -1,6 +1,6 @@
-"use client";
+'use client';
 
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
   ChevronLeft,
@@ -11,22 +11,17 @@ import {
   Repeat,
   Sparkles,
   Trash2,
-} from "lucide-react";
-import { toast } from "sonner";
-import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
-import { COMPANY_TIMEZONE } from "@/lib/vn-time";
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
+import { COMPANY_TIMEZONE } from '@/lib/vn-time';
 import {
   type CompanyHolidayDto,
   type WorkCalendarResponse,
@@ -38,23 +33,23 @@ import {
   useUpdateCompanyHoliday,
   useUpdateWorkCalendar,
   useWorkCalendar,
-} from "./api";
+} from './api';
 import {
   SettingsCard,
   SettingsField,
   SettingsSwitchRow,
   formatTimeHHMM,
   type RegisterSettingsForm,
-} from "./ui";
+} from './ui';
 
 const WEEKDAY_OPTIONS: ReadonlyArray<{ value: number; short: string; full: string }> = [
-  { value: 1, short: "T2", full: "Thứ 2" },
-  { value: 2, short: "T3", full: "Thứ 3" },
-  { value: 3, short: "T4", full: "Thứ 4" },
-  { value: 4, short: "T5", full: "Thứ 5" },
-  { value: 5, short: "T6", full: "Thứ 6" },
-  { value: 6, short: "T7", full: "Thứ 7" },
-  { value: 0, short: "CN", full: "Chủ nhật" },
+  { value: 1, short: 'T2', full: 'Thứ 2' },
+  { value: 2, short: 'T3', full: 'Thứ 3' },
+  { value: 3, short: 'T4', full: 'Thứ 4' },
+  { value: 4, short: 'T5', full: 'Thứ 5' },
+  { value: 5, short: 'T6', full: 'Thứ 6' },
+  { value: 6, short: 'T7', full: 'Thứ 7' },
+  { value: 0, short: 'CN', full: 'Chủ nhật' },
 ];
 
 const DEFAULT_WORK_CALENDAR: WorkCalendarResponse = {
@@ -63,9 +58,9 @@ const DEFAULT_WORK_CALENDAR: WorkCalendarResponse = {
 };
 
 function getCurrentVnYear(): number {
-  const yearText = new Intl.DateTimeFormat("en-CA", {
+  const yearText = new Intl.DateTimeFormat('en-CA', {
     timeZone: COMPANY_TIMEZONE,
-    year: "numeric",
+    year: 'numeric',
   }).format(new Date());
   const parsed = Number(yearText);
   return Number.isFinite(parsed) ? parsed : new Date().getFullYear();
@@ -85,13 +80,13 @@ function areWeekdayListsEqual(a: number[], b: number[]): boolean {
 }
 
 function formatHolidayDateDdMmYyyy(isoDate: string): string {
-  const [year, month, day] = isoDate.slice(0, 10).split("-");
+  const [year, month, day] = isoDate.slice(0, 10).split('-');
   if (!year || !month || !day) return isoDate;
   return `${day}/${month}/${year}`;
 }
 
 function formatPercentNumber(value: number): string {
-  if (!Number.isFinite(value)) return "0";
+  if (!Number.isFinite(value)) return '0';
   return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
 }
 
@@ -108,14 +103,14 @@ interface HolidayFormState {
 
 function buildEmptyHolidayForm(year: number): HolidayFormState {
   return {
-    name: "",
+    name: '',
     date: `${year}-01-01`,
-    bonusPercent: "200",
+    bonusPercent: '200',
     isRecurringAnnual: false,
     isPaidForFullTime: true,
     isPaidForPartTime: false,
     isActive: true,
-    note: "",
+    note: '',
   };
 }
 
@@ -128,7 +123,7 @@ function toHolidayForm(item: CompanyHolidayDto): HolidayFormState {
     isPaidForFullTime: item.isPaidForFullTime,
     isPaidForPartTime: item.isPaidForPartTime,
     isActive: item.isActive,
-    note: item.note ?? "",
+    note: item.note ?? '',
   };
 }
 
@@ -147,13 +142,9 @@ export function HolidaysSettingsSection({
   // Khối 1: Work calendar
   const calendarQuery = useWorkCalendar(canRead);
   const updateCalendar = useUpdateWorkCalendar();
-  const [calendarForm, setCalendarForm] = useState<WorkCalendarResponse>(
-    DEFAULT_WORK_CALENDAR,
-  );
-  const [savedCalendar, setSavedCalendar] = useState<WorkCalendarResponse>(
-    DEFAULT_WORK_CALENDAR,
-  );
-  const [calendarError, setCalendarError] = useState("");
+  const [calendarForm, setCalendarForm] = useState<WorkCalendarResponse>(DEFAULT_WORK_CALENDAR);
+  const [savedCalendar, setSavedCalendar] = useState<WorkCalendarResponse>(DEFAULT_WORK_CALENDAR);
+  const [calendarError, setCalendarError] = useState('');
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
   // Khối 2: Holidays by year
@@ -164,27 +155,23 @@ export function HolidaysSettingsSection({
   const copyHolidayYear = useCopyCompanyHolidayYear();
 
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [editingHoliday, setEditingHoliday] =
-    useState<CompanyHolidayDto | null>(null);
+  const [editingHoliday, setEditingHoliday] = useState<CompanyHolidayDto | null>(null);
   const [holidayForm, setHolidayForm] = useState<HolidayFormState>(() =>
     buildEmptyHolidayForm(currentYear),
   );
-  const [holidayFormError, setHolidayFormError] = useState("");
-  const [deletingHoliday, setDeletingHoliday] =
-    useState<CompanyHolidayDto | null>(null);
+  const [holidayFormError, setHolidayFormError] = useState('');
+  const [deletingHoliday, setDeletingHoliday] = useState<CompanyHolidayDto | null>(null);
   const [copyDialogOpen, setCopyDialogOpen] = useState(false);
 
   useEffect(() => {
     if (!calendarQuery.data) return;
     const next: WorkCalendarResponse = {
-      standardWorkWeekdays: normalizeWeekdays(
-        calendarQuery.data.standardWorkWeekdays,
-      ),
+      standardWorkWeekdays: normalizeWeekdays(calendarQuery.data.standardWorkWeekdays),
       weekendDays: normalizeWeekdays(calendarQuery.data.weekendDays),
     };
     setCalendarForm(next);
     setSavedCalendar(next);
-    setCalendarError("");
+    setCalendarError('');
   }, [calendarQuery.data]);
 
   const isCalendarDirty = useMemo(
@@ -192,11 +179,7 @@ export function HolidaysSettingsSection({
       !areWeekdayListsEqual(
         calendarForm.standardWorkWeekdays,
         savedCalendar.standardWorkWeekdays,
-      ) ||
-      !areWeekdayListsEqual(
-        calendarForm.weekendDays,
-        savedCalendar.weekendDays,
-      ),
+      ) || !areWeekdayListsEqual(calendarForm.weekendDays, savedCalendar.weekendDays),
     [calendarForm, savedCalendar],
   );
 
@@ -212,33 +195,28 @@ export function HolidaysSettingsSection({
     const weekendDays = normalizeWeekdays(current.weekendDays);
 
     if (standardWorkWeekdays.length === 0) {
-      const msg = "Cần chọn ít nhất 1 ngày làm việc chuẩn trong tuần.";
+      const msg = 'Cần chọn ít nhất 1 ngày làm việc chuẩn trong tuần.';
       setCalendarError(msg);
       toast.error(msg);
       return;
     }
 
-    setCalendarError("");
+    setCalendarError('');
     updateCalendar.mutate(
       { standardWorkWeekdays, weekendDays },
       {
         onSuccess: (updated) => {
           const clean: WorkCalendarResponse = {
-            standardWorkWeekdays: normalizeWeekdays(
-              updated.standardWorkWeekdays,
-            ),
+            standardWorkWeekdays: normalizeWeekdays(updated.standardWorkWeekdays),
             weekendDays: normalizeWeekdays(updated.weekendDays),
           };
           setCalendarForm(clean);
           setSavedCalendar(clean);
           setSavedAt(formatTimeHHMM(new Date()));
-          toast.success("Đã lưu lịch làm việc chuẩn.");
+          toast.success('Đã lưu lịch làm việc chuẩn.');
         },
         onError: (error) => {
-          const msg = extractSettingsError(
-            error,
-            "Không thể lưu lịch làm việc chuẩn.",
-          );
+          const msg = extractSettingsError(error, 'Không thể lưu lịch làm việc chuẩn.');
           setCalendarError(msg);
           toast.error(msg);
         },
@@ -248,7 +226,7 @@ export function HolidaysSettingsSection({
 
   const handleResetCalendar = useCallback(() => {
     setCalendarForm(savedCalendar);
-    setCalendarError("");
+    setCalendarError('');
   }, [savedCalendar]);
 
   useEffect(() => {
@@ -276,11 +254,11 @@ export function HolidaysSettingsSection({
     setCalendarForm((prev) => {
       const exists = prev.standardWorkWeekdays.includes(day);
       if (exists && prev.standardWorkWeekdays.length <= 1) {
-        const msg = "Cần chọn ít nhất 1 ngày làm việc chuẩn trong tuần.";
+        const msg = 'Cần chọn ít nhất 1 ngày làm việc chuẩn trong tuần.';
         setCalendarError(msg);
         return prev;
       }
-      setCalendarError("");
+      setCalendarError('');
       const next = exists
         ? prev.standardWorkWeekdays.filter((item) => item !== day)
         : [...prev.standardWorkWeekdays, day];
@@ -319,7 +297,7 @@ export function HolidaysSettingsSection({
     if (!canUpdate) return;
     setEditingHoliday(null);
     setHolidayForm(buildEmptyHolidayForm(selectedYear));
-    setHolidayFormError("");
+    setHolidayFormError('');
     setDialogOpen(true);
   };
 
@@ -327,7 +305,7 @@ export function HolidaysSettingsSection({
     if (!canUpdate) return;
     setEditingHoliday(item);
     setHolidayForm(toHolidayForm(item));
-    setHolidayFormError("");
+    setHolidayFormError('');
     setDialogOpen(true);
   };
 
@@ -345,22 +323,22 @@ export function HolidaysSettingsSection({
 
     const trimmedName = holidayForm.name.trim();
     if (!trimmedName || trimmedName.length > 120) {
-      setHolidayFormError("Tên ngày nghỉ lễ phải từ 1 đến 120 ký tự.");
+      setHolidayFormError('Tên ngày nghỉ lễ phải từ 1 đến 120 ký tự.');
       return;
     }
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(holidayForm.date)) {
-      setHolidayFormError("Vui lòng chọn ngày nghỉ lễ hợp lệ.");
+      setHolidayFormError('Vui lòng chọn ngày nghỉ lễ hợp lệ.');
       return;
     }
 
     const bonusPercent = Number(holidayForm.bonusPercent);
     if (!Number.isFinite(bonusPercent) || bonusPercent < 0 || bonusPercent > 1000) {
-      setHolidayFormError("Hệ số thưởng cộng thêm phải từ 0% đến 1000%.");
+      setHolidayFormError('Hệ số thưởng cộng thêm phải từ 0% đến 1000%.');
       return;
     }
 
-    setHolidayFormError("");
+    setHolidayFormError('');
     const trimmedNote = holidayForm.note.trim();
     const payload = {
       name: trimmedName,
@@ -386,14 +364,12 @@ export function HolidaysSettingsSection({
             if (Number.isFinite(targetYear) && targetYear !== selectedYear) {
               setSelectedYear(targetYear);
             }
-            toast.success("Đã cập nhật ngày nghỉ lễ.");
+            toast.success('Đã cập nhật ngày nghỉ lễ.');
           },
           onError: (error) => {
-            const msg = extractSettingsError(
-              error,
-              "Không thể cập nhật ngày nghỉ lễ.",
-              { conflictMessage },
-            );
+            const msg = extractSettingsError(error, 'Không thể cập nhật ngày nghỉ lễ.', {
+              conflictMessage,
+            });
             setHolidayFormError(msg);
             toast.error(msg);
           },
@@ -408,14 +384,12 @@ export function HolidaysSettingsSection({
         if (Number.isFinite(targetYear) && targetYear !== selectedYear) {
           setSelectedYear(targetYear);
         }
-        toast.success("Đã thêm ngày nghỉ lễ.");
+        toast.success('Đã thêm ngày nghỉ lễ.');
       },
       onError: (error) => {
-        const msg = extractSettingsError(
-          error,
-          "Không thể thêm ngày nghỉ lễ.",
-          { conflictMessage },
-        );
+        const msg = extractSettingsError(error, 'Không thể thêm ngày nghỉ lễ.', {
+          conflictMessage,
+        });
         setHolidayFormError(msg);
         toast.error(msg);
       },
@@ -432,7 +406,7 @@ export function HolidaysSettingsSection({
           setCopyDialogOpen(false);
           if (result.copiedCount > 0) {
             toast.success(
-              `Đã chép ${result.copiedCount} ngày lễ từ năm ${result.fromYear} sang năm ${result.toYear}${result.skippedCount > 0 ? ` (bỏ qua ${result.skippedCount} ngày)` : ""}.`,
+              `Đã chép ${result.copiedCount} ngày lễ từ năm ${result.fromYear} sang năm ${result.toYear}${result.skippedCount > 0 ? ` (bỏ qua ${result.skippedCount} ngày)` : ''}.`,
             );
           } else {
             toast.info(
@@ -487,9 +461,7 @@ export function HolidaysSettingsSection({
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="text-sm font-medium text-ink">
-                        Ngày làm việc chuẩn
-                      </p>
+                      <p className="text-sm font-medium text-ink">Ngày làm việc chuẩn</p>
                       <p className="text-xs text-ink-muted">
                         Chọn các thứ làm việc tiêu chuẩn trong tuần (bắt buộc ít nhất 1 ngày).
                       </p>
@@ -501,8 +473,7 @@ export function HolidaysSettingsSection({
 
                   <div className="flex flex-wrap gap-2">
                     {WEEKDAY_OPTIONS.map((day) => {
-                      const selected =
-                        calendarForm.standardWorkWeekdays.includes(day.value);
+                      const selected = calendarForm.standardWorkWeekdays.includes(day.value);
                       return (
                         <button
                           key={`std-${day.value}`}
@@ -512,10 +483,10 @@ export function HolidaysSettingsSection({
                           disabled={calendarDisabled}
                           onClick={() => toggleStandardDay(day.value)}
                           className={cn(
-                            "inline-flex h-10 min-w-[48px] items-center justify-center rounded-xl border px-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-70",
+                            'inline-flex h-10 min-w-[48px] items-center justify-center rounded-xl border px-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-70',
                             selected
-                              ? "border-ink bg-ink text-white shadow-sm"
-                              : "border-border bg-card text-ink-muted hover:bg-canvas hover:text-ink",
+                              ? 'border-ink bg-ink text-white shadow-sm'
+                              : 'border-border bg-card text-ink-muted hover:bg-canvas hover:text-ink',
                           )}
                         >
                           {day.short}
@@ -528,9 +499,7 @@ export function HolidaysSettingsSection({
                 <div className="space-y-2 border-t border-border/80 pt-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="text-sm font-medium text-ink">
-                        Ngày cuối tuần
-                      </p>
+                      <p className="text-sm font-medium text-ink">Ngày cuối tuần</p>
                       <p className="text-xs text-ink-muted">
                         Dùng để tính hệ số tăng ca cuối tuần và điều kiện chuyên cần cuối tuần.
                       </p>
@@ -538,15 +507,13 @@ export function HolidaysSettingsSection({
                     <span className="text-xs font-medium tabular-nums text-ink-muted">
                       {calendarForm.weekendDays.length > 0
                         ? `${calendarForm.weekendDays.length} ngày`
-                        : "Không chọn"}
+                        : 'Không chọn'}
                     </span>
                   </div>
 
                   <div className="flex flex-wrap gap-2">
                     {WEEKDAY_OPTIONS.map((day) => {
-                      const selected = calendarForm.weekendDays.includes(
-                        day.value,
-                      );
+                      const selected = calendarForm.weekendDays.includes(day.value);
                       return (
                         <button
                           key={`wknd-${day.value}`}
@@ -556,10 +523,10 @@ export function HolidaysSettingsSection({
                           disabled={calendarDisabled}
                           onClick={() => toggleWeekendDay(day.value)}
                           className={cn(
-                            "inline-flex h-10 min-w-[48px] items-center justify-center rounded-xl border px-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-70",
+                            'inline-flex h-10 min-w-[48px] items-center justify-center rounded-xl border px-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-70',
                             selected
-                              ? "border-purple-600 bg-accent-purple/15 text-purple-900 shadow-sm"
-                              : "border-border bg-card text-ink-muted hover:bg-canvas hover:text-ink",
+                              ? 'border-purple-600 bg-accent-purple/15 text-purple-900 shadow-sm'
+                              : 'border-border bg-card text-ink-muted hover:bg-canvas hover:text-ink',
                           )}
                         >
                           {day.short}
@@ -637,22 +604,17 @@ export function HolidaysSettingsSection({
             Không thể tải danh sách ngày nghỉ lễ năm {selectedYear}.
           </div>
         ) : holidaysQuery.isLoading ? (
-          <p className="text-sm text-ink-muted">
-            Đang tải danh sách ngày nghỉ lễ…
-          </p>
+          <p className="text-sm text-ink-muted">Đang tải danh sách ngày nghỉ lễ…</p>
         ) : holidays.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border bg-canvas/40 p-6 text-center">
-            <CalendarDays
-              className="mx-auto size-8 text-ink-subtle"
-              aria-hidden="true"
-            />
+            <CalendarDays className="mx-auto size-8 text-ink-subtle" aria-hidden="true" />
             <p className="mt-2 text-sm font-semibold text-ink">
               Chưa có ngày nghỉ lễ nào trong năm {selectedYear}
             </p>
             <p className="mt-1 text-xs text-ink-muted">
               {canUpdate
                 ? `Bạn có thể bấm "Thêm" để tạo mới hoặc "Chép năm" để lấy các ngày lặp hàng năm từ năm ${selectedYear - 1}.`
-                : "Chưa có dữ liệu ngày nghỉ lễ được cấu hình cho năm này."}
+                : 'Chưa có dữ liệu ngày nghỉ lễ được cấu hình cho năm này.'}
             </p>
           </div>
         ) : (
@@ -665,8 +627,8 @@ export function HolidaysSettingsSection({
                   <div
                     key={item.id}
                     className={cn(
-                      "space-y-2.5 rounded-xl border border-border bg-canvas/40 p-3.5 text-sm",
-                      !item.isActive && "opacity-75",
+                      'space-y-2.5 rounded-xl border border-border bg-canvas/40 p-3.5 text-sm',
+                      !item.isActive && 'opacity-75',
                     )}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -676,33 +638,26 @@ export function HolidaysSettingsSection({
                           {formatHolidayDateDdMmYyyy(item.date)}
                         </p>
                         {item.note ? (
-                          <p className="mt-1 text-xs text-ink-subtle">
-                            {item.note}
-                          </p>
+                          <p className="mt-1 text-xs text-ink-subtle">{item.note}</p>
                         ) : null}
                       </div>
-                      <Badge tone={item.isActive ? "mint" : "neutral"}>
-                        {item.isActive ? "Đang dùng" : "Tắt"}
+                      <Badge tone={item.isActive ? 'mint' : 'neutral'}>
+                        {item.isActive ? 'Đang dùng' : 'Tắt'}
                       </Badge>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Badge tone="purple" className="tabular-nums">
-                        +{formatPercentNumber(item.bonusPercent)}% · Tổng{" "}
+                        +{formatPercentNumber(item.bonusPercent)}% · Tổng{' '}
                         {formatPercentNumber(totalPercent)}%
                       </Badge>
                       {item.isRecurringAnnual ? (
                         <Badge tone="cyan">
-                          <Repeat className="size-3" aria-hidden="true" /> Hàng
-                          năm
+                          <Repeat className="size-3" aria-hidden="true" /> Hàng năm
                         </Badge>
                       ) : null}
-                      {item.isPaidForFullTime ? (
-                        <Badge tone="mint">FT 1 công</Badge>
-                      ) : null}
-                      {item.isPaidForPartTime ? (
-                        <Badge tone="amber">PT hưởng lương</Badge>
-                      ) : null}
+                      {item.isPaidForFullTime ? <Badge tone="mint">FT 1 công</Badge> : null}
+                      {item.isPaidForPartTime ? <Badge tone="amber">PT hưởng lương</Badge> : null}
                     </div>
 
                     {canUpdate ? (
@@ -741,9 +696,7 @@ export function HolidaysSettingsSection({
                     <th className="px-3 py-2.5">Nghỉ hưởng lương</th>
                     <th className="px-3 py-2.5">Thưởng lễ</th>
                     <th className="px-3 py-2.5">Trạng thái</th>
-                    {canUpdate ? (
-                      <th className="px-3 py-2.5 text-right">Thao tác</th>
-                    ) : null}
+                    {canUpdate ? <th className="px-3 py-2.5 text-right">Thao tác</th> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -753,8 +706,8 @@ export function HolidaysSettingsSection({
                       <tr
                         key={item.id}
                         className={cn(
-                          "border-b border-border/70 last:border-0 hover:bg-canvas/40",
-                          !item.isActive && "opacity-75",
+                          'border-b border-border/70 last:border-0 hover:bg-canvas/40',
+                          !item.isActive && 'opacity-75',
                         )}
                       >
                         <td className="whitespace-nowrap px-3 py-2.5 font-medium tabular-nums text-ink">
@@ -762,9 +715,7 @@ export function HolidaysSettingsSection({
                         </td>
                         <td className="px-3 py-2.5">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-medium text-ink">
-                              {item.name}
-                            </span>
+                            <span className="font-medium text-ink">{item.name}</span>
                             {item.isRecurringAnnual ? (
                               <Badge tone="cyan" className="text-[11px]">
                                 <Repeat className="size-3" aria-hidden="true" />
@@ -773,24 +724,17 @@ export function HolidaysSettingsSection({
                             ) : null}
                           </div>
                           {item.note ? (
-                            <p className="mt-0.5 text-xs text-ink-muted">
-                              {item.note}
-                            </p>
+                            <p className="mt-0.5 text-xs text-ink-muted">{item.note}</p>
                           ) : null}
                         </td>
                         <td className="px-3 py-2.5">
                           <div className="flex flex-wrap gap-1">
-                            {item.isPaidForFullTime ? (
-                              <Badge tone="mint">FT 1 công</Badge>
-                            ) : null}
+                            {item.isPaidForFullTime ? <Badge tone="mint">FT 1 công</Badge> : null}
                             {item.isPaidForPartTime ? (
                               <Badge tone="amber">PT hưởng lương</Badge>
                             ) : null}
-                            {!item.isPaidForFullTime &&
-                            !item.isPaidForPartTime ? (
-                              <span className="text-xs text-ink-subtle">
-                                Không hưởng
-                              </span>
+                            {!item.isPaidForFullTime && !item.isPaidForPartTime ? (
+                              <span className="text-xs text-ink-subtle">Không hưởng</span>
                             ) : null}
                           </div>
                         </td>
@@ -803,8 +747,8 @@ export function HolidaysSettingsSection({
                           </span>
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5">
-                          <Badge tone={item.isActive ? "mint" : "neutral"}>
-                            {item.isActive ? "Đang dùng" : "Tắt"}
+                          <Badge tone={item.isActive ? 'mint' : 'neutral'}>
+                            {item.isActive ? 'Đang dùng' : 'Tắt'}
                           </Badge>
                         </td>
                         {canUpdate ? (
@@ -848,12 +792,9 @@ export function HolidaysSettingsSection({
         }}
       >
         <DialogContent className="max-h-[90dvh] max-w-xl overflow-y-auto p-5 sm:p-6">
-          <DialogTitle>
-            {editingHoliday ? "Sửa ngày nghỉ lễ" : "Thêm ngày nghỉ lễ"}
-          </DialogTitle>
+          <DialogTitle>{editingHoliday ? 'Sửa ngày nghỉ lễ' : 'Thêm ngày nghỉ lễ'}</DialogTitle>
           <DialogDescription>
-            Cấu hình mức thưởng cộng thêm khi đi làm và chế độ hưởng lương khi
-            nghỉ lễ.
+            Cấu hình mức thưởng cộng thêm khi đi làm và chế độ hưởng lương khi nghỉ lễ.
           </DialogDescription>
 
           <form onSubmit={handleSubmitHoliday} className="mt-4 space-y-4">
@@ -918,19 +859,14 @@ export function HolidaysSettingsSection({
             </div>
 
             <div className="flex items-start gap-2.5 rounded-xl border border-purple-200 bg-accent-purple/10 px-3.5 py-2.5 text-xs text-purple-950 sm:text-sm">
-              <Sparkles
-                className="mt-0.5 size-4 shrink-0 text-purple-700"
-                aria-hidden="true"
-              />
+              <Sparkles className="mt-0.5 size-4 shrink-0 text-purple-700" aria-hidden="true" />
               <span>
-                Đi làm ngày này nhận tổng ={" "}
+                Đi làm ngày này nhận tổng ={' '}
                 <strong className="tabular-nums">
                   {formatPercentNumber(100 + parsedBonusPreview)}%
-                </strong>{" "}
-                lương cơ bản (100% lương công +{" "}
-                <span className="tabular-nums">
-                  {formatPercentNumber(parsedBonusPreview)}%
-                </span>{" "}
+                </strong>{' '}
+                lương cơ bản (100% lương công +{' '}
+                <span className="tabular-nums">{formatPercentNumber(parsedBonusPreview)}%</span>{' '}
                 thưởng ngày lễ).
               </span>
             </div>
@@ -1011,7 +947,7 @@ export function HolidaysSettingsSection({
                 Hủy
               </Button>
               <Button type="submit" disabled={isMutatingHoliday}>
-                {isMutatingHoliday ? "Đang lưu…" : "Lưu"}
+                {isMutatingHoliday ? 'Đang lưu…' : 'Lưu'}
               </Button>
             </div>
           </form>
@@ -1028,12 +964,10 @@ export function HolidaysSettingsSection({
         <DialogContent className="max-w-md p-5 sm:p-6">
           <DialogTitle>Chép ngày nghỉ lễ sang năm {selectedYear}</DialogTitle>
           <DialogDescription>
-            Sao chép các ngày nghỉ lễ có bật{" "}
-            <strong className="text-ink">Lặp hàng năm</strong> từ năm{" "}
-            <strong className="tabular-nums text-ink">{selectedYear - 1}</strong>{" "}
-            sang năm{" "}
-            <strong className="tabular-nums text-ink">{selectedYear}</strong>.
-            Các ngày đã tồn tại hoặc 29/02 của năm không nhuận sẽ tự động bỏ qua.
+            Sao chép các ngày nghỉ lễ có bật <strong className="text-ink">Lặp hàng năm</strong> từ
+            năm <strong className="tabular-nums text-ink">{selectedYear - 1}</strong> sang năm{' '}
+            <strong className="tabular-nums text-ink">{selectedYear}</strong>. Các ngày đã tồn tại
+            hoặc 29/02 của năm không nhuận sẽ tự động bỏ qua.
           </DialogDescription>
           <div className="mt-5 flex justify-end gap-2">
             <Button
@@ -1049,7 +983,7 @@ export function HolidaysSettingsSection({
               disabled={copyHolidayYear.isPending}
               onClick={handleConfirmCopyYear}
             >
-              {copyHolidayYear.isPending ? "Đang chép…" : "Chép năm"}
+              {copyHolidayYear.isPending ? 'Đang chép…' : 'Chép năm'}
             </Button>
           </div>
         </DialogContent>
@@ -1059,7 +993,7 @@ export function HolidaysSettingsSection({
       <ConfirmDeleteDialog
         open={Boolean(deletingHoliday)}
         title="Xóa ngày nghỉ lễ"
-        description={`Xóa ngày nghỉ lễ “${deletingHoliday?.name ?? ""}” (${deletingHoliday ? formatHolidayDateDdMmYyyy(deletingHoliday.date) : ""})?`}
+        description={`Xóa ngày nghỉ lễ “${deletingHoliday?.name ?? ''}” (${deletingHoliday ? formatHolidayDateDdMmYyyy(deletingHoliday.date) : ''})?`}
         pending={deleteHoliday.isPending}
         onOpenChange={(open) => {
           if (!open) setDeletingHoliday(null);
@@ -1069,12 +1003,10 @@ export function HolidaysSettingsSection({
           deleteHoliday.mutate(deletingHoliday.id, {
             onSuccess: () => {
               setDeletingHoliday(null);
-              toast.success("Đã xóa ngày nghỉ lễ.");
+              toast.success('Đã xóa ngày nghỉ lễ.');
             },
             onError: (error) => {
-              toast.error(
-                extractSettingsError(error, "Không thể xóa ngày nghỉ lễ."),
-              );
+              toast.error(extractSettingsError(error, 'Không thể xóa ngày nghỉ lễ.'));
             },
           });
         }}

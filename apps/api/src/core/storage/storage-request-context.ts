@@ -21,7 +21,9 @@ export function resolveStorageRequestOrigin(request: IncomingMessage): string | 
   if (!hostHeader || !SAFE_HOST_HEADER.test(hostHeader)) return undefined;
 
   const rawForwardedProto = request.headers['x-forwarded-proto'];
-  const forwardedProto = Array.isArray(rawForwardedProto) ? rawForwardedProto[0] : rawForwardedProto;
+  const forwardedProto = Array.isArray(rawForwardedProto)
+    ? rawForwardedProto[0]
+    : rawForwardedProto;
   const proto = forwardedProto?.split(',')[0]?.trim().toLowerCase() === 'https' ? 'https' : 'http';
 
   try {

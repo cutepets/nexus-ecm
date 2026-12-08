@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import {
   BadRequestException,
   ForbiddenException,
@@ -19,10 +20,7 @@ import {
   ResetUserPasswordDto,
 } from '../users/dto/user-account.dto';
 import { ResolvedUser, UsersService } from '../users/users.service';
-import {
-  UpdatePasswordPolicyDto,
-  UpdateSessionPolicySettingsDto,
-} from './dto/security-policy.dto';
+import { UpdatePasswordPolicyDto, UpdateSessionPolicySettingsDto } from './dto/security-policy.dto';
 import {
   assertValidPassword,
   DEFAULT_PASSWORD_POLICY,
@@ -124,14 +122,14 @@ function makePolicyRow(overrides: Partial<Record<string, unknown>> = {}) {
 describe('Settings Phase 3 Stage 1 — SecurityController RBAC & Scope ALL', () => {
   function createController() {
     const policy = {
-      getSessionSettings: jest.fn().mockResolvedValue({ ...DEFAULT_SESSION_POLICY }),
-      updateSessionSettings: jest.fn().mockResolvedValue({ ...DEFAULT_SESSION_POLICY }),
-      resolveCurrentSessionId: jest.fn(async (sid?: string | null) => sid ?? null),
-      listActiveSessions: jest.fn().mockResolvedValue({ items: [], total: 0, limit: 100 }),
-      revokeSession: jest.fn().mockResolvedValue({ success: true, id: 's1', alreadyRevoked: false }),
-      revokeAllSessions: jest.fn().mockResolvedValue({ success: true, revokedCount: 2 }),
-      getPasswordPolicy: jest.fn().mockResolvedValue({ ...DEFAULT_PASSWORD_POLICY }),
-      updatePasswordPolicy: jest.fn().mockResolvedValue({ ...DEFAULT_PASSWORD_POLICY }),
+      getSessionSettings: vi.fn().mockResolvedValue({ ...DEFAULT_SESSION_POLICY }),
+      updateSessionSettings: vi.fn().mockResolvedValue({ ...DEFAULT_SESSION_POLICY }),
+      resolveCurrentSessionId: vi.fn(async (sid?: string | null) => sid ?? null),
+      listActiveSessions: vi.fn().mockResolvedValue({ items: [], total: 0, limit: 100 }),
+      revokeSession: vi.fn().mockResolvedValue({ success: true, id: 's1', alreadyRevoked: false }),
+      revokeAllSessions: vi.fn().mockResolvedValue({ success: true, revokedCount: 2 }),
+      getPasswordPolicy: vi.fn().mockResolvedValue({ ...DEFAULT_PASSWORD_POLICY }),
+      updatePasswordPolicy: vi.fn().mockResolvedValue({ ...DEFAULT_PASSWORD_POLICY }),
     };
     const controller = new SecurityController(
       {} as never,
@@ -160,14 +158,22 @@ describe('Settings Phase 3 Stage 1 — SecurityController RBAC & Scope ALL', () 
     await controller.listActiveSessions({}, managerReadOnlyUser);
     await controller.getPasswordPolicy(managerReadOnlyUser);
 
-    expect(() => controller.updateSessionSettings({ idleTimeoutMinutes: 30 }, managerReadOnlyUser)).toThrow(ForbiddenException);
+    expect(() =>
+      controller.updateSessionSettings({ idleTimeoutMinutes: 30 }, managerReadOnlyUser),
+    ).toThrow(ForbiddenException);
     expect(() => controller.revokeSession('s1', managerReadOnlyUser)).toThrow(ForbiddenException);
-    await expect(controller.revokeAllSessions({}, managerReadOnlyUser)).rejects.toThrow(ForbiddenException);
-    expect(() => controller.updatePasswordPolicy({ minLength: 10 }, managerReadOnlyUser)).toThrow(ForbiddenException);
+    await expect(controller.revokeAllSessions({}, managerReadOnlyUser)).rejects.toThrow(
+      ForbiddenException,
+    );
+    expect(() => controller.updatePasswordPolicy({ minLength: 10 }, managerReadOnlyUser)).toThrow(
+      ForbiddenException,
+    );
 
     // Non-admin with security:update ALL can update settings, but cannot call revoke-all
     await controller.updateSessionSettings({ idleTimeoutMinutes: 30 }, nonAdminSecurityAllUser);
-    await expect(controller.revokeAllSessions({}, nonAdminSecurityAllUser)).rejects.toThrow(ForbiddenException);
+    await expect(controller.revokeAllSessions({}, nonAdminSecurityAllUser)).rejects.toThrow(
+      ForbiddenException,
+    );
 
     // Admin and SuperAdmin pass revoke-all
     await controller.revokeAllSessions({}, adminAllUser);
@@ -294,34 +300,42 @@ describe('Settings Phase 3 Stage 1 — SecurityPolicyService (Sessions & Passwor
 
     const prisma = {
       securityPolicySettings: {
-        upsert: jest.fn(async () => ({ ...row })),
-        findUnique: jest.fn(async () => ({ ...row })),
-        update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        upsert: vi.fn(async () => ({ ...row })),
+        findUnique: vi.fn(async () => ({ ...row })),
+        update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
           row = { ...row, ...data, updatedAt: new Date('2026-12-05T10:00:00.000Z') };
           return { ...row };
         }),
       },
       refreshToken: {
-        count: jest.fn(async () => sessions.filter((s) => !s.revokedAt).length),
-        findMany: jest.fn(async ({ distinct }: { distinct?: string[] } = {}) => {
+        count: vi.fn(async () => sessions.filter((s) => !s.revokedAt).length),
+        findMany: vi.fn(async ({ distinct }: { distinct?: string[] } = {}) => {
           const active = sessions.filter((s) => !s.revokedAt);
           if (distinct?.includes('userId')) {
             return [...new Set(active.map((s) => s.userId))].map((userId) => ({ userId }));
           }
           return active.map(({ tokenHash: _omit, ...safe }) => safe);
         }),
-        findUnique: jest.fn(async ({ where }: { where: { id?: string; tokenHash?: string } }) => {
+        findUnique: vi.fn(async ({ where }: { where: { id?: string; tokenHash?: string } }) => {
           if (where.id) return sessions.find((s) => s.id === where.id) ?? null;
           if (where.tokenHash) return sessions.find((s) => s.tokenHash === where.tokenHash) ?? null;
           return null;
         }),
-        update: jest.fn(async ({ where, data }: { where: { id: string }; data: { revokedAt: Date } }) => {
-          const target = sessions.find((s) => s.id === where.id);
-          if (target) target.revokedAt = data.revokedAt;
-          return target;
-        }),
-        updateMany: jest.fn(
-          async ({ where, data }: { where: { id?: { not?: string }; userId?: string }; data: { revokedAt: Date } }) => {
+        update: vi.fn(
+          async ({ where, data }: { where: { id: string }; data: { revokedAt: Date } }) => {
+            const target = sessions.find((s) => s.id === where.id);
+            if (target) target.revokedAt = data.revokedAt;
+            return target;
+          },
+        ),
+        updateMany: vi.fn(
+          async ({
+            where,
+            data,
+          }: {
+            where: { id?: { not?: string }; userId?: string };
+            data: { revokedAt: Date };
+          }) => {
             let count = 0;
             for (const s of sessions) {
               if (s.revokedAt) continue;
@@ -335,10 +349,10 @@ describe('Settings Phase 3 Stage 1 — SecurityPolicyService (Sessions & Passwor
         ),
       },
       user: {
-        findFirst: jest.fn(),
+        findFirst: vi.fn(),
       },
     };
-    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const audit = { record: vi.fn().mockResolvedValue(undefined) };
     const service = new SecurityPolicyService(prisma as unknown as PrismaService, audit as never);
     return { service, prisma, audit, sessions };
   }
@@ -391,10 +405,7 @@ describe('Settings Phase 3 Stage 1 — SecurityPolicyService (Sessions & Passwor
     );
 
     // No-op update does not touch DB or AuditLog
-    await service.updateSessionSettings(
-      { idleTimeoutMinutes: 30 },
-      { actorId: 'u-admin' },
-    );
+    await service.updateSessionSettings({ idleTimeoutMinutes: 30 }, { actorId: 'u-admin' });
     expect(prisma.securityPolicySettings.update).toHaveBeenCalledTimes(1);
     expect(audit.record).toHaveBeenCalledTimes(1);
   });
@@ -506,11 +517,13 @@ describe('Settings Phase 3 Stage 1 — SecurityPolicyService (Sessions & Passwor
 });
 
 describe('Settings Phase 3 Stage 1 — AuthService (FIFO Max Sessions, Idle Timeout, Safe Legacy Login, /me Hints)', () => {
-  function createAuthHarness(policyOverrides: {
-    session?: Partial<typeof DEFAULT_SESSION_POLICY>;
-    password?: Partial<typeof DEFAULT_PASSWORD_POLICY>;
-    passwordChangedAt?: Date | null;
-  } = {}) {
+  function createAuthHarness(
+    policyOverrides: {
+      session?: Partial<typeof DEFAULT_SESSION_POLICY>;
+      password?: Partial<typeof DEFAULT_PASSWORD_POLICY>;
+      passwordChangedAt?: Date | null;
+    } = {},
+  ) {
     const sessionPolicy = { ...DEFAULT_SESSION_POLICY, ...policyOverrides.session };
     const passwordPolicy = { ...DEFAULT_PASSWORD_POLICY, ...policyOverrides.password };
 
@@ -546,10 +559,10 @@ describe('Settings Phase 3 Stage 1 — AuthService (FIFO Max Sessions, Idle Time
 
     let seq = 0;
     const prisma = {
-      user: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      auditLog: { create: jest.fn().mockResolvedValue({}) },
+      user: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
       refreshToken: {
-        create: jest.fn(async ({ data }: { data: (typeof storedTokens)[number] }) => {
+        create: vi.fn(async ({ data }: { data: (typeof storedTokens)[number] }) => {
           const rec = {
             ...data,
             createdAt: new Date(Date.now() + seq * 1000),
@@ -560,21 +573,24 @@ describe('Settings Phase 3 Stage 1 — AuthService (FIFO Max Sessions, Idle Time
           storedTokens.push(rec);
           return rec;
         }),
-        findMany: jest.fn(async ({ where }: { where: { userId: string } }) =>
+        findMany: vi.fn(async ({ where }: { where: { userId: string } }) =>
           storedTokens
             .filter((t) => t.userId === where.userId && !t.revokedAt)
             .sort((a, b) => (a.lastActivityAt?.getTime() ?? 0) - (b.lastActivityAt?.getTime() ?? 0))
             .map((t) => ({ id: t.id })),
         ),
-        findUnique: jest.fn(async ({ where }: { where: { tokenHash: string } }) =>
-          storedTokens.find((t) => t.tokenHash === where.tokenHash) ?? null,
+        findUnique: vi.fn(
+          async ({ where }: { where: { tokenHash: string } }) =>
+            storedTokens.find((t) => t.tokenHash === where.tokenHash) ?? null,
         ),
-        update: jest.fn(async ({ where, data }: { where: { id: string }; data: { revokedAt: Date } }) => {
-          const found = storedTokens.find((t) => t.id === where.id);
-          if (found) found.revokedAt = data.revokedAt;
-          return found;
-        }),
-        updateMany: jest.fn(
+        update: vi.fn(
+          async ({ where, data }: { where: { id: string }; data: { revokedAt: Date } }) => {
+            const found = storedTokens.find((t) => t.id === where.id);
+            if (found) found.revokedAt = data.revokedAt;
+            return found;
+          },
+        ),
+        updateMany: vi.fn(
           async ({
             where,
             data,
@@ -597,23 +613,23 @@ describe('Settings Phase 3 Stage 1 — AuthService (FIFO Max Sessions, Idle Time
     };
 
     const jwt = {
-      signAsync: jest.fn(async (payload: Record<string, unknown>, opts: { expiresIn: number }) =>
+      signAsync: vi.fn(async (payload: Record<string, unknown>, opts: { expiresIn: number }) =>
         JSON.stringify({ payload, exp: Math.floor(Date.now() / 1000) + opts.expiresIn }),
       ),
-      verifyAsync: jest.fn(async (token: string) => JSON.parse(token).payload),
-      decode: jest.fn((token: string) => JSON.parse(token)),
+      verifyAsync: vi.fn(async (token: string) => JSON.parse(token).payload),
+      decode: vi.fn((token: string) => JSON.parse(token)),
     };
 
     const users = {
-      findByLoginIdentifier: jest.fn().mockResolvedValue(activeUser),
-      findById: jest.fn().mockResolvedValue(activeUser),
+      findByLoginIdentifier: vi.fn().mockResolvedValue(activeUser),
+      findById: vi.fn().mockResolvedValue(activeUser),
     };
-    const passwordSvc = { verify: jest.fn().mockResolvedValue(true) };
-    const ipSecurity = { recordFailedLogin: jest.fn().mockResolvedValue(false) };
+    const passwordSvc = { verify: vi.fn().mockResolvedValue(true) };
+    const ipSecurity = { recordFailedLogin: vi.fn().mockResolvedValue(false) };
     const securityPolicy = {
-      getSessionPolicyRaw: jest.fn().mockResolvedValue(sessionPolicy),
-      getPasswordPolicyRaw: jest.fn().mockResolvedValue(passwordPolicy),
-      getPasswordRequirements: jest.fn().mockResolvedValue({
+      getSessionPolicyRaw: vi.fn().mockResolvedValue(sessionPolicy),
+      getPasswordPolicyRaw: vi.fn().mockResolvedValue(passwordPolicy),
+      getPasswordRequirements: vi.fn().mockResolvedValue({
         minLength: passwordPolicy.minLength,
         requireUppercase: passwordPolicy.requireUppercase,
         requireLowercase: passwordPolicy.requireLowercase,
@@ -621,7 +637,7 @@ describe('Settings Phase 3 Stage 1 — AuthService (FIFO Max Sessions, Idle Time
         requireSpecialChars: passwordPolicy.requireSpecialChars,
         passwordMaxAgeDays: passwordPolicy.passwordMaxAgeDays,
       }),
-      getAuthPolicyHints: jest.fn().mockResolvedValue({
+      getAuthPolicyHints: vi.fn().mockResolvedValue({
         idleTimeoutMinutes: sessionPolicy.idleTimeoutMinutes,
         passwordMaxAgeDays: passwordPolicy.passwordMaxAgeDays,
       }),
@@ -668,14 +684,16 @@ describe('Settings Phase 3 Stage 1 — AuthService (FIFO Max Sessions, Idle Time
     // Simulate lastActivityAt = 15 minutes ago
     hIdle.storedTokens[0].lastActivityAt = new Date(Date.now() - 15 * 60_000);
 
-    await expect(
-      hIdle.service.refresh(loginRes.refreshToken, { ip: '127.0.0.1' }),
-    ).rejects.toThrow(new UnauthorizedException('Phiên đăng nhập đã hết hạn do không thao tác'));
+    await expect(hIdle.service.refresh(loginRes.refreshToken, { ip: '127.0.0.1' })).rejects.toThrow(
+      new UnauthorizedException('Phiên đăng nhập đã hết hạn do không thao tác'),
+    );
     expect(hIdle.storedTokens[0].revokedAt).not.toBeNull();
 
     // 2. idleTimeoutMinutes = 0 -> allowed even if lastActivityAt was 48 hours ago
     const hDisabled = createAuthHarness({ session: { idleTimeoutMinutes: 0 } });
-    const loginRes2 = await hDisabled.service.login('qa@nexus.local', 'secret', { ip: '127.0.0.1' });
+    const loginRes2 = await hDisabled.service.login('qa@nexus.local', 'secret', {
+      ip: '127.0.0.1',
+    });
     hDisabled.storedTokens[0].lastActivityAt = new Date(Date.now() - 48 * 3600_000);
 
     const refreshed = await hDisabled.service.refresh(loginRes2.refreshToken, { ip: '127.0.0.1' });
@@ -760,8 +778,8 @@ describe('Settings Phase 3 Stage 1 — PasswordPolicy Enforcement in UsersServic
       forceChangeOnAdminReset: true,
     };
 
-    const userUpdate = jest.fn().mockResolvedValue({});
-    const userCreate = jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+    const userUpdate = vi.fn().mockResolvedValue({});
+    const userCreate = vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
       id: 'new-user',
       ...data,
       employee: null,
@@ -770,7 +788,7 @@ describe('Settings Phase 3 Stage 1 — PasswordPolicy Enforcement in UsersServic
 
     const prisma = {
       user: {
-        findFirst: jest.fn(async ({ where }: { where: Record<string, unknown> }) => {
+        findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
           if (where.id === 'u-target') {
             return {
               id: 'u-target',
@@ -795,20 +813,20 @@ describe('Settings Phase 3 Stage 1 — PasswordPolicy Enforcement in UsersServic
         update: userUpdate,
       },
       role: {
-        findMany: jest.fn().mockResolvedValue([{ id: 'r1', code: 'employee', name: 'Nhân viên' }]),
+        findMany: vi.fn().mockResolvedValue([{ id: 'r1', code: 'employee', name: 'Nhân viên' }]),
       },
       refreshToken: {
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
     };
 
     const securityPolicy = {
-      getPasswordPolicyRaw: jest.fn().mockResolvedValue(policy),
+      getPasswordPolicyRaw: vi.fn().mockResolvedValue(policy),
     };
 
     const usersService = new UsersService(
       prisma as unknown as PrismaService,
-      { record: jest.fn() } as never,
+      { record: vi.fn() } as never,
       {} as never,
       undefined,
       securityPolicy as unknown as SecurityPolicyService,
@@ -888,7 +906,7 @@ describe('Settings Phase 3 Stage 1 — PasswordPolicy Enforcement in UsersServic
 
 describe('Settings Phase 3 Stage 1 — Audit Log Filtering & Redaction', () => {
   it('preserves non-secret session/password policy fields while still redacting secrets', async () => {
-    const findMany = jest.fn().mockResolvedValue([
+    const findMany = vi.fn().mockResolvedValue([
       {
         id: 'audit-1',
         entity: 'SessionPolicySettings',

@@ -34,34 +34,34 @@ A modern, full-featured, **100% open-source** people-operations platform for med
 
 ## 🧩 Modules
 
-| # | Module | What it does |
-|---|--------|--------------|
-| 1 | **Dashboard** | Role-scoped KPIs, recent activity feed, aggregation across modules |
-| 2 | **Employees** | Departments, positions, employees (soft delete), job & salary history, document uploads |
-| 3 | **Attendance** | Face-recognition enrollment + check-in/out, liveness challenge, GPS, audit photo, work schedules |
-| 4 | **Leave** | Balances, requests with supporting docs, multi-step approval (Supervisor → Manager → HR) |
-| 5 | **Projects** | CRUD, members, milestones, auto progress, budget tracking |
-| 6 | **Tasks** | Assignees, priority, checklist, comments, attachments — **Kanban / Table / Calendar** views |
-| 7 | **Documents** | Folder tree, version control, internal sharing, type tags (MinIO presigned URLs) |
-| 8 | **Chat** | Realtime direct & group messaging, mentions, read receipts, company announcements |
-| ⊹ | **Self-service** | Per-employee dashboard, attendance & leave, shared company calendar |
-| ⊹ | **Cross-cutting** | RBAC, Audit Log viewer, Notification Center, Global Search (⌘K) |
+| #   | Module            | What it does                                                                                     |
+| --- | ----------------- | ------------------------------------------------------------------------------------------------ |
+| 1   | **Dashboard**     | Role-scoped KPIs, recent activity feed, aggregation across modules                               |
+| 2   | **Employees**     | Departments, positions, employees (soft delete), job & salary history, document uploads          |
+| 3   | **Attendance**    | Face-recognition enrollment + check-in/out, liveness challenge, GPS, audit photo, work schedules |
+| 4   | **Leave**         | Balances, requests with supporting docs, multi-step approval (Supervisor → Manager → HR)         |
+| 5   | **Projects**      | CRUD, members, milestones, auto progress, budget tracking                                        |
+| 6   | **Tasks**         | Assignees, priority, checklist, comments, attachments — **Kanban / Table / Calendar** views      |
+| 7   | **Documents**     | Folder tree, version control, internal sharing, type tags (MinIO presigned URLs)                 |
+| 8   | **Chat**          | Realtime direct & group messaging, mentions, read receipts, company announcements                |
+| ⊹   | **Self-service**  | Per-employee dashboard, attendance & leave, shared company calendar                              |
+| ⊹   | **Cross-cutting** | RBAC, Audit Log viewer, Notification Center, Global Search (⌘K)                                  |
 
 ---
 
 ## 🧱 Tech Stack
 
-| Layer | Technology |
-|---|---|
-| **Frontend** | Next.js 15 (App Router), TypeScript, TailwindCSS, TanStack Query/Table, Zustand, Recharts, dnd-kit |
-| **Backend** | NestJS 10, TypeScript, Prisma ORM |
-| **Database** | PostgreSQL 16 |
-| **Cache / Realtime** | Redis 7 · Socket.IO |
-| **Auth** | JWT access (15m) + refresh (7d) with rotation & reuse detection, Argon2id, RBAC |
-| **Face Recognition** | `@vladmandic/face-api` (TensorFlow.js) — in the browser |
-| **Object Storage** | MinIO (S3-compatible) — private bucket + presigned URLs |
-| **Security** | Helmet, CORS lock, rate limiting, AES-256-GCM at rest (biometrics) |
-| **Infra** | pnpm workspaces + Turborepo · Docker + Docker Compose |
+| Layer                | Technology                                                                                         |
+| -------------------- | -------------------------------------------------------------------------------------------------- |
+| **Frontend**         | Next.js 15 (App Router), TypeScript, TailwindCSS, TanStack Query/Table, Zustand, Recharts, dnd-kit |
+| **Backend**          | NestJS 10, TypeScript, Prisma ORM                                                                  |
+| **Database**         | PostgreSQL 16                                                                                      |
+| **Cache / Realtime** | Redis 7 · Socket.IO                                                                                |
+| **Auth**             | JWT access (15m) + refresh (7d) with rotation & reuse detection, Argon2id, RBAC                    |
+| **Face Recognition** | `@vladmandic/face-api` (TensorFlow.js) — in the browser                                            |
+| **Object Storage**   | MinIO (S3-compatible) — private bucket + presigned URLs                                            |
+| **Security**         | Helmet, CORS lock, rate limiting, AES-256-GCM at rest (biometrics)                                 |
+| **Infra**            | pnpm workspaces + Turborepo · Docker + Docker Compose                                              |
 
 ---
 
@@ -89,15 +89,18 @@ nexus-ecm/
 ## 🚀 Quick Start
 
 ### Prerequisites
+
 - Node.js ≥ 20, [pnpm](https://pnpm.io) ≥ 9, Docker (Docker Desktop or Colima)
 
 ### 1. Install & configure
+
 ```bash
 pnpm install
 cp .env.example .env          # adjust secrets if needed
 ```
 
 ### 2. Start the full app (Postgres, Redis, storage, API, Web)
+
 ```bash
 pnpm docker:up --build
 ```
@@ -109,31 +112,36 @@ To run API/Web in hot-reload mode instead, start only infrastructure with
 then use `pnpm dev`.
 
 ### 3. Set up the database
+
 ```bash
 pnpm db:migrate     # apply migrations
 pnpm db:seed        # permissions, roles, super admin, master data
 ```
 
 ### 4. (Optional) Download face-recognition models
+
 Required only for the attendance camera pages:
+
 ```bash
 cd apps/web && node scripts/download-face-models.mjs
 ```
 
 ### 5. Run the apps without Docker (hot reload)
+
 ```bash
 pnpm dev            # API on :4100, Web on :3100
 ```
 
-| Service | URL |
-|---|---|
-| **Web app** | http://localhost:3100 |
-| API | http://localhost:4100/api/v1 |
+| Service           | URL                            |
+| ----------------- | ------------------------------ |
+| **Web app**       | http://localhost:3100          |
+| API               | http://localhost:4100/api/v1   |
 | Swagger / OpenAPI | http://localhost:4100/api/docs |
-| MinIO console | http://localhost:9001 |
-| MailHog inbox | http://localhost:8025 |
+| MinIO console     | http://localhost:9001          |
+| MailHog inbox     | http://localhost:8025          |
 
 ### Default login
+
 ```
 Email:    admin
 Password: Admin123!
@@ -166,11 +174,11 @@ docker compose -f docker/docker-compose.prod.yml --env-file .env up -d --build -
 
 ## 📚 Documentation
 
-| Doc | Description |
-|---|---|
-| [`docs/system-map.md`](docs/system-map.md) | Current modules, routes, data flows, and local services |
-| [`docs/testing/`](docs/testing/) | Focused acceptance and pilot checklists |
-| [`packages/database/schema.prisma`](packages/database/schema.prisma) | Complete Prisma schema |
+| Doc                                                                  | Description                                             |
+| -------------------------------------------------------------------- | ------------------------------------------------------- |
+| [`docs/system-map.md`](docs/system-map.md)                           | Current modules, routes, data flows, and local services |
+| [`docs/testing/`](docs/testing/)                                     | Focused acceptance and pilot checklists                 |
+| [`packages/database/schema.prisma`](packages/database/schema.prisma) | Complete Prisma schema                                  |
 
 ---
 
@@ -188,13 +196,13 @@ Review environment secrets and HTTPS configuration before exposing the deploymen
 
 ## 💸 Why "everything free"
 
-| Need | Open-source choice (vs. paid) |
-|---|---|
-| Object storage | **MinIO** (vs. AWS S3) |
+| Need             | Open-source choice (vs. paid)                                         |
+| ---------------- | --------------------------------------------------------------------- |
+| Object storage   | **MinIO** (vs. AWS S3)                                                |
 | Face recognition | **face-api.js / TF.js** in-browser (vs. AWS Rekognition / Azure Face) |
-| Email | **MailHog** (dev) / free SMTP tier (prod) |
-| Database / cache | **PostgreSQL** / **Redis** |
-| Hosting | Docker Compose on any VPS / free tiers |
+| Email            | **MailHog** (dev) / free SMTP tier (prod)                             |
+| Database / cache | **PostgreSQL** / **Redis**                                            |
+| Hosting          | Docker Compose on any VPS / free tiers                                |
 
 ---
 

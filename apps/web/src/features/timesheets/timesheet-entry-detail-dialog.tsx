@@ -1,7 +1,7 @@
-"use client";
+'use client';
 
-import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -18,41 +18,32 @@ import {
   RotateCw,
   ShieldCheck,
   ZoomIn,
-} from "lucide-react";
-import { resolveClientUrl } from "@/lib/api-client";
-import { StatusBadge } from "@/components/shared/status-badge";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/skeleton";
-import { formatCurrency, formatHours } from "@/lib/utils";
-import {
-  formatVnDate,
-  formatVnDateTime,
-  formatVnTime,
-} from "@/lib/vn-time";
+} from 'lucide-react';
+import { resolveClientUrl } from '@/lib/api-client';
+import { StatusBadge } from '@/components/shared/status-badge';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Skeleton } from '@/components/ui/skeleton';
+import { formatCurrency, formatHours } from '@/lib/utils';
+import { formatVnDate, formatVnDateTime, formatVnTime } from '@/lib/vn-time';
 import {
   type TimesheetEntry,
   type TimesheetEntryDetailSession,
   useTimesheetEntryDetail,
-} from "./api";
+} from './api';
 
 const APPROVAL_TYPE_LABEL: Record<string, string> = {
-  WRONG_SCHEDULE: "Đổi / bổ sung ca",
-  GPS_UNAVAILABLE: "Lỗi GPS hoặc vị trí",
-  GPS_PERMISSION_DENIED: "Chưa cấp quyền GPS",
-  OUTSIDE_GEOFENCE: "Ngoài điểm chấm công",
-  CAMERA_PERMISSION_DENIED: "Chưa cấp quyền camera",
-  FACE_UNRECOGNIZED: "Lỗi nhận diện khuôn mặt",
-  MISSED_PUNCH: "Quên chấm công",
-  LATE_ARRIVAL: "Xin đi muộn (miễn phạt)",
-  OVERTIME: "Làm thêm giờ (OT)",
-  OTHER: "Lý do khác",
+  WRONG_SCHEDULE: 'Đổi / bổ sung ca',
+  GPS_UNAVAILABLE: 'Lỗi GPS hoặc vị trí',
+  GPS_PERMISSION_DENIED: 'Chưa cấp quyền GPS',
+  OUTSIDE_GEOFENCE: 'Ngoài điểm chấm công',
+  CAMERA_PERMISSION_DENIED: 'Chưa cấp quyền camera',
+  FACE_UNRECOGNIZED: 'Lỗi nhận diện khuôn mặt',
+  MISSED_PUNCH: 'Quên chấm công',
+  LATE_ARRIVAL: 'Xin đi muộn (miễn phạt)',
+  OVERTIME: 'Làm thêm giờ (OT)',
+  OTHER: 'Lý do khác',
 };
 
 function toNumber(value: string | number | null | undefined): number {
@@ -61,14 +52,14 @@ function toNumber(value: string | number | null | undefined): number {
 }
 
 function formatUnits(value: string | number): string {
-  return new Intl.NumberFormat("vi-VN", {
+  return new Intl.NumberFormat('vi-VN', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(toNumber(value));
 }
 
 function formatProposedTime(value?: string | null): string {
-  if (!value) return "";
+  if (!value) return '';
   if (/^\d{2}:\d{2}(:\d{2})?$/.test(value.trim())) {
     return value.trim().slice(0, 5);
   }
@@ -97,25 +88,25 @@ function PhotoThumbnail({
   onPreview: (photo: LightboxPhoto) => void;
 }) {
   const resolvedSrc = resolveClientUrl(src);
-  const [status, setStatus] = useState<"loading" | "loaded" | "error">("loading");
+  const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
   const [retryCount, setRetryCount] = useState(0);
   const imgRef = useRef<HTMLImageElement | null>(null);
 
   const effectiveSrc =
-    retryCount > 0 && !resolvedSrc.startsWith("data:")
-      ? `${resolvedSrc}${resolvedSrc.includes("?") ? "&" : "?"}_r=${retryCount}`
+    retryCount > 0 && !resolvedSrc.startsWith('data:')
+      ? `${resolvedSrc}${resolvedSrc.includes('?') ? '&' : '?'}_r=${retryCount}`
       : resolvedSrc;
 
   useEffect(() => {
     const img = imgRef.current;
     if (img?.complete) {
-      setStatus(img.naturalWidth > 0 ? "loaded" : "error");
+      setStatus(img.naturalWidth > 0 ? 'loaded' : 'error');
     } else {
-      setStatus("loading");
+      setStatus('loading');
     }
   }, [effectiveSrc]);
 
-  if (status === "error") {
+  if (status === 'error') {
     return (
       <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-rose-200 bg-rose-50/70 px-2 text-center text-xs text-rose-700">
         <Camera className="size-4" aria-hidden="true" />
@@ -124,7 +115,7 @@ function PhotoThumbnail({
           type="button"
           className="inline-flex items-center gap-1 rounded border border-rose-200 bg-white px-2 py-0.5 text-[11px] font-medium text-rose-700 hover:bg-rose-50"
           onClick={() => {
-            setStatus("loading");
+            setStatus('loading');
             setRetryCount((c) => c + 1);
           }}
         >
@@ -149,13 +140,13 @@ function PhotoThumbnail({
         alt={label}
         loading="lazy"
         decoding="async"
-        onLoad={() => setStatus("loaded")}
-        onError={() => setStatus("error")}
+        onLoad={() => setStatus('loaded')}
+        onError={() => setStatus('error')}
         className={`aspect-[4/3] w-full object-cover transition-all duration-200 group-hover:scale-[1.03] ${
-          status === "loaded" ? "opacity-100" : "opacity-0"
+          status === 'loaded' ? 'opacity-100' : 'opacity-0'
         }`}
       />
-      {status === "loading" ? (
+      {status === 'loading' ? (
         <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-canvas/85 text-xs text-ink-muted">
           <Loader2 className="size-4 animate-spin" aria-hidden="true" />
           <span>Đang tải…</span>
@@ -184,7 +175,7 @@ function GpsCoordinateRow({
   distanceMeters?: number | null;
   locationName?: string | null;
 }) {
-  const hasCoords = typeof lat === "number" && typeof lng === "number";
+  const hasCoords = typeof lat === 'number' && typeof lng === 'number';
   if (!hasCoords && !locationName) return null;
 
   return (
@@ -197,12 +188,8 @@ function GpsCoordinateRow({
           {hasCoords ? (
             <span className="block font-mono text-[11px] text-ink-muted">
               {lat.toFixed(6)}, {lng.toFixed(6)}
-              {typeof accuracyMeters === "number"
-                ? ` · ±${Math.round(accuracyMeters)}m`
-                : ""}
-              {typeof distanceMeters === "number"
-                ? ` · cách ${Math.round(distanceMeters)}m`
-                : ""}
+              {typeof accuracyMeters === 'number' ? ` · ±${Math.round(accuracyMeters)}m` : ''}
+              {typeof distanceMeters === 'number' ? ` · cách ${Math.round(distanceMeters)}m` : ''}
             </span>
           ) : null}
         </div>
@@ -231,10 +218,10 @@ function SessionCard({
   employeeName: string;
   onPreviewPhoto: (photo: LightboxPhoto) => void;
 }) {
-  const checkInText = formatVnTime(session.checkInAt, { seconds: true }) || "—";
+  const checkInText = formatVnTime(session.checkInAt, { seconds: true }) || '—';
   const checkOutText = session.checkOutAt
     ? formatVnTime(session.checkOutAt, { seconds: true })
-    : "Chưa chấm ra";
+    : 'Chưa chấm ra';
 
   return (
     <div className="space-y-2.5 rounded-xl border border-border bg-card p-3">
@@ -252,9 +239,7 @@ function SessionCard({
           <Clock className="size-3.5 text-ink-muted" aria-hidden="true" />
           <span>{checkInText}</span>
           <span className="text-ink-subtle">–</span>
-          <span className={!session.checkOutAt ? "text-amber-700" : ""}>
-            {checkOutText}
-          </span>
+          <span className={!session.checkOutAt ? 'text-amber-700' : ''}>{checkOutText}</span>
         </div>
       </div>
 
@@ -266,13 +251,10 @@ function SessionCard({
           accuracyMeters={session.checkInAccuracyMeters}
           distanceMeters={session.checkInDistanceMeters}
           locationName={
-            [
-              session.checkInLocationDetail?.branchName,
-              session.checkInLocationDetail?.name,
-            ]
+            [session.checkInLocationDetail?.branchName, session.checkInLocationDetail?.name]
               .filter(Boolean)
               .filter((v, i, arr) => arr.indexOf(v) === i)
-              .join(" · ") ||
+              .join(' · ') ||
             session.checkInLocation ||
             session.attendanceBranchName
           }
@@ -284,13 +266,10 @@ function SessionCard({
           accuracyMeters={session.checkOutAccuracyMeters}
           distanceMeters={session.checkOutDistanceMeters}
           locationName={
-            [
-              session.checkOutLocationDetail?.branchName,
-              session.checkOutLocationDetail?.name,
-            ]
+            [session.checkOutLocationDetail?.branchName, session.checkOutLocationDetail?.name]
               .filter(Boolean)
               .filter((v, i, arr) => arr.indexOf(v) === i)
-              .join(" · ") || session.checkOutLocation
+              .join(' · ') || session.checkOutLocation
           }
         />
       </div>
@@ -365,10 +344,10 @@ export function TimesheetEntryDetailDialog({
 
   const checkInDisplay = detail?.checkInAt
     ? formatVnTime(detail.checkInAt, { seconds: false })
-    : "—";
+    : '—';
   const checkOutDisplay = detail?.checkOutAt
     ? formatVnTime(detail.checkOutAt, { seconds: false })
-    : "—";
+    : '—';
 
   const scheduleSummary = (() => {
     const s = detail?.schedule;
@@ -383,40 +362,32 @@ export function TimesheetEntryDetailDialog({
     if (!segments.length && s.times?.length) {
       segments.push(...s.times);
     }
-    return [s.name, segments.join(" · ")].filter(Boolean).join(" · ") || null;
+    return [s.name, segments.join(' · ')].filter(Boolean).join(' · ') || null;
   })();
 
   const notesList = [
-    detail?.note ? { label: "Ghi chú bảng công", text: detail.note } : null,
+    detail?.note ? { label: 'Ghi chú bảng công', text: detail.note } : null,
     detail?.latePenaltyWaiverNote
-      ? { label: "Miễn phạt đi muộn", text: detail.latePenaltyWaiverNote }
+      ? { label: 'Miễn phạt đi muộn', text: detail.latePenaltyWaiverNote }
       : null,
-    detail?.penaltyNote
-      ? { label: "Ghi chú phạt", text: detail.penaltyNote }
-      : null,
+    detail?.penaltyNote ? { label: 'Ghi chú phạt', text: detail.penaltyNote } : null,
     detail?.approvalRequestNote
-      ? { label: "Giải trình nhân viên", text: detail.approvalRequestNote }
+      ? { label: 'Giải trình nhân viên', text: detail.approvalRequestNote }
       : null,
-    detail?.approvalReviewNote
-      ? { label: "Ghi chú duyệt", text: detail.approvalReviewNote }
-      : null,
+    detail?.approvalReviewNote ? { label: 'Ghi chú duyệt', text: detail.approvalReviewNote } : null,
     detail?.approvalCorrectionReason
-      ? { label: "Lý do chỉnh sửa", text: detail.approvalCorrectionReason }
+      ? { label: 'Lý do chỉnh sửa', text: detail.approvalCorrectionReason }
       : null,
-    detail?.geofenceReason
-      ? { label: "Ghi chú GPS / vị trí", text: detail.geofenceReason }
-      : null,
+    detail?.geofenceReason ? { label: 'Ghi chú GPS / vị trí', text: detail.geofenceReason } : null,
   ].filter((item): item is { label: string; text: string } => Boolean(item));
 
-  const effectiveApprovalStatus =
-    detail?.approvalDisplayStatus ?? detail?.approvalStatus ?? null;
+  const effectiveApprovalStatus = detail?.approvalDisplayStatus ?? detail?.approvalStatus ?? null;
 
-  const resolvedAttendanceId =
-    detail?.attendanceId ?? activeEntry.attendanceId ?? null;
+  const resolvedAttendanceId = detail?.attendanceId ?? activeEntry.attendanceId ?? null;
 
   const attendanceHref = resolvedAttendanceId
     ? `/dashboard/bang-cong?view=daily&attendanceId=${encodeURIComponent(resolvedAttendanceId)}`
-    : "/dashboard/cham-cong";
+    : '/dashboard/cham-cong';
 
   const canEditAttendanceRecord = Boolean(
     canUpdateAttendance &&
@@ -450,30 +421,18 @@ export function TimesheetEntryDetailDialog({
                 {formatVnDate(activeEntry.workDate)}
               </span>
               {scheduleSummary ? <span>· {scheduleSummary}</span> : null}
-              {detail?.attendanceBranchName ? (
-                <span>· {detail.attendanceBranchName}</span>
-              ) : null}
+              {detail?.attendanceBranchName ? <span>· {detail.attendanceBranchName}</span> : null}
             </DialogDescription>
             <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-              {detail?.attendanceStatus ? (
-                <StatusBadge status={detail.attendanceStatus} />
-              ) : null}
-              {effectiveApprovalStatus ? (
-                <StatusBadge status={effectiveApprovalStatus} />
-              ) : null}
-              {activeEntry.missingPunch ? (
-                <Badge tone="amber">Thiếu chấm</Badge>
-              ) : null}
-              {detail?.latePenaltyWaived ? (
-                <Badge tone="mint">Miễn phạt đi muộn</Badge>
-              ) : null}
+              {detail?.attendanceStatus ? <StatusBadge status={detail.attendanceStatus} /> : null}
+              {effectiveApprovalStatus ? <StatusBadge status={effectiveApprovalStatus} /> : null}
+              {activeEntry.missingPunch ? <Badge tone="amber">Thiếu chấm</Badge> : null}
+              {detail?.latePenaltyWaived ? <Badge tone="mint">Miễn phạt đi muộn</Badge> : null}
               {detail?.missingPunchPenaltyWaived ? (
                 <Badge tone="mint">Miễn phạt quên chấm</Badge>
               ) : null}
-              {typeof detail?.matchScore === "number" ? (
-                <Badge tone="cyan">
-                  Khớp mặt {Math.round(detail.matchScore * 100)}%
-                </Badge>
+              {typeof detail?.matchScore === 'number' ? (
+                <Badge tone="cyan">Khớp mặt {Math.round(detail.matchScore * 100)}%</Badge>
               ) : null}
             </div>
           </div>
@@ -490,12 +449,12 @@ export function TimesheetEntryDetailDialog({
                 <div className="rounded-xl border border-border bg-canvas/50 p-3">
                   <dt className="text-xs text-ink-muted">Ca chuẩn / Giờ công</dt>
                   <dd className="mt-1 text-sm font-semibold tabular-nums text-ink">
-                    {formatHours(activeEntry.scheduledMinutes, { unit: "minutes" })} /{" "}
-                    {formatHours(activeEntry.roundedWorkMinutes, { unit: "minutes" })}
+                    {formatHours(activeEntry.scheduledMinutes, { unit: 'minutes' })} /{' '}
+                    {formatHours(activeEntry.roundedWorkMinutes, { unit: 'minutes' })}
                   </dd>
                   {activeEntry.workedMinutes !== activeEntry.roundedWorkMinutes ? (
                     <span className="text-[11px] text-ink-muted">
-                      Thực tế {formatHours(activeEntry.workedMinutes, { unit: "minutes" })}
+                      Thực tế {formatHours(activeEntry.workedMinutes, { unit: 'minutes' })}
                     </span>
                   ) : null}
                 </div>
@@ -508,12 +467,10 @@ export function TimesheetEntryDetailDialog({
                 <div className="rounded-xl border border-border bg-canvas/50 p-3">
                   <dt className="text-xs text-ink-muted">Muộn / Sớm</dt>
                   <dd className="mt-1 text-sm font-semibold tabular-nums text-ink">
-                    {activeEntry.lateMinutes > 0
-                      ? `Muộn ${activeEntry.lateMinutes}p`
-                      : "Đúng giờ"}
+                    {activeEntry.lateMinutes > 0 ? `Muộn ${activeEntry.lateMinutes}p` : 'Đúng giờ'}
                     {activeEntry.earlyLeaveMinutes > 0
                       ? ` · Sớm ${activeEntry.earlyLeaveMinutes}p`
-                      : ""}
+                      : ''}
                   </dd>
                 </div>
                 <div className="rounded-xl border border-border bg-canvas/50 p-3">
@@ -521,7 +478,7 @@ export function TimesheetEntryDetailDialog({
                   <dd className="mt-1 text-sm font-semibold tabular-nums text-ink">
                     {activeEntry.overtimeApprovedMinutes > 0
                       ? `${activeEntry.overtimeApprovedMinutes}p duyệt`
-                      : "0p duyệt"}
+                      : '0p duyệt'}
                   </dd>
                   {activeEntry.overtimeMinutes > 0 ? (
                     <span className="text-[11px] text-ink-muted">
@@ -534,18 +491,12 @@ export function TimesheetEntryDetailDialog({
                   <dd className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-ink">
                     {activeEntry.missingPunch ? (
                       <>
-                        <AlertTriangle
-                          className="size-4 text-amber-600"
-                          aria-hidden="true"
-                        />
+                        <AlertTriangle className="size-4 text-amber-600" aria-hidden="true" />
                         <span className="text-amber-800">Thiếu chấm</span>
                       </>
                     ) : (
                       <>
-                        <CheckCircle2
-                          className="size-4 text-emerald-600"
-                          aria-hidden="true"
-                        />
+                        <CheckCircle2 className="size-4 text-emerald-600" aria-hidden="true" />
                         <span>Đủ lượt</span>
                       </>
                     )}
@@ -558,7 +509,7 @@ export function TimesheetEntryDetailDialog({
                   <div className="text-xs text-ink-muted">Phạt đi muộn</div>
                   <div
                     className={`mt-1 text-sm font-semibold tabular-nums ${
-                      latePenalty > 0 ? "text-rose-700" : "text-ink"
+                      latePenalty > 0 ? 'text-rose-700' : 'text-ink'
                     }`}
                   >
                     {formatCurrency(latePenalty)}
@@ -574,7 +525,7 @@ export function TimesheetEntryDetailDialog({
                   <div className="text-xs text-ink-muted">Phạt quên chấm</div>
                   <div
                     className={`mt-1 text-sm font-semibold tabular-nums ${
-                      missingPunchPenalty > 0 ? "text-rose-700" : "text-ink"
+                      missingPunchPenalty > 0 ? 'text-rose-700' : 'text-ink'
                     }`}
                   >
                     {formatCurrency(missingPunchPenalty)}
@@ -590,7 +541,7 @@ export function TimesheetEntryDetailDialog({
                   <div className="text-xs text-ink-muted">Tổng phạt</div>
                   <div
                     className={`mt-1 text-sm font-bold tabular-nums ${
-                      totalPenalty > 0 ? "text-rose-700" : "text-ink"
+                      totalPenalty > 0 ? 'text-rose-700' : 'text-ink'
                     }`}
                   >
                     {formatCurrency(totalPenalty)}
@@ -600,7 +551,7 @@ export function TimesheetEntryDetailDialog({
                   <div className="text-xs text-ink-muted">Thưởng thủ công</div>
                   <div
                     className={`mt-1 text-sm font-semibold tabular-nums ${
-                      manualReward > 0 ? "text-emerald-700" : "text-ink-muted"
+                      manualReward > 0 ? 'text-emerald-700' : 'text-ink-muted'
                     }`}
                   >
                     {formatCurrency(manualReward)}
@@ -611,13 +562,9 @@ export function TimesheetEntryDetailDialog({
 
             <section className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-ink">
-                  Các phiên chấm công
-                </h3>
+                <h3 className="text-sm font-semibold text-ink">Các phiên chấm công</h3>
                 {detail?.sessions.length ? (
-                  <span className="text-xs text-ink-muted">
-                    {detail.sessions.length} phiên
-                  </span>
+                  <span className="text-xs text-ink-muted">{detail.sessions.length} phiên</span>
                 ) : null}
               </div>
 
@@ -639,8 +586,8 @@ export function TimesheetEntryDetailDialog({
                 </div>
               ) : detail?.checkInPhoto ||
                 detail?.checkOutPhoto ||
-                typeof detail?.checkInLat === "number" ||
-                typeof detail?.checkOutLat === "number" ||
+                typeof detail?.checkInLat === 'number' ||
+                typeof detail?.checkOutLat === 'number' ||
                 detail?.checkInLocationLabel ||
                 detail?.checkOutLocationLabel ? (
                 <div className="space-y-2.5 rounded-xl border border-border bg-card p-3">
@@ -702,9 +649,7 @@ export function TimesheetEntryDetailDialog({
                   {detail.approvalReviewedAt ? (
                     <span className="text-xs text-ink-muted">
                       Duyệt lúc {formatVnDateTime(detail.approvalReviewedAt)}
-                      {detail.approvalReviewedByName
-                        ? ` · ${detail.approvalReviewedByName}`
-                        : ""}
+                      {detail.approvalReviewedByName ? ` · ${detail.approvalReviewedByName}` : ''}
                     </span>
                   ) : null}
                 </div>
@@ -715,16 +660,16 @@ export function TimesheetEntryDetailDialog({
                       const timeParts = [
                         item.proposedCheckIn
                           ? `Vào ${formatProposedTime(item.proposedCheckIn)}`
-                          : "",
+                          : '',
                         item.proposedCheckOut
                           ? `Ra ${formatProposedTime(item.proposedCheckOut)}`
-                          : "",
+                          : '',
                         item.proposedCheckIn2
                           ? `Vào 2 ${formatProposedTime(item.proposedCheckIn2)}`
-                          : "",
+                          : '',
                         item.proposedCheckOut2
                           ? `Ra 2 ${formatProposedTime(item.proposedCheckOut2)}`
-                          : "",
+                          : '',
                       ].filter(Boolean);
 
                       return (
@@ -745,10 +690,10 @@ export function TimesheetEntryDetailDialog({
                           ) : null}
                           {timeParts.length ? (
                             <p className="mt-1 text-xs tabular-nums text-ink-muted">
-                              {timeParts.join(" · ")}
+                              {timeParts.join(' · ')}
                             </p>
                           ) : null}
-                          {item.type === "OVERTIME" ? (
+                          {item.type === 'OVERTIME' ? (
                             <p className="mt-1 text-xs tabular-nums text-ink-muted">
                               {item.manualScheduleTimes
                                 ? item.manualScheduleTimes.secondStartTime &&
@@ -759,19 +704,18 @@ export function TimesheetEntryDetailDialog({
                                     item.overtimeApprovedMinutes !== undefined &&
                                     item.overtimeApprovedMinutes !== null
                                       ? ` · Duyệt: ${item.overtimeApprovedMinutes}p`
-                                      : ""
+                                      : ''
                                   }`}
                             </p>
                           ) : null}
-                          {typeof item.missingPunchPenalty === "number" ? (
+                          {typeof item.missingPunchPenalty === 'number' ? (
                             <p className="mt-1 text-xs tabular-nums text-ink-muted">
                               Phạt quên chấm: {formatCurrency(item.missingPunchPenalty)}
                             </p>
                           ) : null}
-                          {typeof item.manualLatePenalty === "number" ? (
+                          {typeof item.manualLatePenalty === 'number' ? (
                             <p className="mt-1 text-xs tabular-nums text-ink-muted">
-                              Phạt đi muộn điều chỉnh:{" "}
-                              {formatCurrency(item.manualLatePenalty)}
+                              Phạt đi muộn điều chỉnh: {formatCurrency(item.manualLatePenalty)}
                             </p>
                           ) : null}
                           {item.note ? (
@@ -809,9 +753,7 @@ export function TimesheetEntryDetailDialog({
 
             <section className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-ink">
-                  Yêu cầu bù công liên quan
-                </h3>
+                <h3 className="text-sm font-semibold text-ink">Yêu cầu bù công liên quan</h3>
                 {detail?.correctionRequests.length ? (
                   <span className="text-xs text-ink-muted">
                     {detail.correctionRequests.length} phiếu
@@ -827,13 +769,13 @@ export function TimesheetEntryDetailDialog({
                     const times = [
                       req.proposedCheckIn
                         ? `Vào ${formatVnTime(req.proposedCheckIn, { seconds: false })}`
-                        : "",
+                        : '',
                       req.proposedCheckOut
                         ? `Ra ${formatVnTime(req.proposedCheckOut, { seconds: false })}`
-                        : "",
+                        : '',
                     ]
                       .filter(Boolean)
-                      .join(" · ");
+                      .join(' · ');
                     return (
                       <div
                         key={req.id}
@@ -857,10 +799,7 @@ export function TimesheetEntryDetailDialog({
                                   onClick={() => onOpenChange(false)}
                                 >
                                   Chi tiết
-                                  <ArrowUpRight
-                                    className="size-3.5"
-                                    aria-hidden="true"
-                                  />
+                                  <ArrowUpRight className="size-3.5" aria-hidden="true" />
                                 </Link>
                               </Button>
                             ) : null}
@@ -873,12 +812,11 @@ export function TimesheetEntryDetailDialog({
                           </p>
                         ) : null}
                         {(() => {
-                          const photos =
-                            req.evidencePhotos?.length
-                              ? req.evidencePhotos
-                              : req.evidencePhoto
-                                ? [req.evidencePhoto]
-                                : [];
+                          const photos = req.evidencePhotos?.length
+                            ? req.evidencePhotos
+                            : req.evidencePhoto
+                              ? [req.evidencePhoto]
+                              : [];
                           if (!photos.length) return null;
                           return (
                             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -887,9 +825,7 @@ export function TimesheetEntryDetailDialog({
                                   key={`${req.id}-photo-${idx}`}
                                   src={photo}
                                   label={
-                                    photos.length > 1
-                                      ? `Ảnh bù công ${idx + 1}`
-                                      : "Ảnh bù công"
+                                    photos.length > 1 ? `Ảnh bù công ${idx + 1}` : 'Ảnh bù công'
                                   }
                                   caption={`${activeEntry.employee.fullName} · Bù công ${formatVnDate(req.workDate)}`}
                                   onPreview={setLightboxPhoto}
@@ -902,7 +838,7 @@ export function TimesheetEntryDetailDialog({
                           Gửi lúc {formatVnDateTime(req.createdAt)}
                           {req.reviewedBy?.fullName
                             ? ` · Duyệt bởi ${req.reviewedBy.fullName}`
-                            : ""}
+                            : ''}
                         </p>
                       </div>
                     );
@@ -918,21 +854,14 @@ export function TimesheetEntryDetailDialog({
             {notesList.length ? (
               <section className="space-y-2">
                 <h3 className="flex items-center gap-1.5 text-sm font-semibold text-ink">
-                  <MessageSquareText
-                    className="size-4 text-ink-muted"
-                    aria-hidden="true"
-                  />
+                  <MessageSquareText className="size-4 text-ink-muted" aria-hidden="true" />
                   Ghi chú
                 </h3>
                 <div className="space-y-2 rounded-xl border border-border bg-canvas/40 p-3 text-sm">
                   {notesList.map((item) => (
                     <div key={item.label}>
-                      <div className="text-xs font-medium text-ink-muted">
-                        {item.label}
-                      </div>
-                      <p className="mt-0.5 whitespace-pre-wrap text-ink">
-                        {item.text}
-                      </p>
+                      <div className="text-xs font-medium text-ink-muted">{item.label}</div>
+                      <p className="mt-0.5 whitespace-pre-wrap text-ink">{item.text}</p>
                     </div>
                   ))}
                 </div>
@@ -966,25 +895,21 @@ export function TimesheetEntryDetailDialog({
                 >
                   <Pencil className="size-4" aria-hidden="true" />
                   {editingAttendancePending
-                    ? "Đang mở…"
+                    ? 'Đang mở…'
                     : canEditDirectTime
-                      ? "Sửa chấm công"
-                      : "Đổi ca / Phê duyệt"}
+                      ? 'Sửa chấm công'
+                      : 'Đổi ca / Phê duyệt'}
                 </Button>
               ) : null}
               {canReadAttendance ? (
                 <Button asChild variant="secondary" className="min-h-11">
                   <Link href={attendanceHref}>
-                    {resolvedAttendanceId ? "Bản ghi chấm công" : "Chấm công / Bù công"}
+                    {resolvedAttendanceId ? 'Bản ghi chấm công' : 'Chấm công / Bù công'}
                     <ArrowUpRight className="size-4" aria-hidden="true" />
                   </Link>
                 </Button>
               ) : null}
-              <Button
-                type="button"
-                className="min-h-11"
-                onClick={() => onOpenChange(false)}
-              >
+              <Button type="button" className="min-h-11" onClick={() => onOpenChange(false)}>
                 Đóng
               </Button>
             </div>
@@ -1003,7 +928,7 @@ export function TimesheetEntryDetailDialog({
           className="max-w-4xl bg-ink p-3 text-white sm:p-4"
         >
           <DialogTitle className="pr-12 !text-base !font-semibold text-white">
-            {lightboxPhoto?.caption ?? lightboxPhoto?.label ?? "Ảnh chấm công"}
+            {lightboxPhoto?.caption ?? lightboxPhoto?.label ?? 'Ảnh chấm công'}
           </DialogTitle>
           {lightboxPhoto ? (
             <div className="mt-3 flex items-center justify-center overflow-hidden rounded-xl bg-black/40">

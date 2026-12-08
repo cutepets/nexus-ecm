@@ -1,9 +1,30 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Put } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  ForbiddenException,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Put,
+} from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { RbacService } from './rbac.service';
-import { AssignRoleDto, CreateRoleDto, SetRoleAssignmentRuleDto, SetRolePermissionsDto, UpdateRoleDto, UpdateRoleAssignmentRulesDto } from './dto/rbac.dto';
+import {
+  AssignRoleDto,
+  CreateRoleDto,
+  SetRoleAssignmentRuleDto,
+  SetRolePermissionsDto,
+  UpdateRoleDto,
+  UpdateRoleAssignmentRulesDto,
+} from './dto/rbac.dto';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
-import { CurrentUser, permissionScope, RequestUser } from '../../common/decorators/current-user.decorator';
+import {
+  CurrentUser,
+  permissionScope,
+  RequestUser,
+} from '../../common/decorators/current-user.decorator';
 
 @ApiTags('rbac')
 @ApiBearerAuth()
@@ -20,8 +41,7 @@ export class RbacController {
   private assertRbacAdmin(user: RequestUser, permission: string): void {
     this.assertAllScope(user, permission);
     const hasAdminRole = Boolean(
-      user.isSuperAdmin ||
-        user.roles.some((role) => role.toLowerCase() === 'admin'),
+      user.isSuperAdmin || user.roles.some((role) => role.toLowerCase() === 'admin'),
     );
     if (!hasAdminRole) {
       throw new ForbiddenException('Only ADMIN may manage roles and permissions');
@@ -63,7 +83,11 @@ export class RbacController {
   @Put('roles/:id/assignment-rule')
   @RequirePermissions('rbac:update')
   @ApiOperation({ summary: 'Set the automatic employee assignment condition for one role' })
-  setRoleAssignmentRule(@Param('id') id: string, @Body() dto: SetRoleAssignmentRuleDto, @CurrentUser() user: RequestUser) {
+  setRoleAssignmentRule(
+    @Param('id') id: string,
+    @Body() dto: SetRoleAssignmentRuleDto,
+    @CurrentUser() user: RequestUser,
+  ) {
     this.assertRbacAdmin(user, 'rbac:update');
     return this.rbac.setRoleAssignmentRule(id, dto, user.id);
   }
@@ -71,7 +95,10 @@ export class RbacController {
   @Put('role-assignment-rules')
   @RequirePermissions('rbac:update')
   @ApiOperation({ summary: 'Replace automatic role assignment rules and sync employee roles' })
-  replaceAssignmentRules(@Body() dto: UpdateRoleAssignmentRulesDto, @CurrentUser() user: RequestUser) {
+  replaceAssignmentRules(
+    @Body() dto: UpdateRoleAssignmentRulesDto,
+    @CurrentUser() user: RequestUser,
+  ) {
     this.assertRbacAdmin(user, 'rbac:update');
     return this.rbac.replaceAssignmentRules(dto.rules, user.id);
   }
@@ -86,8 +113,14 @@ export class RbacController {
 
   @Put('roles/:id/permissions')
   @RequirePermissions('rbac:update')
-  @ApiOperation({ summary: 'Replace role permissions; only ADMIN may grant the full permission set' })
-  setPermissions(@Param('id') id: string, @Body() dto: SetRolePermissionsDto, @CurrentUser() user: RequestUser) {
+  @ApiOperation({
+    summary: 'Replace role permissions; only ADMIN may grant the full permission set',
+  })
+  setPermissions(
+    @Param('id') id: string,
+    @Body() dto: SetRolePermissionsDto,
+    @CurrentUser() user: RequestUser,
+  ) {
     this.assertRbacAdmin(user, 'rbac:update');
     return this.rbac.setRolePermissions(id, dto.permissions, true);
   }
@@ -95,14 +128,20 @@ export class RbacController {
   @Patch('roles/:id')
   @RequirePermissions('rbac:update')
   @ApiOperation({ summary: 'Update a role description or custom role name' })
-  updateRole(@Param('id') id: string, @Body() dto: UpdateRoleDto, @CurrentUser() user: RequestUser) {
+  updateRole(
+    @Param('id') id: string,
+    @Body() dto: UpdateRoleDto,
+    @CurrentUser() user: RequestUser,
+  ) {
     this.assertRbacAdmin(user, 'rbac:update');
     return this.rbac.updateRole(id, dto);
   }
 
   @Delete('roles/:id')
   @RequirePermissions('rbac:delete')
-  @ApiOperation({ summary: 'Delete any role except ADMIN; current assignments are removed with the role' })
+  @ApiOperation({
+    summary: 'Delete any role except ADMIN; current assignments are removed with the role',
+  })
   deleteRole(@Param('id') id: string, @CurrentUser() user: RequestUser) {
     this.assertRbacAdmin(user, 'rbac:delete');
     return this.rbac.deleteRole(id);

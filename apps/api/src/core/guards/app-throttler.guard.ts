@@ -15,10 +15,7 @@ import {
   type ThrottlerModuleOptions,
   type ThrottlerStorage,
 } from '@nestjs/throttler';
-import {
-  extractHttpClientIp,
-  tryNormalizeIpAddress,
-} from '../../modules/security/ip-cidr';
+import { extractHttpClientIp, tryNormalizeIpAddress } from '../../modules/security/ip-cidr';
 import { IpSecurityService } from '../../modules/security/ip-security.service';
 
 export type HttpRequestLike = {
@@ -39,14 +36,10 @@ type HttpResponseLike = {
 export function resolveNormalizedClientIp(req: Record<string, unknown>): string {
   const request = req as HttpRequestLike;
   const rawIp = typeof request.ip === 'string' ? request.ip : undefined;
-  return (
-    extractHttpClientIp(request) ?? tryNormalizeIpAddress(rawIp) ?? rawIp ?? 'unknown'
-  );
+  return extractHttpClientIp(request) ?? tryNormalizeIpAddress(rawIp) ?? rawIp ?? 'unknown';
 }
 
-export function isLoginPostRequest(
-  reqOrContext: ExecutionContext | HttpRequestLike,
-): boolean {
+export function isLoginPostRequest(reqOrContext: ExecutionContext | HttpRequestLike): boolean {
   const request =
     typeof (reqOrContext as ExecutionContext).switchToHttp === 'function'
       ? (reqOrContext as ExecutionContext).switchToHttp().getRequest<HttpRequestLike>()

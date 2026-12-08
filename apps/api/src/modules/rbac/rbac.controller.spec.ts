@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { ForbiddenException } from '@nestjs/common';
 import { RequestUser } from '../../common/decorators/current-user.decorator';
 import { RbacController } from './rbac.controller';
@@ -6,18 +7,18 @@ import { RbacService } from './rbac.service';
 describe('RbacController permissions, scope & isSuperAdmin', () => {
   function createHarness() {
     const service = {
-      listRoles: jest.fn().mockResolvedValue([]),
-      listPermissions: jest.fn().mockResolvedValue([]),
-      listRoleEmployees: jest.fn().mockResolvedValue([]),
-      listAssignmentRules: jest.fn().mockResolvedValue([]),
-      setRoleAssignmentRule: jest.fn().mockResolvedValue([]),
-      replaceAssignmentRules: jest.fn().mockResolvedValue([]),
-      createRole: jest.fn().mockResolvedValue({ id: 'r1' }),
-      setRolePermissions: jest.fn().mockResolvedValue({ roleId: 'r1', count: 1 }),
-      updateRole: jest.fn().mockResolvedValue({ id: 'r1' }),
-      deleteRole: jest.fn().mockResolvedValue({ success: true }),
-      assignRoleToUser: jest.fn().mockResolvedValue({ userId: 'u1', roleId: 'r1' }),
-      removeRoleFromUser: jest.fn().mockResolvedValue({ success: true }),
+      listRoles: vi.fn().mockResolvedValue([]),
+      listPermissions: vi.fn().mockResolvedValue([]),
+      listRoleEmployees: vi.fn().mockResolvedValue([]),
+      listAssignmentRules: vi.fn().mockResolvedValue([]),
+      setRoleAssignmentRule: vi.fn().mockResolvedValue([]),
+      replaceAssignmentRules: vi.fn().mockResolvedValue([]),
+      createRole: vi.fn().mockResolvedValue({ id: 'r1' }),
+      setRolePermissions: vi.fn().mockResolvedValue({ roleId: 'r1', count: 1 }),
+      updateRole: vi.fn().mockResolvedValue({ id: 'r1' }),
+      deleteRole: vi.fn().mockResolvedValue({ success: true }),
+      assignRoleToUser: vi.fn().mockResolvedValue({ userId: 'u1', roleId: 'r1' }),
+      removeRoleFromUser: vi.fn().mockResolvedValue({ success: true }),
     };
     const controller = new RbacController(service as unknown as RbacService);
     return { controller, service };
@@ -99,7 +100,11 @@ describe('RbacController permissions, scope & isSuperAdmin', () => {
     controller.createRole({ code: 'qa', name: 'QA' }, superAdminWithoutAdminRole);
     controller.updateRole('r1', { name: 'QA 2' }, superAdminWithoutAdminRole);
     controller.setPermissions('r1', { permissions: [] }, superAdminWithoutAdminRole);
-    controller.setRoleAssignmentRule('r1', { departmentId: null, positionId: null }, superAdminWithoutAdminRole);
+    controller.setRoleAssignmentRule(
+      'r1',
+      { departmentId: null, positionId: null },
+      superAdminWithoutAdminRole,
+    );
     controller.replaceAssignmentRules({ rules: [] }, upperAdminAll);
     controller.deleteRole('r1', upperAdminAll);
     controller.assignRole('u1', { roleId: 'r1' }, superAdminWithoutAdminRole);
@@ -119,13 +124,29 @@ describe('RbacController permissions, scope & isSuperAdmin', () => {
     const { controller, service } = createHarness();
 
     for (const deniedUser of [hrWithRbacAll, adminBranchScoped]) {
-      expect(() => controller.createRole({ code: 'qa', name: 'QA' }, deniedUser)).toThrow(ForbiddenException);
-      expect(() => controller.updateRole('r1', { name: 'QA' }, deniedUser)).toThrow(ForbiddenException);
-      expect(() => controller.setPermissions('r1', { permissions: [] }, deniedUser)).toThrow(ForbiddenException);
-      expect(() => controller.setRoleAssignmentRule('r1', { departmentId: null, positionId: null }, deniedUser)).toThrow(ForbiddenException);
-      expect(() => controller.replaceAssignmentRules({ rules: [] }, deniedUser)).toThrow(ForbiddenException);
+      expect(() => controller.createRole({ code: 'qa', name: 'QA' }, deniedUser)).toThrow(
+        ForbiddenException,
+      );
+      expect(() => controller.updateRole('r1', { name: 'QA' }, deniedUser)).toThrow(
+        ForbiddenException,
+      );
+      expect(() => controller.setPermissions('r1', { permissions: [] }, deniedUser)).toThrow(
+        ForbiddenException,
+      );
+      expect(() =>
+        controller.setRoleAssignmentRule(
+          'r1',
+          { departmentId: null, positionId: null },
+          deniedUser,
+        ),
+      ).toThrow(ForbiddenException);
+      expect(() => controller.replaceAssignmentRules({ rules: [] }, deniedUser)).toThrow(
+        ForbiddenException,
+      );
       expect(() => controller.deleteRole('r1', deniedUser)).toThrow(ForbiddenException);
-      expect(() => controller.assignRole('u1', { roleId: 'r1' }, deniedUser)).toThrow(ForbiddenException);
+      expect(() => controller.assignRole('u1', { roleId: 'r1' }, deniedUser)).toThrow(
+        ForbiddenException,
+      );
       expect(() => controller.removeRole('u1', 'r1', deniedUser)).toThrow(ForbiddenException);
     }
 

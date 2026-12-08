@@ -21,7 +21,11 @@ import {
 import { PRIORITY_LABEL, PRIORITY_TONE } from '@/features/tasks/constants';
 
 function initials(name: string) {
-  return name.split(' ').slice(0, 2).map((w) => w[0]?.toUpperCase()).join('');
+  return name
+    .split(' ')
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase())
+    .join('');
 }
 
 export default function TaskDetailPage() {
@@ -49,10 +53,7 @@ export default function TaskDetailPage() {
     e.preventDefault();
     const assignee = task.assignees[0]?.employeeId;
     if (!comment.trim()) return;
-    addComment.mutate(
-      { body: comment, authorId: assignee },
-      { onSuccess: () => setComment('') },
-    );
+    addComment.mutate({ body: comment, authorId: assignee }, { onSuccess: () => setComment('') });
   };
 
   return (
@@ -63,7 +64,10 @@ export default function TaskDetailPage() {
         action={
           <Button
             variant="danger"
-            onClick={() => confirm('Bạn có muốn xóa công việc này?') && del.mutate(id, { onSuccess: () => router.push('/dashboard/cong-viec') })}
+            onClick={() =>
+              confirm('Bạn có muốn xóa công việc này?') &&
+              del.mutate(id, { onSuccess: () => router.push('/dashboard/cong-viec') })
+            }
           >
             <Trash2 /> Xóa
           </Button>
@@ -82,15 +86,27 @@ export default function TaskDetailPage() {
           {/* Checklist */}
           <div className="rounded-card border border-border bg-card p-6 shadow-card">
             <h3 className="mb-3 text-base font-medium">
-              Danh sách kiểm tra <span className="text-sm text-ink-subtle">({doneCount}/{task.checklist.length})</span>
+              Danh sách kiểm tra{' '}
+              <span className="text-sm text-ink-subtle">
+                ({doneCount}/{task.checklist.length})
+              </span>
             </h3>
             <ul className="space-y-2">
               {task.checklist.map((c) => (
                 <li key={c.id} className="flex items-center gap-2">
-                  <button onClick={() => toggleCheck.mutate(c.id)} className="text-ink-muted hover:text-ink">
-                    {c.done ? <CheckSquare className="size-4 text-emerald-600" /> : <Square className="size-4" />}
+                  <button
+                    onClick={() => toggleCheck.mutate(c.id)}
+                    className="text-ink-muted hover:text-ink"
+                  >
+                    {c.done ? (
+                      <CheckSquare className="size-4 text-emerald-600" />
+                    ) : (
+                      <Square className="size-4" />
+                    )}
                   </button>
-                  <span className={c.done ? 'text-sm line-through text-ink-subtle' : 'text-sm'}>{c.label}</span>
+                  <span className={c.done ? 'text-sm line-through text-ink-subtle' : 'text-sm'}>
+                    {c.label}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -109,7 +125,9 @@ export default function TaskDetailPage() {
               {task.comments.map((c) => (
                 <li key={c.id} className="flex gap-3">
                   <Avatar className="size-8">
-                    <AvatarFallback className="text-xs">{initials(c.author.fullName)}</AvatarFallback>
+                    <AvatarFallback className="text-xs">
+                      {initials(c.author.fullName)}
+                    </AvatarFallback>
                   </Avatar>
                   <div>
                     <div className="text-sm">
@@ -120,19 +138,31 @@ export default function TaskDetailPage() {
                   </div>
                 </li>
               ))}
-              {!task.comments.length && <p className="text-sm text-ink-subtle">Chưa có bình luận.</p>}
+              {!task.comments.length && (
+                <p className="text-sm text-ink-subtle">Chưa có bình luận.</p>
+              )}
             </ul>
             <form onSubmit={onComment} className="mt-3 flex gap-2">
-              <Input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Viết bình luận…" />
-              <Button type="submit" disabled={addComment.isPending}>Gửi</Button>
+              <Input
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                placeholder="Viết bình luận…"
+              />
+              <Button type="submit" disabled={addComment.isPending}>
+                Gửi
+              </Button>
             </form>
           </div>
         </div>
 
         {/* Meta */}
         <div className="space-y-3 rounded-card border border-border bg-card p-6 shadow-card">
-          <Meta label="Trạng thái"><StatusBadge status={task.status} /></Meta>
-          <Meta label="Độ ưu tiên"><Badge tone={PRIORITY_TONE[task.priority]}>{PRIORITY_LABEL[task.priority]}</Badge></Meta>
+          <Meta label="Trạng thái">
+            <StatusBadge status={task.status} />
+          </Meta>
+          <Meta label="Độ ưu tiên">
+            <Badge tone={PRIORITY_TONE[task.priority]}>{PRIORITY_LABEL[task.priority]}</Badge>
+          </Meta>
           <Meta label="Hạn hoàn thành">{task.dueDate ? formatDate(task.dueDate) : ''}</Meta>
           <Meta label="Người phụ trách">
             <div className="flex flex-wrap gap-1.5">

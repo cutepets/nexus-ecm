@@ -12,11 +12,28 @@ export interface DashboardSummary {
   pendingLeaves: number;
 }
 export interface ActivityItem {
-  id: string; action: string; entity: string; createdAt: string;
+  id: string;
+  action: string;
+  entity: string;
+  createdAt: string;
   actor?: { id: string; fullName: string } | null;
 }
-export interface SearchHit { type: string; id: string; title: string; subtitle?: string; href: string }
-export interface Notification { id: string; type: string; title: string; body?: string | null; data?: Record<string, unknown> | null; isRead: boolean; createdAt: string }
+export interface SearchHit {
+  type: string;
+  id: string;
+  title: string;
+  subtitle?: string;
+  href: string;
+}
+export interface Notification {
+  id: string;
+  type: string;
+  title: string;
+  body?: string | null;
+  data?: Record<string, unknown> | null;
+  isRead: boolean;
+  createdAt: string;
+}
 export interface AuditLog {
   id: string;
   action: string;
@@ -29,10 +46,16 @@ export interface AuditLog {
 }
 
 export function useDashboardSummary() {
-  return useQuery({ queryKey: ['dashboard', 'summary'], queryFn: async () => (await api.get<DashboardSummary>('/dashboard/summary')).data });
+  return useQuery({
+    queryKey: ['dashboard', 'summary'],
+    queryFn: async () => (await api.get<DashboardSummary>('/dashboard/summary')).data,
+  });
 }
 export function useActivity() {
-  return useQuery({ queryKey: ['dashboard', 'activity'], queryFn: async () => (await api.get<ActivityItem[]>('/dashboard/activity')).data });
+  return useQuery({
+    queryKey: ['dashboard', 'activity'],
+    queryFn: async () => (await api.get<ActivityItem[]>('/dashboard/activity')).data,
+  });
 }
 
 export async function globalSearch(q: string): Promise<SearchHit[]> {

@@ -15,10 +15,7 @@ import {
   DEFAULT_NOTIFICATION_TEMPLATES,
   findInvalidTemplateVariables,
 } from '../../core/notification/notification-template.util';
-import {
-  isValidIanaTimeZone,
-  resolveSafeTimezone,
-} from '../../common/utils/company-time';
+import { isValidIanaTimeZone, resolveSafeTimezone } from '../../common/utils/company-time';
 import {
   DEFAULT_STANDARD_WORK_WEEKDAYS,
   DEFAULT_WEEKEND_DAYS,
@@ -37,10 +34,7 @@ import {
   DEFAULT_SESSION_POLICY,
   isValidIdleTimeoutMinutes,
 } from '../security/password-policy.validator';
-import {
-  COMPANY_PHONE_REGEX,
-  COMPANY_TAX_CODE_REGEX,
-} from './dto/company-setting.dto';
+import { COMPANY_PHONE_REGEX, COMPANY_TAX_CODE_REGEX } from './dto/company-setting.dto';
 import {
   ALL_CONFIG_BACKUP_SECTIONS,
   CONFIG_BACKUP_SECTION_LABELS,
@@ -96,11 +90,7 @@ const VALID_GRACE_MODES = new Set(['PER_SHIFT', 'MONTHLY_POOL']);
 const VALID_GRACE_EXCESS_RULES = new Set(['EXCESS_ONLY', 'FULL_MINUTES']);
 const VALID_ROUNDING_STEPS = new Set([0, 5, 10, 15, 30, 60]);
 const VALID_ROUNDING_MODES = new Set(['NEAREST', 'UP', 'DOWN']);
-const VALID_SI_BASE_MODES = new Set([
-  'COMPENSATION_SI_SALARY',
-  'BASE_SALARY',
-  'FIXED_AMOUNT',
-]);
+const VALID_SI_BASE_MODES = new Set(['COMPENSATION_SI_SALARY', 'BASE_SALARY', 'FIXED_AMOUNT']);
 const VALID_PENALTY_MODES = new Set(['PER_MINUTE', 'FIXED_PER_OCCURRENCE']);
 const VALID_RP_TYPES = new Set<RewardPenaltyReasonBackupType>([
   'POINT_BONUS',
@@ -190,10 +180,7 @@ function valuesEqual(a: unknown, b: unknown): boolean {
     const keysB = Object.keys(b as Record<string, unknown>);
     if (keysA.length !== keysB.length) return false;
     return keysA.every((k) =>
-      valuesEqual(
-        (a as Record<string, unknown>)[k],
-        (b as Record<string, unknown>)[k],
-      ),
+      valuesEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
     );
   }
   return false;
@@ -206,40 +193,16 @@ function assertBoolean(value: unknown, fieldPath: string): boolean {
   return value;
 }
 
-function assertIntInRange(
-  value: unknown,
-  fieldPath: string,
-  min: number,
-  max: number,
-): number {
-  if (
-    typeof value !== 'number' ||
-    !Number.isInteger(value) ||
-    value < min ||
-    value > max
-  ) {
-    throw new BadRequestException(
-      `Trường ${fieldPath} phải là số nguyên từ ${min} đến ${max}`,
-    );
+function assertIntInRange(value: unknown, fieldPath: string, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    throw new BadRequestException(`Trường ${fieldPath} phải là số nguyên từ ${min} đến ${max}`);
   }
   return value;
 }
 
-function assertNumberInRange(
-  value: unknown,
-  fieldPath: string,
-  min: number,
-  max: number,
-): number {
-  if (
-    typeof value !== 'number' ||
-    !Number.isFinite(value) ||
-    value < min ||
-    value > max
-  ) {
-    throw new BadRequestException(
-      `Trường ${fieldPath} phải là số hợp lệ từ ${min} đến ${max}`,
-    );
+function assertNumberInRange(value: unknown, fieldPath: string, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+    throw new BadRequestException(`Trường ${fieldPath} phải là số hợp lệ từ ${min} đến ${max}`);
   }
   return Number(value);
 }
@@ -254,11 +217,7 @@ function assertNullableNumberInRange(
   return assertNumberInRange(value, fieldPath, min, max);
 }
 
-function assertRequiredString(
-  value: unknown,
-  fieldPath: string,
-  maxLength: number,
-): string {
+function assertRequiredString(value: unknown, fieldPath: string, maxLength: number): string {
   if (typeof value !== 'string') {
     throw new BadRequestException(`Trường ${fieldPath} phải là chuỗi ký tự`);
   }
@@ -267,9 +226,7 @@ function assertRequiredString(
     throw new BadRequestException(`Trường ${fieldPath} không được để trống`);
   }
   if (trimmed.length > maxLength) {
-    throw new BadRequestException(
-      `Trường ${fieldPath} không được vượt quá ${maxLength} ký tự`,
-    );
+    throw new BadRequestException(`Trường ${fieldPath} không được vượt quá ${maxLength} ký tự`);
   }
   return trimmed;
 }
@@ -292,9 +249,7 @@ function assertNullableString(
   const normalized = options?.lowercase ? value.trim().toLowerCase() : value.trim();
   if (!normalized) return null;
   if (normalized.length > maxLength) {
-    throw new BadRequestException(
-      `Trường ${fieldPath} không được vượt quá ${maxLength} ký tự`,
-    );
+    throw new BadRequestException(`Trường ${fieldPath} không được vượt quá ${maxLength} ký tự`);
   }
   if (options?.pattern && !options.pattern.test(normalized)) {
     throw new BadRequestException(
@@ -307,7 +262,10 @@ function assertNullableString(
   return normalized;
 }
 
-function parseStrictIsoDate(value: unknown, fieldPath: string): {
+function parseStrictIsoDate(
+  value: unknown,
+  fieldPath: string,
+): {
   iso: string;
   year: number;
   date: Date;
@@ -331,11 +289,7 @@ function parseStrictIsoDate(value: unknown, fieldPath: string): {
   return { iso: trimmed, year, date };
 }
 
-function validateWeekdayArray(
-  value: unknown,
-  fieldPath: string,
-  allowEmpty: boolean,
-): number[] {
+function validateWeekdayArray(value: unknown, fieldPath: string, allowEmpty: boolean): number[] {
   if (!Array.isArray(value)) {
     throw new BadRequestException(`Trường ${fieldPath} phải là mảng các ngày trong tuần (0..6)`);
   }
@@ -378,18 +332,14 @@ function validateOriginArray(
     }
     const trimmed = raw.trim();
     if (!trimmed || trimmed.length > 200) {
-      throw new BadRequestException(
-        `Phần tử ${fieldPath}[${i}] phải có độ dài từ 1 đến 200 ký tự`,
-      );
+      throw new BadRequestException(`Phần tử ${fieldPath}[${i}] phải có độ dài từ 1 đến 200 ký tự`);
     }
     if (requireUrl) {
       let parsed: URL;
       try {
         parsed = new URL(trimmed);
       } catch {
-        throw new BadRequestException(
-          `Địa chỉ ${fieldPath}[${i}] không đúng định dạng URL`,
-        );
+        throw new BadRequestException(`Địa chỉ ${fieldPath}[${i}] không đúng định dạng URL`);
       }
       if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
         throw new BadRequestException(
@@ -417,8 +367,7 @@ export class ConfigBackupService {
 
   private hasAdminAccess(ctx: { actorRoles: string[]; isSuperAdmin?: boolean }): boolean {
     return Boolean(
-      ctx.isSuperAdmin ||
-        ctx.actorRoles.some((role) => role.toLowerCase() === 'admin'),
+      ctx.isSuperAdmin || ctx.actorRoles.some((role) => role.toLowerCase() === 'admin'),
     );
   }
 
@@ -495,11 +444,9 @@ export class ConfigBackupService {
 
     return {
       lastExportAt: lastExport ? lastExport.createdAt.toISOString() : null,
-      lastExportBy:
-        lastExport?.actor?.fullName ?? lastExport?.actor?.email ?? null,
+      lastExportBy: lastExport?.actor?.fullName ?? lastExport?.actor?.email ?? null,
       lastImportAt: lastImport ? lastImport.createdAt.toISOString() : null,
-      lastImportBy:
-        lastImport?.actor?.fullName ?? lastImport?.actor?.email ?? null,
+      lastImportBy: lastImport?.actor?.fullName ?? lastImport?.actor?.email ?? null,
       counts: {
         holidays,
         workSchedules,
@@ -603,10 +550,7 @@ export class ConfigBackupService {
 
     await this.prisma.$transaction(async (tx) => {
       // 1. company
-      if (
-        normalized.selectedSections.includes('company') &&
-        normalized.sections.company
-      ) {
+      if (normalized.selectedSections.includes('company') && normalized.sections.company) {
         const c = normalized.sections.company;
         const companyData: Prisma.CompanySettingUpdateInput = {
           companyName: c.companyName,
@@ -649,9 +593,7 @@ export class ConfigBackupService {
           showCompanyTaxOnPayslip: c.showCompanyTaxOnPayslip,
           payslipFooterNote: c.payslipFooterNote,
           trustedWebOrigins: c.trustedWebOrigins,
-          ...(plan.keepTargetStorageProvider
-            ? {}
-            : { storageProvider: c.storageProvider }),
+          ...(plan.keepTargetStorageProvider ? {} : { storageProvider: c.storageProvider }),
         };
         await tx.companySetting.upsert({
           where: { id: 'default' },
@@ -697,9 +639,7 @@ export class ConfigBackupService {
             showCompanyTaxOnPayslip: c.showCompanyTaxOnPayslip,
             payslipFooterNote: c.payslipFooterNote,
             trustedWebOrigins: c.trustedWebOrigins,
-            storageProvider: plan.keepTargetStorageProvider
-              ? null
-              : c.storageProvider,
+            storageProvider: plan.keepTargetStorageProvider ? null : c.storageProvider,
           },
           update: companyData,
         });
@@ -734,24 +674,16 @@ export class ConfigBackupService {
           defaultHoursPerWorkUnit: new Prisma.Decimal(ep.fullTime.standardHoursPerDay),
           roundingUnit: ep.fullTime.roundingUnit,
           roundingMode: ep.fullTime.roundingMode,
-          socialInsuranceRate: new Prisma.Decimal(
-            ep.fullTime.socialInsuranceEmployeeRate,
-          ),
+          socialInsuranceRate: new Prisma.Decimal(ep.fullTime.socialInsuranceEmployeeRate),
           probationRate: new Prisma.Decimal(ep.fullTime.probationRate),
           probationAppliesToAllowances: ep.fullTime.probationAppliesToAllowances,
           fullTimeAllowedOffDays: ep.fullTime.allowedOffDaysPerMonth,
-          fullTimeAttendanceBonus: new Prisma.Decimal(
-            ep.fullTime.attendanceBonusAmount,
-          ),
+          fullTimeAttendanceBonus: new Prisma.Decimal(ep.fullTime.attendanceBonusAmount),
           fullTimeMinShiftRatioForAttendanceDay: new Prisma.Decimal(
             ep.fullTime.minShiftRatioForAttendanceDay,
           ),
-          partTimeStandardHoursPerDay: new Prisma.Decimal(
-            ep.partTime.standardHoursPerDay,
-          ),
-          partTimeAttendanceBonus: new Prisma.Decimal(
-            ep.partTime.attendanceBonusAmount,
-          ),
+          partTimeStandardHoursPerDay: new Prisma.Decimal(ep.partTime.standardHoursPerDay),
+          partTimeAttendanceBonus: new Prisma.Decimal(ep.partTime.attendanceBonusAmount),
           noWeekendOffCondition: ep.fullTime.noWeekendOffCondition,
           approvedLeaveOnScheduledWeekendLosesBonus:
             ep.fullTime.approvedLeaveOnScheduledWeekendLosesBonus,
@@ -785,10 +717,7 @@ export class ConfigBackupService {
       }
 
       // 3. holidays (upsert by natural key date; NEVER hard-delete)
-      if (
-        normalized.selectedSections.includes('holidays') &&
-        normalized.sections.holidays
-      ) {
+      if (normalized.selectedSections.includes('holidays') && normalized.sections.holidays) {
         for (const item of normalized.sections.holidays) {
           const parsedDate = parseStrictIsoDate(item.date, 'holidays.date');
           await tx.companyHoliday.upsert({
@@ -851,10 +780,7 @@ export class ConfigBackupService {
       }
 
       // 5. leaveTypes (case-insensitive upsert by name; NEVER hard-delete)
-      if (
-        normalized.selectedSections.includes('leaveTypes') &&
-        normalized.sections.leaveTypes
-      ) {
+      if (normalized.selectedSections.includes('leaveTypes') && normalized.sections.leaveTypes) {
         const existingLeaveTypes = await tx.leaveType.findMany();
         const byLowerName = new Map(
           existingLeaveTypes.map((row) => [row.name.trim().toLowerCase(), row]),
@@ -901,10 +827,7 @@ export class ConfigBackupService {
       ) {
         const existingReasons = await tx.rewardPenaltyReason.findMany();
         const byCompositeKey = new Map(
-          existingReasons.map((row) => [
-            `${row.type}::${row.label.trim().toLowerCase()}`,
-            row,
-          ]),
+          existingReasons.map((row) => [`${row.type}::${row.label.trim().toLowerCase()}`, row]),
         );
 
         for (const item of normalized.sections.rewardPenaltyReasons) {
@@ -938,10 +861,7 @@ export class ConfigBackupService {
       }
 
       // 7. security (session/password policy + ipAllowlistEntries + auto-protect admin IP + ipSecuritySettings)
-      if (
-        normalized.selectedSections.includes('security') &&
-        normalized.sections.security
-      ) {
+      if (normalized.selectedSections.includes('security') && normalized.sections.security) {
         const sec = normalized.sections.security;
         const sp = sec.sessionAndPasswordPolicy;
         await tx.securityPolicySettings.upsert({
@@ -1035,9 +955,7 @@ export class ConfigBackupService {
       ) {
         const notif = normalized.sections.notifications;
         const ch = notif.channelSettings;
-        const effectiveEmailEnabled = plan.emailForcedDisabled
-          ? false
-          : ch.emailEnabled;
+        const effectiveEmailEnabled = plan.emailForcedDisabled ? false : ch.emailEnabled;
 
         await tx.notificationChannelSettings.upsert({
           where: { id: 'default' },
@@ -1068,10 +986,9 @@ export class ConfigBackupService {
           },
         });
 
-        const defaultByEventKey = new Map<
-          string,
-          (typeof DEFAULT_NOTIFICATION_TEMPLATES)[number]
-        >(DEFAULT_NOTIFICATION_TEMPLATES.map((seed) => [seed.eventKey, seed]));
+        const defaultByEventKey = new Map<string, (typeof DEFAULT_NOTIFICATION_TEMPLATES)[number]>(
+          DEFAULT_NOTIFICATION_TEMPLATES.map((seed) => [seed.eventKey, seed]),
+        );
 
         for (const tpl of notif.templates) {
           const seed = defaultByEventKey.get(tpl.eventKey);
@@ -1106,10 +1023,7 @@ export class ConfigBackupService {
       }
 
       // 9. integration (upsert kpiFields by key; NEVER delete API Keys or Webhooks)
-      if (
-        normalized.selectedSections.includes('integration') &&
-        normalized.sections.integration
-      ) {
+      if (normalized.selectedSections.includes('integration') && normalized.sections.integration) {
         const integ = normalized.sections.integration;
         await tx.companySetting.upsert({
           where: { id: 'default' },
@@ -1152,10 +1066,7 @@ export class ConfigBackupService {
     if (appliedSections.includes('notifications')) {
       this.notificationChannels?.clearCache();
     }
-    if (
-      appliedSections.includes('company') ||
-      appliedSections.includes('integration')
-    ) {
+    if (appliedSections.includes('company') || appliedSections.includes('integration')) {
       invalidateTrustedOriginsCache();
     }
 
@@ -1279,34 +1190,26 @@ export class ConfigBackupService {
         ? { faceMatchThreshold: companyRow.faceMatchThreshold }
         : {}),
       faceDuplicateThreshold: companyRow?.faceDuplicateThreshold ?? 0.43,
-      attendanceMovementSensitivity:
-        companyRow?.attendanceMovementSensitivity ?? 2,
-      attendancePhotoEnhancementEnabled:
-        companyRow?.attendancePhotoEnhancementEnabled ?? false,
+      attendanceMovementSensitivity: companyRow?.attendanceMovementSensitivity ?? 2,
+      attendancePhotoEnhancementEnabled: companyRow?.attendancePhotoEnhancementEnabled ?? false,
       auditRetentionDays: companyRow?.auditRetentionDays ?? 90,
       rosterAutoGenerateEnabled: companyRow?.rosterAutoGenerateEnabled ?? true,
       rosterGenerationDay: companyRow?.rosterGenerationDay ?? 20,
       defaultProbationDays: companyRow?.defaultProbationDays ?? 20,
       timesheetCutoffDay: companyRow?.timesheetCutoffDay ?? 2,
       timesheetCutoffTarget:
-        companyRow?.timesheetCutoffTarget === 'SAME_MONTH'
-          ? 'SAME_MONTH'
-          : 'NEXT_MONTH',
+        companyRow?.timesheetCutoffTarget === 'SAME_MONTH' ? 'SAME_MONTH' : 'NEXT_MONTH',
       timesheetRemindEnabled: companyRow?.timesheetRemindEnabled ?? true,
       timesheetRemindDaysBefore: companyRow?.timesheetRemindDaysBefore ?? 2,
-      timesheetOverdueRemindEnabled:
-        companyRow?.timesheetOverdueRemindEnabled ?? true,
+      timesheetOverdueRemindEnabled: companyRow?.timesheetOverdueRemindEnabled ?? true,
       attendanceIncidentThreshold: companyRow?.attendanceIncidentThreshold ?? 3,
       retroactiveApprovalMaxDays: companyRow?.retroactiveApprovalMaxDays ?? 0,
       payrollCutoffDay: companyRow?.payrollCutoffDay ?? 25,
       payrollCutoffTarget:
-        companyRow?.payrollCutoffTarget === 'SAME_MONTH'
-          ? 'SAME_MONTH'
-          : 'NEXT_MONTH',
+        companyRow?.payrollCutoffTarget === 'SAME_MONTH' ? 'SAME_MONTH' : 'NEXT_MONTH',
       payrollRemindEnabled: companyRow?.payrollRemindEnabled ?? true,
       payrollRemindDaysBefore: companyRow?.payrollRemindDaysBefore ?? 2,
-      payrollOverdueRemindEnabled:
-        companyRow?.payrollOverdueRemindEnabled ?? true,
+      payrollOverdueRemindEnabled: companyRow?.payrollOverdueRemindEnabled ?? true,
       payrollEmployeeConfirmDays: companyRow?.payrollEmployeeConfirmDays ?? 2,
       showCompanyTaxOnPayslip: companyRow?.showCompanyTaxOnPayslip ?? true,
       payslipFooterNote: companyRow?.payslipFooterNote ?? null,
@@ -1319,14 +1222,10 @@ export class ConfigBackupService {
     const ftPolicyRow = policyRows.find((r) => r.employmentType === 'FULL_TIME');
     const ptPolicyRow = policyRows.find((r) => r.employmentType === 'PART_TIME');
     const resolvedFt = ftPolicyRow
-      ? serializeEmploymentTypePolicyRecord(
-          ftPolicyRow as unknown as Record<string, unknown>,
-        )
+      ? serializeEmploymentTypePolicyRecord(ftPolicyRow as unknown as Record<string, unknown>)
       : defaultEmploymentTypePolicy('FULL_TIME', companyRow, payrollRow);
     const resolvedPt = ptPolicyRow
-      ? serializeEmploymentTypePolicyRecord(
-          ptPolicyRow as unknown as Record<string, unknown>,
-        )
+      ? serializeEmploymentTypePolicyRecord(ptPolicyRow as unknown as Record<string, unknown>)
       : defaultEmploymentTypePolicy('PART_TIME', companyRow, payrollRow);
 
     const { employmentType: _ftType, ...ftBranch } = resolvedFt;
@@ -1368,45 +1267,33 @@ export class ConfigBackupService {
       description: row.description ?? null,
     }));
 
-    const rewardPenaltyReasons: RewardPenaltyReasonBackupItemDto[] = reasonRows.map(
-      (row) => ({
-        type: row.type as RewardPenaltyReasonBackupType,
-        label: row.label,
-        isActive: row.isActive,
-        sortOrder: row.sortOrder,
-      }),
-    );
+    const rewardPenaltyReasons: RewardPenaltyReasonBackupItemDto[] = reasonRows.map((row) => ({
+      type: row.type as RewardPenaltyReasonBackupType,
+      label: row.label,
+      isActive: row.isActive,
+      sortOrder: row.sortOrder,
+    }));
 
     const sessionAndPasswordPolicy: SecurityPolicyBackupDto = {
       accessTokenTtlMinutes:
-        securityPolicyRow?.accessTokenTtlMinutes ??
-        DEFAULT_SESSION_POLICY.accessTokenTtlMinutes,
+        securityPolicyRow?.accessTokenTtlMinutes ?? DEFAULT_SESSION_POLICY.accessTokenTtlMinutes,
       refreshTokenTtlDays:
-        securityPolicyRow?.refreshTokenTtlDays ??
-        DEFAULT_SESSION_POLICY.refreshTokenTtlDays,
+        securityPolicyRow?.refreshTokenTtlDays ?? DEFAULT_SESSION_POLICY.refreshTokenTtlDays,
       idleTimeoutMinutes:
-        securityPolicyRow?.idleTimeoutMinutes ??
-        DEFAULT_SESSION_POLICY.idleTimeoutMinutes,
+        securityPolicyRow?.idleTimeoutMinutes ?? DEFAULT_SESSION_POLICY.idleTimeoutMinutes,
       maxConcurrentSessions:
-        securityPolicyRow?.maxConcurrentSessions ??
-        DEFAULT_SESSION_POLICY.maxConcurrentSessions,
-      minLength:
-        securityPolicyRow?.passwordMinLength ?? DEFAULT_PASSWORD_POLICY.minLength,
+        securityPolicyRow?.maxConcurrentSessions ?? DEFAULT_SESSION_POLICY.maxConcurrentSessions,
+      minLength: securityPolicyRow?.passwordMinLength ?? DEFAULT_PASSWORD_POLICY.minLength,
       requireUppercase:
-        securityPolicyRow?.passwordRequireUppercase ??
-        DEFAULT_PASSWORD_POLICY.requireUppercase,
+        securityPolicyRow?.passwordRequireUppercase ?? DEFAULT_PASSWORD_POLICY.requireUppercase,
       requireLowercase:
-        securityPolicyRow?.passwordRequireLowercase ??
-        DEFAULT_PASSWORD_POLICY.requireLowercase,
+        securityPolicyRow?.passwordRequireLowercase ?? DEFAULT_PASSWORD_POLICY.requireLowercase,
       requireNumbers:
-        securityPolicyRow?.passwordRequireNumbers ??
-        DEFAULT_PASSWORD_POLICY.requireNumbers,
+        securityPolicyRow?.passwordRequireNumbers ?? DEFAULT_PASSWORD_POLICY.requireNumbers,
       requireSpecialChars:
-        securityPolicyRow?.passwordRequireSpecial ??
-        DEFAULT_PASSWORD_POLICY.requireSpecialChars,
+        securityPolicyRow?.passwordRequireSpecial ?? DEFAULT_PASSWORD_POLICY.requireSpecialChars,
       passwordMaxAgeDays:
-        securityPolicyRow?.passwordMaxAgeDays ??
-        DEFAULT_PASSWORD_POLICY.passwordMaxAgeDays,
+        securityPolicyRow?.passwordMaxAgeDays ?? DEFAULT_PASSWORD_POLICY.passwordMaxAgeDays,
       forceChangeOnFirstLogin:
         securityPolicyRow?.forceChangeOnFirstLogin ??
         DEFAULT_PASSWORD_POLICY.forceChangeOnFirstLogin,
@@ -1441,9 +1328,7 @@ export class ConfigBackupService {
       replyToEmail: notificationChannelRow?.replyToEmail ?? null,
     };
 
-    const dbTemplateByKey = new Map(
-      notificationTemplateRows.map((row) => [row.eventKey, row]),
-    );
+    const dbTemplateByKey = new Map(notificationTemplateRows.map((row) => [row.eventKey, row]));
     const notificationTemplateMeta = new Map<
       string,
       { eventKey: string; availableVariables: string[]; existsInDb: boolean }
@@ -1512,9 +1397,10 @@ export class ConfigBackupService {
       kpiFields: kpiFieldRows.map((field) => ({
         key: field.key,
         label: field.label,
-        fieldType: (VALID_KPI_FIELD_TYPES.has(field.fieldType)
-          ? field.fieldType
-          : 'NUMBER') as 'NUMBER' | 'TEXT' | 'BOOLEAN',
+        fieldType: (VALID_KPI_FIELD_TYPES.has(field.fieldType) ? field.fieldType : 'NUMBER') as
+          | 'NUMBER'
+          | 'TEXT'
+          | 'BOOLEAN',
         required: field.required,
         isActive: field.isActive,
         sortOrder: field.sortOrder,
@@ -1588,20 +1474,13 @@ export class ConfigBackupService {
       normalized.selectedSections.includes('security') &&
       normalized.sections.security?.ipSecurity.allowlistOnly === true
     ) {
-      const bundleEntries = normalized.sections.security.ipAllowlistEntries.map(
-        (e) => e.cidrOrIp,
-      );
-      const currentEntries = current.sections.security.ipAllowlistEntries.map(
-        (e) => e.cidrOrIp,
-      );
+      const bundleEntries = normalized.sections.security.ipAllowlistEntries.map((e) => e.cidrOrIp);
+      const currentEntries = current.sections.security.ipAllowlistEntries.map((e) => e.cidrOrIp);
       const combinedEntries = [...new Set([...currentEntries, ...bundleEntries])];
       const normalizedAdminIp = tryNormalizeIpAddress(actorIp);
 
       if (normalizedAdminIp) {
-        if (
-          combinedEntries.length === 0 ||
-          !isIpInAllowlist(normalizedAdminIp, combinedEntries)
-        ) {
+        if (combinedEntries.length === 0 || !isIpInAllowlist(normalizedAdminIp, combinedEntries)) {
           autoAddAdminIp = normalizedAdminIp;
           warnings.push(WARNING_AUTO_ADD_ADMIN_IP);
         }
@@ -1616,8 +1495,7 @@ export class ConfigBackupService {
     const sectionDiffs: ImportConfigSectionDiffDto[] = [];
     for (const section of ALL_CONFIG_BACKUP_SECTIONS) {
       const presentInBundle = normalized.presentSections.has(section);
-      const selected =
-        presentInBundle && normalized.selectedSections.includes(section);
+      const selected = presentInBundle && normalized.selectedSections.includes(section);
 
       if (!presentInBundle || !selected) {
         sectionDiffs.push({
@@ -1645,9 +1523,7 @@ export class ConfigBackupService {
       );
     }
 
-    const totalSectionsWithChanges = sectionDiffs.filter(
-      (s) => s.selected && s.hasChanges,
-    ).length;
+    const totalSectionsWithChanges = sectionDiffs.filter((s) => s.selected && s.hasChanges).length;
     const totalChangesCount = sectionDiffs.reduce(
       (sum, s) => sum + (s.selected ? s.changedFieldsCount : 0),
       0,
@@ -1679,16 +1555,12 @@ export class ConfigBackupService {
     current: CurrentSystemSnapshot,
   ): NormalizedBundleInput {
     if (!dto || !isPlainObject(dto.bundle)) {
-      throw new BadRequestException(
-        'Gói cấu hình không hợp lệ: cần một đối tượng JSON hợp lệ',
-      );
+      throw new BadRequestException('Gói cấu hình không hợp lệ: cần một đối tượng JSON hợp lệ');
     }
 
     const raw = dto.bundle;
     if (raw.app !== APP_IDENTIFIER) {
-      throw new BadRequestException(
-        'Tệp cấu hình không thuộc ứng dụng nexus-ecm',
-      );
+      throw new BadRequestException('Tệp cấu hình không thuộc ứng dụng nexus-ecm');
     }
     if (raw.schemaVersion !== SCHEMA_VERSION) {
       throw new BadRequestException(
@@ -1697,14 +1569,10 @@ export class ConfigBackupService {
     }
 
     const exportedAt =
-      typeof raw.exportedAt === 'string' && raw.exportedAt.trim()
-        ? raw.exportedAt.trim()
-        : null;
+      typeof raw.exportedAt === 'string' && raw.exportedAt.trim() ? raw.exportedAt.trim() : null;
 
     if (!isPlainObject(raw.sections)) {
-      throw new BadRequestException(
-        'Tệp cấu hình thiếu mục sections hợp lệ',
-      );
+      throw new BadRequestException('Tệp cấu hình thiếu mục sections hợp lệ');
     }
     const rawSections = raw.sections;
 
@@ -1723,16 +1591,12 @@ export class ConfigBackupService {
     let selectedSections: ConfigBackupSectionKey[];
     if (dto.sections !== undefined) {
       if (!Array.isArray(dto.sections) || dto.sections.length === 0) {
-        throw new BadRequestException(
-          'Danh sách nhóm cấu hình cần khôi phục không được để trống',
-        );
+        throw new BadRequestException('Danh sách nhóm cấu hình cần khôi phục không được để trống');
       }
       const deduped: ConfigBackupSectionKey[] = [];
       for (const sec of dto.sections) {
         if (typeof sec !== 'string' || !VALID_SECTION_SET.has(sec)) {
-          throw new BadRequestException(
-            `Nhóm cấu hình không hợp lệ: ${String(sec)}`,
-          );
+          throw new BadRequestException(`Nhóm cấu hình không hợp lệ: ${String(sec)}`);
         }
         const typedSec = sec as ConfigBackupSectionKey;
         if (!deduped.includes(typedSec)) {
@@ -1741,15 +1605,11 @@ export class ConfigBackupService {
       }
       const intersection = deduped.filter((sec) => presentSections.has(sec));
       if (intersection.length === 0) {
-        throw new BadRequestException(
-          'Các nhóm cấu hình bạn chọn đều không có trong tệp sao lưu',
-        );
+        throw new BadRequestException('Các nhóm cấu hình bạn chọn đều không có trong tệp sao lưu');
       }
       selectedSections = intersection;
     } else {
-      selectedSections = ALL_CONFIG_BACKUP_SECTIONS.filter((sec) =>
-        presentSections.has(sec),
-      );
+      selectedSections = ALL_CONFIG_BACKUP_SECTIONS.filter((sec) => presentSections.has(sec));
     }
 
     const sections: Partial<SystemConfigBundleSections> = {};
@@ -1770,14 +1630,10 @@ export class ConfigBackupService {
           sections.holidays = this.validateHolidaysSection(rawSections.holidays);
           break;
         case 'workSchedules':
-          sections.workSchedules = this.validateWorkSchedulesSection(
-            rawSections.workSchedules,
-          );
+          sections.workSchedules = this.validateWorkSchedulesSection(rawSections.workSchedules);
           break;
         case 'leaveTypes':
-          sections.leaveTypes = this.validateLeaveTypesSection(
-            rawSections.leaveTypes,
-          );
+          sections.leaveTypes = this.validateLeaveTypesSection(rawSections.leaveTypes);
           break;
         case 'rewardPenaltyReasons':
           sections.rewardPenaltyReasons = this.validateRewardPenaltyReasonsSection(
@@ -1797,9 +1653,7 @@ export class ConfigBackupService {
           );
           break;
         case 'integration':
-          sections.integration = this.validateIntegrationSection(
-            rawSections.integration,
-          );
+          sections.integration = this.validateIntegrationSection(rawSections.integration);
           break;
       }
     }
@@ -1839,15 +1693,9 @@ export class ConfigBackupService {
       throw new BadRequestException('company.currency phải là VND hoặc USD');
     }
 
-    const livenessMode = assertRequiredString(
-      raw.livenessMode,
-      'company.livenessMode',
-      32,
-    );
+    const livenessMode = assertRequiredString(raw.livenessMode, 'company.livenessMode', 32);
     if (!VALID_LIVENESS_MODES.has(livenessMode)) {
-      throw new BadRequestException(
-        `Chế độ chống gian lận (${livenessMode}) không hợp lệ`,
-      );
+      throw new BadRequestException(`Chế độ chống gian lận (${livenessMode}) không hợp lệ`);
     }
 
     const timesheetCutoffTarget = assertRequiredString(
@@ -1886,11 +1734,7 @@ export class ConfigBackupService {
     }
 
     return {
-      companyName: assertRequiredString(
-        raw.companyName,
-        'company.companyName',
-        120,
-      ),
+      companyName: assertRequiredString(raw.companyName, 'company.companyName', 120),
       taxCode: assertNullableString(raw.taxCode, 'company.taxCode', 32, {
         pattern: COMPANY_TAX_CODE_REGEX,
         patternMessage:
@@ -1899,8 +1743,7 @@ export class ConfigBackupService {
       address: assertNullableString(raw.address, 'company.address', 300),
       phone: assertNullableString(raw.phone, 'company.phone', 32, {
         pattern: COMPANY_PHONE_REGEX,
-        patternMessage:
-          'Số điện thoại công ty không đúng định dạng (6-32 ký tự)',
+        patternMessage: 'Số điện thoại công ty không đúng định dạng (6-32 ký tự)',
       }),
       email: assertNullableString(raw.email, 'company.email', 120, {
         lowercase: true,
@@ -1909,22 +1752,13 @@ export class ConfigBackupService {
       locale,
       timezone,
       currency,
-      weekStartsOn: assertIntInRange(
-        raw.weekStartsOn,
-        'company.weekStartsOn',
-        0,
-        6,
-      ),
+      weekStartsOn: assertIntInRange(raw.weekStartsOn, 'company.weekStartsOn', 0, 6),
       standardWorkWeekdays: validateWeekdayArray(
         raw.standardWorkWeekdays,
         'company.standardWorkWeekdays',
         false,
       ),
-      weekendDays: validateWeekdayArray(
-        raw.weekendDays,
-        'company.weekendDays',
-        true,
-      ),
+      weekendDays: validateWeekdayArray(raw.weekendDays, 'company.weekendDays', true),
       requireGps: assertBoolean(raw.requireGps, 'company.requireGps'),
       livenessMode,
       faceRecognitionEnabled: assertBoolean(
@@ -2026,17 +1860,9 @@ export class ConfigBackupService {
               365,
             )
           : (current.retroactiveApprovalMaxDays ?? 0),
-      payrollCutoffDay: assertIntInRange(
-        raw.payrollCutoffDay,
-        'company.payrollCutoffDay',
-        1,
-        28,
-      ),
+      payrollCutoffDay: assertIntInRange(raw.payrollCutoffDay, 'company.payrollCutoffDay', 1, 28),
       payrollCutoffTarget: payrollCutoffTarget as 'SAME_MONTH' | 'NEXT_MONTH',
-      payrollRemindEnabled: assertBoolean(
-        raw.payrollRemindEnabled,
-        'company.payrollRemindEnabled',
-      ),
+      payrollRemindEnabled: assertBoolean(raw.payrollRemindEnabled, 'company.payrollRemindEnabled'),
       payrollRemindDaysBefore: assertIntInRange(
         raw.payrollRemindDaysBefore,
         'company.payrollRemindDaysBefore',
@@ -2072,23 +1898,15 @@ export class ConfigBackupService {
     };
   }
 
-  private validateEmploymentPoliciesSection(
-    raw: unknown,
-  ): EmploymentPoliciesBackupDto {
+  private validateEmploymentPoliciesSection(raw: unknown): EmploymentPoliciesBackupDto {
     if (!isPlainObject(raw)) {
       throw new BadRequestException(
         'Nhóm cấu hình employmentPolicies phải là đối tượng JSON gồm fullTime và partTime',
       );
     }
     return {
-      fullTime: this.validateEmploymentPolicyBranch(
-        raw.fullTime,
-        'employmentPolicies.fullTime',
-      ),
-      partTime: this.validateEmploymentPolicyBranch(
-        raw.partTime,
-        'employmentPolicies.partTime',
-      ),
+      fullTime: this.validateEmploymentPolicyBranch(raw.fullTime, 'employmentPolicies.fullTime'),
+      partTime: this.validateEmploymentPolicyBranch(raw.partTime, 'employmentPolicies.partTime'),
     };
   }
 
@@ -2100,20 +1918,14 @@ export class ConfigBackupService {
       throw new BadRequestException(`Nhánh ${prefix} phải là đối tượng JSON`);
     }
 
-    const workUnitMode = assertRequiredString(
-      raw.workUnitMode,
-      `${prefix}.workUnitMode`,
-      16,
-    );
+    const workUnitMode = assertRequiredString(raw.workUnitMode, `${prefix}.workUnitMode`, 16);
     if (!VALID_WORK_UNIT_MODES.has(workUnitMode)) {
       throw new BadRequestException(`${prefix}.workUnitMode phải là DAILY hoặc HOURLY`);
     }
 
     const graceMode = assertRequiredString(raw.graceMode, `${prefix}.graceMode`, 24);
     if (!VALID_GRACE_MODES.has(graceMode)) {
-      throw new BadRequestException(
-        `${prefix}.graceMode phải là PER_SHIFT hoặc MONTHLY_POOL`,
-      );
+      throw new BadRequestException(`${prefix}.graceMode phải là PER_SHIFT hoặc MONTHLY_POOL`);
     }
 
     const graceExcessRule = assertRequiredString(
@@ -2145,20 +1957,12 @@ export class ConfigBackupService {
       16,
     );
     if (!VALID_ROUNDING_MODES.has(workRoundingMode)) {
-      throw new BadRequestException(
-        `${prefix}.workRoundingMode phải là NEAREST, UP hoặc DOWN`,
-      );
+      throw new BadRequestException(`${prefix}.workRoundingMode phải là NEAREST, UP hoặc DOWN`);
     }
 
-    const roundingMode = assertRequiredString(
-      raw.roundingMode,
-      `${prefix}.roundingMode`,
-      16,
-    );
+    const roundingMode = assertRequiredString(raw.roundingMode, `${prefix}.roundingMode`, 16);
     if (!VALID_ROUNDING_MODES.has(roundingMode)) {
-      throw new BadRequestException(
-        `${prefix}.roundingMode phải là NEAREST, UP hoặc DOWN`,
-      );
+      throw new BadRequestException(`${prefix}.roundingMode phải là NEAREST, UP hoặc DOWN`);
     }
 
     const socialInsuranceBaseMode = assertRequiredString(
@@ -2167,9 +1971,7 @@ export class ConfigBackupService {
       32,
     );
     if (!VALID_SI_BASE_MODES.has(socialInsuranceBaseMode)) {
-      throw new BadRequestException(
-        `${prefix}.socialInsuranceBaseMode không hợp lệ`,
-      );
+      throw new BadRequestException(`${prefix}.socialInsuranceBaseMode không hợp lệ`);
     }
 
     const latePenaltyMode = assertRequiredString(
@@ -2258,19 +2060,9 @@ export class ConfigBackupService {
         1,
         10,
       ),
-      roundingUnit: assertIntInRange(
-        raw.roundingUnit,
-        `${prefix}.roundingUnit`,
-        1,
-        1_000_000,
-      ),
+      roundingUnit: assertIntInRange(raw.roundingUnit, `${prefix}.roundingUnit`, 1, 1_000_000),
       roundingMode: roundingMode as 'NEAREST' | 'UP' | 'DOWN',
-      probationRate: assertNumberInRange(
-        raw.probationRate,
-        `${prefix}.probationRate`,
-        0,
-        100,
-      ),
+      probationRate: assertNumberInRange(raw.probationRate, `${prefix}.probationRate`, 0, 100),
       probationAppliesToAllowances: assertBoolean(
         raw.probationAppliesToAllowances,
         `${prefix}.probationAppliesToAllowances`,
@@ -2356,9 +2148,7 @@ export class ConfigBackupService {
         0,
         1_000_000_000,
       ),
-      earlyLeavePenaltyMode: earlyLeavePenaltyMode as
-        | 'PER_MINUTE'
-        | 'FIXED_PER_OCCURRENCE',
+      earlyLeavePenaltyMode: earlyLeavePenaltyMode as 'PER_MINUTE' | 'FIXED_PER_OCCURRENCE',
       earlyLeavePenaltyAmount: assertNumberInRange(
         raw.earlyLeavePenaltyAmount,
         `${prefix}.earlyLeavePenaltyAmount`,
@@ -2410,9 +2200,7 @@ export class ConfigBackupService {
         }
       }
       if (seenDates.has(parsed.iso)) {
-        throw new BadRequestException(
-          `Ngày nghỉ lễ ${parsed.iso} bị trùng lặp trong tệp cấu hình`,
-        );
+        throw new BadRequestException(`Ngày nghỉ lễ ${parsed.iso} bị trùng lặp trong tệp cấu hình`);
       }
       seenDates.add(parsed.iso);
 
@@ -2462,22 +2250,12 @@ export class ConfigBackupService {
       const name = assertRequiredString(entry.name, `workSchedules[${i}].name`, 120);
       const lower = name.toLowerCase();
       if (seenNames.has(lower)) {
-        throw new BadRequestException(
-          `Ca làm việc "${name}" bị trùng lặp trong tệp cấu hình`,
-        );
+        throw new BadRequestException(`Ca làm việc "${name}" bị trùng lặp trong tệp cấu hình`);
       }
       seenNames.add(lower);
 
-      const startTime = assertRequiredString(
-        entry.startTime,
-        `workSchedules[${i}].startTime`,
-        5,
-      );
-      const endTime = assertRequiredString(
-        entry.endTime,
-        `workSchedules[${i}].endTime`,
-        5,
-      );
+      const startTime = assertRequiredString(entry.startTime, `workSchedules[${i}].startTime`, 5);
+      const endTime = assertRequiredString(entry.endTime, `workSchedules[${i}].endTime`, 5);
       if (!HHMM_REGEX.test(startTime) || !HHMM_REGEX.test(endTime)) {
         throw new BadRequestException(
           `Giờ bắt đầu/kết thúc của ca "${name}" phải có định dạng HH:mm`,
@@ -2504,13 +2282,10 @@ export class ConfigBackupService {
         secondEndTime &&
         (!HHMM_REGEX.test(secondStartTime) || !HHMM_REGEX.test(secondEndTime))
       ) {
-        throw new BadRequestException(
-          `Khung giờ thứ hai của ca "${name}" phải có định dạng HH:mm`,
-        );
+        throw new BadRequestException(`Khung giờ thứ hai của ca "${name}" phải có định dạng HH:mm`);
       }
 
-      const rawOrder =
-        entry.displayOrder !== undefined ? entry.displayOrder : entry.sortOrder;
+      const rawOrder = entry.displayOrder !== undefined ? entry.displayOrder : entry.sortOrder;
       const displayOrder =
         rawOrder !== undefined
           ? assertIntInRange(rawOrder, `workSchedules[${i}].displayOrder`, 0, 10000)
@@ -2545,20 +2320,13 @@ export class ConfigBackupService {
       const name = assertRequiredString(entry.name, `leaveTypes[${i}].name`, 120);
       const lower = name.toLowerCase();
       if (seenNames.has(lower)) {
-        throw new BadRequestException(
-          `Loại nghỉ phép "${name}" bị trùng lặp trong tệp cấu hình`,
-        );
+        throw new BadRequestException(`Loại nghỉ phép "${name}" bị trùng lặp trong tệp cấu hình`);
       }
       seenNames.add(lower);
 
       items.push({
         name,
-        defaultQuota: assertIntInRange(
-          entry.defaultQuota,
-          `leaveTypes[${i}].defaultQuota`,
-          0,
-          365,
-        ),
+        defaultQuota: assertIntInRange(entry.defaultQuota, `leaveTypes[${i}].defaultQuota`, 0, 365),
         requiresDoc: assertBoolean(entry.requiresDoc, `leaveTypes[${i}].requiresDoc`),
         isPaid: assertBoolean(entry.isPaid, `leaveTypes[${i}].isPaid`),
         isActive: assertBoolean(entry.isActive, `leaveTypes[${i}].isActive`),
@@ -2566,37 +2334,25 @@ export class ConfigBackupService {
           entry.sortOrder !== undefined
             ? assertIntInRange(entry.sortOrder, `leaveTypes[${i}].sortOrder`, 0, 10000)
             : i,
-        description: assertNullableString(
-          entry.description,
-          `leaveTypes[${i}].description`,
-          250,
-        ),
+        description: assertNullableString(entry.description, `leaveTypes[${i}].description`, 250),
       });
     }
     return items;
   }
 
-  private validateRewardPenaltyReasonsSection(
-    raw: unknown,
-  ): RewardPenaltyReasonBackupItemDto[] {
+  private validateRewardPenaltyReasonsSection(raw: unknown): RewardPenaltyReasonBackupItemDto[] {
     if (!Array.isArray(raw)) {
-      throw new BadRequestException(
-        'Nhóm cấu hình rewardPenaltyReasons phải là một mảng',
-      );
+      throw new BadRequestException('Nhóm cấu hình rewardPenaltyReasons phải là một mảng');
     }
     if (raw.length > 500) {
-      throw new BadRequestException(
-        'Danh sách lý do thưởng phạt vượt quá giới hạn 500 mục',
-      );
+      throw new BadRequestException('Danh sách lý do thưởng phạt vượt quá giới hạn 500 mục');
     }
     const seen = new Set<string>();
     const items: RewardPenaltyReasonBackupItemDto[] = [];
     for (let i = 0; i < raw.length; i += 1) {
       const entry = raw[i];
       if (!isPlainObject(entry)) {
-        throw new BadRequestException(
-          `rewardPenaltyReasons[${i}] phải là đối tượng JSON`,
-        );
+        throw new BadRequestException(`rewardPenaltyReasons[${i}] phải là đối tượng JSON`);
       }
       const type = assertRequiredString(
         entry.type,
@@ -2609,34 +2365,20 @@ export class ConfigBackupService {
         );
       }
       const rawLabel = entry.label !== undefined ? entry.label : entry.name;
-      const label = assertRequiredString(
-        rawLabel,
-        `rewardPenaltyReasons[${i}].label`,
-        200,
-      );
+      const label = assertRequiredString(rawLabel, `rewardPenaltyReasons[${i}].label`, 200);
       const compositeKey = `${type}::${label.toLowerCase()}`;
       if (seen.has(compositeKey)) {
-        throw new BadRequestException(
-          `Lý do "${label}" (${type}) bị trùng lặp trong tệp cấu hình`,
-        );
+        throw new BadRequestException(`Lý do "${label}" (${type}) bị trùng lặp trong tệp cấu hình`);
       }
       seen.add(compositeKey);
 
       items.push({
         type,
         label,
-        isActive: assertBoolean(
-          entry.isActive,
-          `rewardPenaltyReasons[${i}].isActive`,
-        ),
+        isActive: assertBoolean(entry.isActive, `rewardPenaltyReasons[${i}].isActive`),
         sortOrder:
           entry.sortOrder !== undefined
-            ? assertIntInRange(
-                entry.sortOrder,
-                `rewardPenaltyReasons[${i}].sortOrder`,
-                0,
-                10000,
-              )
+            ? assertIntInRange(entry.sortOrder, `rewardPenaltyReasons[${i}].sortOrder`, 0, 10000)
             : i,
       });
     }
@@ -2651,22 +2393,16 @@ export class ConfigBackupService {
       throw new BadRequestException('Nhóm cấu hình security phải là đối tượng JSON');
     }
     if (!isPlainObject(raw.sessionAndPasswordPolicy)) {
-      throw new BadRequestException(
-        'security.sessionAndPasswordPolicy phải là đối tượng JSON',
-      );
+      throw new BadRequestException('security.sessionAndPasswordPolicy phải là đối tượng JSON');
     }
     if (!isPlainObject(raw.ipSecurity)) {
       throw new BadRequestException('security.ipSecurity phải là đối tượng JSON');
     }
     if (!Array.isArray(raw.ipAllowlistEntries)) {
-      throw new BadRequestException(
-        'security.ipAllowlistEntries phải là một mảng',
-      );
+      throw new BadRequestException('security.ipAllowlistEntries phải là một mảng');
     }
     if (raw.ipAllowlistEntries.length > 500) {
-      throw new BadRequestException(
-        'Danh sách trắng IP vượt quá giới hạn 500 mục',
-      );
+      throw new BadRequestException('Danh sách trắng IP vượt quá giới hạn 500 mục');
     }
 
     const sp = raw.sessionAndPasswordPolicy;
@@ -2742,10 +2478,7 @@ export class ConfigBackupService {
 
     const ipSec = raw.ipSecurity;
     const ipSecurity = {
-      allowlistOnly: assertBoolean(
-        ipSec.allowlistOnly,
-        'security.ipSecurity.allowlistOnly',
-      ),
+      allowlistOnly: assertBoolean(ipSec.allowlistOnly, 'security.ipSecurity.allowlistOnly'),
       autoUnblockMinutes: assertIntInRange(
         ipSec.autoUnblockMinutes,
         'security.ipSecurity.autoUnblockMinutes',
@@ -2777,9 +2510,7 @@ export class ConfigBackupService {
     for (let i = 0; i < raw.ipAllowlistEntries.length; i += 1) {
       const entry = raw.ipAllowlistEntries[i];
       if (!isPlainObject(entry)) {
-        throw new BadRequestException(
-          `security.ipAllowlistEntries[${i}] phải là đối tượng JSON`,
-        );
+        throw new BadRequestException(`security.ipAllowlistEntries[${i}] phải là đối tượng JSON`);
       }
       const rawIp = assertRequiredString(
         entry.cidrOrIp,
@@ -2791,9 +2522,7 @@ export class ConfigBackupService {
         normalizedCidr = parseIpOrCidr(rawIp).normalized;
       } catch (err) {
         if (err instanceof InvalidIpOrCidrError) {
-          throw new BadRequestException(
-            `security.ipAllowlistEntries[${i}]: ${err.message}`,
-          );
+          throw new BadRequestException(`security.ipAllowlistEntries[${i}]: ${err.message}`);
         }
         throw err;
       }
@@ -2805,11 +2534,7 @@ export class ConfigBackupService {
       seenCidrs.add(normalizedCidr);
       ipAllowlistEntries.push({
         cidrOrIp: normalizedCidr,
-        note: assertNullableString(
-          entry.note,
-          `security.ipAllowlistEntries[${i}].note`,
-          250,
-        ),
+        note: assertNullableString(entry.note, `security.ipAllowlistEntries[${i}].note`, 250),
       });
     }
 
@@ -2825,22 +2550,16 @@ export class ConfigBackupService {
     current: CurrentSystemSnapshot,
   ): NotificationsConfigBackupDto {
     if (!isPlainObject(raw)) {
-      throw new BadRequestException(
-        'Nhóm cấu hình notifications phải là đối tượng JSON',
-      );
+      throw new BadRequestException('Nhóm cấu hình notifications phải là đối tượng JSON');
     }
     if (!isPlainObject(raw.channelSettings)) {
-      throw new BadRequestException(
-        'notifications.channelSettings phải là đối tượng JSON',
-      );
+      throw new BadRequestException('notifications.channelSettings phải là đối tượng JSON');
     }
     if (!Array.isArray(raw.templates)) {
       throw new BadRequestException('notifications.templates phải là một mảng');
     }
     if (raw.templates.length > 50) {
-      throw new BadRequestException(
-        'Danh sách mẫu thông báo vượt quá giới hạn 50 mục',
-      );
+      throw new BadRequestException('Danh sách mẫu thông báo vượt quá giới hạn 50 mục');
     }
 
     const ch = raw.channelSettings;
@@ -2856,35 +2575,13 @@ export class ConfigBackupService {
     }
 
     const channelSettings: NotificationChannelBackupDto = {
-      inAppEnabled: assertBoolean(
-        ch.inAppEnabled,
-        'notifications.channelSettings.inAppEnabled',
-      ),
-      emailEnabled: assertBoolean(
-        ch.emailEnabled,
-        'notifications.channelSettings.emailEnabled',
-      ),
+      inAppEnabled: assertBoolean(ch.inAppEnabled, 'notifications.channelSettings.inAppEnabled'),
+      emailEnabled: assertBoolean(ch.emailEnabled, 'notifications.channelSettings.emailEnabled'),
       smtpHost,
-      smtpPort: assertIntInRange(
-        ch.smtpPort,
-        'notifications.channelSettings.smtpPort',
-        1,
-        65535,
-      ),
-      smtpSecure: assertBoolean(
-        ch.smtpSecure,
-        'notifications.channelSettings.smtpSecure',
-      ),
-      smtpUser: assertNullableString(
-        ch.smtpUser,
-        'notifications.channelSettings.smtpUser',
-        180,
-      ),
-      fromName: assertNullableString(
-        ch.fromName,
-        'notifications.channelSettings.fromName',
-        120,
-      ),
+      smtpPort: assertIntInRange(ch.smtpPort, 'notifications.channelSettings.smtpPort', 1, 65535),
+      smtpSecure: assertBoolean(ch.smtpSecure, 'notifications.channelSettings.smtpSecure'),
+      smtpUser: assertNullableString(ch.smtpUser, 'notifications.channelSettings.smtpUser', 180),
+      fromName: assertNullableString(ch.fromName, 'notifications.channelSettings.fromName', 120),
       fromEmail: assertNullableString(
         ch.fromEmail,
         'notifications.channelSettings.fromEmail',
@@ -2904,9 +2601,7 @@ export class ConfigBackupService {
     for (let i = 0; i < raw.templates.length; i += 1) {
       const entry = raw.templates[i];
       if (!isPlainObject(entry)) {
-        throw new BadRequestException(
-          `notifications.templates[${i}] phải là đối tượng JSON`,
-        );
+        throw new BadRequestException(`notifications.templates[${i}] phải là đối tượng JSON`);
       }
       const eventKey = assertRequiredString(
         entry.eventKey,
@@ -2970,17 +2665,13 @@ export class ConfigBackupService {
 
   private validateIntegrationSection(raw: unknown): IntegrationConfigBackupDto {
     if (!isPlainObject(raw)) {
-      throw new BadRequestException(
-        'Nhóm cấu hình integration phải là đối tượng JSON',
-      );
+      throw new BadRequestException('Nhóm cấu hình integration phải là đối tượng JSON');
     }
     if (!Array.isArray(raw.kpiFields)) {
       throw new BadRequestException('integration.kpiFields phải là một mảng');
     }
     if (raw.kpiFields.length > 200) {
-      throw new BadRequestException(
-        'Danh sách trường KPI vượt quá giới hạn 200 mục',
-      );
+      throw new BadRequestException('Danh sách trường KPI vượt quá giới hạn 200 mục');
     }
 
     const seenKeys = new Set<string>();
@@ -2988,24 +2679,16 @@ export class ConfigBackupService {
     for (let i = 0; i < raw.kpiFields.length; i += 1) {
       const entry = raw.kpiFields[i];
       if (!isPlainObject(entry)) {
-        throw new BadRequestException(
-          `integration.kpiFields[${i}] phải là đối tượng JSON`,
-        );
+        throw new BadRequestException(`integration.kpiFields[${i}] phải là đối tượng JSON`);
       }
-      const key = assertRequiredString(
-        entry.key,
-        `integration.kpiFields[${i}].key`,
-        64,
-      );
+      const key = assertRequiredString(entry.key, `integration.kpiFields[${i}].key`, 64);
       if (!KPI_KEY_REGEX.test(key)) {
         throw new BadRequestException(
           `Mã trường KPI "${key}" phải bắt đầu bằng chữ thường và chỉ gồm chữ cái, số hoặc dấu gạch dưới`,
         );
       }
       if (seenKeys.has(key)) {
-        throw new BadRequestException(
-          `Mã trường KPI "${key}" bị trùng lặp trong tệp cấu hình`,
-        );
+        throw new BadRequestException(`Mã trường KPI "${key}" bị trùng lặp trong tệp cấu hình`);
       }
       seenKeys.add(key);
 
@@ -3022,28 +2705,16 @@ export class ConfigBackupService {
 
       kpiFields.push({
         key,
-        label: assertRequiredString(
-          entry.label,
-          `integration.kpiFields[${i}].label`,
-          120,
-        ),
+        label: assertRequiredString(entry.label, `integration.kpiFields[${i}].label`, 120),
         fieldType: fieldType as 'NUMBER' | 'TEXT' | 'BOOLEAN',
-        required: assertBoolean(
-          entry.required,
-          `integration.kpiFields[${i}].required`,
-        ),
+        required: assertBoolean(entry.required, `integration.kpiFields[${i}].required`),
         isActive:
           entry.isActive !== undefined
             ? assertBoolean(entry.isActive, `integration.kpiFields[${i}].isActive`)
             : true,
         sortOrder:
           entry.sortOrder !== undefined
-            ? assertIntInRange(
-                entry.sortOrder,
-                `integration.kpiFields[${i}].sortOrder`,
-                0,
-                10000,
-              )
+            ? assertIntInRange(entry.sortOrder, `integration.kpiFields[${i}].sortOrder`, 0, 10000)
             : i,
       });
     }
@@ -3130,11 +2801,7 @@ export class ConfigBackupService {
           if (!valuesEqual(curItem[field], nextItem[field])) {
             itemChanged = true;
             changedFieldsCount += 1;
-            pushSample(
-              `${prefix}[${labelFn(nextItem)}].${field}`,
-              curItem[field],
-              nextItem[field],
-            );
+            pushSample(`${prefix}[${labelFn(nextItem)}].${field}`, curItem[field], nextItem[field]);
           }
         }
         if (itemChanged) {
@@ -3215,10 +2882,7 @@ export class ConfigBackupService {
         const nextSec = incoming.security!;
         diffRecord(
           'security.sessionAndPasswordPolicy',
-          current.security.sessionAndPasswordPolicy as unknown as Record<
-            string,
-            unknown
-          >,
+          current.security.sessionAndPasswordPolicy as unknown as Record<string, unknown>,
           nextSec.sessionAndPasswordPolicy as unknown as Record<string, unknown>,
         );
         const effectiveIpSecurity = {
@@ -3244,9 +2908,7 @@ export class ConfigBackupService {
         }
         diffCollection(
           'security.ipAllowlistEntries',
-          current.security.ipAllowlistEntries as unknown as Array<
-            Record<string, unknown>
-          >,
+          current.security.ipAllowlistEntries as unknown as Array<Record<string, unknown>>,
           effectiveAllowlist as unknown as Array<Record<string, unknown>>,
           (item) => String(item.cidrOrIp),
           (item) => String(item.cidrOrIp),
@@ -3257,23 +2919,16 @@ export class ConfigBackupService {
         const nextNotif = incoming.notifications!;
         const effectiveChannelSettings = {
           ...nextNotif.channelSettings,
-          emailEnabled: safety.emailForcedDisabled
-            ? false
-            : nextNotif.channelSettings.emailEnabled,
+          emailEnabled: safety.emailForcedDisabled ? false : nextNotif.channelSettings.emailEnabled,
         };
         diffRecord(
           'notifications.channelSettings',
-          current.notifications.channelSettings as unknown as Record<
-            string,
-            unknown
-          >,
+          current.notifications.channelSettings as unknown as Record<string, unknown>,
           effectiveChannelSettings as unknown as Record<string, unknown>,
         );
         diffCollection(
           'notifications.templates',
-          current.notifications.templates as unknown as Array<
-            Record<string, unknown>
-          >,
+          current.notifications.templates as unknown as Array<Record<string, unknown>>,
           nextNotif.templates as unknown as Array<Record<string, unknown>>,
           (item) => String(item.eventKey),
           (item) => String(item.eventKey),
@@ -3286,8 +2941,7 @@ export class ConfigBackupService {
           'integration',
           {
             integrationApiEnabled: current.integration.integrationApiEnabled,
-            integrationAllowedOrigins:
-              current.integration.integrationAllowedOrigins,
+            integrationAllowedOrigins: current.integration.integrationAllowedOrigins,
           },
           {
             integrationApiEnabled: nextInteg.integrationApiEnabled,
@@ -3296,9 +2950,7 @@ export class ConfigBackupService {
         );
         diffCollection(
           'integration.kpiFields',
-          current.integration.kpiFields as unknown as Array<
-            Record<string, unknown>
-          >,
+          current.integration.kpiFields as unknown as Array<Record<string, unknown>>,
           nextInteg.kpiFields as unknown as Array<Record<string, unknown>>,
           (item) => String(item.key),
           (item) => String(item.key),
@@ -3347,27 +2999,18 @@ export class ConfigBackupService {
       probationAppliesToAllowances: branch.probationAppliesToAllowances,
       attendanceBonusAmount: new Prisma.Decimal(branch.attendanceBonusAmount),
       allowedOffDaysPerMonth: branch.allowedOffDaysPerMonth,
-      minShiftRatioForAttendanceDay: new Prisma.Decimal(
-        branch.minShiftRatioForAttendanceDay,
-      ),
+      minShiftRatioForAttendanceDay: new Prisma.Decimal(branch.minShiftRatioForAttendanceDay),
       minMonthlyHoursForBonus:
         branch.minMonthlyHoursForBonus === null
           ? null
           : new Prisma.Decimal(branch.minMonthlyHoursForBonus),
       noWeekendOffCondition: branch.noWeekendOffCondition,
-      approvedLeaveOnScheduledWeekendLosesBonus:
-        branch.approvedLeaveOnScheduledWeekendLosesBonus,
+      approvedLeaveOnScheduledWeekendLosesBonus: branch.approvedLeaveOnScheduledWeekendLosesBonus,
       socialInsuranceDefaultEnabled: branch.socialInsuranceDefaultEnabled,
-      socialInsuranceEmployeeRate: new Prisma.Decimal(
-        branch.socialInsuranceEmployeeRate,
-      ),
-      socialInsuranceEmployerRate: new Prisma.Decimal(
-        branch.socialInsuranceEmployerRate,
-      ),
+      socialInsuranceEmployeeRate: new Prisma.Decimal(branch.socialInsuranceEmployeeRate),
+      socialInsuranceEmployerRate: new Prisma.Decimal(branch.socialInsuranceEmployerRate),
       socialInsuranceBaseMode: branch.socialInsuranceBaseMode,
-      socialInsuranceFixedBase: new Prisma.Decimal(
-        branch.socialInsuranceFixedBase,
-      ),
+      socialInsuranceFixedBase: new Prisma.Decimal(branch.socialInsuranceFixedBase),
       socialInsuranceApplyProbation: branch.socialInsuranceApplyProbation,
       socialInsuranceMinMonthlyHours:
         branch.socialInsuranceMinMonthlyHours === null
@@ -3380,9 +3023,7 @@ export class ConfigBackupService {
           ? null
           : new Prisma.Decimal(branch.latePenaltyMaxPerShift),
       earlyLeavePenaltyMode: branch.earlyLeavePenaltyMode,
-      earlyLeavePenaltyAmount: new Prisma.Decimal(
-        branch.earlyLeavePenaltyAmount,
-      ),
+      earlyLeavePenaltyAmount: new Prisma.Decimal(branch.earlyLeavePenaltyAmount),
       earlyLeavePenaltyMaxPerShift:
         branch.earlyLeavePenaltyMaxPerShift === null
           ? null

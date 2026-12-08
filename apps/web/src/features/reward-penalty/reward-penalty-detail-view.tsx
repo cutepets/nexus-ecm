@@ -33,12 +33,7 @@ import {
 import { PageHeader } from '@/components/shared/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -106,15 +101,10 @@ export function RewardPenaltyDetailView({
   const showReturnButton = slip.status === 'PENDING_REVIEW' && canReview;
   const showApproveButton = slip.status === 'PENDING_REVIEW' && canApprove;
   const showCancelDraftOrPending =
-    (slip.status === 'DRAFT' || slip.status === 'PENDING_REVIEW') &&
-    (canCreate || canApprove);
+    (slip.status === 'DRAFT' || slip.status === 'PENDING_REVIEW') && (canCreate || canApprove);
   const showCancelApproved =
-    slip.status === 'APPROVED' &&
-    isAdmin &&
-    approveScope === 'ALL' &&
-    !hasSettledLine;
-  const canMarkAnyLineCollected =
-    slip.status === 'APPROVED' && (canCollect || canApprove);
+    slip.status === 'APPROVED' && isAdmin && approveScope === 'ALL' && !hasSettledLine;
+  const canMarkAnyLineCollected = slip.status === 'APPROVED' && (canCollect || canApprove);
 
   const submitMutation = useSubmitRewardPenaltySlip();
   const returnMutation = useReturnRewardPenaltySlip();
@@ -235,7 +225,7 @@ export function RewardPenaltyDetailView({
   };
 
   const currentLightboxItem =
-    lightboxIndex !== null ? slip.attachments[lightboxIndex] ?? null : null;
+    lightboxIndex !== null ? (slip.attachments[lightboxIndex] ?? null) : null;
 
   const isCancelReasonRequired = slip.status === 'APPROVED';
 
@@ -392,9 +382,7 @@ export function RewardPenaltyDetailView({
             {REWARD_PENALTY_DISPLAY_STATUS_LABELS[slip.displayStatus]}
           </Badge>
           {slip.displayStatus !== slip.status ? (
-            <Badge tone="neutral">
-              Duyệt: {REWARD_PENALTY_SLIP_STATUS_LABELS[slip.status]}
-            </Badge>
+            <Badge tone="neutral">Duyệt: {REWARD_PENALTY_SLIP_STATUS_LABELS[slip.status]}</Badge>
           ) : null}
           <span className="text-sm text-ink-muted">
             {getRewardPenaltyHandlingLabel(slip.handling, slip.type)}
@@ -480,9 +468,7 @@ export function RewardPenaltyDetailView({
             <dd className="mt-0.5 text-ink">
               {slip.canceledAt ? (
                 <>
-                  <span className="font-medium">
-                    {slip.canceledBy?.fullName ?? '—'}
-                  </span>
+                  <span className="font-medium">{slip.canceledBy?.fullName ?? '—'}</span>
                   <span className="block text-xs tabular-nums text-ink-subtle">
                     {formatTimestampVn(slip.canceledAt)}
                   </span>
@@ -550,12 +536,8 @@ export function RewardPenaltyDetailView({
                 return (
                   <tr key={line.id} className="border-b border-border last:border-0">
                     <td className="px-3 py-3">
-                      <div className="font-medium text-ink">
-                        {line.employee.fullName}
-                      </div>
-                      <div className="text-xs text-ink-subtle">
-                        {line.employee.employeeNo}
-                      </div>
+                      <div className="font-medium text-ink">{line.employee.fullName}</div>
+                      <div className="text-xs text-ink-subtle">{line.employee.employeeNo}</div>
                     </td>
 
                     <td className="px-3 py-3">
@@ -670,9 +652,7 @@ export function RewardPenaltyDetailView({
                   <span className="truncate text-ink" title={att.fileName}>
                     {att.fileName}
                   </span>
-                  <span className="shrink-0 text-ink-subtle">
-                    {formatFileSize(att.sizeBytes)}
-                  </span>
+                  <span className="shrink-0 text-ink-subtle">{formatFileSize(att.sizeBytes)}</span>
                 </div>
               </button>
             ))}
@@ -728,12 +708,8 @@ export function RewardPenaltyDetailView({
                         '—'
                       )}
                     </td>
-                    <td className="px-3 py-2.5 text-ink">
-                      {event.actor?.fullName ?? 'Hệ thống'}
-                    </td>
-                    <td className="px-3 py-2.5 text-ink-muted">
-                      {event.reason || '—'}
-                    </td>
+                    <td className="px-3 py-2.5 text-ink">{event.actor?.fullName ?? 'Hệ thống'}</td>
+                    <td className="px-3 py-2.5 text-ink-muted">{event.reason || '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -919,9 +895,7 @@ export function RewardPenaltyDetailView({
                   disabled={collectMutation.isPending}
                   onClick={() => void handleConfirmCollect()}
                 >
-                  {collectMutation.isPending ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : null}
+                  {collectMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : null}
                   Xác nhận
                 </Button>
               </div>
@@ -978,8 +952,7 @@ export function RewardPenaltyDetailView({
                 size="sm"
                 onClick={() =>
                   setLightboxIndex(
-                    (lightboxIndex - 1 + slip.attachments.length) %
-                      slip.attachments.length,
+                    (lightboxIndex - 1 + slip.attachments.length) % slip.attachments.length,
                   )
                 }
               >
@@ -992,9 +965,7 @@ export function RewardPenaltyDetailView({
                 type="button"
                 variant="secondary"
                 size="sm"
-                onClick={() =>
-                  setLightboxIndex((lightboxIndex + 1) % slip.attachments.length)
-                }
+                onClick={() => setLightboxIndex((lightboxIndex + 1) % slip.attachments.length)}
               >
                 Sau <ChevronRight className="size-4" />
               </Button>

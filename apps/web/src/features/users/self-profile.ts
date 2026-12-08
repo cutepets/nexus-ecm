@@ -37,9 +37,14 @@ export function useMyProfile() {
 }
 
 export function uploadMyAvatar(file: File) {
-  return api.post<{ url: string; key: string }>('/users/me/avatar-upload', { fileName: file.name })
+  return api
+    .post<{ url: string; key: string }>('/users/me/avatar-upload', { fileName: file.name })
     .then(async ({ data }) => {
-      const response = await fetch(data.url, { method: 'PUT', body: file, headers: { 'Content-Type': file.type || 'image/jpeg' } });
+      const response = await fetch(data.url, {
+        method: 'PUT',
+        body: file,
+        headers: { 'Content-Type': file.type || 'image/jpeg' },
+      });
       if (!response.ok) throw new Error('Avatar upload failed');
       return data.key;
     });
@@ -47,8 +52,17 @@ export function uploadMyAvatar(file: File) {
 
 export function useUpdateMyProfile() {
   return useMutation({
-    mutationFn: async (payload: { username?: string; fullName?: string; email?: string; phone?: string; avatarKey?: string; avatarPortraitKey?: string; avatarCropKey?: string | null; salaryBankName?: string; salaryBankAccount?: string }) =>
-      (await api.patch<SelfProfile>('/users/me', payload)).data,
+    mutationFn: async (payload: {
+      username?: string;
+      fullName?: string;
+      email?: string;
+      phone?: string;
+      avatarKey?: string;
+      avatarPortraitKey?: string;
+      avatarCropKey?: string | null;
+      salaryBankName?: string;
+      salaryBankAccount?: string;
+    }) => (await api.patch<SelfProfile>('/users/me', payload)).data,
   });
 }
 

@@ -1,35 +1,28 @@
-"use client";
+'use client';
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import dynamic from "next/dynamic";
-import {
-  AlertTriangle,
-  FilePenLine,
-  Filter,
-  Fingerprint,
-  RefreshCw,
-  X,
-} from "lucide-react";
-import type { ColumnDef } from "@tanstack/react-table";
-import { PageHeader } from "@/components/shared/page-header";
-import { DataTable } from "@/components/shared/data-table";
-import { StatusBadge } from "@/components/shared/status-badge";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
-import { useAuthStore } from "@/stores/auth-store";
-import { vnTodayIso } from "@/lib/vn-time";
-import { WorkApprovalRequestDialog } from "@/features/approvals/work-approval-request-dialog";
-import { useBranches } from "@/features/settings/api";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import dynamic from 'next/dynamic';
+import { AlertTriangle, FilePenLine, Filter, Fingerprint, RefreshCw, X } from 'lucide-react';
+import type { ColumnDef } from '@tanstack/react-table';
+import { PageHeader } from '@/components/shared/page-header';
+import { DataTable } from '@/components/shared/data-table';
+import { StatusBadge } from '@/components/shared/status-badge';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { useAuthStore } from '@/stores/auth-store';
+import { vnTodayIso } from '@/lib/vn-time';
+import { WorkApprovalRequestDialog } from '@/features/approvals/work-approval-request-dialog';
+import { useBranches } from '@/features/settings/api';
 import {
   findPreferredAttendanceLocation,
   getAttendanceLocation,
   type AttendanceLocationFix,
   type PreferredAttendanceLocation,
-} from "@/features/attendance/attendance-location";
+} from '@/features/attendance/attendance-location';
 import {
   useAttendanceHistory,
   type AttendanceHistoryFilters,
@@ -38,21 +31,21 @@ import {
   useEligibleLocations,
   useMyAttendanceSummary,
   type AttendanceRecord,
-} from "@/features/attendance/api";
+} from '@/features/attendance/api';
 import {
   ATTENDANCE_INCIDENT_LABELS,
   getEmployeeIncidentSuggestions,
   syncBackendIncidentStatus,
   type AttendanceIncidentCounterResult,
   type AttendanceIncidentPrefill,
-} from "@/features/attendance/incident-suggestion";
-import { AttendanceExportDialog } from "@/features/attendance/attendance-export-dialog";
+} from '@/features/attendance/incident-suggestion';
+import { AttendanceExportDialog } from '@/features/attendance/attendance-export-dialog';
 import {
   ApprovalStatus,
   AttendanceDayDialog,
   RECORD_COLUMNS,
   timeOf,
-} from "@/features/attendance/attendance-day-dialog";
+} from '@/features/attendance/attendance-day-dialog';
 
 const ScannerLoading = () => (
   <div
@@ -82,24 +75,18 @@ const ManualAttendanceLoading = () => (
 );
 
 const CheckScanner = dynamic(
-  () =>
-    import("@/features/attendance/check-scanner").then(
-      (module) => module.CheckScanner,
-    ),
+  () => import('@/features/attendance/check-scanner').then((module) => module.CheckScanner),
   { ssr: false, loading: ScannerLoading },
 );
 const ManualAttendanceDialog = dynamic(
   () =>
-    import("@/features/attendance/manual-attendance-dialog").then(
+    import('@/features/attendance/manual-attendance-dialog').then(
       (module) => module.ManualAttendanceDialog,
     ),
   { ssr: false, loading: ManualAttendanceLoading },
 );
 const EnrollScanner = dynamic(
-  () =>
-    import("@/features/attendance/enroll-scanner").then(
-      (module) => module.EnrollScanner,
-    ),
+  () => import('@/features/attendance/enroll-scanner').then((module) => module.EnrollScanner),
   { ssr: false, loading: ScannerLoading },
 );
 
@@ -116,32 +103,29 @@ function PunchCameraDialog({
   onIncidentUpdated: (state: AttendanceIncidentCounterResult | null) => void;
 }) {
   const employeeId = useAuthStore((state) => state.user?.employeeId);
-  const { data: eligibleLocations } = useEligibleLocations(employeeId ?? "");
+  const { data: eligibleLocations } = useEligibleLocations(employeeId ?? '');
   const { data: summary } = useMyAttendanceSummary();
   const latest = summary?.today?.sessions.at(-1);
-  const derivedKind: "check-in" | "check-out" =
-    !latest || latest.checkOutAt ? "check-in" : "check-out";
-  const [lockedKind, setLockedKind] = useState<"check-in" | "check-out" | null>(
-    null,
-  );
+  const derivedKind: 'check-in' | 'check-out' =
+    !latest || latest.checkOutAt ? 'check-in' : 'check-out';
+  const [lockedKind, setLockedKind] = useState<'check-in' | 'check-out' | null>(null);
   const kind = lockedKind ?? derivedKind;
-  const [preflightCoords, setPreflightCoords] =
-    useState<AttendanceLocationFix | null>(null);
+  const [preflightCoords, setPreflightCoords] = useState<AttendanceLocationFix | null>(null);
   const locationRequestRef = useRef<{
     employeeId: string;
     promise: Promise<AttendanceLocationFix>;
   } | null>(null);
-  const [mode, setMode] = useState<"camera" | "manual">("camera");
+  const [mode, setMode] = useState<'camera' | 'manual'>('camera');
   const [receiptVisible, setReceiptVisible] = useState(false);
   const [manualSession, setManualSession] = useState<{
     photo?: string;
     coords: { lat: number; lng: number; accuracyMeters: number } | null;
     exceptionType:
-      | "GPS_UNAVAILABLE"
-      | "GPS_PERMISSION_DENIED"
-      | "OUTSIDE_GEOFENCE"
-      | "CAMERA_PERMISSION_DENIED"
-      | "FACE_UNRECOGNIZED";
+      | 'GPS_UNAVAILABLE'
+      | 'GPS_PERMISSION_DENIED'
+      | 'OUTSIDE_GEOFENCE'
+      | 'CAMERA_PERMISSION_DENIED'
+      | 'FACE_UNRECOGNIZED';
   } | null>(null);
 
   useEffect(() => {
@@ -179,13 +163,13 @@ function PunchCameraDialog({
       return;
     }
     setLockedKind(null);
-    setMode("camera");
+    setMode('camera');
     setReceiptVisible(false);
     setManualSession(null);
   }, [derivedKind, open]);
 
   const closePunch = () => {
-    setMode("camera");
+    setMode('camera');
     setReceiptVisible(false);
     setManualSession(null);
     onOpenChange(false);
@@ -194,7 +178,7 @@ function PunchCameraDialog({
   return (
     <>
       <Dialog
-        open={open && mode === "camera"}
+        open={open && mode === 'camera'}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) closePunch();
         }}
@@ -202,8 +186,8 @@ function PunchCameraDialog({
         <DialogContent
           className={
             receiptVisible
-              ? "w-[calc(100vw-2rem)] max-w-md rounded-card border border-emerald-200 bg-emerald-50 p-0 shadow-card-hover"
-              : "left-0 top-0 h-[100dvh] max-h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 md:left-1/2 md:top-1/2 md:h-[min(88dvh,48rem)] md:max-h-[88dvh] md:w-[min(92vw,60rem)] md:max-w-[60rem] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl md:border"
+              ? 'w-[calc(100vw-2rem)] max-w-md rounded-card border border-emerald-200 bg-emerald-50 p-0 shadow-card-hover'
+              : 'left-0 top-0 h-[100dvh] max-h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 md:left-1/2 md:top-1/2 md:h-[min(88dvh,48rem)] md:max-h-[88dvh] md:w-[min(92vw,60rem)] md:max-w-[60rem] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl md:border'
           }
         >
           <DialogTitle className="sr-only">Chấm công cá nhân</DialogTitle>
@@ -227,7 +211,7 @@ function PunchCameraDialog({
               onIncidentUpdated={onIncidentUpdated}
               onManualRequired={(data) => {
                 setManualSession(data);
-                setMode("manual");
+                setMode('manual');
               }}
               onExit={closePunch}
             />
@@ -238,14 +222,14 @@ function PunchCameraDialog({
           )}
         </DialogContent>
       </Dialog>
-      {employeeId && open && mode === "manual" ? (
+      {employeeId && open && mode === 'manual' ? (
         <ManualAttendanceDialog
           open
           employeeId={employeeId}
           kind={kind}
           initialPhoto={manualSession?.photo}
           coords={manualSession?.coords ?? null}
-          exceptionType={manualSession?.exceptionType ?? "FACE_UNRECOGNIZED"}
+          exceptionType={manualSession?.exceptionType ?? 'FACE_UNRECOGNIZED'}
           onOpenChange={(nextOpen) => {
             if (!nextOpen) closePunch();
           }}
@@ -262,9 +246,9 @@ function LegacyHistoryRedirect() {
 
   useEffect(() => {
     const target = new URLSearchParams();
-    target.set("view", "daily");
+    target.set('view', 'daily');
     searchParams.forEach((value, key) => {
-      if (key === "mode" || key === "view") return;
+      if (key === 'mode' || key === 'view') return;
       target.append(key, value);
     });
     router.replace(`/dashboard/bang-cong?${target.toString()}`);
@@ -287,17 +271,15 @@ function PersonalView() {
   const { data: branches } = useBranches();
   const employeeId = useAuthStore((state) => state.user?.employeeId);
   const [filters, setFilters] = useState({
-    from: "",
-    to: "",
-    branchId: "",
-    status: "",
-    approvalStatus: "",
+    from: '',
+    to: '',
+    branchId: '',
+    status: '',
+    approvalStatus: '',
   });
   const hasActiveFilters = Object.values(filters).some(Boolean);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [detailRecord, setDetailRecord] = useState<AttendanceRecord | null>(
-    null,
-  );
+  const [detailRecord, setDetailRecord] = useState<AttendanceRecord | null>(null);
   const historyQuery = useMemo(
     () => ({
       ...(employeeId ? { employeeId } : {}),
@@ -307,50 +289,31 @@ function PersonalView() {
       ...(filters.status ? { status: filters.status } : {}),
       ...(filters.approvalStatus
         ? {
-            approvalStatus: filters.approvalStatus as
-              | "APPROVED"
-              | "PENDING"
-              | "REJECTED",
+            approvalStatus: filters.approvalStatus as 'APPROVED' | 'PENDING' | 'REJECTED',
           }
         : {}),
     }),
     [employeeId, filters],
   );
-  const { data: myHistory, isLoading: isLoadingHistory } =
-    useAttendanceHistory(historyQuery);
-  const personalColumns = useMemo<ColumnDef<AttendanceRecord>[]>(
-    () => RECORD_COLUMNS,
-    [],
-  );
+  const { data: myHistory, isLoading: isLoadingHistory } = useAttendanceHistory(historyQuery);
+  const personalColumns = useMemo<ColumnDef<AttendanceRecord>[]>(() => RECORD_COLUMNS, []);
   const [punchOpen, setPunchOpen] = useState(false);
   const [workApprovalOpen, setWorkApprovalOpen] = useState(false);
-  const [incidentPrefill, setIncidentPrefill] =
-    useState<AttendanceIncidentPrefill | null>(null);
-  const [incidentSuggestions, setIncidentSuggestions] = useState<
-    AttendanceIncidentCounterResult[]
-  >([]);
+  const [incidentPrefill, setIncidentPrefill] = useState<AttendanceIncidentPrefill | null>(null);
+  const [incidentSuggestions, setIncidentSuggestions] = useState<AttendanceIncidentCounterResult[]>(
+    [],
+  );
   const [faceEnrollOpen, setFaceEnrollOpen] = useState(false);
-  const canCreateAttendance = useAuthStore((state) =>
-    state.hasPermission("attendance:create"),
-  );
-  const canReadAttendance = useAuthStore((state) =>
-    state.hasPermission("attendance:read"),
-  );
-  const canCreateLeave = useAuthStore((state) =>
-    state.hasPermission("leave:create"),
-  );
+  const canCreateAttendance = useAuthStore((state) => state.hasPermission('attendance:create'));
+  const canReadAttendance = useAuthStore((state) => state.hasPermission('attendance:read'));
+  const canCreateLeave = useAuthStore((state) => state.hasPermission('leave:create'));
   const todayKey = vnTodayIso();
-  const { data: todayRecords } = useAttendanceList(
-    todayKey,
-    Boolean(employeeId),
-  );
-  const {
-    data: backendIncidentStatus,
-    refetch: refetchIncidentStatus,
-  } = useAttendanceIncidentStatus(
-    todayKey,
-    Boolean(employeeId) && (canCreateAttendance || canReadAttendance),
-  );
+  const { data: todayRecords } = useAttendanceList(todayKey, Boolean(employeeId));
+  const { data: backendIncidentStatus, refetch: refetchIncidentStatus } =
+    useAttendanceIncidentStatus(
+      todayKey,
+      Boolean(employeeId) && (canCreateAttendance || canReadAttendance),
+    );
 
   const refreshLocalSuggestions = useCallback(() => {
     if (!employeeId) {
@@ -370,20 +333,16 @@ function PersonalView() {
     setIncidentSuggestions(synced);
   }, [backendIncidentStatus, employeeId]);
 
-  const openIncidentApproval = useCallback(
-    (prefill: AttendanceIncidentPrefill) => {
-      setPunchOpen(false);
-      setIncidentPrefill(prefill);
-      setWorkApprovalOpen(true);
-    },
-    [],
-  );
+  const openIncidentApproval = useCallback((prefill: AttendanceIncidentPrefill) => {
+    setPunchOpen(false);
+    setIncidentPrefill(prefill);
+    setWorkApprovalOpen(true);
+  }, []);
 
   const todayRecord = todayRecords?.[0];
   const today = me?.today;
   const attendanceStatus = todayRecord?.status ?? today?.status;
-  const sessionCount =
-    todayRecord?.sessions?.length ?? today?.sessions.length ?? 0;
+  const sessionCount = todayRecord?.sessions?.length ?? today?.sessions.length ?? 0;
 
   return (
     <div className="space-y-6">
@@ -395,7 +354,7 @@ function PersonalView() {
           <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             {attendanceStatus ? (
               <>
-                {attendanceStatus === "NOT_ARRIVED" ? (
+                {attendanceStatus === 'NOT_ARRIVED' ? (
                   <Badge tone="neutral">Chưa đến</Badge>
                 ) : (
                   <StatusBadge status={attendanceStatus} />
@@ -406,9 +365,8 @@ function PersonalView() {
               <Badge tone="neutral">Chưa chấm vào</Badge>
             )}
             <span className="min-w-0 text-sm text-ink-subtle">
-              Checkin {timeOf(today?.checkInAt)} · Checkout cuối{" "}
-              {timeOf(today?.checkOutAt)}
-              {sessionCount ? ` · ${sessionCount} phiên` : ""}
+              Checkin {timeOf(today?.checkInAt)} · Checkout cuối {timeOf(today?.checkOutAt)}
+              {sessionCount ? ` · ${sessionCount} phiên` : ''}
             </span>
           </div>
         </div>
@@ -426,10 +384,7 @@ function PersonalView() {
               <FilePenLine /> Xin duyệt công
             </Button>
           ) : null}
-          <Button
-            className="min-h-11 w-full sm:w-auto"
-            onClick={() => setPunchOpen(true)}
-          >
+          <Button className="min-h-11 w-full sm:w-auto" onClick={() => setPunchOpen(true)}>
             <Fingerprint /> Chấm công
           </Button>
         </div>
@@ -451,7 +406,7 @@ function PersonalView() {
           setWorkApprovalOpen(nextOpen);
           if (!nextOpen) setIncidentPrefill(null);
         }}
-        defaultType={canCreateAttendance ? "MISSED_PUNCH" : "LEAVE"}
+        defaultType={canCreateAttendance ? 'MISSED_PUNCH' : 'LEAVE'}
         employeeId={employeeId ?? undefined}
         incidentPrefill={incidentPrefill}
         onSuccess={() => {
@@ -472,26 +427,18 @@ function PersonalView() {
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <AlertTriangle className="size-4 shrink-0 text-amber-600" />
-                    <span className="font-semibold">
-                      Gợi ý gửi đơn duyệt công
-                    </span>
+                    <span className="font-semibold">Gợi ý gửi đơn duyệt công</span>
                     <Badge tone="amber">
                       Lần {item.failureCount}/{item.threshold}
                     </Badge>
-                    <Badge tone="neutral">
-                      {ATTENDANCE_INCIDENT_LABELS[item.exceptionType]}
-                    </Badge>
+                    <Badge tone="neutral">{ATTENDANCE_INCIDENT_LABELS[item.exceptionType]}</Badge>
                   </div>
                   <p className="text-sm text-amber-900">
-                    Bạn đã thử chấm công {item.failureCount} lần không thành
-                    công hôm nay do{" "}
+                    Bạn đã thử chấm công {item.failureCount} lần không thành công hôm nay do{' '}
                     <span className="font-medium">
-                      {ATTENDANCE_INCIDENT_LABELS[
-                        item.exceptionType
-                      ].toLowerCase()}
+                      {ATTENDANCE_INCIDENT_LABELS[item.exceptionType].toLowerCase()}
                     </span>
-                    . Hệ thống đã điền sẵn thông tin để bạn kiểm tra và bấm Gửi
-                    phiếu.
+                    . Hệ thống đã điền sẵn thông tin để bạn kiểm tra và bấm Gửi phiếu.
                   </p>
                 </div>
                 <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row">
@@ -520,23 +467,15 @@ function PersonalView() {
       {me && !me.enrolled && (
         <div className="flex flex-col gap-3 rounded-card border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
           <span className="font-medium">Chưa đăng ký khuôn mặt</span>
-          <Button
-            className="w-full shrink-0 sm:w-auto"
-            onClick={() => setFaceEnrollOpen(true)}
-          >
+          <Button className="w-full shrink-0 sm:w-auto" onClick={() => setFaceEnrollOpen(true)}>
             <Fingerprint /> Đăng ký khuôn mặt
           </Button>
         </div>
       )}
       {employeeId && (
-        <Dialog
-          open={faceEnrollOpen}
-          onOpenChange={(open) => setFaceEnrollOpen(open)}
-        >
+        <Dialog open={faceEnrollOpen} onOpenChange={(open) => setFaceEnrollOpen(open)}>
           <DialogContent className="left-0 top-0 h-[100dvh] max-h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 md:left-1/2 md:top-1/2 md:h-[min(88dvh,48rem)] md:max-h-[88dvh] md:w-[min(92vw,60rem)] md:max-w-[60rem] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl md:border">
-            <DialogTitle className="sr-only">
-              Đăng ký khuôn mặt chấm công
-            </DialogTitle>
+            <DialogTitle className="sr-only">Đăng ký khuôn mặt chấm công</DialogTitle>
             <DialogDescription className="sr-only">
               Chụp dữ liệu khuôn mặt để kích hoạt chấm công tự động.
             </DialogDescription>
@@ -560,7 +499,7 @@ function PersonalView() {
           pageSize={10}
           minTableWidth={0}
           tableId="attendance-personal-history"
-          emptyTitle={"Ch\u01b0a c\u00f3 l\u1ecbch s\u1eed ch\u1ea5m c\u00f4ng"}
+          emptyTitle={'Ch\u01b0a c\u00f3 l\u1ecbch s\u1eed ch\u1ea5m c\u00f4ng'}
           onRowClick={(record) => {
             if (!record.isScheduledPlaceholder) setDetailRecord(record);
           }}
@@ -572,9 +511,7 @@ function PersonalView() {
                     type="date"
                     aria-label="Từ ngày"
                     value={filters.from}
-                    onChange={(event) =>
-                      setFilters({ ...filters, from: event.target.value })
-                    }
+                    onChange={(event) => setFilters({ ...filters, from: event.target.value })}
                   />
                 </div>
                 <div className="space-y-1">
@@ -582,18 +519,14 @@ function PersonalView() {
                     type="date"
                     aria-label="Đến ngày"
                     value={filters.to}
-                    onChange={(event) =>
-                      setFilters({ ...filters, to: event.target.value })
-                    }
+                    onChange={(event) => setFilters({ ...filters, to: event.target.value })}
                   />
                 </div>
                 <div className="space-y-1">
                   <Select
                     aria-label="Trạng thái"
                     value={filters.status}
-                    onChange={(event) =>
-                      setFilters({ ...filters, status: event.target.value })
-                    }
+                    onChange={(event) => setFilters({ ...filters, status: event.target.value })}
                   >
                     <option value="">Tất cả trạng thái</option>
                     <option value="PRESENT">Có mặt</option>
@@ -625,9 +558,7 @@ function PersonalView() {
                   <Select
                     aria-label="Chi nhánh"
                     value={filters.branchId}
-                    onChange={(event) =>
-                      setFilters({ ...filters, branchId: event.target.value })
-                    }
+                    onChange={(event) => setFilters({ ...filters, branchId: event.target.value })}
                   >
                     <option value="">T&#7845;t c&#7843; chi nh&#225;nh</option>
                     {branches
@@ -645,15 +576,15 @@ function PersonalView() {
                     variant="secondary"
                     size="icon"
                     className="h-11 w-11 justify-self-start"
-                    aria-label={"B\u1ecf b\u1ed9 l\u1ecdc"}
-                    title={"B\u1ecf b\u1ed9 l\u1ecdc"}
+                    aria-label={'B\u1ecf b\u1ed9 l\u1ecdc'}
+                    title={'B\u1ecf b\u1ed9 l\u1ecdc'}
                     onClick={() =>
                       setFilters({
-                        from: "",
-                        to: "",
-                        branchId: "",
-                        status: "",
-                        approvalStatus: "",
+                        from: '',
+                        to: '',
+                        branchId: '',
+                        status: '',
+                        approvalStatus: '',
                       })
                     }
                   >
@@ -672,6 +603,7 @@ function PersonalView() {
                   <Filter className="size-4" /> Lọc
                   {hasActiveFilters ? (
                     <span
+                      role="img"
                       className="ml-1 inline-flex size-2 rounded-full bg-primary"
                       aria-label="Đang áp dụng bộ lọc"
                     />
@@ -683,24 +615,18 @@ function PersonalView() {
                       type="date"
                       aria-label="Từ ngày"
                       value={filters.from}
-                      onChange={(event) =>
-                        setFilters({ ...filters, from: event.target.value })
-                      }
+                      onChange={(event) => setFilters({ ...filters, from: event.target.value })}
                     />
                     <Input
                       type="date"
                       aria-label="Đến ngày"
                       value={filters.to}
-                      onChange={(event) =>
-                        setFilters({ ...filters, to: event.target.value })
-                      }
+                      onChange={(event) => setFilters({ ...filters, to: event.target.value })}
                     />
                     <Select
                       aria-label="Trạng thái"
                       value={filters.status}
-                      onChange={(event) =>
-                        setFilters({ ...filters, status: event.target.value })
-                      }
+                      onChange={(event) => setFilters({ ...filters, status: event.target.value })}
                     >
                       <option value="">Tất cả trạng thái</option>
                       <option value="PRESENT">Có mặt</option>
@@ -728,9 +654,7 @@ function PersonalView() {
                     <Select
                       aria-label="Chi nhánh"
                       value={filters.branchId}
-                      onChange={(event) =>
-                        setFilters({ ...filters, branchId: event.target.value })
-                      }
+                      onChange={(event) => setFilters({ ...filters, branchId: event.target.value })}
                     >
                       <option value="">Tất cả chi nhánh</option>
                       {branches
@@ -748,11 +672,11 @@ function PersonalView() {
                         className="justify-self-start"
                         onClick={() =>
                           setFilters({
-                            from: "",
-                            to: "",
-                            branchId: "",
-                            status: "",
-                            approvalStatus: "",
+                            from: '',
+                            to: '',
+                            branchId: '',
+                            status: '',
+                            approvalStatus: '',
                           })
                         }
                       >
@@ -762,9 +686,7 @@ function PersonalView() {
                   </div>
                 ) : null}
               </div>
-              <AttendanceExportDialog
-                filters={historyQuery as AttendanceHistoryFilters}
-              />
+              <AttendanceExportDialog filters={historyQuery as AttendanceHistoryFilters} />
             </>
           }
         />
@@ -780,11 +702,7 @@ function PersonalView() {
 
 function AbsensiPageContent() {
   const searchParams = useSearchParams();
-  return searchParams.get("mode") === "history" ? (
-    <LegacyHistoryRedirect />
-  ) : (
-    <PersonalView />
-  );
+  return searchParams.get('mode') === 'history' ? <LegacyHistoryRedirect /> : <PersonalView />;
 }
 
 export default function AbsensiPage() {

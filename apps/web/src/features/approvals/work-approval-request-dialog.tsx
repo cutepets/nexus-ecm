@@ -1,34 +1,18 @@
-"use client";
+'use client';
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  AlertTriangle,
-  Plus,
-  Trash2,
-  X,
-} from "lucide-react";
-import { toast } from "sonner";
-import {
-  ATTENDANCE_CORRECTION_TYPES,
-  type AttendanceCorrectionType,
-} from "@nexus/shared";
-import {
-  EvidencePhotoAddButton,
-  EvidencePhotoGrid,
-} from "@/components/shared/evidence-photo-grid";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import { TimeInput } from "@/components/ui/time-input";
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Plus, Trash2, X } from 'lucide-react';
+import { toast } from 'sonner';
+import { ATTENDANCE_CORRECTION_TYPES, type AttendanceCorrectionType } from '@nexus/shared';
+import { EvidencePhotoAddButton, EvidencePhotoGrid } from '@/components/shared/evidence-photo-grid';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { TimeInput } from '@/components/ui/time-input';
 import {
   useAttendanceBranchOptions,
   useAttendanceList,
@@ -37,7 +21,7 @@ import {
   useManualAttendanceLocations,
   useManualAttendanceSuggestions,
   useManualAttendanceWorkSchedules,
-} from "@/features/attendance/api";
+} from '@/features/attendance/api';
 import {
   ATTENDANCE_INCIDENT_LABELS,
   buildIncidentPrefillReason,
@@ -45,40 +29,36 @@ import {
   resetEmployeeIncidentCounters,
   type AttendanceIncidentAppliesTo,
   type AttendanceIncidentPrefill,
-} from "@/features/attendance/incident-suggestion";
-import { useEmployees } from "@/features/employees/api";
+} from '@/features/attendance/incident-suggestion';
+import { useEmployees } from '@/features/employees/api';
 import {
   formatLeaveTypeName,
   uploadLeaveDoc,
   useCreateLeave,
   useLeaveBalances,
   useLeaveTypes,
-} from "@/features/leave/api";
-import { useAuthStore } from "@/stores/auth-store";
-import {
-  formatVnTime,
-  vnIsoFromWorkDateAndTime,
-  vnTodayIso,
-} from "@/lib/vn-time";
+} from '@/features/leave/api';
+import { useAuthStore } from '@/stores/auth-store';
+import { formatVnTime, vnIsoFromWorkDateAndTime, vnTodayIso } from '@/lib/vn-time';
 
-export type WorkApprovalCategory = "LEAVE" | "ATTENDANCE" | "EXCEPTION";
+export type WorkApprovalCategory = 'LEAVE' | 'ATTENDANCE' | 'EXCEPTION';
 
 export type WorkApprovalAttendanceType =
-  | "MISSED_PUNCH"
-  | "WRONG_SCHEDULE"
-  | "LATE_ARRIVAL"
-  | "OVERTIME";
+  | 'MISSED_PUNCH'
+  | 'WRONG_SCHEDULE'
+  | 'LATE_ARRIVAL'
+  | 'OVERTIME';
 
 export type WorkApprovalLegacyExceptionType =
-  | "GPS_UNAVAILABLE"
-  | "GPS_PERMISSION_DENIED"
-  | "OUTSIDE_GEOFENCE"
-  | "CAMERA_PERMISSION_DENIED"
-  | "FACE_UNRECOGNIZED"
-  | "OTHER";
+  | 'GPS_UNAVAILABLE'
+  | 'GPS_PERMISSION_DENIED'
+  | 'OUTSIDE_GEOFENCE'
+  | 'CAMERA_PERMISSION_DENIED'
+  | 'FACE_UNRECOGNIZED'
+  | 'OTHER';
 
 export type WorkApprovalDefaultType =
-  | "LEAVE"
+  | 'LEAVE'
   | `LEAVE:${string}`
   | WorkApprovalAttendanceType
   | WorkApprovalLegacyExceptionType;
@@ -95,10 +75,10 @@ export interface WorkApprovalRequestDialogProps {
 }
 
 const MANUAL_ATTENDANCE_TYPES = new Set<WorkApprovalAttendanceType>([
-  "MISSED_PUNCH",
-  "WRONG_SCHEDULE",
-  "LATE_ARRIVAL",
-  "OVERTIME",
+  'MISSED_PUNCH',
+  'WRONG_SCHEDULE',
+  'LATE_ARRIVAL',
+  'OVERTIME',
 ]);
 
 function isCompleteTime(value: string): boolean {
@@ -106,7 +86,7 @@ function isCompleteTime(value: string): boolean {
 }
 
 function timeToMinutes(value: string): number {
-  const [hours, minutes] = value.split(":").map(Number);
+  const [hours, minutes] = value.split(':').map(Number);
   return hours * 60 + minutes;
 }
 
@@ -122,7 +102,7 @@ export function WorkApprovalRequestDialog({
   open,
   onOpenChange,
   defaultCategory,
-  defaultType = "MISSED_PUNCH",
+  defaultType = 'MISSED_PUNCH',
   defaultDate,
   employeeId: lockedEmployeeId,
   incidentPrefill = null,
@@ -131,55 +111,54 @@ export function WorkApprovalRequestDialog({
   const today = vnTodayIso();
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const user = useAuthStore((s) => s.user);
-  const ownEmployeeId = user?.employeeId ?? "";
+  const ownEmployeeId = user?.employeeId ?? '';
 
-  const canCreateLeave = hasPermission("leave:create");
-  const canReadLeave = hasPermission("leave:read");
-  const canCreateAttendance = hasPermission("attendance:create");
-  const canReadAttendance = hasPermission("attendance:read");
-  const canReadEmployees = hasPermission("employee:read");
-  const canApproveLeave = hasPermission("leave:approve");
-  const canUpdateAttendance = hasPermission("attendance:update");
-  const canReviewAttendance = hasPermission("attendance:review");
+  const canCreateLeave = hasPermission('leave:create');
+  const canReadLeave = hasPermission('leave:read');
+  const canCreateAttendance = hasPermission('attendance:create');
+  const canReadAttendance = hasPermission('attendance:read');
+  const canReadEmployees = hasPermission('employee:read');
+  const canApproveLeave = hasPermission('leave:approve');
+  const canUpdateAttendance = hasPermission('attendance:update');
+  const canReviewAttendance = hasPermission('attendance:review');
 
-  const [selectedValue, setSelectedValue] = useState<string>("MISSED_PUNCH");
-  const [pickedEmployeeId, setPickedEmployeeId] = useState<string>("");
+  const [selectedValue, setSelectedValue] = useState<string>('MISSED_PUNCH');
+  const [pickedEmployeeId, setPickedEmployeeId] = useState<string>('');
 
   // Shared fields preserved across type switches
   const [workDate, setWorkDate] = useState<string>(defaultDate ?? today);
   const [endDate, setEndDate] = useState<string>(defaultDate ?? today);
-  const [reason, setReason] = useState<string>("");
+  const [reason, setReason] = useState<string>('');
   const [evidencePhotos, setEvidencePhotos] = useState<string[]>([]);
   const [compressingPhotos, setCompressingPhotos] = useState(false);
   const [docKey, setDocKey] = useState<string | null>(null);
-  const [docName, setDocName] = useState<string>("");
+  const [docName, setDocName] = useState<string>('');
   const [uploadingDoc, setUploadingDoc] = useState(false);
 
   // Bù công & Đổi ca
-  const [workScheduleId, setWorkScheduleId] = useState<string>("");
-  const [branchId, setBranchId] = useState<string>("");
-  const [secondBranchId, setSecondBranchId] = useState<string>("");
+  const [workScheduleId, setWorkScheduleId] = useState<string>('');
+  const [branchId, setBranchId] = useState<string>('');
+  const [secondBranchId, setSecondBranchId] = useState<string>('');
   const [showShift2, setShowShift2] = useState<boolean>(false);
-  const [checkIn1, setCheckIn1] = useState<string>("");
-  const [checkOut1, setCheckOut1] = useState<string>("");
-  const [checkIn2, setCheckIn2] = useState<string>("");
-  const [checkOut2, setCheckOut2] = useState<string>("");
+  const [checkIn1, setCheckIn1] = useState<string>('');
+  const [checkOut1, setCheckOut1] = useState<string>('');
+  const [checkIn2, setCheckIn2] = useState<string>('');
+  const [checkOut2, setCheckOut2] = useState<string>('');
 
   // Đi muộn / Làm thêm giờ (ca thủ công)
-  const [lateArrivalTime, setLateArrivalTime] = useState<string>("");
+  const [lateArrivalTime, setLateArrivalTime] = useState<string>('');
   const [otShowShift2, setOtShowShift2] = useState<boolean>(false);
-  const [otStart1, setOtStart1] = useState<string>("");
-  const [otEnd1, setOtEnd1] = useState<string>("");
-  const [otStart2, setOtStart2] = useState<string>("");
-  const [otEnd2, setOtEnd2] = useState<string>("");
-  const [submitError, setSubmitError] = useState<string>("");
+  const [otStart1, setOtStart1] = useState<string>('');
+  const [otEnd1, setOtEnd1] = useState<string>('');
+  const [otStart2, setOtStart2] = useState<string>('');
+  const [otEnd2, setOtEnd2] = useState<string>('');
+  const [submitError, setSubmitError] = useState<string>('');
 
   // Chế độ đơn sự cố chấm công điền sẵn (chỉ mở từ gợi ý sau 3 lần lỗi)
   const [incidentAppliesTo, setIncidentAppliesTo] =
-    useState<AttendanceIncidentAppliesTo>("CHECK_IN");
-  const [incidentTime, setIncidentTime] = useState<string>("");
-  const [incidentBranchLocationId, setIncidentBranchLocationId] =
-    useState<string>("");
+    useState<AttendanceIncidentAppliesTo>('CHECK_IN');
+  const [incidentTime, setIncidentTime] = useState<string>('');
+  const [incidentBranchLocationId, setIncidentBranchLocationId] = useState<string>('');
 
   // Track whether user manually changed suggested schedule/branch in this form session
   const manualScheduleRef = useRef(false);
@@ -188,8 +167,8 @@ export function WorkApprovalRequestDialog({
   const manualShift2Ref = useRef(false);
   const manualOtShift2Ref = useRef(false);
   const manualIncidentLocationRef = useRef(false);
-  const manualOtTimesKeyRef = useRef<string>("");
-  const manualPunchTimesKeyRef = useRef<string>("");
+  const manualOtTimesKeyRef = useRef<string>('');
+  const manualPunchTimesKeyRef = useRef<string>('');
   const manualEditedPunchesRef = useRef({
     in1: false,
     out1: false,
@@ -200,18 +179,17 @@ export function WorkApprovalRequestDialog({
 
   const isIncidentMode = Boolean(incidentPrefill);
   const isLeaveMode =
-    !isIncidentMode &&
-    (selectedValue === "LEAVE" || selectedValue.startsWith("LEAVE:"));
+    !isIncidentMode && (selectedValue === 'LEAVE' || selectedValue.startsWith('LEAVE:'));
   const selectedLeaveTypeId =
-    !isIncidentMode && selectedValue.startsWith("LEAVE:")
-      ? selectedValue.slice("LEAVE:".length)
-      : "";
+    !isIncidentMode && selectedValue.startsWith('LEAVE:')
+      ? selectedValue.slice('LEAVE:'.length)
+      : '';
   const attendanceType: WorkApprovalAttendanceType | null =
     isIncidentMode || isLeaveMode
       ? null
       : MANUAL_ATTENDANCE_TYPES.has(selectedValue as WorkApprovalAttendanceType)
         ? (selectedValue as WorkApprovalAttendanceType)
-        : "MISSED_PUNCH";
+        : 'MISSED_PUNCH';
 
   const canPickEmployee = Boolean(
     !isIncidentMode &&
@@ -219,13 +197,13 @@ export function WorkApprovalRequestDialog({
       canReadEmployees &&
       (isLeaveMode
         ? canApproveLeave
-        : attendanceType === "MISSED_PUNCH"
+        : attendanceType === 'MISSED_PUNCH'
           ? canUpdateAttendance || canReviewAttendance
           : canUpdateAttendance),
   );
 
   const targetEmployeeId = isIncidentMode
-    ? (incidentPrefill?.targetEmployeeId || lockedEmployeeId || ownEmployeeId)
+    ? incidentPrefill?.targetEmployeeId || lockedEmployeeId || ownEmployeeId
     : lockedEmployeeId
       ? lockedEmployeeId
       : canPickEmployee
@@ -237,9 +215,7 @@ export function WorkApprovalRequestDialog({
     open && !isIncidentMode && (canCreateLeave || canReadLeave),
   );
   const { data: leaveBalances } = useLeaveBalances(
-    open && isLeaveMode && (canCreateLeave || canReadLeave)
-      ? targetEmployeeId
-      : "",
+    open && isLeaveMode && (canCreateLeave || canReadLeave) ? targetEmployeeId : '',
   );
   const { data: schedules } = useManualAttendanceWorkSchedules(
     open && canCreateAttendance && canReadAttendance,
@@ -247,31 +223,25 @@ export function WorkApprovalRequestDialog({
   const { data: branches } = useAttendanceBranchOptions(
     open && canCreateAttendance && canReadAttendance,
   );
-  const { data: manualLocations, isLoading: manualLocationsLoading } =
-    useManualAttendanceLocations(
-      targetEmployeeId,
-      open && isIncidentMode && canCreateAttendance && Boolean(targetEmployeeId),
-    );
-  const { data: suggestions, isFetching: suggestionsFetching } =
-    useManualAttendanceSuggestions(
-      targetEmployeeId,
-      open &&
-        canCreateAttendance &&
-        (canReadAttendance || isIncidentMode) &&
-        Boolean(targetEmployeeId) &&
-        Boolean(workDate),
-      workDate,
-    );
+  const { data: manualLocations, isLoading: manualLocationsLoading } = useManualAttendanceLocations(
+    targetEmployeeId,
+    open && isIncidentMode && canCreateAttendance && Boolean(targetEmployeeId),
+  );
+  const { data: suggestions, isFetching: suggestionsFetching } = useManualAttendanceSuggestions(
+    targetEmployeeId,
+    open &&
+      canCreateAttendance &&
+      (canReadAttendance || isIncidentMode) &&
+      Boolean(targetEmployeeId) &&
+      Boolean(workDate),
+    workDate,
+  );
   const { data: dayRecords } = useAttendanceList(
     workDate,
-    open &&
-      !isLeaveMode &&
-      canReadAttendance &&
-      Boolean(workDate) &&
-      Boolean(targetEmployeeId),
+    open && !isLeaveMode && canReadAttendance && Boolean(workDate) && Boolean(targetEmployeeId),
   );
   const { data: employees } = useEmployees(
-    { pageSize: 100, sortBy: "fullName", sortOrder: "asc" },
+    { pageSize: 100, sortBy: 'fullName', sortOrder: 'asc' },
     open && canReadEmployees && canPickEmployee,
   );
 
@@ -285,7 +255,7 @@ export function WorkApprovalRequestDialog({
         (item) =>
           item.employee.id === targetEmployeeId &&
           !item.isScheduledPlaceholder &&
-          !item.id.startsWith("scheduled:"),
+          !item.id.startsWith('scheduled:'),
       ),
     [dayRecords, targetEmployeeId],
   );
@@ -293,15 +263,11 @@ export function WorkApprovalRequestDialog({
     dayRecord?.sessions?.some((session) => session.sequence === 2),
   );
   const sortedDaySessions = useMemo(
-    () =>
-      [...(dayRecord?.sessions ?? [])].sort(
-        (left, right) => left.sequence - right.sequence,
-      ),
+    () => [...(dayRecord?.sessions ?? [])].sort((left, right) => left.sequence - right.sequence),
     [dayRecord?.sessions],
   );
   const actualPunches = useMemo(() => {
-    const s1 =
-      sortedDaySessions.find((s) => s.sequence === 1) ?? sortedDaySessions[0];
+    const s1 = sortedDaySessions.find((s) => s.sequence === 1) ?? sortedDaySessions[0];
     const s2 =
       sortedDaySessions.find((s) => s.sequence === 2) ??
       (sortedDaySessions.length >= 2 ? sortedDaySessions[1] : undefined);
@@ -309,18 +275,14 @@ export function WorkApprovalRequestDialog({
       ? formatVnTime(s1.checkInAt, { seconds: false })
       : dayRecord?.checkInAt
         ? formatVnTime(dayRecord.checkInAt, { seconds: false })
-        : "";
+        : '';
     const out1 = s1?.checkOutAt
       ? formatVnTime(s1.checkOutAt, { seconds: false })
       : !s2 && dayRecord?.checkOutAt
         ? formatVnTime(dayRecord.checkOutAt, { seconds: false })
-        : "";
-    const in2 = s2?.checkInAt
-      ? formatVnTime(s2.checkInAt, { seconds: false })
-      : "";
-    const out2 = s2?.checkOutAt
-      ? formatVnTime(s2.checkOutAt, { seconds: false })
-      : "";
+        : '';
+    const in2 = s2?.checkInAt ? formatVnTime(s2.checkInAt, { seconds: false }) : '';
+    const out2 = s2?.checkOutAt ? formatVnTime(s2.checkOutAt, { seconds: false }) : '';
     return {
       in1,
       out1,
@@ -340,10 +302,8 @@ export function WorkApprovalRequestDialog({
     if (!selectedLeaveType || !leaveBalances?.length) return undefined;
     const targetYear = Number(workDate.slice(0, 4)) || new Date().getFullYear();
     return (
-      leaveBalances.find(
-        (b) =>
-          b.leaveType.id === selectedLeaveType.id && b.year === targetYear,
-      ) ?? leaveBalances.find((b) => b.leaveType.id === selectedLeaveType.id)
+      leaveBalances.find((b) => b.leaveType.id === selectedLeaveType.id && b.year === targetYear) ??
+      leaveBalances.find((b) => b.leaveType.id === selectedLeaveType.id)
     );
   }, [leaveBalances, selectedLeaveType, workDate]);
 
@@ -371,26 +331,26 @@ export function WorkApprovalRequestDialog({
     manualShift2Ref.current = false;
     manualOtShift2Ref.current = false;
     manualIncidentLocationRef.current = false;
-    manualOtTimesKeyRef.current = "";
-    manualPunchTimesKeyRef.current = "";
+    manualOtTimesKeyRef.current = '';
+    manualPunchTimesKeyRef.current = '';
     manualEditedPunchesRef.current = {
       in1: false,
       out1: false,
       in2: false,
       out2: false,
     };
-    setSubmitError("");
+    setSubmitError('');
 
     if (incidentPrefill) {
       const prefillDate = incidentPrefill.workDate || vnTodayIso();
       setWorkDate(prefillDate);
       setEndDate(prefillDate);
       setIncidentAppliesTo(incidentPrefill.appliesTo);
-      setIncidentTime(incidentPrefill.occurredTime || "");
-      setWorkScheduleId(incidentPrefill.workScheduleId ?? "");
-      setBranchId(incidentPrefill.branchId ?? "");
-      setSecondBranchId("");
-      setIncidentBranchLocationId(incidentPrefill.branchLocationId ?? "");
+      setIncidentTime(incidentPrefill.occurredTime || '');
+      setWorkScheduleId(incidentPrefill.workScheduleId ?? '');
+      setBranchId(incidentPrefill.branchId ?? '');
+      setSecondBranchId('');
+      setIncidentBranchLocationId(incidentPrefill.branchLocationId ?? '');
       setReason(
         incidentPrefill.reason?.trim() ||
           buildIncidentPrefillReason({
@@ -404,67 +364,62 @@ export function WorkApprovalRequestDialog({
       );
       setEvidencePhotos(
         incidentPrefill.initialEvidencePhoto &&
-          incidentPrefill.exceptionType !== "CAMERA_PERMISSION_DENIED"
+          incidentPrefill.exceptionType !== 'CAMERA_PERMISSION_DENIED'
           ? [incidentPrefill.initialEvidencePhoto]
           : [],
       );
       setDocKey(null);
-      setDocName("");
-      setCheckIn1("");
-      setCheckOut1("");
-      setCheckIn2("");
-      setCheckOut2("");
-      setLateArrivalTime("");
-      setOtStart1("");
-      setOtEnd1("");
-      setOtStart2("");
-      setOtEnd2("");
-      setPickedEmployeeId(
-        incidentPrefill.targetEmployeeId ?? lockedEmployeeId ?? ownEmployeeId,
-      );
+      setDocName('');
+      setCheckIn1('');
+      setCheckOut1('');
+      setCheckIn2('');
+      setCheckOut2('');
+      setLateArrivalTime('');
+      setOtStart1('');
+      setOtEnd1('');
+      setOtStart2('');
+      setOtEnd2('');
+      setPickedEmployeeId(incidentPrefill.targetEmployeeId ?? lockedEmployeeId ?? ownEmployeeId);
       return;
     }
 
     const initialDate = defaultDate ?? vnTodayIso();
     setWorkDate(initialDate);
     setEndDate(initialDate);
-    setReason("");
+    setReason('');
     setEvidencePhotos([]);
     setDocKey(null);
-    setDocName("");
-    setCheckIn1("");
-    setCheckOut1("");
-    setCheckIn2("");
-    setCheckOut2("");
-    setLateArrivalTime("");
-    setOtStart1("");
-    setOtEnd1("");
-    setOtStart2("");
-    setOtEnd2("");
-    setIncidentAppliesTo("CHECK_IN");
-    setIncidentTime("");
-    setIncidentBranchLocationId("");
+    setDocName('');
+    setCheckIn1('');
+    setCheckOut1('');
+    setCheckIn2('');
+    setCheckOut2('');
+    setLateArrivalTime('');
+    setOtStart1('');
+    setOtEnd1('');
+    setOtStart2('');
+    setOtEnd2('');
+    setIncidentAppliesTo('CHECK_IN');
+    setIncidentTime('');
+    setIncidentBranchLocationId('');
     setPickedEmployeeId(lockedEmployeeId ?? ownEmployeeId);
 
     // Resolve initial type
-    if (defaultType.startsWith("LEAVE:") && canCreateLeave) {
+    if (defaultType.startsWith('LEAVE:') && canCreateLeave) {
       setSelectedValue(defaultType);
-    } else if (
-      (defaultType === "LEAVE" || defaultCategory === "LEAVE") &&
-      canCreateLeave
-    ) {
-      setSelectedValue("LEAVE");
+    } else if ((defaultType === 'LEAVE' || defaultCategory === 'LEAVE') && canCreateLeave) {
+      setSelectedValue('LEAVE');
     } else if (canCreateAttendance) {
       const nextAttendanceType = MANUAL_ATTENDANCE_TYPES.has(
         defaultType as WorkApprovalAttendanceType,
       )
         ? (defaultType as WorkApprovalAttendanceType)
-        : "MISSED_PUNCH";
+        : 'MISSED_PUNCH';
       setSelectedValue(nextAttendanceType);
     } else if (canCreateLeave) {
-      setSelectedValue("LEAVE");
+      setSelectedValue('LEAVE');
     } else {
-      setSelectedValue("MISSED_PUNCH");
+      setSelectedValue('MISSED_PUNCH');
     }
   }, [
     canCreateAttendance,
@@ -480,7 +435,7 @@ export function WorkApprovalRequestDialog({
 
   // Once leaveTypes arrive, upgrade bare "LEAVE" to the first real LeaveType
   useEffect(() => {
-    if (!open || isIncidentMode || selectedValue !== "LEAVE" || !leaveTypes?.length) return;
+    if (!open || isIncidentMode || selectedValue !== 'LEAVE' || !leaveTypes?.length) return;
     setSelectedValue(`LEAVE:${leaveTypes[0].id}`);
   }, [isIncidentMode, leaveTypes, open, selectedValue]);
 
@@ -493,8 +448,8 @@ export function WorkApprovalRequestDialog({
     manualShift2Ref.current = false;
     manualOtShift2Ref.current = false;
     manualIncidentLocationRef.current = false;
-    manualOtTimesKeyRef.current = "";
-    manualPunchTimesKeyRef.current = "";
+    manualOtTimesKeyRef.current = '';
+    manualPunchTimesKeyRef.current = '';
     manualEditedPunchesRef.current = {
       in1: false,
       out1: false,
@@ -506,7 +461,7 @@ export function WorkApprovalRequestDialog({
   // Auto-prefill recorded punches on workDate so employee only fills missing punches
   useEffect(() => {
     if (!open || isLeaveMode || isIncidentMode) return;
-    const dateKey = `${targetEmployeeId}:${workDate}:${dayRecord?.id ?? "none"}:${actualPunches.in1}:${actualPunches.out1}:${actualPunches.in2}:${actualPunches.out2}`;
+    const dateKey = `${targetEmployeeId}:${workDate}:${dayRecord?.id ?? 'none'}:${actualPunches.in1}:${actualPunches.out1}:${actualPunches.in2}:${actualPunches.out2}`;
     if (manualPunchTimesKeyRef.current === dateKey) return;
     const prevPrefix = `${targetEmployeeId}:${workDate}:`;
     if (!manualPunchTimesKeyRef.current.startsWith(prevPrefix)) {
@@ -537,13 +492,11 @@ export function WorkApprovalRequestDialog({
 
   // Auto-prefill manual shift times from actual punches on selected workDate for OVERTIME
   useEffect(() => {
-    if (!open || attendanceType !== "OVERTIME") return;
+    if (!open || attendanceType !== 'OVERTIME') return;
     if (!manualOtShift2Ref.current) {
-      setOtShowShift2(
-        sortedDaySessions.length >= 2 || Boolean(effectiveSplitShift),
-      );
+      setOtShowShift2(sortedDaySessions.length >= 2 || Boolean(effectiveSplitShift));
     }
-    const dateKey = `${targetEmployeeId}:${workDate}:${dayRecord?.id ?? "none"}:${sortedDaySessions.length}:${actualPunches.in1}:${actualPunches.out1}`;
+    const dateKey = `${targetEmployeeId}:${workDate}:${dayRecord?.id ?? 'none'}:${sortedDaySessions.length}:${actualPunches.in1}:${actualPunches.out1}`;
     if (manualOtTimesKeyRef.current === dateKey) return;
     manualOtTimesKeyRef.current = dateKey;
     setOtStart1(actualPunches.in1);
@@ -571,27 +524,19 @@ export function WorkApprovalRequestDialog({
 
     if (!manualScheduleRef.current) {
       const nextScheduleId =
-        incidentPrefill?.workScheduleId ||
-        suggestions?.workScheduleId ||
-        schedules?.[0]?.id ||
-        "";
+        incidentPrefill?.workScheduleId || suggestions?.workScheduleId || schedules?.[0]?.id || '';
       if (nextScheduleId) setWorkScheduleId(nextScheduleId);
     }
     if (!manualBranchRef.current) {
       const nextBranchId =
-        incidentPrefill?.branchId ||
-        suggestions?.branchId ||
-        branches?.[0]?.id ||
-        "";
+        incidentPrefill?.branchId || suggestions?.branchId || branches?.[0]?.id || '';
       if (nextBranchId) {
         setBranchId(nextBranchId);
       }
     }
     if (!isIncidentMode && !manualSecondBranchRef.current) {
-      const fallbackBranchId =
-        suggestions?.branchId ?? branches?.[0]?.id ?? "";
-      const nextSecondBranchId =
-        suggestions?.secondBranchId ?? fallbackBranchId;
+      const fallbackBranchId = suggestions?.branchId ?? branches?.[0]?.id ?? '';
+      const nextSecondBranchId = suggestions?.secondBranchId ?? fallbackBranchId;
       if (nextSecondBranchId) {
         setSecondBranchId(nextSecondBranchId);
       }
@@ -612,44 +557,38 @@ export function WorkApprovalRequestDialog({
     if (!open || !isIncidentMode || manualIncidentLocationRef.current) return;
     const locations = manualLocations ?? [];
     const byPrefillLocation = incidentPrefill?.branchLocationId
-      ? locations.find((loc) => loc.id === incidentPrefill.branchLocationId)?.id ??
-        incidentPrefill.branchLocationId
-      : "";
+      ? (locations.find((loc) => loc.id === incidentPrefill.branchLocationId)?.id ??
+        incidentPrefill.branchLocationId)
+      : '';
     const byPrefillBranch = incidentPrefill?.branchId
-      ? locations.find((loc) => loc.branchId === incidentPrefill.branchId)?.id ?? ""
-      : "";
-    const bySuggestionLocation = suggestions?.branchLocationId ?? "";
+      ? (locations.find((loc) => loc.branchId === incidentPrefill.branchId)?.id ?? '')
+      : '';
+    const bySuggestionLocation = suggestions?.branchLocationId ?? '';
     const bySuggestionBranch = suggestions?.branchId
-      ? locations.find((loc) => loc.branchId === suggestions.branchId)?.id ?? ""
-      : "";
+      ? (locations.find((loc) => loc.branchId === suggestions.branchId)?.id ?? '')
+      : '';
     const nextLocationId =
       byPrefillLocation ||
       byPrefillBranch ||
       bySuggestionLocation ||
       bySuggestionBranch ||
       locations[0]?.id ||
-      "";
+      '';
     if (nextLocationId) {
       setIncidentBranchLocationId(nextLocationId);
     }
-  }, [
-    incidentPrefill,
-    isIncidentMode,
-    manualLocations,
-    open,
-    suggestions,
-  ]);
+  }, [incidentPrefill, isIncidentMode, manualLocations, open, suggestions]);
 
   // Auto-open Shift 2 block when suggested or selected schedule is split-shift unless manually toggled
   useEffect(() => {
-    if (!open || attendanceType !== "MISSED_PUNCH") return;
+    if (!open || attendanceType !== 'MISSED_PUNCH') return;
     if (manualShift2Ref.current) return;
     if (effectiveSplitShift || hasExistingSession2) {
       setShowShift2(true);
     } else {
       setShowShift2(false);
-      setCheckIn2("");
-      setCheckOut2("");
+      setCheckIn2('');
+      setCheckOut2('');
     }
   }, [attendanceType, effectiveSplitShift, hasExistingSession2, open]);
 
@@ -668,11 +607,9 @@ export function WorkApprovalRequestDialog({
       const key = await uploadLeaveDoc(file);
       setDocKey(key);
       setDocName(file.name);
-      toast.success("Đã tải tệp minh chứng");
+      toast.success('Đã tải tệp minh chứng');
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Không thể tải tệp lên",
-      );
+      toast.error(error instanceof Error ? error.message : 'Không thể tải tệp lên');
     } finally {
       setUploadingDoc(false);
     }
@@ -689,40 +626,30 @@ export function WorkApprovalRequestDialog({
       ? (selectedLeaveBalance?.allocated ?? selectedLeaveType.defaultQuota)
       : null;
   const leaveExceedsQuota = Boolean(
-    isLeaveMode &&
-      leaveRemaining !== null &&
-      leaveDays > 0 &&
-      leaveDays > leaveRemaining,
+    isLeaveMode && leaveRemaining !== null && leaveDays > 0 && leaveDays > leaveRemaining,
   );
 
   const missedPunchTimeError = useMemo(() => {
-    if (attendanceType !== "MISSED_PUNCH") return "";
+    if (attendanceType !== 'MISSED_PUNCH') return '';
     if (!isCompleteTime(checkIn1) || !isCompleteTime(checkOut1)) {
-      return "Cần nhập đủ giờ vào 1 và giờ ra 1 (HH:mm).";
+      return 'Cần nhập đủ giờ vào 1 và giờ ra 1 (HH:mm).';
     }
     if (timeToMinutes(checkOut1) <= timeToMinutes(checkIn1)) {
-      return "Giờ ra ca 1 phải sau giờ vào ca 1.";
+      return 'Giờ ra ca 1 phải sau giờ vào ca 1.';
     }
     if (showShift2) {
       if (!isCompleteTime(checkIn2) || !isCompleteTime(checkOut2)) {
-        return "Cần nhập đủ giờ vào 2 và giờ ra 2 (HH:mm).";
+        return 'Cần nhập đủ giờ vào 2 và giờ ra 2 (HH:mm).';
       }
       if (timeToMinutes(checkOut2) <= timeToMinutes(checkIn2)) {
-        return "Giờ ra ca 2 phải sau giờ vào ca 2.";
+        return 'Giờ ra ca 2 phải sau giờ vào ca 2.';
       }
       if (timeToMinutes(checkIn2) < timeToMinutes(checkOut1)) {
-        return "Giờ vào ca 2 không được trước giờ ra ca 1.";
+        return 'Giờ vào ca 2 không được trước giờ ra ca 1.';
       }
     }
-    return "";
-  }, [
-    attendanceType,
-    checkIn1,
-    checkIn2,
-    checkOut1,
-    checkOut2,
-    showShift2,
-  ]);
+    return '';
+  }, [attendanceType, checkIn1, checkIn2, checkOut1, checkOut2, showShift2]);
 
   const hasMissedPunchTime = Boolean(
     isCompleteTime(checkIn1) &&
@@ -731,38 +658,31 @@ export function WorkApprovalRequestDialog({
   );
 
   const missingPunchSupplementState = useMemo(() => {
-    if (
-      attendanceType !== "WRONG_SCHEDULE" &&
-      attendanceType !== "LATE_ARRIVAL"
-    ) {
+    if (attendanceType !== 'WRONG_SCHEDULE' && attendanceType !== 'LATE_ARRIVAL') {
       return {
         needsShift1: false,
         needsShift2: false,
-        error: "",
+        error: '',
       };
     }
     if (!workDate || workDate > today) {
       return {
         needsShift1: false,
         needsShift2: false,
-        error: "",
+        error: '',
       };
     }
     const nowHm = formatVnTime(new Date(), { seconds: false });
     const schedEnd1 =
-      (attendanceType === "WRONG_SCHEDULE"
-        ? selectedSchedule?.endTime
-        : undefined) ??
+      (attendanceType === 'WRONG_SCHEDULE' ? selectedSchedule?.endTime : undefined) ??
       suggestions?.endTime ??
       selectedSchedule?.endTime ??
-      "";
+      '';
     const schedEnd2 =
-      (attendanceType === "WRONG_SCHEDULE"
-        ? selectedSchedule?.secondEndTime
-        : undefined) ??
+      (attendanceType === 'WRONG_SCHEDULE' ? selectedSchedule?.secondEndTime : undefined) ??
       suggestions?.secondEndTime ??
       selectedSchedule?.secondEndTime ??
-      "";
+      '';
     const isPastDate = workDate < today;
     const isTodayDate = workDate === today;
     const shift1EndedToday = Boolean(
@@ -778,14 +698,12 @@ export function WorkApprovalRequestDialog({
         timeToMinutes(nowHm) > timeToMinutes(schedEnd2),
     );
     const hasTwoShifts =
-      attendanceType === "WRONG_SCHEDULE"
+      attendanceType === 'WRONG_SCHEDULE'
         ? scheduleIsSplit || actualPunches.hasShift2
         : effectiveSplitShift || actualPunches.hasShift2;
 
     const needsShift1 =
-      (isPastDate ||
-        shift1EndedToday ||
-        (!actualPunches.in1 && Boolean(actualPunches.out1))) &&
+      (isPastDate || shift1EndedToday || (!actualPunches.in1 && Boolean(actualPunches.out1))) &&
       (!actualPunches.in1 || !actualPunches.out1);
     const needsShift2 =
       hasTwoShifts &&
@@ -794,32 +712,25 @@ export function WorkApprovalRequestDialog({
         Boolean(actualPunches.in2) !== Boolean(actualPunches.out2)) &&
       (!actualPunches.in2 || !actualPunches.out2);
 
-    let error = "";
+    let error = '';
     if (needsShift1) {
       const effIn1 =
-        attendanceType === "LATE_ARRIVAL" && !isCompleteTime(checkIn1)
-          ? lateArrivalTime
-          : checkIn1;
+        attendanceType === 'LATE_ARRIVAL' && !isCompleteTime(checkIn1) ? lateArrivalTime : checkIn1;
       if (!isCompleteTime(effIn1) || !isCompleteTime(checkOut1)) {
-        error = "Chấm thiếu: cần nhập đủ giờ vào và giờ ra (HH:mm).";
+        error = 'Chấm thiếu: cần nhập đủ giờ vào và giờ ra (HH:mm).';
       } else if (timeToMinutes(checkOut1) <= timeToMinutes(effIn1)) {
-        error = "Giờ ra phải sau giờ vào.";
+        error = 'Giờ ra phải sau giờ vào.';
       }
     }
     if (!error && needsShift2) {
       if (!isCompleteTime(checkIn2) || !isCompleteTime(checkOut2)) {
-        error = "Chấm thiếu ca 2: cần nhập đủ giờ vào 2 và giờ ra 2 (HH:mm).";
+        error = 'Chấm thiếu ca 2: cần nhập đủ giờ vào 2 và giờ ra 2 (HH:mm).';
       } else if (timeToMinutes(checkOut2) <= timeToMinutes(checkIn2)) {
-        error = "Giờ ra ca 2 phải sau giờ vào ca 2.";
+        error = 'Giờ ra ca 2 phải sau giờ vào ca 2.';
       } else {
-        const refOut1 = isCompleteTime(checkOut1)
-          ? checkOut1
-          : actualPunches.out1;
-        if (
-          isCompleteTime(refOut1) &&
-          timeToMinutes(checkIn2) < timeToMinutes(refOut1)
-        ) {
-          error = "Giờ vào ca 2 không được trước giờ ra ca 1.";
+        const refOut1 = isCompleteTime(checkOut1) ? checkOut1 : actualPunches.out1;
+        if (isCompleteTime(refOut1) && timeToMinutes(checkIn2) < timeToMinutes(refOut1)) {
+          error = 'Giờ vào ca 2 không được trước giờ ra ca 1.';
         }
       }
     }
@@ -847,49 +758,41 @@ export function WorkApprovalRequestDialog({
   ]);
 
   const overtimeTimeError = useMemo(() => {
-    if (attendanceType !== "OVERTIME") return "";
+    if (attendanceType !== 'OVERTIME') return '';
     const requiredFields = overtimeHasTwoShifts
       ? [otStart1, otEnd1, otStart2, otEnd2]
       : [otStart1, otEnd1];
     if (requiredFields.some((v) => !isCompleteTime(v))) {
       return overtimeHasTwoShifts
-        ? "Vui lòng điền đủ giờ đầu ca và cuối ca cho cả Ca 1 và Ca 2."
-        : "Vui lòng điền đủ giờ đầu ca và cuối ca (HH:mm).";
+        ? 'Vui lòng điền đủ giờ đầu ca và cuối ca cho cả Ca 1 và Ca 2.'
+        : 'Vui lòng điền đủ giờ đầu ca và cuối ca (HH:mm).';
     }
     if (timeToMinutes(otEnd1) <= timeToMinutes(otStart1)) {
       return overtimeHasTwoShifts
-        ? "Giờ cuối Ca 1 phải sau giờ đầu Ca 1."
-        : "Giờ cuối ca phải sau giờ đầu ca.";
+        ? 'Giờ cuối Ca 1 phải sau giờ đầu Ca 1.'
+        : 'Giờ cuối ca phải sau giờ đầu ca.';
     }
     if (overtimeHasTwoShifts) {
       if (timeToMinutes(otEnd2) <= timeToMinutes(otStart2)) {
-        return "Giờ cuối Ca 2 phải sau giờ đầu Ca 2.";
+        return 'Giờ cuối Ca 2 phải sau giờ đầu Ca 2.';
       }
       if (timeToMinutes(otStart2) < timeToMinutes(otEnd1)) {
-        return "Giờ đầu Ca 2 không được trước giờ cuối Ca 1.";
+        return 'Giờ đầu Ca 2 không được trước giờ cuối Ca 1.';
       }
     }
-    return "";
-  }, [
-    attendanceType,
-    otEnd1,
-    otEnd2,
-    otStart1,
-    otStart2,
-    overtimeHasTwoShifts,
-  ]);
+    return '';
+  }, [attendanceType, otEnd1, otEnd2, otStart1, otStart2, overtimeHasTwoShifts]);
 
   const lateDiffMinutes = useMemo(() => {
     if (
-      attendanceType !== "LATE_ARRIVAL" ||
+      attendanceType !== 'LATE_ARRIVAL' ||
       !suggestions?.startTime ||
       !isCompleteTime(lateArrivalTime) ||
       !isCompleteTime(suggestions.startTime)
     ) {
       return null;
     }
-    const diff =
-      timeToMinutes(lateArrivalTime) - timeToMinutes(suggestions.startTime);
+    const diff = timeToMinutes(lateArrivalTime) - timeToMinutes(suggestions.startTime);
     return diff > 0 ? diff : null;
   }, [attendanceType, lateArrivalTime, suggestions?.startTime]);
 
@@ -908,10 +811,7 @@ export function WorkApprovalRequestDialog({
       if (trimmedReason.length < 5 || trimmedReason.length > 1000) return true;
       if (workDate > today) return true;
       if (!isCompleteTime(incidentTime)) return true;
-      if (
-        isGpsAttendanceIncident(incidentPrefill.exceptionType) &&
-        !incidentBranchLocationId
-      ) {
+      if (isGpsAttendanceIncident(incidentPrefill.exceptionType) && !incidentBranchLocationId) {
         return true;
       }
       return false;
@@ -931,27 +831,27 @@ export function WorkApprovalRequestDialog({
     if (trimmedReason.length < 5 || trimmedReason.length > 1000) return true;
     if (evidencePhotos.length < 1) return true;
 
-    if (attendanceType === "MISSED_PUNCH") {
+    if (attendanceType === 'MISSED_PUNCH') {
       if (workDate > today) return true;
       if (!workScheduleId || !branchId) return true;
       if (!hasMissedPunchTime || Boolean(missedPunchTimeError)) return true;
       return false;
     }
 
-    if (attendanceType === "WRONG_SCHEDULE") {
+    if (attendanceType === 'WRONG_SCHEDULE') {
       if (!workScheduleId || !branchId) return true;
       if (scheduleIsSplit && !secondBranchId) return true;
       if (missingPunchSupplementState.error) return true;
       return false;
     }
 
-    if (attendanceType === "LATE_ARRIVAL") {
+    if (attendanceType === 'LATE_ARRIVAL') {
       if (!isCompleteTime(lateArrivalTime)) return true;
       if (missingPunchSupplementState.error) return true;
       return false;
     }
 
-    if (attendanceType === "OVERTIME") {
+    if (attendanceType === 'OVERTIME') {
       return workDate > today || Boolean(overtimeTimeError);
     }
 
@@ -989,7 +889,7 @@ export function WorkApprovalRequestDialog({
     event.preventDefault();
     if (submittingRef.current || isInvalid) return;
     submittingRef.current = true;
-    setSubmitError("");
+    setSubmitError('');
     const trimmedReason = reason.trim();
 
     try {
@@ -1001,47 +901,34 @@ export function WorkApprovalRequestDialog({
           employeeId: targetEmployeeId,
           ...(dayRecord ? { attendanceId: dayRecord.id } : {}),
           workDate,
-          action: "REVIEW",
+          action: 'REVIEW',
           exceptionType: incidentPrefill.exceptionType,
           appliesTo: incidentAppliesTo,
           ...(workScheduleId ? { workScheduleId } : {}),
-          ...(incidentBranchLocationId
-            ? { branchLocationId: incidentBranchLocationId }
-            : {}),
-          ...(incidentPrefill.exceptionType === "FACE_UNRECOGNIZED"
+          ...(incidentBranchLocationId ? { branchLocationId: incidentBranchLocationId } : {}),
+          ...(incidentPrefill.exceptionType === 'FACE_UNRECOGNIZED'
             ? {
-                targetEmployeeId:
-                  incidentPrefill.targetEmployeeId ?? targetEmployeeId,
+                targetEmployeeId: incidentPrefill.targetEmployeeId ?? targetEmployeeId,
               }
             : {}),
-          ...(incidentAppliesTo === "CHECK_IN" && proposedIso
+          ...(incidentAppliesTo === 'CHECK_IN' && proposedIso
             ? { proposedCheckIn: proposedIso }
             : {}),
-          ...(incidentAppliesTo === "CHECK_OUT" && proposedIso
+          ...(incidentAppliesTo === 'CHECK_OUT' && proposedIso
             ? { proposedCheckOut: proposedIso }
             : {}),
-          ...(incidentPrefill.lat !== undefined
-            ? { lat: incidentPrefill.lat }
-            : {}),
-          ...(incidentPrefill.lng !== undefined
-            ? { lng: incidentPrefill.lng }
-            : {}),
+          ...(incidentPrefill.lat !== undefined ? { lat: incidentPrefill.lat } : {}),
+          ...(incidentPrefill.lng !== undefined ? { lng: incidentPrefill.lng } : {}),
           ...(incidentPrefill.accuracyMeters !== undefined
             ? { accuracyMeters: incidentPrefill.accuracyMeters }
             : {}),
           note: trimmedReason,
           ...(evidencePhotos.length ? { evidencePhotos } : {}),
         });
-        resetEmployeeIncidentCounters(
-          targetEmployeeId,
-          workDate,
-          incidentPrefill.exceptionType,
-        );
+        resetEmployeeIncidentCounters(targetEmployeeId, workDate, incidentPrefill.exceptionType);
       } else if (isLeaveMode && selectedLeaveType) {
         await createLeave.mutateAsync({
-          ...(canPickEmployee && targetEmployeeId
-            ? { employeeId: targetEmployeeId }
-            : {}),
+          ...(canPickEmployee && targetEmployeeId ? { employeeId: targetEmployeeId } : {}),
           leaveTypeId: selectedLeaveType.id,
           startDate: workDate,
           endDate,
@@ -1049,9 +936,8 @@ export function WorkApprovalRequestDialog({
           ...(docKey ? { documentUrl: docKey } : {}),
           ...(evidencePhotos.length ? { evidencePhotos } : {}),
         });
-      } else if (attendanceType === "MISSED_PUNCH") {
-        const defaultCorrectionType: AttendanceCorrectionType =
-          ATTENDANCE_CORRECTION_TYPES[0];
+      } else if (attendanceType === 'MISSED_PUNCH') {
+        const defaultCorrectionType: AttendanceCorrectionType = ATTENDANCE_CORRECTION_TYPES[0];
         await createCorrection.mutateAsync({
           requestType: defaultCorrectionType,
           ...(targetEmployeeId && targetEmployeeId !== ownEmployeeId
@@ -1077,55 +963,43 @@ export function WorkApprovalRequestDialog({
             : {}),
           ...(showShift2 && isCompleteTime(checkOut2)
             ? {
-                proposedCheckOut2: vnIsoFromWorkDateAndTime(
-                  workDate,
-                  checkOut2,
-                ),
+                proposedCheckOut2: vnIsoFromWorkDateAndTime(workDate, checkOut2),
               }
             : {}),
           reason: trimmedReason,
           ...(evidencePhotos.length ? { evidencePhotos } : {}),
         });
-      } else if (attendanceType === "WRONG_SCHEDULE") {
+      } else if (attendanceType === 'WRONG_SCHEDULE') {
         await createApproval.mutateAsync({
           employeeId: targetEmployeeId,
           ...(dayRecord ? { attendanceId: dayRecord.id } : {}),
           workDate,
-          action: "REVIEW",
-          exceptionType: "WRONG_SCHEDULE",
+          action: 'REVIEW',
+          exceptionType: 'WRONG_SCHEDULE',
           workScheduleId,
-          workScheduleBranchIds: scheduleIsSplit
-            ? [branchId, secondBranchId]
-            : [branchId],
-          ...(missingPunchSupplementState.needsShift1 &&
-          isCompleteTime(checkIn1)
+          workScheduleBranchIds: scheduleIsSplit ? [branchId, secondBranchId] : [branchId],
+          ...(missingPunchSupplementState.needsShift1 && isCompleteTime(checkIn1)
             ? { proposedCheckIn: vnIsoFromWorkDateAndTime(workDate, checkIn1) }
             : {}),
-          ...(missingPunchSupplementState.needsShift1 &&
-          isCompleteTime(checkOut1)
+          ...(missingPunchSupplementState.needsShift1 && isCompleteTime(checkOut1)
             ? {
                 proposedCheckOut: vnIsoFromWorkDateAndTime(workDate, checkOut1),
               }
             : {}),
-          ...(missingPunchSupplementState.needsShift2 &&
-          isCompleteTime(checkIn2)
+          ...(missingPunchSupplementState.needsShift2 && isCompleteTime(checkIn2)
             ? {
                 proposedCheckIn2: vnIsoFromWorkDateAndTime(workDate, checkIn2),
               }
             : {}),
-          ...(missingPunchSupplementState.needsShift2 &&
-          isCompleteTime(checkOut2)
+          ...(missingPunchSupplementState.needsShift2 && isCompleteTime(checkOut2)
             ? {
-                proposedCheckOut2: vnIsoFromWorkDateAndTime(
-                  workDate,
-                  checkOut2,
-                ),
+                proposedCheckOut2: vnIsoFromWorkDateAndTime(workDate, checkOut2),
               }
             : {}),
           note: trimmedReason,
           evidencePhotos,
         });
-      } else if (attendanceType === "LATE_ARRIVAL") {
+      } else if (attendanceType === 'LATE_ARRIVAL') {
         const effectiveLateIn =
           missingPunchSupplementState.needsShift1 && isCompleteTime(checkIn1)
             ? checkIn1
@@ -1134,43 +1008,36 @@ export function WorkApprovalRequestDialog({
           employeeId: targetEmployeeId,
           ...(dayRecord ? { attendanceId: dayRecord.id } : {}),
           workDate,
-          action: "REVIEW",
-          exceptionType: "LATE_ARRIVAL",
+          action: 'REVIEW',
+          exceptionType: 'LATE_ARRIVAL',
           proposedCheckIn: vnIsoFromWorkDateAndTime(workDate, effectiveLateIn),
-          ...(missingPunchSupplementState.needsShift1 &&
-          isCompleteTime(checkOut1)
+          ...(missingPunchSupplementState.needsShift1 && isCompleteTime(checkOut1)
             ? {
                 proposedCheckOut: vnIsoFromWorkDateAndTime(workDate, checkOut1),
               }
             : {}),
-          ...(missingPunchSupplementState.needsShift2 &&
-          isCompleteTime(checkIn2)
+          ...(missingPunchSupplementState.needsShift2 && isCompleteTime(checkIn2)
             ? {
                 proposedCheckIn2: vnIsoFromWorkDateAndTime(workDate, checkIn2),
               }
             : {}),
-          ...(missingPunchSupplementState.needsShift2 &&
-          isCompleteTime(checkOut2)
+          ...(missingPunchSupplementState.needsShift2 && isCompleteTime(checkOut2)
             ? {
-                proposedCheckOut2: vnIsoFromWorkDateAndTime(
-                  workDate,
-                  checkOut2,
-                ),
+                proposedCheckOut2: vnIsoFromWorkDateAndTime(workDate, checkOut2),
               }
             : {}),
           note: trimmedReason,
           evidencePhotos,
         });
-      } else if (attendanceType === "OVERTIME") {
+      } else if (attendanceType === 'OVERTIME') {
         const otMissingShift1 = !actualPunches.in1 || !actualPunches.out1;
-        const otMissingShift2 =
-          overtimeHasTwoShifts && (!actualPunches.in2 || !actualPunches.out2);
+        const otMissingShift2 = overtimeHasTwoShifts && (!actualPunches.in2 || !actualPunches.out2);
         await createApproval.mutateAsync({
           employeeId: targetEmployeeId,
           ...(dayRecord ? { attendanceId: dayRecord.id } : {}),
           workDate,
-          action: "REVIEW",
-          exceptionType: "OVERTIME",
+          action: 'REVIEW',
+          exceptionType: 'OVERTIME',
           manualScheduleTimes: {
             startTime: otStart1.trim(),
             endTime: otEnd1.trim(),
@@ -1183,26 +1050,14 @@ export function WorkApprovalRequestDialog({
           },
           ...(otMissingShift1
             ? {
-                proposedCheckIn: vnIsoFromWorkDateAndTime(
-                  workDate,
-                  otStart1.trim(),
-                ),
-                proposedCheckOut: vnIsoFromWorkDateAndTime(
-                  workDate,
-                  otEnd1.trim(),
-                ),
+                proposedCheckIn: vnIsoFromWorkDateAndTime(workDate, otStart1.trim()),
+                proposedCheckOut: vnIsoFromWorkDateAndTime(workDate, otEnd1.trim()),
               }
             : {}),
           ...(otMissingShift2
             ? {
-                proposedCheckIn2: vnIsoFromWorkDateAndTime(
-                  workDate,
-                  otStart2.trim(),
-                ),
-                proposedCheckOut2: vnIsoFromWorkDateAndTime(
-                  workDate,
-                  otEnd2.trim(),
-                ),
+                proposedCheckIn2: vnIsoFromWorkDateAndTime(workDate, otStart2.trim()),
+                proposedCheckOut2: vnIsoFromWorkDateAndTime(workDate, otEnd2.trim()),
               }
             : {}),
           note: trimmedReason,
@@ -1214,40 +1069,36 @@ export function WorkApprovalRequestDialog({
       onOpenChange(false);
     } catch (error) {
       submittingRef.current = false;
-      const msg = (
-        error as { response?: { data?: { message?: string | string[] } } }
-      )?.response?.data?.message;
+      const msg = (error as { response?: { data?: { message?: string | string[] } } })?.response
+        ?.data?.message;
       const resolved = Array.isArray(msg)
-        ? msg.join(", ")
-        : msg || "Không thể gửi phiếu. Vui lòng kiểm tra lại thông tin và kết nối mạng.";
+        ? msg.join(', ')
+        : msg || 'Không thể gửi phiếu. Vui lòng kiểm tra lại thông tin và kết nối mạng.';
       setSubmitError(resolved);
     }
   };
 
   const incidentRequiresLocation = Boolean(
-    isIncidentMode &&
-      incidentPrefill &&
-      isGpsAttendanceIncident(incidentPrefill.exceptionType),
+    isIncidentMode && incidentPrefill && isGpsAttendanceIncident(incidentPrefill.exceptionType),
   );
 
-  const reasonLabel =
-    attendanceType === "OVERTIME" ? "Nội dung công việc *" : "Lý do *";
+  const reasonLabel = attendanceType === 'OVERTIME' ? 'Nội dung công việc *' : 'Lý do *';
 
   const reasonPlaceholder = isIncidentMode
-    ? "Mô tả thêm bối cảnh sự cố chấm công (nếu cần)"
+    ? 'Mô tả thêm bối cảnh sự cố chấm công (nếu cần)'
     : isLeaveMode
       ? selectedLeaveType?.requiresDoc
-        ? "Mô tả tình trạng sức khỏe"
-        : "Nhập lý do nghỉ phép"
-      : attendanceType === "MISSED_PUNCH"
-        ? "VD: Quên chấm vào ca sáng"
-        : attendanceType === "WRONG_SCHEDULE"
-          ? "VD: Đổi sang ca chiều theo phân công cửa hàng"
-          : attendanceType === "LATE_ARRIVAL"
-            ? "VD: Kẹt xe hoặc có việc đột xuất buổi sáng"
-            : attendanceType === "OVERTIME"
-              ? "Mô tả công việc làm thêm giờ"
-              : "Nhập nội dung cần quản lý xem xét";
+        ? 'Mô tả tình trạng sức khỏe'
+        : 'Nhập lý do nghỉ phép'
+      : attendanceType === 'MISSED_PUNCH'
+        ? 'VD: Quên chấm vào ca sáng'
+        : attendanceType === 'WRONG_SCHEDULE'
+          ? 'VD: Đổi sang ca chiều theo phân công cửa hàng'
+          : attendanceType === 'LATE_ARRIVAL'
+            ? 'VD: Kẹt xe hoặc có việc đột xuất buổi sáng'
+            : attendanceType === 'OVERTIME'
+              ? 'Mô tả công việc làm thêm giờ'
+              : 'Nhập nội dung cần quản lý xem xét';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -1257,10 +1108,10 @@ export function WorkApprovalRequestDialog({
             <DialogTitle>Xin duyệt công</DialogTitle>
             <DialogDescription className="mt-1">
               {isIncidentMode && incidentPrefill
-                ? "Đơn sự cố chấm công đã được điền sẵn từ lần chấm lỗi. Kiểm tra thông tin rồi bấm Gửi phiếu."
+                ? 'Đơn sự cố chấm công đã được điền sẵn từ lần chấm lỗi. Kiểm tra thông tin rồi bấm Gửi phiếu.'
                 : !canPickEmployee && user?.fullName
                   ? `${user.fullName} · Chọn loại phiếu và điền thông tin để gửi quản lý duyệt.`
-                  : "Chọn loại phiếu và điền đầy đủ thông tin để gửi quản lý xét duyệt."}
+                  : 'Chọn loại phiếu và điền đầy đủ thông tin để gửi quản lý xét duyệt.'}
             </DialogDescription>
           </div>
           <Button
@@ -1314,7 +1165,8 @@ export function WorkApprovalRequestDialog({
                   </span>
                 </div>
                 <p className="mt-2 text-xs text-amber-800">
-                  Loại sự cố được khóa theo lỗi chấm công vừa gặp. Phiếu chỉ được gửi sau khi bạn kiểm tra và bấm Gửi phiếu.
+                  Loại sự cố được khóa theo lỗi chấm công vừa gặp. Phiếu chỉ được gửi sau khi bạn
+                  kiểm tra và bấm Gửi phiếu.
                 </p>
               </div>
 
@@ -1338,9 +1190,7 @@ export function WorkApprovalRequestDialog({
                     className="mt-1 min-h-11"
                     value={incidentAppliesTo}
                     onChange={(event) =>
-                      setIncidentAppliesTo(
-                        event.target.value as AttendanceIncidentAppliesTo,
-                      )
+                      setIncidentAppliesTo(event.target.value as AttendanceIncidentAppliesTo)
                     }
                   >
                     <option value="CHECK_IN">Vào (Check-in)</option>
@@ -1376,15 +1226,14 @@ export function WorkApprovalRequestDialog({
                     <option value="">
                       {incidentPrefill.workScheduleName && !schedules?.length
                         ? incidentPrefill.workScheduleName
-                        : "— Chọn ca làm —"}
+                        : '— Chọn ca làm —'}
                     </option>
                     {(schedules ?? []).map((schedule) => (
                       <option key={schedule.id} value={schedule.id}>
-                        {schedule.name} · {schedule.startTime}–
-                        {schedule.endTime}
+                        {schedule.name} · {schedule.startTime}–{schedule.endTime}
                         {schedule.secondStartTime && schedule.secondEndTime
                           ? ` · ${schedule.secondStartTime}–${schedule.secondEndTime}`
-                          : ""}
+                          : ''}
                       </option>
                     ))}
                   </Select>
@@ -1392,8 +1241,8 @@ export function WorkApprovalRequestDialog({
                 <div>
                   <Label htmlFor="wa-inc-location">
                     {incidentRequiresLocation
-                      ? "Chi nhánh / Điểm chấm công *"
-                      : "Chi nhánh / Điểm chấm công"}
+                      ? 'Chi nhánh / Điểm chấm công *'
+                      : 'Chi nhánh / Điểm chấm công'}
                   </Label>
                   <Select
                     id="wa-inc-location"
@@ -1407,10 +1256,10 @@ export function WorkApprovalRequestDialog({
                   >
                     <option value="">
                       {manualLocationsLoading
-                        ? "Đang tải điểm chấm…"
+                        ? 'Đang tải điểm chấm…'
                         : incidentPrefill.branchName && !manualLocations?.length
                           ? incidentPrefill.branchName
-                          : "— Chọn điểm chấm công —"}
+                          : '— Chọn điểm chấm công —'}
                     </option>
                     {(manualLocations ?? []).map((loc) => (
                       <option key={loc.id} value={loc.id}>
@@ -1423,9 +1272,7 @@ export function WorkApprovalRequestDialog({
                 </div>
               </div>
 
-              {incidentRequiresLocation &&
-              !manualLocationsLoading &&
-              !incidentBranchLocationId ? (
+              {incidentRequiresLocation && !manualLocationsLoading && !incidentBranchLocationId ? (
                 <p className="text-xs text-rose-600">
                   Vui lòng chọn chi nhánh / điểm chấm công để quản lý đối chiếu vị trí.
                 </p>
@@ -1504,29 +1351,23 @@ export function WorkApprovalRequestDialog({
                 <div
                   className={`rounded-xl border px-3 py-2 text-xs ${
                     leaveExceedsQuota
-                      ? "border-rose-200 bg-rose-50 text-rose-700"
-                      : "border-border bg-canvas/70 text-ink-muted"
+                      ? 'border-rose-200 bg-rose-50 text-rose-700'
+                      : 'border-border bg-canvas/70 text-ink-muted'
                   }`}
                 >
                   <span>Số ngày nghỉ: {leaveDays} ngày</span>
                   {leaveRemaining !== null && leaveAllocated !== null ? (
                     <>
                       <span>
-                        {" "}
+                        {' '}
                         · Quỹ phép còn: {leaveRemaining} / {leaveAllocated} ngày
                       </span>
                       {leaveExceedsQuota ? (
-                        <span className="ml-1 font-semibold">
-                          (Vượt quá quỹ phép còn lại)
-                        </span>
+                        <span className="ml-1 font-semibold">(Vượt quá quỹ phép còn lại)</span>
                       ) : null}
                     </>
                   ) : selectedLeaveType.requiresDoc ? (
-                    <span>
-                      {" "}
-                      · Bắt buộc đính kèm giấy khám bệnh / đơn thuốc hoặc ảnh
-                      minh chứng
-                    </span>
+                    <span> · Bắt buộc đính kèm giấy khám bệnh / đơn thuốc hoặc ảnh minh chứng</span>
                   ) : (
                     <span> · Không trừ phép năm</span>
                   )}
@@ -1536,7 +1377,7 @@ export function WorkApprovalRequestDialog({
           ) : null}
 
           {/* 2.1 BÙ CÔNG (MISSED_PUNCH) */}
-          {attendanceType === "MISSED_PUNCH" ? (
+          {attendanceType === 'MISSED_PUNCH' ? (
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
@@ -1566,11 +1407,10 @@ export function WorkApprovalRequestDialog({
                     <option value="">— Chọn ca làm —</option>
                     {(schedules ?? []).map((schedule) => (
                       <option key={schedule.id} value={schedule.id}>
-                        {schedule.name} · {schedule.startTime}–
-                        {schedule.endTime}
+                        {schedule.name} · {schedule.startTime}–{schedule.endTime}
                         {schedule.secondStartTime && schedule.secondEndTime
                           ? ` · ${schedule.secondStartTime}–${schedule.secondEndTime}`
-                          : ""}
+                          : ''}
                       </option>
                     ))}
                   </Select>
@@ -1579,14 +1419,12 @@ export function WorkApprovalRequestDialog({
 
               <div
                 className={
-                  showShift2
-                    ? "grid grid-cols-1 gap-4 sm:grid-cols-2"
-                    : "grid grid-cols-1 gap-4"
+                  showShift2 ? 'grid grid-cols-1 gap-4 sm:grid-cols-2' : 'grid grid-cols-1 gap-4'
                 }
               >
                 <div>
                   <Label htmlFor="wa-mp-branch1">
-                    {showShift2 ? "Chi nhánh ca 1 *" : "Chi nhánh *"}
+                    {showShift2 ? 'Chi nhánh ca 1 *' : 'Chi nhánh *'}
                   </Label>
                   <Select
                     id="wa-mp-branch1"
@@ -1632,12 +1470,9 @@ export function WorkApprovalRequestDialog({
 
               {dayRecord ? (
                 <p className="rounded-xl border border-border bg-canvas/70 px-3 py-2 text-xs text-ink-muted">
-                  Đã chấm ngày này: Vào{" "}
-                  {formatVnTime(dayRecord.checkInAt, { seconds: false }) ||
-                    "--:--"}{" "}
-                  · Ra{" "}
-                  {formatVnTime(dayRecord.checkOutAt, { seconds: false }) ||
-                    "--:--"}
+                  Đã chấm ngày này: Vào{' '}
+                  {formatVnTime(dayRecord.checkInAt, { seconds: false }) || '--:--'} · Ra{' '}
+                  {formatVnTime(dayRecord.checkOutAt, { seconds: false }) || '--:--'}
                 </p>
               ) : null}
 
@@ -1647,8 +1482,7 @@ export function WorkApprovalRequestDialog({
                   <span className="text-sm font-medium text-ink">Ca 1</span>
                   {selectedSchedule ? (
                     <span className="text-xs text-ink-muted">
-                      Giờ chuẩn: {selectedSchedule.startTime} –{" "}
-                      {selectedSchedule.endTime}
+                      Giờ chuẩn: {selectedSchedule.startTime} – {selectedSchedule.endTime}
                     </span>
                   ) : null}
                 </div>
@@ -1690,10 +1524,9 @@ export function WorkApprovalRequestDialog({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-medium text-ink">Ca 2</span>
-                      {selectedSchedule?.secondStartTime &&
-                      selectedSchedule?.secondEndTime ? (
+                      {selectedSchedule?.secondStartTime && selectedSchedule?.secondEndTime ? (
                         <span className="text-xs text-ink-muted">
-                          Giờ chuẩn: {selectedSchedule.secondStartTime} –{" "}
+                          Giờ chuẩn: {selectedSchedule.secondStartTime} –{' '}
                           {selectedSchedule.secondEndTime}
                         </span>
                       ) : null}
@@ -1706,8 +1539,8 @@ export function WorkApprovalRequestDialog({
                       onClick={() => {
                         manualShift2Ref.current = true;
                         setShowShift2(false);
-                        setCheckIn2("");
-                        setCheckOut2("");
+                        setCheckIn2('');
+                        setCheckOut2('');
                       }}
                     >
                       <Trash2 className="size-3.5" /> Xóa ca 2
@@ -1770,7 +1603,7 @@ export function WorkApprovalRequestDialog({
           ) : null}
 
           {/* 2.2 ĐỔI / BỔ SUNG CA (WRONG_SCHEDULE) */}
-          {attendanceType === "WRONG_SCHEDULE" ? (
+          {attendanceType === 'WRONG_SCHEDULE' ? (
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
@@ -1791,9 +1624,9 @@ export function WorkApprovalRequestDialog({
                       ? `${suggestions.workScheduleName}${
                           suggestions.startTime && suggestions.endTime
                             ? ` (${suggestions.startTime}–${suggestions.endTime})`
-                            : ""
+                            : ''
                         }`
-                      : "Chưa có lịch ca"}
+                      : 'Chưa có lịch ca'}
                   </div>
                 </div>
               </div>
@@ -1815,7 +1648,7 @@ export function WorkApprovalRequestDialog({
                       {schedule.name} · {schedule.startTime}–{schedule.endTime}
                       {schedule.secondStartTime && schedule.secondEndTime
                         ? ` · ${schedule.secondStartTime}–${schedule.secondEndTime}`
-                        : ""}
+                        : ''}
                     </option>
                   ))}
                 </Select>
@@ -1884,16 +1717,15 @@ export function WorkApprovalRequestDialog({
                 </div>
               )}
 
-              {(missingPunchSupplementState.needsShift1 ||
-                missingPunchSupplementState.needsShift2) ? (
+              {missingPunchSupplementState.needsShift1 ||
+              missingPunchSupplementState.needsShift2 ? (
                 <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-sm font-medium text-amber-950">
                       Bổ sung giờ chấm thiếu *
                     </span>
                     <span className="text-xs text-amber-800">
-                      Đã chấm: {actualPunches.in1 || "--:--"} –{" "}
-                      {actualPunches.out1 || "--:--"}
+                      Đã chấm: {actualPunches.in1 || '--:--'} – {actualPunches.out1 || '--:--'}
                     </span>
                   </div>
                   {missingPunchSupplementState.needsShift1 ? (
@@ -1961,9 +1793,7 @@ export function WorkApprovalRequestDialog({
                     </div>
                   ) : null}
                   {missingPunchSupplementState.error ? (
-                    <p className="text-xs text-rose-600">
-                      {missingPunchSupplementState.error}
-                    </p>
+                    <p className="text-xs text-rose-600">{missingPunchSupplementState.error}</p>
                   ) : null}
                 </div>
               ) : null}
@@ -1971,7 +1801,7 @@ export function WorkApprovalRequestDialog({
           ) : null}
 
           {/* 2.3 XIN ĐI MUỘN (LATE_ARRIVAL) */}
-          {attendanceType === "LATE_ARRIVAL" ? (
+          {attendanceType === 'LATE_ARRIVAL' ? (
             <div className="space-y-3">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
@@ -1996,10 +1826,7 @@ export function WorkApprovalRequestDialog({
                     value={lateArrivalTime}
                     onChange={(val) => {
                       setLateArrivalTime(val);
-                      if (
-                        !actualPunches.in1 &&
-                        !manualEditedPunchesRef.current.in1
-                      ) {
+                      if (!actualPunches.in1 && !manualEditedPunchesRef.current.in1) {
                         setCheckIn1(val);
                       }
                     }}
@@ -2008,24 +1835,20 @@ export function WorkApprovalRequestDialog({
               </div>
               {suggestions?.workScheduleName && suggestions.startTime ? (
                 <p className="rounded-xl border border-border bg-canvas/70 px-3 py-2 text-xs text-ink-muted">
-                  Ca của bạn: {suggestions.workScheduleName} · Bắt đầu{" "}
-                  {suggestions.startTime}
-                  {lateDiffMinutes !== null
-                    ? ` (muộn dự kiến ~${lateDiffMinutes} phút)`
-                    : ""}
+                  Ca của bạn: {suggestions.workScheduleName} · Bắt đầu {suggestions.startTime}
+                  {lateDiffMinutes !== null ? ` (muộn dự kiến ~${lateDiffMinutes} phút)` : ''}
                 </p>
               ) : null}
 
-              {(missingPunchSupplementState.needsShift1 ||
-                missingPunchSupplementState.needsShift2) ? (
+              {missingPunchSupplementState.needsShift1 ||
+              missingPunchSupplementState.needsShift2 ? (
                 <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-sm font-medium text-amber-950">
                       Bổ sung giờ chấm thiếu *
                     </span>
                     <span className="text-xs text-amber-800">
-                      Đã chấm: {actualPunches.in1 || "--:--"} –{" "}
-                      {actualPunches.out1 || "--:--"}
+                      Đã chấm: {actualPunches.in1 || '--:--'} – {actualPunches.out1 || '--:--'}
                     </span>
                   </div>
                   {missingPunchSupplementState.needsShift1 ? (
@@ -2093,9 +1916,7 @@ export function WorkApprovalRequestDialog({
                     </div>
                   ) : null}
                   {missingPunchSupplementState.error ? (
-                    <p className="text-xs text-rose-600">
-                      {missingPunchSupplementState.error}
-                    </p>
+                    <p className="text-xs text-rose-600">{missingPunchSupplementState.error}</p>
                   ) : null}
                 </div>
               ) : null}
@@ -2103,7 +1924,7 @@ export function WorkApprovalRequestDialog({
           ) : null}
 
           {/* 2.4 LÀM THÊM GIỜ (OVERTIME — ĐIỀN CA THỦ CÔNG) */}
-          {attendanceType === "OVERTIME" ? (
+          {attendanceType === 'OVERTIME' ? (
             <div className="space-y-3">
               <div>
                 <Label htmlFor="wa-ot-date">Ngày làm thêm *</Label>
@@ -2115,7 +1936,7 @@ export function WorkApprovalRequestDialog({
                   max={today}
                   value={workDate}
                   onChange={(event) => {
-                    manualOtTimesKeyRef.current = "";
+                    manualOtTimesKeyRef.current = '';
                     setWorkDate(event.target.value);
                   }}
                 />
@@ -2125,23 +1946,22 @@ export function WorkApprovalRequestDialog({
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
                   {overtimeHasTwoShifts ? (
                     <span>
-                      Đã chấm · Ca 1: {actualPunches.in1 || "—"} –{" "}
-                      {actualPunches.out1 || "—"} · Ca 2:{" "}
-                      {actualPunches.in2 || "—"} – {actualPunches.out2 || "—"}
+                      Đã chấm · Ca 1: {actualPunches.in1 || '—'} – {actualPunches.out1 || '—'} · Ca
+                      2: {actualPunches.in2 || '—'} – {actualPunches.out2 || '—'}
                     </span>
                   ) : (
                     <span>
                       Đã chấm: {actualPunches.in1} – {actualPunches.out1}
                       {suggestions?.startTime && suggestions?.endTime
                         ? ` · Ca gốc: ${suggestions.startTime} – ${suggestions.endTime}`
-                        : ""}
+                        : ''}
                     </span>
                   )}
                 </div>
               ) : (
                 <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                  Chấm thiếu ({actualPunches.in1 || "--:--"} –{" "}
-                  {actualPunches.out1 || "--:--"}) · Điền đủ giờ vào/ra bên dưới.
+                  Chấm thiếu ({actualPunches.in1 || '--:--'} – {actualPunches.out1 || '--:--'}) ·
+                  Điền đủ giờ vào/ra bên dưới.
                 </p>
               )}
 
@@ -2186,8 +2006,8 @@ export function WorkApprovalRequestDialog({
                           onClick={() => {
                             manualOtShift2Ref.current = true;
                             setOtShowShift2(false);
-                            setOtStart2("");
-                            setOtEnd2("");
+                            setOtStart2('');
+                            setOtEnd2('');
                           }}
                         >
                           <Trash2 className="size-3.5" /> Xóa ca 2
@@ -2271,8 +2091,7 @@ export function WorkApprovalRequestDialog({
           ) : null}
 
           {!isLeaveMode &&
-          (attendanceType === "MISSED_PUNCH" ||
-            attendanceType === "OVERTIME") &&
+          (attendanceType === 'MISSED_PUNCH' || attendanceType === 'OVERTIME') &&
           workDate > today ? (
             <p className="text-xs text-rose-600">
               Ngày áp dụng cho loại phiếu này không được sau ngày hôm nay.
@@ -2314,19 +2133,9 @@ export function WorkApprovalRequestDialog({
                 onProcessingChange={setCompressingPhotos}
               />
               {isLeaveMode && selectedLeaveType?.requiresDoc ? (
-                <Button
-                  asChild
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  disabled={uploadingDoc}
-                >
+                <Button asChild type="button" variant="secondary" size="sm" disabled={uploadingDoc}>
                   <label className="cursor-pointer">
-                    {uploadingDoc
-                      ? "Đang tải…"
-                      : docKey
-                        ? "Đổi tệp"
-                        : "Tải tệp"}
+                    {uploadingDoc ? 'Đang tải…' : docKey ? 'Đổi tệp' : 'Tải tệp'}
                     <input
                       type="file"
                       accept=".pdf,image/*"
@@ -2334,7 +2143,7 @@ export function WorkApprovalRequestDialog({
                       disabled={uploadingDoc}
                       onChange={(event) => {
                         const files = Array.from(event.currentTarget.files ?? []);
-                        event.currentTarget.value = "";
+                        event.currentTarget.value = '';
                         void handleUploadDoc(files);
                       }}
                     />
@@ -2351,7 +2160,7 @@ export function WorkApprovalRequestDialog({
                   className="shrink-0 font-medium text-rose-600 hover:underline"
                   onClick={() => {
                     setDocKey(null);
-                    setDocName("");
+                    setDocName('');
                   }}
                 >
                   Xóa tệp
@@ -2380,15 +2189,11 @@ export function WorkApprovalRequestDialog({
           ) : null}
 
           <div className="flex justify-end gap-2 border-t border-border pt-4">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => onOpenChange(false)}
-            >
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
               Hủy
             </Button>
             <Button type="submit" disabled={isInvalid}>
-              {pending ? "Đang gửi…" : "Gửi phiếu"}
+              {pending ? 'Đang gửi…' : 'Gửi phiếu'}
             </Button>
           </div>
         </form>

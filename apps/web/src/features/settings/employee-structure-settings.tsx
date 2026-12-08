@@ -119,9 +119,7 @@ function DepartmentPanel() {
         }}
       >
         <DialogContent className="p-5 sm:p-6">
-          <DialogTitle>
-            {editing ? 'Sửa phòng ban' : 'Thêm phòng ban'}
-          </DialogTitle>
+          <DialogTitle>{editing ? 'Sửa phòng ban' : 'Thêm phòng ban'}</DialogTitle>
           <form onSubmit={submit} className="mt-5 grid gap-3 sm:grid-cols-2">
             <Input
               autoFocus
@@ -141,10 +139,7 @@ function DepartmentPanel() {
               <Button type="button" variant="secondary" onClick={reset}>
                 Hủy
               </Button>
-              <Button
-                type="submit"
-                disabled={create.isPending || update.isPending}
-              >
+              <Button type="submit" disabled={create.isPending || update.isPending}>
                 {create.isPending || update.isPending ? 'Đang lưu…' : 'Lưu'}
               </Button>
             </div>
@@ -157,10 +152,7 @@ function DepartmentPanel() {
       ) : departments?.length ? (
         <div className="divide-y divide-border rounded-xl border border-border">
           {departments.map((department) => (
-            <div
-              key={department.id}
-              className="flex items-center justify-between gap-3 px-3 py-3"
-            >
+            <div key={department.id} className="flex items-center justify-between gap-3 px-3 py-3">
               <div className="min-w-0">
                 <p className="font-medium text-ink">
                   {department.name}{' '}
@@ -215,8 +207,7 @@ function DepartmentPanel() {
           if (!open) setDeleting(null);
         }}
         onConfirm={() =>
-          deleting &&
-          remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) })
+          deleting && remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) })
         }
       />
     </div>
@@ -326,10 +317,7 @@ function PositionPanel() {
               <Button type="button" variant="secondary" onClick={reset}>
                 Hủy
               </Button>
-              <Button
-                type="submit"
-                disabled={create.isPending || update.isPending}
-              >
+              <Button type="submit" disabled={create.isPending || update.isPending}>
                 {create.isPending || update.isPending ? 'Đang lưu…' : 'Lưu'}
               </Button>
             </div>
@@ -342,10 +330,7 @@ function PositionPanel() {
       ) : positions?.length ? (
         <div className="divide-y divide-border rounded-xl border border-border">
           {positions.map((position) => (
-            <div
-              key={position.id}
-              className="flex items-center justify-between gap-3 px-3 py-3"
-            >
+            <div key={position.id} className="flex items-center justify-between gap-3 px-3 py-3">
               <div className="min-w-0">
                 <p className="font-medium text-ink">
                   {position.title}{' '}
@@ -355,9 +340,8 @@ function PositionPanel() {
                 </p>
                 <p className="mt-1 text-xs text-ink-muted">
                   {position.department?.name ??
-                    departments?.find(
-                      (department) => department.id === position.departmentId,
-                    )?.name ??
+                    departments?.find((department) => department.id === position.departmentId)
+                      ?.name ??
                     'Chưa có phòng ban'}{' '}
                   · {position._count?.employees ?? 0} nhân viên
                 </p>
@@ -404,8 +388,7 @@ function PositionPanel() {
           if (!open) setDeleting(null);
         }}
         onConfirm={() =>
-          deleting &&
-          remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) })
+          deleting && remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) })
         }
       />
     </div>

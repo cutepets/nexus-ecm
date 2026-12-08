@@ -1,13 +1,5 @@
-import {
-  BadRequestException,
-  Injectable,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
-import type {
-  NotificationChannelSettings,
-  NotificationTemplate,
-} from '@nexus/database';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type { NotificationChannelSettings, NotificationTemplate } from '@nexus/database';
 import { AuditContext, AuditService } from '../audit/audit.service';
 import { CryptoService } from '../crypto/crypto.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -75,7 +67,10 @@ function truncateMessage(message: string, max = 300): string {
 export class NotificationChannelsService {
   private readonly logger = new Logger(NotificationChannelsService.name);
   private channelCache: { value: RuntimeChannelSettings; expiresAt: number } | null = null;
-  private readonly templateCache = new Map<string, { value: RuntimeTemplate | null; expiresAt: number }>();
+  private readonly templateCache = new Map<
+    string,
+    { value: RuntimeTemplate | null; expiresAt: number }
+  >();
   private companyNameCache: { value: string; expiresAt: number } | null = null;
 
   constructor(
@@ -207,22 +202,32 @@ export class NotificationChannelsService {
     const nextInAppEnabled = dto.inAppEnabled ?? before.inAppEnabled;
     const nextEmailEnabled = dto.emailEnabled ?? before.emailEnabled;
     const nextSmtpHost =
-      dto.smtpHost !== undefined ? normalizeOptionalString(dto.smtpHost) ?? null : before.smtpHost;
+      dto.smtpHost !== undefined
+        ? (normalizeOptionalString(dto.smtpHost) ?? null)
+        : before.smtpHost;
     const nextSmtpPort = dto.smtpPort ?? before.smtpPort;
     const nextSmtpSecure = dto.smtpSecure ?? before.smtpSecure;
     const nextSmtpUser =
-      dto.smtpUser !== undefined ? normalizeOptionalString(dto.smtpUser) ?? null : before.smtpUser;
+      dto.smtpUser !== undefined
+        ? (normalizeOptionalString(dto.smtpUser) ?? null)
+        : before.smtpUser;
     const nextFromName =
-      dto.fromName !== undefined ? normalizeOptionalString(dto.fromName) ?? null : before.fromName;
+      dto.fromName !== undefined
+        ? (normalizeOptionalString(dto.fromName) ?? null)
+        : before.fromName;
     const nextFromEmail =
-      dto.fromEmail !== undefined ? normalizeOptionalString(dto.fromEmail) ?? null : before.fromEmail;
+      dto.fromEmail !== undefined
+        ? (normalizeOptionalString(dto.fromEmail) ?? null)
+        : before.fromEmail;
     const nextReplyToEmail =
       dto.replyToEmail !== undefined
-        ? normalizeOptionalString(dto.replyToEmail) ?? null
+        ? (normalizeOptionalString(dto.replyToEmail) ?? null)
         : before.replyToEmail;
 
     if (nextSmtpHost && /[\s\r\n\0]/.test(nextSmtpHost)) {
-      throw new BadRequestException('Địa chỉ máy chủ SMTP không được chứa khoảng trắng hoặc ký tự điều khiển');
+      throw new BadRequestException(
+        'Địa chỉ máy chủ SMTP không được chứa khoảng trắng hoặc ký tự điều khiển',
+      );
     }
     if (!Number.isInteger(nextSmtpPort) || nextSmtpPort < 1 || nextSmtpPort > 65535) {
       throw new BadRequestException('Cổng SMTP phải nằm trong khoảng 1 đến 65535');
@@ -387,8 +392,7 @@ export class NotificationChannelsService {
 
     const nextTitle =
       dto.titleTemplate !== undefined ? dto.titleTemplate.trim() : before.titleTemplate;
-    const nextBody =
-      dto.bodyTemplate !== undefined ? dto.bodyTemplate.trim() : before.bodyTemplate;
+    const nextBody = dto.bodyTemplate !== undefined ? dto.bodyTemplate.trim() : before.bodyTemplate;
 
     if (!nextTitle || nextTitle.length > 250) {
       throw new BadRequestException('Mẫu tiêu đề phải có từ 1 đến 250 ký tự');
@@ -444,10 +448,7 @@ export class NotificationChannelsService {
     return this.serializeTemplate(updated);
   }
 
-  async resetTemplate(
-    rawEventKey: string,
-    ctx: AuditContext,
-  ): Promise<NotificationTemplateDto> {
+  async resetTemplate(rawEventKey: string, ctx: AuditContext): Promise<NotificationTemplateDto> {
     await this.ensureDefaultTemplates();
     const eventKey = rawEventKey.trim().toUpperCase();
     const before = await this.prisma.notificationTemplate.findUnique({

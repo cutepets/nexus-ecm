@@ -1,23 +1,23 @@
-"use client";
+'use client';
 
-import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Globe2, Plus, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
-import { toast } from "sonner";
-import { SECURITY_PERMISSIONS } from "@nexus/shared";
-import { api } from "@/lib/api-client";
-import { useAuthStore } from "@/stores/auth-store";
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Globe2, Plus, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { SECURITY_PERMISSIONS } from '@nexus/shared';
+import { api } from '@/lib/api-client';
+import { useAuthStore } from '@/stores/auth-store';
 import {
   type GeoIpStatusDto,
   type UpdateIpSecuritySettingsPayload,
   useIpSecuritySettings,
   useUpdateIpSecuritySettings,
-} from "./api";
-import { hasScopeAll } from "./permissions";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { formatVnDateTime } from "@/lib/vn-time";
+} from './api';
+import { hasScopeAll } from './permissions';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { formatVnDateTime } from '@/lib/vn-time';
 
 type BlockedIp = {
   ipAddress: string;
@@ -57,22 +57,17 @@ const DEFAULT_GEO_IP_STATUS: GeoIpStatusDto = {
   enabled: false,
   allowedCountries: [],
   databaseReady: false,
-  source: "ENV",
+  source: 'ENV',
 };
 
 function getApiErrorMessage(error: unknown, fallback: string): string {
-  const message = (
-    error as { response?: { data?: { message?: string | string[] } } }
-  )?.response?.data?.message;
-  if (Array.isArray(message)) return message.join(", ");
+  const message = (error as { response?: { data?: { message?: string | string[] } } })?.response
+    ?.data?.message;
+  if (Array.isArray(message)) return message.join(', ');
   return message ?? fallback;
 }
 
-function parseIntegerInRange(
-  raw: string,
-  min: number,
-  max: number,
-): number | null {
+function parseIntegerInRange(raw: string, min: number, max: number): number | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   const num = Number(trimmed);
@@ -86,93 +81,80 @@ export function SecurityAccessSettings() {
   const canUpdateSettings = hasScopeAll(user, SECURITY_PERMISSIONS.UPDATE);
   const queryClient = useQueryClient();
 
-  const [maxFailedInput, setMaxFailedInput] = useState(
-    String(DEFAULT_MAX_FAILED_ATTEMPTS),
-  );
+  const [maxFailedInput, setMaxFailedInput] = useState(String(DEFAULT_MAX_FAILED_ATTEMPTS));
   const [failureWindowInput, setFailureWindowInput] = useState(
     String(DEFAULT_FAILURE_WINDOW_MINUTES),
   );
-  const [durationInput, setDurationInput] = useState(
-    String(DEFAULT_AUTO_UNBLOCK_MINUTES),
-  );
-  const [ipSettingsError, setIpSettingsError] = useState("");
-  const [newIp, setNewIp] = useState("");
+  const [durationInput, setDurationInput] = useState(String(DEFAULT_AUTO_UNBLOCK_MINUTES));
+  const [ipSettingsError, setIpSettingsError] = useState('');
+  const [newIp, setNewIp] = useState('');
   const [permanent, setPermanent] = useState(false);
 
-  const [allowInput, setAllowInput] = useState("");
-  const [allowNote, setAllowNote] = useState("");
+  const [allowInput, setAllowInput] = useState('');
+  const [allowNote, setAllowNote] = useState('');
 
   const settings = useIpSecuritySettings(canReadSettings);
   const updateSettingsMutation = useUpdateIpSecuritySettings();
   const currentIpQuery = useQuery({
-    queryKey: ["security", "current-ip"],
-    queryFn: async () =>
-      (await api.get<{ ip: string | null }>("/security/current-ip")).data,
+    queryKey: ['security', 'current-ip'],
+    queryFn: async () => (await api.get<{ ip: string | null }>('/security/current-ip')).data,
     enabled: canReadSettings,
   });
   const allowlist = useQuery({
-    queryKey: ["security", "ip-allowlist"],
-    queryFn: async () =>
-      (await api.get<AllowlistEntry[]>("/security/ip-allowlist")).data,
+    queryKey: ['security', 'ip-allowlist'],
+    queryFn: async () => (await api.get<AllowlistEntry[]>('/security/ip-allowlist')).data,
     enabled: canReadSettings,
   });
   const blockedIps = useQuery({
-    queryKey: ["security", "ip-blocks"],
-    queryFn: async () => (await api.get<BlockedIp[]>("/security/ip-blocks")).data,
+    queryKey: ['security', 'ip-blocks'],
+    queryFn: async () => (await api.get<BlockedIp[]>('/security/ip-blocks')).data,
     enabled: canReadSettings,
   });
   const lockedAccounts = useQuery({
-    queryKey: ["security", "account-locks"],
-    queryFn: async () =>
-      (await api.get<LockedAccountEntry[]>("/security/account-locks")).data,
+    queryKey: ['security', 'account-locks'],
+    queryFn: async () => (await api.get<LockedAccountEntry[]>('/security/account-locks')).data,
     enabled: canReadSettings,
     refetchInterval: 15_000,
   });
 
   useEffect(() => {
     if (!settings.data) return;
-    setMaxFailedInput(
-      String(settings.data.maxFailedAttempts ?? DEFAULT_MAX_FAILED_ATTEMPTS),
-    );
+    setMaxFailedInput(String(settings.data.maxFailedAttempts ?? DEFAULT_MAX_FAILED_ATTEMPTS));
     setFailureWindowInput(
-      String(
-        settings.data.failureWindowMinutes ?? DEFAULT_FAILURE_WINDOW_MINUTES,
-      ),
+      String(settings.data.failureWindowMinutes ?? DEFAULT_FAILURE_WINDOW_MINUTES),
     );
-    setDurationInput(
-      String(settings.data.autoUnblockMinutes ?? DEFAULT_AUTO_UNBLOCK_MINUTES),
-    );
-    setIpSettingsError("");
+    setDurationInput(String(settings.data.autoUnblockMinutes ?? DEFAULT_AUTO_UNBLOCK_MINUTES));
+    setIpSettingsError('');
   }, [settings.data]);
 
   const refreshIpData = () => {
-    void queryClient.invalidateQueries({ queryKey: ["security", "ip-blocks"] });
-    void queryClient.invalidateQueries({ queryKey: ["security", "account-locks"] });
-    void queryClient.invalidateQueries({ queryKey: ["security", "ip-settings"] });
-    void queryClient.invalidateQueries({ queryKey: ["security", "ip-allowlist"] });
-    void queryClient.invalidateQueries({ queryKey: ["security", "current-ip"] });
+    void queryClient.invalidateQueries({ queryKey: ['security', 'ip-blocks'] });
+    void queryClient.invalidateQueries({ queryKey: ['security', 'account-locks'] });
+    void queryClient.invalidateQueries({ queryKey: ['security', 'ip-settings'] });
+    void queryClient.invalidateQueries({ queryKey: ['security', 'ip-allowlist'] });
+    void queryClient.invalidateQueries({ queryKey: ['security', 'current-ip'] });
   };
 
   const handleUpdateIpSettings = (
     payload: UpdateIpSecuritySettingsPayload,
-    mode: "thresholds" | "strict",
+    mode: 'thresholds' | 'strict',
   ) => {
     updateSettingsMutation.mutate(payload, {
       onSuccess: () => {
-        setIpSettingsError("");
-        if (mode === "strict" && payload.allowlistOnly !== undefined) {
+        setIpSettingsError('');
+        if (mode === 'strict' && payload.allowlistOnly !== undefined) {
           toast.success(
             payload.allowlistOnly
-              ? "Đã bật chế độ Nghiêm ngặt (chỉ cho phép IP trong danh sách trắng)."
-              : "Đã tắt chế độ Nghiêm ngặt.",
+              ? 'Đã bật chế độ Nghiêm ngặt (chỉ cho phép IP trong danh sách trắng).'
+              : 'Đã tắt chế độ Nghiêm ngặt.',
           );
         } else {
-          toast.success("Đã lưu cấu hình chặn IP.");
+          toast.success('Đã lưu cấu hình chặn IP.');
         }
       },
       onError: (error) => {
-        const msg = getApiErrorMessage(error, "Không thể lưu cài đặt IP.");
-        if (mode === "thresholds") setIpSettingsError(msg);
+        const msg = getApiErrorMessage(error, 'Không thể lưu cài đặt IP.');
+        if (mode === 'thresholds') setIpSettingsError(msg);
         toast.error(msg);
       },
     });
@@ -180,29 +162,25 @@ export function SecurityAccessSettings() {
 
   const addAllowlist = useMutation({
     mutationFn: (payload: { ipOrCidr: string; note?: string }) =>
-      api.post("/security/ip-allowlist", payload),
+      api.post('/security/ip-allowlist', payload),
     onSuccess: (_data, variables) => {
-      setAllowInput("");
-      setAllowNote("");
+      setAllowInput('');
+      setAllowNote('');
       refreshIpData();
       toast.success(`Đã thêm ${variables.ipOrCidr} vào danh sách trắng.`);
     },
     onError: (error) =>
-      toast.error(
-        getApiErrorMessage(error, "Không thể thêm IP/CIDR vào danh sách trắng."),
-      ),
+      toast.error(getApiErrorMessage(error, 'Không thể thêm IP/CIDR vào danh sách trắng.')),
   });
 
   const removeAllowlist = useMutation({
     mutationFn: (id: string) => api.delete(`/security/ip-allowlist/${id}`),
     onSuccess: () => {
       refreshIpData();
-      toast.success("Đã xóa khỏi danh sách trắng.");
+      toast.success('Đã xóa khỏi danh sách trắng.');
     },
     onError: (error) =>
-      toast.error(
-        getApiErrorMessage(error, "Không thể xóa mục khỏi danh sách trắng."),
-      ),
+      toast.error(getApiErrorMessage(error, 'Không thể xóa mục khỏi danh sách trắng.')),
   });
 
   const blockIp = useMutation({
@@ -211,33 +189,27 @@ export function SecurityAccessSettings() {
         isPermanent: permanent,
       }),
     onSuccess: () => {
-      setNewIp("");
+      setNewIp('');
       refreshIpData();
-      toast.success("Đã chặn IP.");
+      toast.success('Đã chặn IP.');
     },
     onError: (error) =>
-      toast.error(
-        getApiErrorMessage(
-          error,
-          "Không thể chặn IP. Hãy kiểm tra địa chỉ và thử lại.",
-        ),
-      ),
+      toast.error(getApiErrorMessage(error, 'Không thể chặn IP. Hãy kiểm tra địa chỉ và thử lại.')),
   });
 
   const unblockIp = useMutation({
     mutationFn: (ip: string) => api.delete(`/security/ip-blocks/${encodeURIComponent(ip)}`),
     onSuccess: refreshIpData,
-    onError: () => toast.error("Không thể mở chặn IP."),
+    onError: () => toast.error('Không thể mở chặn IP.'),
   });
 
   const unlockAccount = useMutation({
-    mutationFn: (key: string) =>
-      api.delete(`/security/account-locks/${encodeURIComponent(key)}`),
+    mutationFn: (key: string) => api.delete(`/security/account-locks/${encodeURIComponent(key)}`),
     onSuccess: () => {
       refreshIpData();
-      toast.success("Đã mở khóa tài khoản.");
+      toast.success('Đã mở khóa tài khoản.');
     },
-    onError: () => toast.error("Không thể mở khóa tài khoản."),
+    onError: () => toast.error('Không thể mở khóa tài khoản.'),
   });
 
   if (!canReadSettings) return null;
@@ -248,15 +220,11 @@ export function SecurityAccessSettings() {
     currentIp && allowlist.data?.some((entry) => entry.cidrOrIp === currentIp),
   );
   const geoIp: GeoIpStatusDto = settings.data?.geoIp ?? DEFAULT_GEO_IP_STATUS;
-  const savedMaxFailed =
-    settings.data?.maxFailedAttempts ?? DEFAULT_MAX_FAILED_ATTEMPTS;
-  const savedFailureWindow =
-    settings.data?.failureWindowMinutes ?? DEFAULT_FAILURE_WINDOW_MINUTES;
-  const savedAutoUnblock =
-    settings.data?.autoUnblockMinutes ?? DEFAULT_AUTO_UNBLOCK_MINUTES;
+  const savedMaxFailed = settings.data?.maxFailedAttempts ?? DEFAULT_MAX_FAILED_ATTEMPTS;
+  const savedFailureWindow = settings.data?.failureWindowMinutes ?? DEFAULT_FAILURE_WINDOW_MINUTES;
+  const savedAutoUnblock = settings.data?.autoUnblockMinutes ?? DEFAULT_AUTO_UNBLOCK_MINUTES;
 
-  const displayMaxFailed =
-    parseIntegerInRange(maxFailedInput, 3, 50) ?? savedMaxFailed;
+  const displayMaxFailed = parseIntegerInRange(maxFailedInput, 3, 50) ?? savedMaxFailed;
   const displayFailureWindow =
     parseIntegerInRange(failureWindowInput, 5, 1440) ?? savedFailureWindow;
   const isThresholdDirty =
@@ -272,7 +240,7 @@ export function SecurityAccessSettings() {
 
     const maxFailedAttempts = parseIntegerInRange(maxFailedInput, 3, 50);
     if (maxFailedAttempts === null) {
-      const msg = "Số lần sai tối đa phải là số nguyên từ 3 đến 50 lần.";
+      const msg = 'Số lần sai tối đa phải là số nguyên từ 3 đến 50 lần.';
       setIpSettingsError(msg);
       toast.error(msg);
       return;
@@ -280,7 +248,7 @@ export function SecurityAccessSettings() {
 
     const failureWindowMinutes = parseIntegerInRange(failureWindowInput, 5, 1440);
     if (failureWindowMinutes === null) {
-      const msg = "Cửa sổ đếm phải là số nguyên từ 5 đến 1440 phút.";
+      const msg = 'Cửa sổ đếm phải là số nguyên từ 5 đến 1440 phút.';
       setIpSettingsError(msg);
       toast.error(msg);
       return;
@@ -288,20 +256,20 @@ export function SecurityAccessSettings() {
 
     const autoUnblockMinutes = parseIntegerInRange(durationInput, 5, 10080);
     if (autoUnblockMinutes === null) {
-      const msg = "Thời gian tự mở chặn phải là số nguyên từ 5 đến 10080 phút.";
+      const msg = 'Thời gian tự mở chặn phải là số nguyên từ 5 đến 10080 phút.';
       setIpSettingsError(msg);
       toast.error(msg);
       return;
     }
 
-    setIpSettingsError("");
+    setIpSettingsError('');
     handleUpdateIpSettings(
       {
         maxFailedAttempts,
         failureWindowMinutes,
         autoUnblockMinutes,
       },
-      "thresholds",
+      'thresholds',
     );
   };
 
@@ -309,7 +277,7 @@ export function SecurityAccessSettings() {
     setMaxFailedInput(String(savedMaxFailed));
     setFailureWindowInput(String(savedFailureWindow));
     setDurationInput(String(savedAutoUnblock));
-    setIpSettingsError("");
+    setIpSettingsError('');
   };
 
   return (
@@ -324,12 +292,13 @@ export function SecurityAccessSettings() {
             <div>
               <h2 className="font-semibold text-ink">Danh sách trắng IP</h2>
               <p className="text-sm text-ink-muted">
-                IP được tin cậy luôn qua trước giới hạn tốc độ, bộ đếm sai mật khẩu và GeoIP; nên thêm IP cửa hàng vào đây.
+                IP được tin cậy luôn qua trước giới hạn tốc độ, bộ đếm sai mật khẩu và GeoIP; nên
+                thêm IP cửa hàng vào đây.
               </p>
             </div>
           </div>
-          <Badge tone={strictEnabled ? "amber" : "mint"}>
-            {strictEnabled ? "Nghiêm ngặt" : "Ưu tiên"}
+          <Badge tone={strictEnabled ? 'amber' : 'mint'}>
+            {strictEnabled ? 'Nghiêm ngặt' : 'Ưu tiên'}
           </Badge>
         </div>
 
@@ -337,7 +306,7 @@ export function SecurityAccessSettings() {
           <div>
             <span className="text-ink-muted">IP hiện tại: </span>
             <span className="font-mono font-semibold text-ink">
-              {currentIp ?? "Không xác định"}
+              {currentIp ?? 'Không xác định'}
             </span>
           </div>
           {canUpdateSettings && currentIp ? (
@@ -346,12 +315,10 @@ export function SecurityAccessSettings() {
               variant="secondary"
               size="sm"
               disabled={addAllowlist.isPending || currentIpAlreadyListed}
-              onClick={() =>
-                addAllowlist.mutate({ ipOrCidr: currentIp, note: "IP quản trị" })
-              }
+              onClick={() => addAllowlist.mutate({ ipOrCidr: currentIp, note: 'IP quản trị' })}
             >
               <Plus className="size-4" />
-              {currentIpAlreadyListed ? "Đã thêm" : "IP của tôi"}
+              {currentIpAlreadyListed ? 'Đã thêm' : 'IP của tôi'}
             </Button>
           ) : null}
         </div>
@@ -391,44 +358,36 @@ export function SecurityAccessSettings() {
               <Button type="submit" disabled={addAllowlist.isPending}>
                 <Plus className="size-4" /> Thêm
               </Button>
-              <p className="text-xs text-ink-muted">
-                Hỗ trợ IPv4, IPv6, CIDR (cấm /0).
-              </p>
+              <p className="text-xs text-ink-muted">Hỗ trợ IPv4, IPv6, CIDR (cấm /0).</p>
             </form>
           ) : null}
 
           <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-amber-950">
-                Chế độ nghiêm ngặt
-              </span>
+              <span className="text-sm font-semibold text-amber-950">Chế độ nghiêm ngặt</span>
               {canUpdateSettings ? (
                 <Button
                   type="button"
                   size="sm"
-                  variant={strictEnabled ? "secondary" : "danger"}
+                  variant={strictEnabled ? 'secondary' : 'danger'}
                   disabled={updateSettingsMutation.isPending || settings.isLoading}
                   onClick={() =>
-                    handleUpdateIpSettings(
-                      { allowlistOnly: !strictEnabled },
-                      "strict",
-                    )
+                    handleUpdateIpSettings({ allowlistOnly: !strictEnabled }, 'strict')
                   }
                 >
-                  {strictEnabled ? "Tắt nghiêm ngặt" : "Bật nghiêm ngặt"}
+                  {strictEnabled ? 'Tắt nghiêm ngặt' : 'Bật nghiêm ngặt'}
                 </Button>
               ) : null}
             </div>
             <p className="text-xs leading-relaxed text-amber-900">
-              Cảnh báo: Chỉ cho phép IP trong danh sách trắng (trừ loopback/health); cần có IP của bạn trước khi bật.
+              Cảnh báo: Chỉ cho phép IP trong danh sách trắng (trừ loopback/health); cần có IP của
+              bạn trước khi bật.
             </p>
           </div>
         </div>
 
         <div className="mt-5">
-          <h3 className="mb-3 text-sm font-semibold text-ink">
-            IP được tin cậy
-          </h3>
+          <h3 className="mb-3 text-sm font-semibold text-ink">IP được tin cậy</h3>
           {allowlist.isLoading ? (
             <p className="text-sm text-ink-muted">Đang tải…</p>
           ) : !allowlist.data?.length ? (
@@ -450,12 +409,10 @@ export function SecurityAccessSettings() {
                 <tbody>
                   {allowlist.data.map((entry) => (
                     <tr key={entry.id} className="border-t border-border">
-                      <td className="p-3 font-mono font-medium text-ink">
-                        {entry.cidrOrIp}
-                      </td>
-                      <td className="p-3 text-ink-muted">{entry.note || "—"}</td>
+                      <td className="p-3 font-mono font-medium text-ink">{entry.cidrOrIp}</td>
+                      <td className="p-3 text-ink-muted">{entry.note || '—'}</td>
                       <td className="p-3 text-ink-muted">
-                        {entry.createdBy?.fullName ?? "Hệ thống / CLI"}
+                        {entry.createdBy?.fullName ?? 'Hệ thống / CLI'}
                       </td>
                       <td className="p-3 tabular-nums text-ink-muted">
                         {formatVnDateTime(entry.createdAt)}
@@ -491,10 +448,8 @@ export function SecurityAccessSettings() {
           <div>
             <h2 className="font-semibold text-ink">Chặn IP</h2>
             <p className="text-sm text-ink-muted">
-              Khóa tạm tài khoản sau{" "}
-              <strong className="text-ink">{displayMaxFailed}</strong> lần đăng
-              nhập sai trong{" "}
-              <strong className="text-ink">{displayFailureWindow}</strong> phút;
+              Khóa tạm tài khoản sau <strong className="text-ink">{displayMaxFailed}</strong> lần
+              đăng nhập sai trong <strong className="text-ink">{displayFailureWindow}</strong> phút;
               chỉ chặn IP khi từ 20 tài khoản khác nhau cùng sai.
             </p>
           </div>
@@ -526,7 +481,7 @@ export function SecurityAccessSettings() {
                   required
                   value={maxFailedInput}
                   onChange={(event) => {
-                    setIpSettingsError("");
+                    setIpSettingsError('');
                     setMaxFailedInput(event.target.value);
                   }}
                 />
@@ -545,7 +500,7 @@ export function SecurityAccessSettings() {
                   required
                   value={failureWindowInput}
                   onChange={(event) => {
-                    setIpSettingsError("");
+                    setIpSettingsError('');
                     setFailureWindowInput(event.target.value);
                   }}
                 />
@@ -564,7 +519,7 @@ export function SecurityAccessSettings() {
                   required
                   value={durationInput}
                   onChange={(event) => {
-                    setIpSettingsError("");
+                    setIpSettingsError('');
                     setDurationInput(event.target.value);
                   }}
                 />
@@ -595,9 +550,8 @@ export function SecurityAccessSettings() {
               </div>
             ) : null}
             <p className="text-xs text-ink-muted">
-              Khóa tạm tài khoản sau {displayMaxFailed} lần sai trong{" "}
-              {displayFailureWindow} phút; áp dụng tự mở khóa/chặn IP khi có
-              từ 20 tài khoản cùng sai.
+              Khóa tạm tài khoản sau {displayMaxFailed} lần sai trong {displayFailureWindow} phút;
+              áp dụng tự mở khóa/chặn IP khi có từ 20 tài khoản cùng sai.
             </p>
           </form>
           {canUpdateSettings ? (
@@ -662,21 +616,15 @@ export function SecurityAccessSettings() {
                       <td className="p-3">
                         <div className="font-medium text-ink">
                           {entry.fullName
-                            ? `${entry.fullName}${entry.username ? ` (${entry.username})` : ""}`
+                            ? `${entry.fullName}${entry.username ? ` (${entry.username})` : ''}`
                             : entry.username || entry.identifier || entry.key}
                         </div>
                         {entry.employeeNo ? (
-                          <div className="text-xs text-ink-muted">
-                            {entry.employeeNo}
-                          </div>
+                          <div className="text-xs text-ink-muted">{entry.employeeNo}</div>
                         ) : null}
                       </td>
-                      <td className="p-3 font-mono text-ink-muted">
-                        {entry.ipAddress || "—"}
-                      </td>
-                      <td className="p-3 tabular-nums">
-                        {entry.failedAttempts} lần
-                      </td>
+                      <td className="p-3 font-mono text-ink-muted">{entry.ipAddress || '—'}</td>
+                      <td className="p-3 tabular-nums">{entry.failedAttempts} lần</td>
                       <td className="p-3 tabular-nums text-ink-muted">
                         {formatVnDateTime(entry.expiresAt)}
                       </td>
@@ -702,9 +650,7 @@ export function SecurityAccessSettings() {
         </div>
 
         <div className="mt-5">
-          <h3 className="mb-3 text-sm font-semibold text-ink">
-            IP đang bị chặn
-          </h3>
+          <h3 className="mb-3 text-sm font-semibold text-ink">IP đang bị chặn</h3>
           {blockedIps.isLoading ? (
             <p className="text-sm text-ink-muted">Đang tải…</p>
           ) : !blockedIps.data?.length ? (
@@ -728,16 +674,15 @@ export function SecurityAccessSettings() {
                       <td className="p-3 font-mono">{entry.ipAddress}</td>
                       <td className="p-3">
                         {entry.isPermanent
-                          ? "Vĩnh viễn"
-                          : entry.reason === "AUTO_LOGIN_FAILURES" ||
-                              entry.reason ===
-                                "AUTO_MULTI_ACCOUNT_LOGIN_FAILURES"
-                            ? "Quá ngưỡng đăng nhập sai"
-                            : "Chặn thủ công"}
+                          ? 'Vĩnh viễn'
+                          : entry.reason === 'AUTO_LOGIN_FAILURES' ||
+                              entry.reason === 'AUTO_MULTI_ACCOUNT_LOGIN_FAILURES'
+                            ? 'Quá ngưỡng đăng nhập sai'
+                            : 'Chặn thủ công'}
                       </td>
                       <td className="p-3">
                         {entry.isPermanent || !entry.expiresAt
-                          ? "Không tự mở"
+                          ? 'Không tự mở'
                           : formatVnDateTime(entry.expiresAt)}
                       </td>
                       <td className="p-3 text-right">
@@ -770,13 +715,11 @@ export function SecurityAccessSettings() {
             </span>
             <div>
               <h2 className="font-semibold text-ink">Lọc quốc gia GeoIP</h2>
-              <p className="text-sm text-ink-muted">
-                Cấu hình qua biến môi trường máy chủ (ENV).
-              </p>
+              <p className="text-sm text-ink-muted">Cấu hình qua biến môi trường máy chủ (ENV).</p>
             </div>
           </div>
-          <Badge tone={geoIp.enabled ? "mint" : "neutral"}>
-            {geoIp.enabled ? "Đang bật" : "Đang tắt"}
+          <Badge tone={geoIp.enabled ? 'mint' : 'neutral'}>
+            {geoIp.enabled ? 'Đang bật' : 'Đang tắt'}
           </Badge>
         </div>
 
@@ -785,42 +728,28 @@ export function SecurityAccessSettings() {
         ) : (
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="rounded-xl border border-border bg-canvas/60 px-4 py-3">
-              <div className="text-xs font-medium text-ink-muted">
-                Trạng thái lọc
-              </div>
+              <div className="text-xs font-medium text-ink-muted">Trạng thái lọc</div>
               <div className="mt-1.5">
-                <Badge tone={geoIp.enabled ? "mint" : "neutral"}>
-                  {geoIp.enabled ? "Đang bật" : "Đang tắt"}
+                <Badge tone={geoIp.enabled ? 'mint' : 'neutral'}>
+                  {geoIp.enabled ? 'Đang bật' : 'Đang tắt'}
                 </Badge>
               </div>
             </div>
 
             <div className="rounded-xl border border-border bg-canvas/60 px-4 py-3">
-              <div className="text-xs font-medium text-ink-muted">
-                Quốc gia cho phép
-              </div>
+              <div className="text-xs font-medium text-ink-muted">Quốc gia cho phép</div>
               <div className="mt-1.5 font-mono text-sm font-semibold text-ink">
                 {geoIp.allowedCountries.length > 0
-                  ? geoIp.allowedCountries.join(", ")
-                  : "Không giới hạn"}
+                  ? geoIp.allowedCountries.join(', ')
+                  : 'Không giới hạn'}
               </div>
             </div>
 
             <div className="rounded-xl border border-border bg-canvas/60 px-4 py-3">
-              <div className="text-xs font-medium text-ink-muted">
-                Cơ sở dữ liệu GeoIP
-              </div>
+              <div className="text-xs font-medium text-ink-muted">Cơ sở dữ liệu GeoIP</div>
               <div className="mt-1.5">
-                <Badge
-                  tone={
-                    geoIp.databaseReady
-                      ? "mint"
-                      : geoIp.enabled
-                        ? "amber"
-                        : "neutral"
-                  }
-                >
-                  {geoIp.databaseReady ? "Sẵn sàng" : "Chưa nạp"}
+                <Badge tone={geoIp.databaseReady ? 'mint' : geoIp.enabled ? 'amber' : 'neutral'}>
+                  {geoIp.databaseReady ? 'Sẵn sàng' : 'Chưa nạp'}
                 </Badge>
               </div>
             </div>

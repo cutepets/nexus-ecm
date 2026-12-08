@@ -1,29 +1,30 @@
+import { vi } from 'vitest';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { IpSecurityService } from './ip-security.service';
 
 function createMockDeps() {
   const prisma = {
     ipSecuritySettings: {
-      findUnique: jest.fn().mockResolvedValue({ allowlistOnly: false }),
-      upsert: jest.fn().mockResolvedValue({ autoUnblockMinutes: 60, allowlistOnly: false }),
+      findUnique: vi.fn().mockResolvedValue({ allowlistOnly: false }),
+      upsert: vi.fn().mockResolvedValue({ autoUnblockMinutes: 60, allowlistOnly: false }),
     },
     ipAllowlistEntry: {
-      findMany: jest.fn().mockResolvedValue([]),
-      findUnique: jest.fn().mockResolvedValue(null),
-      create: jest.fn(),
-      delete: jest.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
+      findUnique: vi.fn().mockResolvedValue(null),
+      create: vi.fn(),
+      delete: vi.fn(),
     },
     loginIpControl: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      update: jest.fn(),
-      upsert: jest.fn(),
-      updateMany: jest.fn(),
-      findMany: jest.fn().mockResolvedValue([]),
+      findUnique: vi.fn().mockResolvedValue(null),
+      update: vi.fn(),
+      upsert: vi.fn(),
+      updateMany: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
     },
-    auditLog: { create: jest.fn().mockResolvedValue({}) },
-    $transaction: jest.fn(),
+    auditLog: { create: vi.fn().mockResolvedValue({}) },
+    $transaction: vi.fn(),
   };
-  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const service = new IpSecurityService(prisma as never, audit as never);
   return { prisma, audit, service };
 }
@@ -98,10 +99,18 @@ describe('IpSecurityService (allowlist + strict mode)', () => {
     prisma.ipAllowlistEntry.findMany.mockResolvedValue([{ cidrOrIp: '198.51.100.10' }]);
 
     await expect(
-      service.updateSettings({ autoUnblockMinutes: 60, allowlistOnly: true }, 'admin-1', '203.0.113.10'),
+      service.updateSettings(
+        { autoUnblockMinutes: 60, allowlistOnly: true },
+        'admin-1',
+        '203.0.113.10',
+      ),
     ).rejects.toThrow(BadRequestException);
 
-    await service.updateSettings({ autoUnblockMinutes: 60, allowlistOnly: true }, 'admin-1', '198.51.100.10');
+    await service.updateSettings(
+      { autoUnblockMinutes: 60, allowlistOnly: true },
+      'admin-1',
+      '198.51.100.10',
+    );
     expect(prisma.ipSecuritySettings.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         update: expect.objectContaining({ allowlistOnly: true }),
@@ -111,18 +120,21 @@ describe('IpSecurityService (allowlist + strict mode)', () => {
 
   it('prevents removing the entry covering admin IP while strict mode is enabled', async () => {
     const { prisma, service } = createMockDeps();
-    prisma.ipSecuritySettings.upsert.mockResolvedValue({ autoUnblockMinutes: 60, allowlistOnly: true });
+    prisma.ipSecuritySettings.upsert.mockResolvedValue({
+      autoUnblockMinutes: 60,
+      allowlistOnly: true,
+    });
     prisma.ipAllowlistEntry.findMany.mockResolvedValue([
       { id: 'e1', cidrOrIp: '203.0.113.0/24', note: 'Office' },
     ]);
 
-    await expect(
-      service.removeAllowlistEntry('e1', 'admin-1', '203.0.113.5'),
-    ).rejects.toThrow(BadRequestException);
+    await expect(service.removeAllowlistEntry('e1', 'admin-1', '203.0.113.5')).rejects.toThrow(
+      BadRequestException,
+    );
 
-    await expect(
-      service.removeAllowlistEntry('missing', 'admin-1', '203.0.113.5'),
-    ).rejects.toThrow(NotFoundException);
+    await expect(service.removeAllowlistEntry('missing', 'admin-1', '203.0.113.5')).rejects.toThrow(
+      NotFoundException,
+    );
   });
 
   it('normalizes CIDR on add, rejects duplicates, and refuses manual block on allowlisted IP', async () => {
@@ -162,10 +174,12 @@ describe('IpSecurityService (allowlist + strict mode)', () => {
       process.env.NODE_ENV = 'production';
       prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<boolean>) =>
         fn({
-          $queryRaw: jest.fn().mockResolvedValue([]),
+          $queryRaw: vi.fn().mockResolvedValue([]),
           loginIpControl: {
-            findUnique: jest.fn().mockResolvedValue({ failedAttempts: 4, failureWindowStartedAt: new Date() }),
-            upsert: jest.fn().mockResolvedValue({}),
+            findUnique: vi
+              .fn()
+              .mockResolvedValue({ failedAttempts: 4, failureWindowStartedAt: new Date() }),
+            upsert: vi.fn().mockResolvedValue({}),
           },
         }),
       );
@@ -178,13 +192,15 @@ describe('IpSecurityService (allowlist + strict mode)', () => {
       const upserted: Array<{ where: { ipAddress: string }; create: Record<string, unknown> }> = [];
       prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<boolean>) =>
         fn({
-          $queryRaw: jest.fn().mockResolvedValue([]),
+          $queryRaw: vi.fn().mockResolvedValue([]),
           loginIpControl: {
-            findUnique: jest.fn().mockResolvedValue(null),
-            upsert: jest.fn(async (args: { where: { ipAddress: string }; create: Record<string, unknown> }) => {
-              upserted.push(args);
-              return args.create;
-            }),
+            findUnique: vi.fn().mockResolvedValue(null),
+            upsert: vi.fn(
+              async (args: { where: { ipAddress: string }; create: Record<string, unknown> }) => {
+                upserted.push(args);
+                return args.create;
+              },
+            ),
           },
         }),
       );
@@ -214,7 +230,7 @@ describe('IpSecurityService (allowlist + strict mode)', () => {
   it('lists locked accounts and unlocks all identifier variants + bumps throttle epoch', async () => {
     const { prisma, service } = createMockDeps();
     (prisma as Record<string, unknown>).user = {
-      findMany: jest.fn().mockResolvedValue([
+      findMany: vi.fn().mockResolvedValue([
         {
           id: 'u-lthuong',
           username: 'lthuong',
@@ -222,7 +238,7 @@ describe('IpSecurityService (allowlist + strict mode)', () => {
           employee: { employeeNo: 'NV025' },
         },
       ]),
-      findFirst: jest.fn().mockResolvedValue({
+      findFirst: vi.fn().mockResolvedValue({
         id: 'u-lthuong',
         username: 'lthuong',
         email: 'lthuong@petshop.vn',

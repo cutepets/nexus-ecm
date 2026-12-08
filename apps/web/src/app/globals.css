@@ -1,5 +1,8 @@
+/* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind CSS v3 directive */
 @tailwind base;
+/* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind CSS v3 directive */
 @tailwind components;
+/* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind CSS v3 directive */
 @tailwind utilities;
 
 @layer base {
@@ -21,7 +24,7 @@
   }
 }
 
-input[type='file']:not(.hidden):not(.sr-only) {
+input[type="file"]:not(.hidden):not(.sr-only) {
   min-height: 2.75rem;
   border: 1px solid #e8e8ed;
   border-radius: 0.75rem;
@@ -30,20 +33,22 @@ input[type='file']:not(.hidden):not(.sr-only) {
   color: #6e6e73;
   font-size: 0.875rem;
   line-height: 1.5rem;
-  transition: border-color 160ms ease, box-shadow 160ms ease;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
 }
 
-input[type='file']:not(.hidden):not(.sr-only):hover {
+input[type="file"]:not(.hidden):not(.sr-only):hover {
   border-color: #a78bfa;
 }
 
-input[type='file']:not(.hidden):not(.sr-only):focus-visible {
+input[type="file"]:not(.hidden):not(.sr-only):focus-visible {
   outline: none;
   border-color: #a78bfa;
   box-shadow: 0 0 0 3px rgb(167 139 250 / 16%);
 }
 
-input[type='file']:not(.hidden):not(.sr-only)::file-selector-button {
+input[type="file"]:not(.hidden):not(.sr-only)::file-selector-button {
   margin-right: 0.75rem;
   border: 0;
   border-radius: 0.5rem;
@@ -56,7 +61,7 @@ input[type='file']:not(.hidden):not(.sr-only)::file-selector-button {
   transition: background-color 160ms ease;
 }
 
-input[type='file']:not(.hidden):not(.sr-only):hover::file-selector-button {
+input[type="file"]:not(.hidden):not(.sr-only):hover::file-selector-button {
   background: #6242c4;
 }
 
@@ -81,11 +86,11 @@ input[type='file']:not(.hidden):not(.sr-only):hover::file-selector-button {
     print-color-adjust: exact !important;
   }
 
-  body[data-payroll-print-active='true'] > *:not(#payroll-print-portal) {
+  body[data-payroll-print-active="true"] > *:not(#payroll-print-portal) {
     display: none !important;
   }
 
-  body[data-payroll-print-active='true'] > #payroll-print-portal {
+  body[data-payroll-print-active="true"] > #payroll-print-portal {
     display: block !important;
     position: static !important;
     width: 100% !important;

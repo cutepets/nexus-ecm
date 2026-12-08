@@ -27,7 +27,7 @@ export interface PreferredAttendanceLocation {
 
 export const ATTENDANCE_LOCATION_TTL_MS = 5 * 60 * 1000;
 
-const STORAGE_KEY = "nexus-attendance-location";
+const STORAGE_KEY = 'nexus-attendance-location';
 let pendingFix: Promise<AttendanceLocationFix> | null = null;
 let pendingFixIsFresh = false;
 
@@ -55,7 +55,7 @@ export function readAttendanceLocation(): AttendanceLocationFix | null {
 }
 
 export function isNearAttendanceLocation(
-  fix: Pick<AttendanceLocationFix, "lat" | "lng">,
+  fix: Pick<AttendanceLocationFix, 'lat' | 'lng'>,
   targets: AttendanceLocationTarget[],
 ) {
   const toRadians = (value: number) => (value * Math.PI) / 180;
@@ -64,17 +64,14 @@ export function isNearAttendanceLocation(
     const dLng = toRadians(target.longitude - fix.lng);
     const a =
       Math.sin(dLat / 2) ** 2 +
-      Math.cos(toRadians(fix.lat)) *
-        Math.cos(toRadians(target.latitude)) *
-        Math.sin(dLng / 2) ** 2;
-    const distanceMeters =
-      6_371_000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      Math.cos(toRadians(fix.lat)) * Math.cos(toRadians(target.latitude)) * Math.sin(dLng / 2) ** 2;
+    const distanceMeters = 6_371_000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     return distanceMeters <= target.radiusMeters;
   });
 }
 
 export function findPreferredAttendanceLocation(
-  fix: Pick<AttendanceLocationFix, "lat" | "lng">,
+  fix: Pick<AttendanceLocationFix, 'lat' | 'lng'>,
   locations: AttendanceLocationCandidate[],
 ): PreferredAttendanceLocation | null {
   const toRadians = (value: number) => (value * Math.PI) / 180;
@@ -87,8 +84,7 @@ export function findPreferredAttendanceLocation(
         Math.cos(toRadians(fix.lat)) *
           Math.cos(toRadians(location.latitude)) *
           Math.sin(dLng / 2) ** 2;
-      const distanceMeters =
-        6_371_000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      const distanceMeters = 6_371_000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
       return { location, distanceMeters };
     })
     .sort((a, b) => a.distanceMeters - b.distanceMeters);
@@ -110,7 +106,7 @@ export function findPreferredAttendanceLocation(
 function getPosition(options: PositionOptions) {
   return new Promise<GeolocationPosition>((resolve, reject) => {
     if (!navigator.geolocation) {
-      reject(new Error("Trình duyệt không hỗ trợ định vị GPS."));
+      reject(new Error('Trình duyệt không hỗ trợ định vị GPS.'));
       return;
     }
     navigator.geolocation.getCurrentPosition(resolve, reject, options);
@@ -125,12 +121,10 @@ function cachePosition(position: GeolocationPosition): AttendanceLocationFix {
     timestamp: position.timestamp || Date.now(),
   };
   if (fix.accuracyMeters > 200) {
-    throw new Error(
-      "Vị trí GPS chưa đủ chính xác. Hãy thử lại ở nơi thoáng hơn.",
-    );
+    throw new Error('Vị trí GPS chưa đủ chính xác. Hãy thử lại ở nơi thoáng hơn.');
   }
   if (Date.now() - fix.timestamp > ATTENDANCE_LOCATION_TTL_MS) {
-    throw new Error("Vị trí GPS đã cũ. Hãy thử định vị lại.");
+    throw new Error('Vị trí GPS đã cũ. Hãy thử định vị lại.');
   }
   try {
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(fix));
@@ -158,12 +152,7 @@ async function locate(forceFresh: boolean): Promise<AttendanceLocationFix> {
     });
     if (recent.coords.accuracy <= 200) return cachePosition(recent);
   } catch (error) {
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === 1
-    ) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 1) {
       throw error;
     }
   }
@@ -176,9 +165,7 @@ async function locate(forceFresh: boolean): Promise<AttendanceLocationFix> {
   return cachePosition(precise);
 }
 
-export function getAttendanceLocation(
-  forceFresh = false,
-): Promise<AttendanceLocationFix> {
+export function getAttendanceLocation(forceFresh = false): Promise<AttendanceLocationFix> {
   if (!forceFresh) {
     const cached = readAttendanceLocation();
     if (cached) return Promise.resolve(cached);

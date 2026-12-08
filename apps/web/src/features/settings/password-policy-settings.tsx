@@ -1,16 +1,16 @@
-"use client";
+'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Info, ShieldCheck } from "lucide-react";
-import { toast } from "sonner";
-import { Input } from "@/components/ui/input";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Info, ShieldCheck } from 'lucide-react';
+import { toast } from 'sonner';
+import { Input } from '@/components/ui/input';
 import {
   type PasswordPolicyResponse,
   type UpdatePasswordPolicyPayload,
   getSettingsErrorStatus,
   usePasswordPolicy,
   useUpdatePasswordPolicy,
-} from "./api";
+} from './api';
 import {
   SettingsCard,
   SettingsField,
@@ -18,7 +18,7 @@ import {
   extractApiErrorMessage,
   formatTimeHHMM,
   type RegisterSettingsForm,
-} from "./ui";
+} from './ui';
 
 interface PasswordPolicyFormState {
   minLength: string;
@@ -32,19 +32,17 @@ interface PasswordPolicyFormState {
 }
 
 const DEFAULT_PASSWORD_POLICY_FORM: PasswordPolicyFormState = {
-  minLength: "8",
+  minLength: '8',
   requireUppercase: false,
   requireLowercase: false,
   requireNumbers: false,
   requireSpecialChars: false,
-  passwordMaxAgeDays: "0",
+  passwordMaxAgeDays: '0',
   forceChangeOnFirstLogin: false,
   forceChangeOnAdminReset: false,
 };
 
-function toPasswordPolicyForm(
-  data: PasswordPolicyResponse,
-): PasswordPolicyFormState {
+function toPasswordPolicyForm(data: PasswordPolicyResponse): PasswordPolicyFormState {
   return {
     minLength: String(data.minLength),
     requireUppercase: data.requireUppercase,
@@ -57,10 +55,7 @@ function toPasswordPolicyForm(
   };
 }
 
-function isPasswordPolicyEqual(
-  a: PasswordPolicyFormState,
-  b: PasswordPolicyFormState,
-): boolean {
+function isPasswordPolicyEqual(a: PasswordPolicyFormState, b: PasswordPolicyFormState): boolean {
   return (
     a.minLength === b.minLength &&
     a.requireUppercase === b.requireUppercase &&
@@ -75,22 +70,15 @@ function isPasswordPolicyEqual(
 
 function validateAndParsePasswordPolicy(
   form: PasswordPolicyFormState,
-):
-  | { ok: true; payload: UpdatePasswordPolicyPayload }
-  | { ok: false; error: string } {
+): { ok: true; payload: UpdatePasswordPolicyPayload } | { ok: false; error: string } {
   const minRaw = form.minLength.trim();
   const maxAgeRaw = form.passwordMaxAgeDays.trim();
 
   const minLength = Number(minRaw);
-  if (
-    !minRaw ||
-    !Number.isInteger(minLength) ||
-    minLength < 6 ||
-    minLength > 64
-  ) {
+  if (!minRaw || !Number.isInteger(minLength) || minLength < 6 || minLength > 64) {
     return {
       ok: false,
-      error: "Độ dài tối thiểu phải là số nguyên từ 6 đến 64 ký tự.",
+      error: 'Độ dài tối thiểu phải là số nguyên từ 6 đến 64 ký tự.',
     };
   }
 
@@ -103,8 +91,7 @@ function validateAndParsePasswordPolicy(
   ) {
     return {
       ok: false,
-      error:
-        "Hạn đổi mật khẩu định kỳ phải là 0 (không hết hạn) hoặc số nguyên từ 1 đến 365 ngày.",
+      error: 'Hạn đổi mật khẩu định kỳ phải là 0 (không hết hạn) hoặc số nguyên từ 1 đến 365 ngày.',
     };
   }
 
@@ -135,13 +122,9 @@ export function PasswordPolicySettingsSection({
   const policyQuery = usePasswordPolicy(canRead);
   const updatePolicy = useUpdatePasswordPolicy();
 
-  const [form, setForm] = useState<PasswordPolicyFormState>(
-    DEFAULT_PASSWORD_POLICY_FORM,
-  );
-  const [savedForm, setSavedForm] = useState<PasswordPolicyFormState>(
-    DEFAULT_PASSWORD_POLICY_FORM,
-  );
-  const [validationError, setValidationError] = useState("");
+  const [form, setForm] = useState<PasswordPolicyFormState>(DEFAULT_PASSWORD_POLICY_FORM);
+  const [savedForm, setSavedForm] = useState<PasswordPolicyFormState>(DEFAULT_PASSWORD_POLICY_FORM);
+  const [validationError, setValidationError] = useState('');
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
   useEffect(() => {
@@ -149,14 +132,11 @@ export function PasswordPolicySettingsSection({
     const next = toPasswordPolicyForm(policyQuery.data);
     setForm(next);
     setSavedForm(next);
-    setValidationError("");
+    setValidationError('');
     setSavedAt(formatTimeHHMM(policyQuery.data.updatedAt));
   }, [policyQuery.data]);
 
-  const isDirty = useMemo(
-    () => !isPasswordPolicyEqual(form, savedForm),
-    [form, savedForm],
-  );
+  const isDirty = useMemo(() => !isPasswordPolicyEqual(form, savedForm), [form, savedForm]);
 
   const formRef = useRef(form);
   formRef.current = form;
@@ -170,20 +150,17 @@ export function PasswordPolicySettingsSection({
       return;
     }
 
-    setValidationError("");
+    setValidationError('');
     updatePolicy.mutate(check.payload, {
       onSuccess: (updated) => {
         const next = toPasswordPolicyForm(updated);
         setForm(next);
         setSavedForm(next);
         setSavedAt(formatTimeHHMM(new Date()));
-        toast.success("Đã lưu chính sách mật khẩu.");
+        toast.success('Đã lưu chính sách mật khẩu.');
       },
       onError: (error) => {
-        const message = extractApiErrorMessage(
-          error,
-          "Không thể lưu chính sách mật khẩu.",
-        );
+        const message = extractApiErrorMessage(error, 'Không thể lưu chính sách mật khẩu.');
         setValidationError(message);
         toast.error(message);
       },
@@ -192,7 +169,7 @@ export function PasswordPolicySettingsSection({
 
   const handleReset = useCallback(() => {
     setForm(savedForm);
-    setValidationError("");
+    setValidationError('');
   }, [savedForm]);
 
   const isForbidden = getSettingsErrorStatus(policyQuery.error) === 403;
@@ -222,7 +199,7 @@ export function PasswordPolicySettingsSection({
   const rulePreview = useMemo(() => {
     const parsedLen = Number(form.minLength.trim());
     const validLen =
-      form.minLength.trim() !== "" &&
+      form.minLength.trim() !== '' &&
       Number.isInteger(parsedLen) &&
       parsedLen >= 6 &&
       parsedLen <= 64
@@ -230,18 +207,18 @@ export function PasswordPolicySettingsSection({
         : null;
 
     const extras: string[] = [];
-    if (form.requireUppercase) extras.push("chữ hoa (A-Z)");
-    if (form.requireLowercase) extras.push("chữ thường (a-z)");
-    if (form.requireNumbers) extras.push("chữ số (0-9)");
-    if (form.requireSpecialChars) extras.push("ký tự đặc biệt");
+    if (form.requireUppercase) extras.push('chữ hoa (A-Z)');
+    if (form.requireLowercase) extras.push('chữ thường (a-z)');
+    if (form.requireNumbers) extras.push('chữ số (0-9)');
+    if (form.requireSpecialChars) extras.push('ký tự đặc biệt');
 
     if (!validLen) {
-      return "Nhập độ dài tối thiểu hợp lệ (6–64 ký tự) để xem tóm tắt quy tắc.";
+      return 'Nhập độ dài tối thiểu hợp lệ (6–64 ký tự) để xem tóm tắt quy tắc.';
     }
     if (extras.length === 0) {
       return `Mật khẩu mới cần tối thiểu ${validLen} ký tự (chưa bật yêu cầu loại ký tự).`;
     }
-    return `Mật khẩu mới cần tối thiểu ${validLen} ký tự, bao gồm: ${extras.join(", ")}.`;
+    return `Mật khẩu mới cần tối thiểu ${validLen} ký tự, bao gồm: ${extras.join(', ')}.`;
   }, [
     form.minLength,
     form.requireLowercase,
@@ -253,8 +230,7 @@ export function PasswordPolicySettingsSection({
   if (isForbidden || isError) {
     return (
       <div className="rounded-card border border-red-200 bg-red-50/70 p-4 text-sm text-red-700">
-        Không thể tải chính sách mật khẩu. Hãy kiểm tra quyền truy cập của tài
-        khoản.
+        Không thể tải chính sách mật khẩu. Hãy kiểm tra quyền truy cập của tài khoản.
       </div>
     );
   }
@@ -262,7 +238,7 @@ export function PasswordPolicySettingsSection({
   const disabled = !canUpdate || policyQuery.isLoading;
 
   const updateField = (patch: Partial<PasswordPolicyFormState>) => {
-    setValidationError("");
+    setValidationError('');
     setForm((prev) => ({ ...prev, ...patch }));
   };
 
@@ -302,9 +278,7 @@ export function PasswordPolicySettingsSection({
                 required
                 className="sm:max-w-xs"
                 value={form.minLength}
-                onChange={(event) =>
-                  updateField({ minLength: event.target.value })
-                }
+                onChange={(event) => updateField({ minLength: event.target.value })}
               />
             </SettingsField>
 
@@ -314,9 +288,7 @@ export function PasswordPolicySettingsSection({
                 description="Có ít nhất 1 ký tự in hoa từ A đến Z."
                 checked={form.requireUppercase}
                 disabled={disabled}
-                onCheckedChange={(checked) =>
-                  updateField({ requireUppercase: checked })
-                }
+                onCheckedChange={(checked) => updateField({ requireUppercase: checked })}
               />
 
               <SettingsSwitchRow
@@ -324,9 +296,7 @@ export function PasswordPolicySettingsSection({
                 description="Có ít nhất 1 ký tự chữ thường từ a đến z."
                 checked={form.requireLowercase}
                 disabled={disabled}
-                onCheckedChange={(checked) =>
-                  updateField({ requireLowercase: checked })
-                }
+                onCheckedChange={(checked) => updateField({ requireLowercase: checked })}
               />
 
               <SettingsSwitchRow
@@ -334,9 +304,7 @@ export function PasswordPolicySettingsSection({
                 description="Có ít nhất 1 chữ số từ 0 đến 9."
                 checked={form.requireNumbers}
                 disabled={disabled}
-                onCheckedChange={(checked) =>
-                  updateField({ requireNumbers: checked })
-                }
+                onCheckedChange={(checked) => updateField({ requireNumbers: checked })}
               />
 
               <SettingsSwitchRow
@@ -344,17 +312,12 @@ export function PasswordPolicySettingsSection({
                 description="Có ít nhất 1 ký tự đặc biệt như ! @ # $ % ^ & *."
                 checked={form.requireSpecialChars}
                 disabled={disabled}
-                onCheckedChange={(checked) =>
-                  updateField({ requireSpecialChars: checked })
-                }
+                onCheckedChange={(checked) => updateField({ requireSpecialChars: checked })}
               />
             </div>
 
             <div className="flex items-start gap-2.5 rounded-xl border border-border/80 bg-canvas/60 px-3.5 py-2.5 text-xs text-ink-muted sm:text-sm">
-              <ShieldCheck
-                className="mt-0.5 size-4 shrink-0 text-emerald-600"
-                aria-hidden="true"
-              />
+              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
               <span>
                 <strong className="text-ink">Xem trước quy tắc: </strong>
                 {rulePreview}
@@ -381,9 +344,7 @@ export function PasswordPolicySettingsSection({
                 required
                 className="sm:max-w-xs"
                 value={form.passwordMaxAgeDays}
-                onChange={(event) =>
-                  updateField({ passwordMaxAgeDays: event.target.value })
-                }
+                onChange={(event) => updateField({ passwordMaxAgeDays: event.target.value })}
               />
             </SettingsField>
 
@@ -392,9 +353,7 @@ export function PasswordPolicySettingsSection({
               description="Yêu cầu tài khoản mới tạo đổi mật khẩu trong lần đăng nhập đầu tiên."
               checked={form.forceChangeOnFirstLogin}
               disabled={disabled}
-              onCheckedChange={(checked) =>
-                updateField({ forceChangeOnFirstLogin: checked })
-              }
+              onCheckedChange={(checked) => updateField({ forceChangeOnFirstLogin: checked })}
             />
 
             <SettingsSwitchRow
@@ -402,19 +361,14 @@ export function PasswordPolicySettingsSection({
               description="Yêu cầu nhân viên đổi lại mật khẩu ngay sau khi quản trị viên đặt lại."
               checked={form.forceChangeOnAdminReset}
               disabled={disabled}
-              onCheckedChange={(checked) =>
-                updateField({ forceChangeOnAdminReset: checked })
-              }
+              onCheckedChange={(checked) => updateField({ forceChangeOnAdminReset: checked })}
             />
 
             <div className="flex items-start gap-2.5 rounded-xl border border-cyan-200 bg-accent-cyan/15 px-3.5 py-2.5 text-xs text-cyan-950 sm:text-sm">
-              <Info
-                className="mt-0.5 size-4 shrink-0 text-cyan-700"
-                aria-hidden="true"
-              />
+              <Info className="mt-0.5 size-4 shrink-0 text-cyan-700" aria-hidden="true" />
               <span>
-                Chính sách chỉ kiểm tra khi tạo, đổi hoặc đặt lại mật khẩu mới,
-                không chặn tài khoản cũ đăng nhập.
+                Chính sách chỉ kiểm tra khi tạo, đổi hoặc đặt lại mật khẩu mới, không chặn tài khoản
+                cũ đăng nhập.
               </span>
             </div>
           </div>

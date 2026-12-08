@@ -1,8 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
-import {
-  permissionScope,
-  type RequestUser,
-} from '../../common/decorators/current-user.decorator';
+import { permissionScope, type RequestUser } from '../../common/decorators/current-user.decorator';
 
 /**
  * Permissions allowing company-wide READ of `?section=leave-types` settings.
@@ -54,9 +51,7 @@ export function canWriteLeaveTypesSettings(user: RequestUser): boolean {
 
 export function assertCanReadLeaveTypesSettings(user: RequestUser): void {
   if (!canReadLeaveTypesSettings(user)) {
-    throw new ForbiddenException(
-      'Cần quyền phạm vi toàn công ty để xem cấu hình loại nghỉ phép',
-    );
+    throw new ForbiddenException('Cần quyền phạm vi toàn công ty để xem cấu hình loại nghỉ phép');
   }
 }
 

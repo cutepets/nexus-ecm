@@ -61,11 +61,12 @@ export class ScheduleResolverService {
       where: { employeeId_workDate: { employeeId, workDate: day } },
       include: { workSchedule: true },
     });
-    if (override) return {
-      workSchedule: override.workSchedule,
-      source: 'OVERRIDE',
-      overrideId: override.id,
-    };
+    if (override)
+      return {
+        workSchedule: override.workSchedule,
+        source: 'OVERRIDE',
+        overrideId: override.id,
+      };
 
     if (options?.respectGeneratedRosterMonth) {
       const monthStart = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), 1));
@@ -90,11 +91,13 @@ export class ScheduleResolverService {
       include: { workSchedule: true },
       orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
     });
-    return assignment ? {
-      workSchedule: assignment.workSchedule,
-      source: 'ASSIGNMENT',
-      assignmentId: assignment.id,
-    } : null;
+    return assignment
+      ? {
+          workSchedule: assignment.workSchedule,
+          source: 'ASSIGNMENT',
+          assignmentId: assignment.id,
+        }
+      : null;
   }
 
   private dateOnly(value: Date) {

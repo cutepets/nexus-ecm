@@ -47,7 +47,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         geoIpEnabled: this.geoIp.isCountryFilteringEnabled(),
         countryCodeForIp: (addr) => this.geoIp.countryCode(addr),
       });
-      const token = client.handshake.auth?.token ?? client.handshake.headers.authorization?.replace('Bearer ', '');
+      const token =
+        client.handshake.auth?.token ??
+        client.handshake.headers.authorization?.replace('Bearer ', '');
       const payload = await this.jwt.verifyAsync(token, { secret: process.env.JWT_ACCESS_SECRET });
       client.userId = payload.sub;
       client.join(`user:${payload.sub}`);
@@ -89,19 +91,33 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server.to(`conversation:${body.conversationId}`).emit('message:new', message);
     // Nudge members not in the room (so their conversation list updates).
     const members = await this.chat.memberIds(body.conversationId);
-    members.forEach((uid) => this.server.to(`user:${uid}`).emit('conversation:updated', { conversationId: body.conversationId }));
+    members.forEach((uid) =>
+      this.server
+        .to(`user:${uid}`)
+        .emit('conversation:updated', { conversationId: body.conversationId }),
+    );
     return message;
   }
 
   @SubscribeMessage('typing')
-  onTyping(@ConnectedSocket() client: AuthedSocket, @MessageBody() body: { conversationId: string }) {
-    client.to(`conversation:${body.conversationId}`).emit('typing', { conversationId: body.conversationId, userId: client.userId });
+  onTyping(
+    @ConnectedSocket() client: AuthedSocket,
+    @MessageBody() body: { conversationId: string },
+  ) {
+    client
+      .to(`conversation:${body.conversationId}`)
+      .emit('typing', { conversationId: body.conversationId, userId: client.userId });
   }
 
   @SubscribeMessage('message:read')
-  async onRead(@ConnectedSocket() client: AuthedSocket, @MessageBody() body: { conversationId: string }) {
+  async onRead(
+    @ConnectedSocket() client: AuthedSocket,
+    @MessageBody() body: { conversationId: string },
+  ) {
     if (!client.userId) return;
     await this.chat.markRead(body.conversationId, client.userId);
-    client.to(`conversation:${body.conversationId}`).emit('read', { conversationId: body.conversationId, userId: client.userId });
+    client
+      .to(`conversation:${body.conversationId}`)
+      .emit('read', { conversationId: body.conversationId, userId: client.userId });
   }
 }

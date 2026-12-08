@@ -76,9 +76,7 @@ export function EmployeeRewardPenaltyTab({
   const readScope = getPayrollAdjustmentScope(user, PAYROLL_ADJUSTMENT_PERMISSIONS.READ);
   const isSelfScope = readScope === 'SELF';
   const canRead =
-    readScope === 'ALL' ||
-    readScope === 'BRANCH' ||
-    (readScope === 'SELF' && isOwnProfile);
+    readScope === 'ALL' || readScope === 'BRANCH' || (readScope === 'SELF' && isOwnProfile);
 
   const [page, setPage] = useState(1);
 
@@ -110,9 +108,7 @@ export function EmployeeRewardPenaltyTab({
           <h3 className="flex items-center gap-2 font-semibold text-ink">
             <Award className="size-4 text-ink-muted" aria-hidden="true" />
             {isSelfScope ? 'Thưởng phạt của tôi' : 'Danh sách phiếu thưởng phạt'}
-            <span className="text-sm font-normal tabular-nums text-ink-muted">
-              ({total})
-            </span>
+            <span className="text-sm font-normal tabular-nums text-ink-muted">({total})</span>
           </h3>
         </div>
 
@@ -177,7 +173,10 @@ export function EmployeeRewardPenaltyTab({
                             {REWARD_PENALTY_TYPE_LABELS[view.effectiveType]}
                           </Badge>
                         </td>
-                        <td className="max-w-[220px] truncate px-3 py-3 text-ink" title={item.reason}>
+                        <td
+                          className="max-w-[220px] truncate px-3 py-3 text-ink"
+                          title={item.reason}
+                        >
                           {item.reason}
                         </td>
                         <td

@@ -1,33 +1,33 @@
-"use client";
+'use client';
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Filter, Lock, X } from "lucide-react";
-import { PageHeader } from "@/components/shared/page-header";
-import { DataTable } from "@/components/shared/data-table";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
-import { useAuthStore } from "@/stores/auth-store";
-import { useEmployees } from "@/features/employees/api";
+import { useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Filter, Lock, X } from 'lucide-react';
+import { PageHeader } from '@/components/shared/page-header';
+import { DataTable } from '@/components/shared/data-table';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { useAuthStore } from '@/stores/auth-store';
+import { useEmployees } from '@/features/employees/api';
 import {
   useAttendanceDetail,
   useAttendanceHistory,
   type AttendanceHistoryFilters,
   type AttendanceRecord,
-} from "@/features/attendance/api";
-import { AttendanceExportDialog } from "@/features/attendance/attendance-export-dialog";
+} from '@/features/attendance/api';
+import { AttendanceExportDialog } from '@/features/attendance/attendance-export-dialog';
 import {
   AttendanceDayDialog,
   COMPANY_HISTORY_COLUMNS,
   dateOf,
-} from "@/features/attendance/attendance-day-dialog";
-import type { TimesheetPeriod } from "@/features/timesheets/api";
+} from '@/features/attendance/attendance-day-dialog';
+import type { TimesheetPeriod } from '@/features/timesheets/api';
 import {
   describeTimesheetPeriod,
   findOverlappingLockedPeriods,
-} from "@/features/timesheets/period-helpers";
+} from '@/features/timesheets/period-helpers';
 
 export interface HistoryAttendanceViewProps {
   /** When embedded inside /dashboard/bang-cong, skip rendering a duplicate PageHeader. */
@@ -40,38 +40,28 @@ export interface HistoryAttendanceViewProps {
 
 export function HistoryAttendanceView({
   embedded = false,
-  clearDeepLinkHref = "/dashboard/bang-cong?view=daily",
+  clearDeepLinkHref = '/dashboard/bang-cong?view=daily',
   timesheetPeriods = [],
 }: HistoryAttendanceViewProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const requestedAttendanceId = searchParams.get("attendanceId") ?? "";
-  const requestedReviewMode = searchParams.get("review") === "1";
-  const canReviewAttendance = useAuthStore((state) =>
-    state.hasPermission("attendance:review"),
-  );
-  const canManageAttendance = useAuthStore((state) =>
-    state.hasPermission("attendance:update"),
-  );
-  const canManagePolicy = useAuthStore((state) =>
-    state.hasPermission("attendance-policy:update"),
-  );
-  const canInspectOrAdjust =
-    canManageAttendance || canReviewAttendance || canManagePolicy;
-  const canReadEmployees = useAuthStore((state) =>
-    state.hasPermission("employee:read"),
-  );
+  const requestedAttendanceId = searchParams.get('attendanceId') ?? '';
+  const requestedReviewMode = searchParams.get('review') === '1';
+  const canReviewAttendance = useAuthStore((state) => state.hasPermission('attendance:review'));
+  const canManageAttendance = useAuthStore((state) => state.hasPermission('attendance:update'));
+  const canManagePolicy = useAuthStore((state) => state.hasPermission('attendance-policy:update'));
+  const canInspectOrAdjust = canManageAttendance || canReviewAttendance || canManagePolicy;
+  const canReadEmployees = useAuthStore((state) => state.hasPermission('employee:read'));
   const { data: requestedRecord } = useAttendanceDetail(requestedAttendanceId);
   const [filters, setFilters] = useState({
     employeeIds: [] as string[],
-    from: "",
-    to: "",
-    status: "",
+    from: '',
+    to: '',
+    status: '',
   });
   const hasActiveFilters =
-    filters.employeeIds.length > 0 ||
-    Boolean(filters.from || filters.to || filters.status);
-  const [employeeSearch, setEmployeeSearch] = useState("");
+    filters.employeeIds.length > 0 || Boolean(filters.from || filters.to || filters.status);
+  const [employeeSearch, setEmployeeSearch] = useState('');
   const [employeeFilterOpen, setEmployeeFilterOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
@@ -79,28 +69,19 @@ export function HistoryAttendanceView({
     if (!employeeFilterOpen) return;
     const onOutsidePointerDown = (event: PointerEvent) => {
       const target = event.target;
-      if (
-        target instanceof Element &&
-        target.closest("[data-employee-filter-container]")
-      )
-        return;
+      if (target instanceof Element && target.closest('[data-employee-filter-container]')) return;
       setEmployeeFilterOpen(false);
-      setEmployeeSearch("");
+      setEmployeeSearch('');
     };
-    document.addEventListener("pointerdown", onOutsidePointerDown);
-    return () =>
-      document.removeEventListener("pointerdown", onOutsidePointerDown);
+    document.addEventListener('pointerdown', onOutsidePointerDown);
+    return () => document.removeEventListener('pointerdown', onOutsidePointerDown);
   }, [employeeFilterOpen]);
 
   const query = useMemo(
     () => ({
-      ...(filters.employeeIds.length
-        ? { employeeId: filters.employeeIds.join(",") }
-        : {}),
+      ...(filters.employeeIds.length ? { employeeId: filters.employeeIds.join(',') } : {}),
       ...Object.fromEntries(
-        Object.entries(filters).filter(
-          ([key, value]) => key !== "employeeIds" && Boolean(value),
-        ),
+        Object.entries(filters).filter(([key, value]) => key !== 'employeeIds' && Boolean(value)),
       ),
     }),
     [filters],
@@ -109,30 +90,23 @@ export function HistoryAttendanceView({
   const { data: employees } = useEmployees(
     {
       pageSize: 100,
-      sortBy: "fullName",
-      sortOrder: "asc",
+      sortBy: 'fullName',
+      sortOrder: 'asc',
     },
     canReadEmployees,
   );
   const matchingEmployees = employees?.items.filter((employee) =>
     `${employee.fullName} ${employee.employeeNo}`
-      .toLocaleLowerCase("vi-VN")
-      .includes(employeeSearch.trim().toLocaleLowerCase("vi-VN")),
+      .toLocaleLowerCase('vi-VN')
+      .includes(employeeSearch.trim().toLocaleLowerCase('vi-VN')),
   );
 
   const overlappingLockedPeriods = useMemo(
-    () =>
-      findOverlappingLockedPeriods(
-        timesheetPeriods,
-        filters.from,
-        filters.to,
-      ),
+    () => findOverlappingLockedPeriods(timesheetPeriods, filters.from, filters.to),
     [timesheetPeriods, filters.from, filters.to],
   );
 
-  const [dialogRecord, setDialogRecord] = useState<AttendanceRecord | null>(
-    null,
-  );
+  const [dialogRecord, setDialogRecord] = useState<AttendanceRecord | null>(null);
   const [dialogReviewMode, setDialogReviewMode] = useState(false);
   useEffect(() => {
     if (!requestedRecord) return;
@@ -153,23 +127,18 @@ export function HistoryAttendanceView({
       {!embedded ? <PageHeader title="Lịch sử chấm công" /> : null}
       <section className="flex min-h-[24rem] flex-1 flex-col rounded-card border border-border bg-card p-3 shadow-card sm:p-4 lg:min-h-0">
         {overlappingLockedPeriods.length > 0 ? (
-          <div
-            role="status"
-            className="mb-3 flex flex-wrap items-center gap-2"
-          >
+          <div role="status" className="mb-3 flex flex-wrap items-center gap-2">
             <Badge tone="amber" className="inline-flex items-center gap-1.5 py-1">
               <Lock className="size-3.5 shrink-0" aria-hidden="true" />
               <span>
                 {overlappingLockedPeriods.length === 1
                   ? (() => {
-                      const info = describeTimesheetPeriod(
-                        overlappingLockedPeriods[0],
-                      );
-                      return `Thuộc kỳ công đã chốt: ${info.title}${info.isLegacy ? " (kỳ cũ)" : ""}`;
+                      const info = describeTimesheetPeriod(overlappingLockedPeriods[0]);
+                      return `Thuộc kỳ công đã chốt: ${info.title}${info.isLegacy ? ' (kỳ cũ)' : ''}`;
                     })()
                   : `Thuộc ${overlappingLockedPeriods.length} kỳ công đã chốt: ${overlappingLockedPeriods
                       .map((period) => describeTimesheetPeriod(period).title)
-                      .join(", ")}`}
+                      .join(', ')}`}
               </span>
             </Badge>
           </div>
@@ -185,10 +154,7 @@ export function HistoryAttendanceView({
                   data-employee-filter-container
                   className="relative min-w-0 space-y-1 lg:min-w-56 lg:flex-1"
                 >
-                  <label
-                    htmlFor="attendance-employee-filter"
-                    className="sr-only"
-                  >
+                  <label htmlFor="attendance-employee-filter" className="sr-only">
                     Nhân viên
                   </label>
                   <Input
@@ -203,11 +169,11 @@ export function HistoryAttendanceView({
                         ? employeeSearch
                         : filters.employeeIds.length
                           ? `${filters.employeeIds.length} lựa chọn`
-                          : "0 lựa chọn"
+                          : '0 lựa chọn'
                     }
                     placeholder="0 lựa chọn"
                     onFocus={() => {
-                      setEmployeeSearch("");
+                      setEmployeeSearch('');
                       setEmployeeFilterOpen(true);
                     }}
                     onChange={(event) => {
@@ -215,7 +181,7 @@ export function HistoryAttendanceView({
                       setEmployeeFilterOpen(true);
                     }}
                     onKeyDown={(event) => {
-                      if (event.key === "Escape") setEmployeeFilterOpen(false);
+                      if (event.key === 'Escape') setEmployeeFilterOpen(false);
                     }}
                   />
                   {employeeFilterOpen ? (
@@ -232,7 +198,7 @@ export function HistoryAttendanceView({
                         className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-muted"
                         onClick={() => {
                           setFilters({ ...filters, employeeIds: [] });
-                          setEmployeeSearch("");
+                          setEmployeeSearch('');
                           setEmployeeFilterOpen(false);
                         }}
                       >
@@ -243,36 +209,26 @@ export function HistoryAttendanceView({
                           key={employee.id}
                           type="button"
                           role="option"
-                          aria-selected={filters.employeeIds.includes(
-                            employee.id,
-                          )}
+                          aria-selected={filters.employeeIds.includes(employee.id)}
                           className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-muted"
                           onClick={() => {
                             setFilters({
                               ...filters,
-                              employeeIds: filters.employeeIds.includes(
-                                employee.id,
-                              )
-                                ? filters.employeeIds.filter(
-                                    (id) => id !== employee.id,
-                                  )
+                              employeeIds: filters.employeeIds.includes(employee.id)
+                                ? filters.employeeIds.filter((id) => id !== employee.id)
                                 : [...filters.employeeIds, employee.id],
                             });
-                            setEmployeeSearch("");
+                            setEmployeeSearch('');
                           }}
                         >
                           <span className="mr-2 inline-flex size-4 items-center justify-center rounded border border-border text-xs">
-                            {filters.employeeIds.includes(employee.id)
-                              ? "✓"
-                              : ""}
+                            {filters.employeeIds.includes(employee.id) ? '✓' : ''}
                           </span>
                           {employee.fullName} · {employee.employeeNo}
                         </button>
                       ))}
                       {matchingEmployees?.length === 0 ? (
-                        <p className="px-3 py-2 text-sm text-ink-muted">
-                          Không tìm thấy nhân viên
-                        </p>
+                        <p className="px-3 py-2 text-sm text-ink-muted">Không tìm thấy nhân viên</p>
                       ) : null}
                     </div>
                   ) : null}
@@ -282,9 +238,7 @@ export function HistoryAttendanceView({
                     type="date"
                     aria-label="Từ ngày"
                     value={filters.from}
-                    onChange={(event) =>
-                      setFilters({ ...filters, from: event.target.value })
-                    }
+                    onChange={(event) => setFilters({ ...filters, from: event.target.value })}
                   />
                 </div>
                 <div className="space-y-1">
@@ -292,18 +246,14 @@ export function HistoryAttendanceView({
                     type="date"
                     aria-label="Đến ngày"
                     value={filters.to}
-                    onChange={(event) =>
-                      setFilters({ ...filters, to: event.target.value })
-                    }
+                    onChange={(event) => setFilters({ ...filters, to: event.target.value })}
                   />
                 </div>
                 <div className="space-y-1">
                   <Select
                     aria-label="Trạng thái"
                     value={filters.status}
-                    onChange={(event) =>
-                      setFilters({ ...filters, status: event.target.value })
-                    }
+                    onChange={(event) => setFilters({ ...filters, status: event.target.value })}
                   >
                     <option value="">Tất cả trạng thái</option>
                     <option value="PRESENT">Có mặt</option>
@@ -320,16 +270,16 @@ export function HistoryAttendanceView({
                     variant="secondary"
                     size="icon"
                     className="h-11 w-11 justify-self-start"
-                    aria-label={"B\u1ecf b\u1ed9 l\u1ecdc"}
-                    title={"B\u1ecf b\u1ed9 l\u1ecdc"}
+                    aria-label={'B\u1ecf b\u1ed9 l\u1ecdc'}
+                    title={'B\u1ecf b\u1ed9 l\u1ecdc'}
                     onClick={() => {
                       setFilters({
                         employeeIds: [],
-                        from: "",
-                        to: "",
-                        status: "",
+                        from: '',
+                        to: '',
+                        status: '',
                       });
-                      setEmployeeSearch("");
+                      setEmployeeSearch('');
                       setEmployeeFilterOpen(false);
                     }}
                   >
@@ -337,9 +287,7 @@ export function HistoryAttendanceView({
                   </Button>
                 )}
                 <div className="shrink-0">
-                  <AttendanceExportDialog
-                    filters={query as AttendanceHistoryFilters}
-                  />
+                  <AttendanceExportDialog filters={query as AttendanceHistoryFilters} />
                 </div>
               </div>
               <div className="relative ml-auto lg:hidden">
@@ -354,14 +302,8 @@ export function HistoryAttendanceView({
                 </Button>
                 {filtersOpen && (
                   <div className="absolute right-0 top-full z-50 mt-2 grid w-[min(22rem,calc(100vw-2rem))] grid-cols-1 gap-3 rounded-2xl border border-border bg-card p-3 shadow-xl">
-                    <div
-                      data-employee-filter-container
-                      className="relative space-y-1"
-                    >
-                      <label
-                        htmlFor="attendance-employee-filter-mobile"
-                        className="sr-only"
-                      >
+                    <div data-employee-filter-container className="relative space-y-1">
+                      <label htmlFor="attendance-employee-filter-mobile" className="sr-only">
                         Nhân viên
                       </label>
                       <Input
@@ -375,11 +317,11 @@ export function HistoryAttendanceView({
                             ? employeeSearch
                             : filters.employeeIds.length
                               ? `${filters.employeeIds.length} lựa chọn`
-                              : "0 lựa chọn"
+                              : '0 lựa chọn'
                         }
                         placeholder="0 lựa chọn"
                         onFocus={() => {
-                          setEmployeeSearch("");
+                          setEmployeeSearch('');
                           setEmployeeFilterOpen(true);
                         }}
                         onChange={(event) => {
@@ -387,8 +329,7 @@ export function HistoryAttendanceView({
                           setEmployeeFilterOpen(true);
                         }}
                         onKeyDown={(event) => {
-                          if (event.key === "Escape")
-                            setEmployeeFilterOpen(false);
+                          if (event.key === 'Escape') setEmployeeFilterOpen(false);
                         }}
                       />
                       {employeeFilterOpen && (
@@ -404,7 +345,7 @@ export function HistoryAttendanceView({
                             className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-canvas"
                             onClick={() => {
                               setFilters({ ...filters, employeeIds: [] });
-                              setEmployeeSearch("");
+                              setEmployeeSearch('');
                               setEmployeeFilterOpen(false);
                             }}
                           >
@@ -415,28 +356,20 @@ export function HistoryAttendanceView({
                               key={employee.id}
                               type="button"
                               role="option"
-                              aria-selected={filters.employeeIds.includes(
-                                employee.id,
-                              )}
+                              aria-selected={filters.employeeIds.includes(employee.id)}
                               className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-canvas"
                               onClick={() => {
                                 setFilters({
                                   ...filters,
-                                  employeeIds: filters.employeeIds.includes(
-                                    employee.id,
-                                  )
-                                    ? filters.employeeIds.filter(
-                                        (id) => id !== employee.id,
-                                      )
+                                  employeeIds: filters.employeeIds.includes(employee.id)
+                                    ? filters.employeeIds.filter((id) => id !== employee.id)
                                     : [...filters.employeeIds, employee.id],
                                 });
-                                setEmployeeSearch("");
+                                setEmployeeSearch('');
                               }}
                             >
                               <span className="mr-2 inline-flex size-4 items-center justify-center rounded border border-border text-xs">
-                                {filters.employeeIds.includes(employee.id)
-                                  ? "✓"
-                                  : ""}
+                                {filters.employeeIds.includes(employee.id) ? '✓' : ''}
                               </span>
                               {employee.fullName} · {employee.employeeNo}
                             </button>
@@ -454,25 +387,19 @@ export function HistoryAttendanceView({
                         type="date"
                         aria-label="Từ ngày"
                         value={filters.from}
-                        onChange={(event) =>
-                          setFilters({ ...filters, from: event.target.value })
-                        }
+                        onChange={(event) => setFilters({ ...filters, from: event.target.value })}
                       />
                       <Input
                         type="date"
                         aria-label="Đến ngày"
                         value={filters.to}
-                        onChange={(event) =>
-                          setFilters({ ...filters, to: event.target.value })
-                        }
+                        onChange={(event) => setFilters({ ...filters, to: event.target.value })}
                       />
                     </div>
                     <Select
                       aria-label="Trạng thái"
                       value={filters.status}
-                      onChange={(event) =>
-                        setFilters({ ...filters, status: event.target.value })
-                      }
+                      onChange={(event) => setFilters({ ...filters, status: event.target.value })}
                     >
                       <option value="">Tất cả trạng thái</option>
                       <option value="PRESENT">Có mặt</option>
@@ -490,11 +417,11 @@ export function HistoryAttendanceView({
                         onClick={() => {
                           setFilters({
                             employeeIds: [],
-                            from: "",
-                            to: "",
-                            status: "",
+                            from: '',
+                            to: '',
+                            status: '',
                           });
-                          setEmployeeSearch("");
+                          setEmployeeSearch('');
                           setEmployeeFilterOpen(false);
                         }}
                       >
@@ -505,9 +432,7 @@ export function HistoryAttendanceView({
                 )}
               </div>
               <div className="lg:hidden">
-                <AttendanceExportDialog
-                  filters={query as AttendanceHistoryFilters}
-                />
+                <AttendanceExportDialog filters={query as AttendanceHistoryFilters} />
               </div>
             </>
           }
@@ -521,8 +446,7 @@ export function HistoryAttendanceView({
               <span className="inline-flex items-center gap-2">
                 <span>{dateOf(date)}</span>
                 <span className="font-normal text-ink-muted">
-                  {new Set(records.map((record) => record.employee.id)).size}{" "}
-                  nhân viên
+                  {new Set(records.map((record) => record.employee.id)).size} nhân viên
                 </span>
               </span>
             ),

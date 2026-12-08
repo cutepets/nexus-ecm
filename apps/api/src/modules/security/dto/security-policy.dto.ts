@@ -46,8 +46,7 @@ export class UpdateSessionPolicySettingsDto {
   })
   @IsOptional()
   @IsInt({
-    message:
-      'Thời gian tự đăng xuất khi không thao tác phải là 0 (tắt) hoặc từ 5 đến 1440 phút',
+    message: 'Thời gian tự đăng xuất khi không thao tác phải là 0 (tắt) hoặc từ 5 đến 1440 phút',
   })
   @Validate(IdleTimeoutMinutesConstraint)
   idleTimeoutMinutes?: number;

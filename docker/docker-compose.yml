@@ -45,8 +45,8 @@ services:
     restart: unless-stopped
     command: server -s3 -s3.port=9000 -dir=/data
     ports:
-      - "9000:9000"   # S3 API
-      - "9333:9333"   # Admin UI
+      - "9000:9000" # S3 API
+      - "9333:9333" # Admin UI
     volumes:
       - minio_data:/data
 
@@ -138,8 +138,8 @@ services:
     container_name: nexus-mailhog
     restart: unless-stopped
     ports:
-      - "1025:1025"   # SMTP
-      - "8025:8025"   # Web UI
+      - "1025:1025" # SMTP
+      - "8025:8025" # Web UI
 
 volumes:
   postgres_data:

@@ -6,8 +6,7 @@ export const ATTENDANCE_CORRECTION_TYPES = [
   'SCHEDULE_CHANGE',
 ] as const;
 
-export type AttendanceCorrectionType =
-  (typeof ATTENDANCE_CORRECTION_TYPES)[number];
+export type AttendanceCorrectionType = (typeof ATTENDANCE_CORRECTION_TYPES)[number];
 
 export const ATTENDANCE_EXCEPTION_APPROVAL_TYPES = [
   'WRONG_SCHEDULE',
@@ -20,8 +19,7 @@ export const ATTENDANCE_EXCEPTION_APPROVAL_TYPES = [
   'OTHER',
 ] as const;
 
-export type AttendanceExceptionApprovalType =
-  (typeof ATTENDANCE_EXCEPTION_APPROVAL_TYPES)[number];
+export type AttendanceExceptionApprovalType = (typeof ATTENDANCE_EXCEPTION_APPROVAL_TYPES)[number];
 
 /**
  * The 6 attendance incident types that must NOT be selected manually by employees.
@@ -37,24 +35,20 @@ export const ATTENDANCE_INCIDENT_TYPES = [
   'OTHER',
 ] as const;
 
-export type AttendanceIncidentType =
-  (typeof ATTENDANCE_INCIDENT_TYPES)[number];
+export type AttendanceIncidentType = (typeof ATTENDANCE_INCIDENT_TYPES)[number];
 
 export const ATTENDANCE_INCIDENT_THRESHOLD = 3;
 
-export const ATTENDANCE_INCIDENT_LABELS: Record<AttendanceIncidentType, string> =
-  {
-    GPS_UNAVAILABLE: 'Lỗi GPS',
-    GPS_PERMISSION_DENIED: 'Chưa cấp quyền GPS',
-    OUTSIDE_GEOFENCE: 'Ngoài điểm chấm công',
-    CAMERA_PERMISSION_DENIED: 'Không cấp quyền camera',
-    FACE_UNRECOGNIZED: 'Lỗi nhận diện khuôn mặt',
-    OTHER: 'Sự cố chấm công khác',
-  };
+export const ATTENDANCE_INCIDENT_LABELS: Record<AttendanceIncidentType, string> = {
+  GPS_UNAVAILABLE: 'Lỗi GPS',
+  GPS_PERMISSION_DENIED: 'Chưa cấp quyền GPS',
+  OUTSIDE_GEOFENCE: 'Ngoài điểm chấm công',
+  CAMERA_PERMISSION_DENIED: 'Không cấp quyền camera',
+  FACE_UNRECOGNIZED: 'Lỗi nhận diện khuôn mặt',
+  OTHER: 'Sự cố chấm công khác',
+};
 
-export function isAttendanceIncidentType(
-  value: string,
-): value is AttendanceIncidentType {
+export function isAttendanceIncidentType(value: string): value is AttendanceIncidentType {
   return (ATTENDANCE_INCIDENT_TYPES as readonly string[]).includes(value);
 }
 
@@ -126,14 +120,9 @@ export const WORK_APPROVAL_REQUEST_TYPES = [
   ...ATTENDANCE_EXCEPTION_APPROVAL_TYPES,
 ] as const;
 
-export type WorkApprovalRequestType =
-  (typeof WORK_APPROVAL_REQUEST_TYPES)[number];
+export type WorkApprovalRequestType = (typeof WORK_APPROVAL_REQUEST_TYPES)[number];
 
-export const WORK_APPROVAL_SOURCES = [
-  'CORRECTION',
-  'LEAVE',
-  'ATTENDANCE',
-] as const;
+export const WORK_APPROVAL_SOURCES = ['CORRECTION', 'LEAVE', 'ATTENDANCE'] as const;
 
 export type WorkApprovalSource = (typeof WORK_APPROVAL_SOURCES)[number];
 
@@ -191,12 +180,7 @@ export interface UnifiedAttendanceApprovalDetailItem {
 export interface UnifiedAttendanceApprovalMeta {
   exceptionType: string | null;
   approvalStatus: 'APPROVED' | 'PENDING' | 'REJECTED';
-  approvalDisplayStatus:
-    | 'APPROVED'
-    | 'PENDING'
-    | 'REJECTED'
-    | 'NEEDS_MORE_INFO'
-    | null;
+  approvalDisplayStatus: 'APPROVED' | 'PENDING' | 'REJECTED' | 'NEEDS_MORE_INFO' | null;
   approvalRequestNote: string | null;
   approvalReviewNote: string | null;
   approvalReasons: string[];

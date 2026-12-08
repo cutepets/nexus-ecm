@@ -48,8 +48,12 @@ export function NotificationSoundSettings() {
       <div className="mt-5 grid gap-5 sm:max-w-xl">
         <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-border px-4 py-3">
           <span>
-            <span className="block text-sm font-medium text-ink">Phát âm thanh khi có thông báo mới</span>
-            <span className="block text-xs text-ink-muted">Áp dụng cho báo duyệt, tin nhắn và các thông báo hệ thống.</span>
+            <span className="block text-sm font-medium text-ink">
+              Phát âm thanh khi có thông báo mới
+            </span>
+            <span className="block text-xs text-ink-muted">
+              Áp dụng cho báo duyệt, tin nhắn và các thông báo hệ thống.
+            </span>
           </span>
           <input
             type="checkbox"
@@ -61,7 +65,11 @@ export function NotificationSoundSettings() {
 
         <label className="space-y-1.5">
           <span className="text-sm font-medium text-ink">Kiểu âm báo</span>
-          <Select value={tone} onChange={(event) => setTone(event.target.value as NotificationTone)} disabled={!soundEnabled}>
+          <Select
+            value={tone}
+            onChange={(event) => setTone(event.target.value as NotificationTone)}
+            disabled={!soundEnabled}
+          >
             {NOTIFICATION_TONE_OPTIONS.map((option) => (
               <option
                 key={option.value}
@@ -124,10 +132,15 @@ export function NotificationSoundSettings() {
 
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-3">
-            <label htmlFor="notification-volume" className="flex items-center gap-2 text-sm font-medium text-ink">
+            <label
+              htmlFor="notification-volume"
+              className="flex items-center gap-2 text-sm font-medium text-ink"
+            >
               <Volume2 className="size-4" /> Âm lượng
             </label>
-            <span className="text-sm tabular-nums text-ink-muted">{soundEnabled ? volume : 0}%</span>
+            <span className="text-sm tabular-nums text-ink-muted">
+              {soundEnabled ? volume : 0}%
+            </span>
           </div>
           <input
             id="notification-volume"
@@ -142,7 +155,13 @@ export function NotificationSoundSettings() {
           />
         </div>
 
-        <Button type="button" variant="secondary" className="w-fit" onClick={preview} disabled={!soundEnabled || volume === 0 || (tone === 'CUSTOM' && !customSoundDataUrl)}>
+        <Button
+          type="button"
+          variant="secondary"
+          className="w-fit"
+          onClick={preview}
+          disabled={!soundEnabled || volume === 0 || (tone === 'CUSTOM' && !customSoundDataUrl)}
+        >
           <Volume2 /> Nghe thử
         </Button>
       </div>

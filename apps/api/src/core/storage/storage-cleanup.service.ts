@@ -1,4 +1,10 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from './storage.service';
 
@@ -31,27 +37,36 @@ export class StorageCleanupService implements OnModuleInit, OnModuleDestroy {
 
   async cleanupOrphanObjects(requestedById: string) {
     const { objects, available } = await this.storage.listManagedObjects();
-    if (!available) throw new ServiceUnavailableException('Không thể quét đầy đủ các kho lưu trữ; chưa xóa tệp nào.');
+    if (!available)
+      throw new ServiceUnavailableException(
+        'Không thể quét đầy đủ các kho lưu trữ; chưa xóa tệp nào.',
+      );
     const referenced = await this.getReferencedKeys();
     const orphans = objects.filter((object) => !referenced.has(object.key));
     const keys = [...new Set(orphans.map((object) => object.key))];
     for (let offset = 0; offset < keys.length; offset += 50) {
       const batch = keys.slice(offset, offset + 50);
-      await Promise.all(batch.map((key) => this.prisma.storageDeletionJob.upsert({
-        where: { key },
-        update: {
-          reason: 'Admin orphan storage cleanup',
-          requestedById,
-          completedAt: null,
-          availableAt: new Date(),
-          lockedAt: null,
-          lastError: null,
-        },
-        create: { key, reason: 'Admin orphan storage cleanup', requestedById },
-      })));
+      await Promise.all(
+        batch.map((key) =>
+          this.prisma.storageDeletionJob.upsert({
+            where: { key },
+            update: {
+              reason: 'Admin orphan storage cleanup',
+              requestedById,
+              completedAt: null,
+              availableAt: new Date(),
+              lockedAt: null,
+              lastError: null,
+            },
+            create: { key, reason: 'Admin orphan storage cleanup', requestedById },
+          }),
+        ),
+      );
     }
     void this.processOnce(Math.min(Math.max(keys.length, 10), 100)).catch((error: unknown) => {
-      this.logger.warn(`Admin storage cleanup could not start immediately: ${(error as Error).message}`);
+      this.logger.warn(
+        `Admin storage cleanup could not start immediately: ${(error as Error).message}`,
+      );
     });
     return {
       queued: keys.length,
@@ -63,7 +78,8 @@ export class StorageCleanupService implements OnModuleInit, OnModuleDestroy {
   onModuleInit() {
     if (process.env.STORAGE_CLEANUP_ENABLED === 'false') return;
     const configured = Number(process.env.STORAGE_CLEANUP_INTERVAL_MS ?? DEFAULT_INTERVAL_MS);
-    const interval = Number.isFinite(configured) && configured >= 5_000 ? configured : DEFAULT_INTERVAL_MS;
+    const interval =
+      Number.isFinite(configured) && configured >= 5_000 ? configured : DEFAULT_INTERVAL_MS;
     this.timer = setInterval(() => {
       void this.processOnce().catch((error: unknown) => {
         this.logger.warn(`Storage cleanup cycle failed: ${(error as Error).message}`);
@@ -97,11 +113,17 @@ export class StorageCleanupService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       // Cleanup must never turn a successful business update into a failed
       // request. The orphan scanner remains a second safety net.
-      this.logger.warn(`Could not enqueue storage deletion for "${key}": ${(error as Error).message}`);
+      this.logger.warn(
+        `Could not enqueue storage deletion for "${key}": ${(error as Error).message}`,
+      );
     }
   }
 
-  async enqueueMany(keys: Array<string | null | undefined>, reason: string, requestedById?: string) {
+  async enqueueMany(
+    keys: Array<string | null | undefined>,
+    reason: string,
+    requestedById?: string,
+  ) {
     const uniqueKeys = [...new Set(keys.filter((key): key is string => this.isManagedKey(key)))];
     await Promise.all(uniqueKeys.map((key) => this.enqueue(key, reason, requestedById)));
   }
@@ -115,10 +137,7 @@ export class StorageCleanupService implements OnModuleInit, OnModuleDestroy {
         where: {
           completedAt: null,
           availableAt: { lte: now },
-          OR: [
-            { lockedAt: null },
-            { lockedAt: { lt: new Date(now.getTime() - 5 * 60_000) } },
-          ],
+          OR: [{ lockedAt: null }, { lockedAt: { lt: new Date(now.getTime() - 5 * 60_000) } }],
         },
         orderBy: { createdAt: 'asc' },
         take: limit,
@@ -154,10 +173,7 @@ export class StorageCleanupService implements OnModuleInit, OnModuleDestroy {
         claimedAt: null,
         deletedAt: null,
         expiresAt: { lte: now },
-        OR: [
-          { lockedAt: null },
-          { lockedAt: { lt: new Date(now.getTime() - 5 * 60_000) } },
-        ],
+        OR: [{ lockedAt: null }, { lockedAt: { lt: new Date(now.getTime() - 5 * 60_000) } }],
       },
       orderBy: { createdAt: 'asc' },
       take: limit,
@@ -176,12 +192,18 @@ export class StorageCleanupService implements OnModuleInit, OnModuleDestroy {
       if (!claimed.count) continue;
       processed += 1;
       if (await this.isReferenced(upload.key)) {
-        await this.prisma.storageUpload.update({ where: { id: upload.id }, data: { claimedAt: new Date(), lockedAt: null } });
+        await this.prisma.storageUpload.update({
+          where: { id: upload.id },
+          data: { claimedAt: new Date(), lockedAt: null },
+        });
         continue;
       }
       try {
         await this.storage.removeStrict(upload.key);
-        await this.prisma.storageUpload.update({ where: { id: upload.id }, data: { deletedAt: new Date(), lockedAt: null, lastError: null } });
+        await this.prisma.storageUpload.update({
+          where: { id: upload.id },
+          data: { deletedAt: new Date(), lockedAt: null, lastError: null },
+        });
       } catch (error) {
         const nextAttempts = upload.attempts + 1;
         await this.prisma.storageUpload.update({
@@ -193,7 +215,9 @@ export class StorageCleanupService implements OnModuleInit, OnModuleDestroy {
             ...(nextAttempts >= PENDING_UPLOAD_MAX_ATTEMPTS ? { deletedAt: new Date() } : {}),
           },
         });
-        this.logger.warn(`Could not delete pending upload "${upload.key}": ${(error as Error).message}`);
+        this.logger.warn(
+          `Could not delete pending upload "${upload.key}": ${(error as Error).message}`,
+        );
       }
     }
     return processed;
@@ -203,7 +227,11 @@ export class StorageCleanupService implements OnModuleInit, OnModuleDestroy {
     if (await this.isReferenced(key)) {
       await this.prisma.storageDeletionJob.update({
         where: { id },
-        data: { completedAt: new Date(), lockedAt: null, lastError: 'Still referenced by database; skipped safely' },
+        data: {
+          completedAt: new Date(),
+          lockedAt: null,
+          lastError: 'Still referenced by database; skipped safely',
+        },
       });
       return;
     }
@@ -215,14 +243,19 @@ export class StorageCleanupService implements OnModuleInit, OnModuleDestroy {
         data: { completedAt: new Date(), lockedAt: null, lastError: null },
       });
     } catch (error) {
-      const attempts = await this.prisma.storageDeletionJob.findUnique({ where: { id }, select: { attempts: true } });
+      const attempts = await this.prisma.storageDeletionJob.findUnique({
+        where: { id },
+        select: { attempts: true },
+      });
       const nextAttempts = (attempts?.attempts ?? 0) + 1;
       await this.prisma.storageDeletionJob.update({
         where: { id },
         data: {
           attempts: nextAttempts,
           lockedAt: null,
-          availableAt: new Date(Date.now() + Math.min(60 * 60_000, 2 ** Math.min(nextAttempts, 10) * 1_000)),
+          availableAt: new Date(
+            Date.now() + Math.min(60 * 60_000, 2 ** Math.min(nextAttempts, 10) * 1_000),
+          ),
           lastError: (error as Error).message,
           ...(nextAttempts >= MAX_ATTEMPTS ? { completedAt: new Date() } : {}),
         },
@@ -249,19 +282,37 @@ export class StorageCleanupService implements OnModuleInit, OnModuleDestroy {
       messageAttachment,
       rewardPenaltyAttachment,
     ] = await Promise.all([
-      this.prisma.user.count({ where: { OR: [{ avatarUrl: key }, { avatarPortraitUrl: key }, { avatarCropUrl: key }] } }),
+      this.prisma.user.count({
+        where: { OR: [{ avatarUrl: key }, { avatarPortraitUrl: key }, { avatarCropUrl: key }] },
+      }),
       this.prisma.employee.count({ where: { photoUrl: key } }),
       this.prisma.employeeAsset.count({ where: { imageUrl: key } }),
       this.prisma.employeeDocument.count({ where: { fileUrl: key } }),
       this.prisma.faceProfile.count({ where: { sampleImageUrl: key } }),
-      this.prisma.attendance.count({ where: { OR: [{ checkInPhotoUrl: key }, { checkOutPhotoUrl: key }, { approvalEvidencePhotoUrls: { has: key } }] } }),
-      this.prisma.attendanceSession.count({ where: { OR: [{ checkInPhotoUrl: key }, { checkOutPhotoUrl: key }] } }),
-      this.prisma.attendanceCorrectionRequest.count({ where: { OR: [{ evidencePhotoUrl: key }, { evidencePhotoUrls: { has: key } }] } }),
-      this.prisma.leaveRequest.count({ where: { OR: [{ documentUrl: key }, { evidencePhotoUrls: { has: key } }] } }),
+      this.prisma.attendance.count({
+        where: {
+          OR: [
+            { checkInPhotoUrl: key },
+            { checkOutPhotoUrl: key },
+            { approvalEvidencePhotoUrls: { has: key } },
+          ],
+        },
+      }),
+      this.prisma.attendanceSession.count({
+        where: { OR: [{ checkInPhotoUrl: key }, { checkOutPhotoUrl: key }] },
+      }),
+      this.prisma.attendanceCorrectionRequest.count({
+        where: { OR: [{ evidencePhotoUrl: key }, { evidencePhotoUrls: { has: key } }] },
+      }),
+      this.prisma.leaveRequest.count({
+        where: { OR: [{ documentUrl: key }, { evidencePhotoUrls: { has: key } }] },
+      }),
       this.prisma.candidate.count({ where: { photoKey: key } }),
       this.prisma.taskAttachment.count({ where: { fileUrl: key } }),
       this.prisma.documentVersion.count({ where: { fileUrl: key } }),
-      this.prisma.companySetting.count({ where: { OR: [{ logoKey: key }, { shareImageKey: key }] } }),
+      this.prisma.companySetting.count({
+        where: { OR: [{ logoKey: key }, { shareImageKey: key }] },
+      }),
       this.prisma.messageAttachment.count({ where: { fileUrl: key } }),
       this.prisma.rewardPenaltyAttachment.count({ where: { storageKey: key } }),
     ]);
@@ -308,14 +359,22 @@ export class StorageCleanupService implements OnModuleInit, OnModuleDestroy {
       messageAttachments,
       rewardPenaltyAttachments,
     ] = await Promise.all([
-      this.prisma.user.findMany({ select: { avatarUrl: true, avatarPortraitUrl: true, avatarCropUrl: true } }),
+      this.prisma.user.findMany({
+        select: { avatarUrl: true, avatarPortraitUrl: true, avatarCropUrl: true },
+      }),
       this.prisma.employee.findMany({ select: { photoUrl: true } }),
       this.prisma.employeeAsset.findMany({ select: { imageUrl: true } }),
       this.prisma.employeeDocument.findMany({ select: { fileUrl: true } }),
       this.prisma.faceProfile.findMany({ select: { sampleImageUrl: true } }),
-      this.prisma.attendance.findMany({ select: { checkInPhotoUrl: true, checkOutPhotoUrl: true, approvalEvidencePhotoUrls: true } }),
-      this.prisma.attendanceSession.findMany({ select: { checkInPhotoUrl: true, checkOutPhotoUrl: true } }),
-      this.prisma.attendanceCorrectionRequest.findMany({ select: { evidencePhotoUrl: true, evidencePhotoUrls: true } }),
+      this.prisma.attendance.findMany({
+        select: { checkInPhotoUrl: true, checkOutPhotoUrl: true, approvalEvidencePhotoUrls: true },
+      }),
+      this.prisma.attendanceSession.findMany({
+        select: { checkInPhotoUrl: true, checkOutPhotoUrl: true },
+      }),
+      this.prisma.attendanceCorrectionRequest.findMany({
+        select: { evidencePhotoUrl: true, evidencePhotoUrls: true },
+      }),
       this.prisma.leaveRequest.findMany({ select: { documentUrl: true, evidencePhotoUrls: true } }),
       this.prisma.candidate.findMany({ select: { photoKey: true } }),
       this.prisma.taskAttachment.findMany({ select: { fileUrl: true } }),
@@ -329,7 +388,9 @@ export class StorageCleanupService implements OnModuleInit, OnModuleDestroy {
     assets.forEach((row) => add(row.imageUrl));
     employeeDocuments.forEach((row) => add(row.fileUrl));
     faces.forEach((row) => add(row.sampleImageUrl));
-    attendances.forEach((row) => add(row.checkInPhotoUrl, row.checkOutPhotoUrl, ...row.approvalEvidencePhotoUrls));
+    attendances.forEach((row) =>
+      add(row.checkInPhotoUrl, row.checkOutPhotoUrl, ...row.approvalEvidencePhotoUrls),
+    );
     sessions.forEach((row) => add(row.checkInPhotoUrl, row.checkOutPhotoUrl));
     corrections.forEach((row) => add(row.evidencePhotoUrl, ...row.evidencePhotoUrls));
     leaves.forEach((row) => add(row.documentUrl, ...row.evidencePhotoUrls));

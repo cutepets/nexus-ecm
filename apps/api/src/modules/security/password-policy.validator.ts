@@ -101,11 +101,7 @@ export function validatePasswordAgainstPolicy(
   plainPassword: string,
   policy: Pick<
     PasswordPolicyConfig,
-    | 'minLength'
-    | 'requireUppercase'
-    | 'requireLowercase'
-    | 'requireNumbers'
-    | 'requireSpecialChars'
+    'minLength' | 'requireUppercase' | 'requireLowercase' | 'requireNumbers' | 'requireSpecialChars'
   >,
 ): string[] {
   const missing: string[] = [];
@@ -131,11 +127,7 @@ export function assertValidPassword(
   plainPassword: string,
   policy: Pick<
     PasswordPolicyConfig,
-    | 'minLength'
-    | 'requireUppercase'
-    | 'requireLowercase'
-    | 'requireNumbers'
-    | 'requireSpecialChars'
+    'minLength' | 'requireUppercase' | 'requireLowercase' | 'requireNumbers' | 'requireSpecialChars'
   >,
 ): void {
   const missing = validatePasswordAgainstPolicy(plainPassword, policy);

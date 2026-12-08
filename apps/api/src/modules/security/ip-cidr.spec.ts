@@ -21,9 +21,7 @@ describe('ip-cidr pure security utilities', () => {
       expect(tryNormalizeIpAddress('::ffff:203.0.113.10')).toBe('203.0.113.10');
       expect(tryNormalizeIpAddress('::FFFF:192.168.1.5')).toBe('192.168.1.5');
       expect(tryNormalizeIpAddress('0:0:0:0:0:ffff:10.0.0.1')).toBe('10.0.0.1');
-      expect(tryNormalizeIpAddress('2001:0DB8:0000:0000:0000:0000:0000:0001')).toBe(
-        '2001:db8::1',
-      );
+      expect(tryNormalizeIpAddress('2001:0DB8:0000:0000:0000:0000:0000:0001')).toBe('2001:db8::1');
       expect(tryNormalizeIpAddress('not-an-ip')).toBeNull();
       expect(tryNormalizeIpAddress('')).toBeNull();
     });
@@ -72,11 +70,7 @@ describe('ip-cidr pure security utilities', () => {
 
   describe('CIDR & single IP allowlist matching', () => {
     it('matches IPv4, IPv4-mapped IPv6, and IPv6 addresses against single IPs and CIDRs', () => {
-      const list = buildIpBlockList([
-        '203.0.113.10',
-        '10.20.0.0/16',
-        '2001:db8:abcd::/48',
-      ]);
+      const list = buildIpBlockList(['203.0.113.10', '10.20.0.0/16', '2001:db8:abcd::/48']);
 
       expect(isIpInAllowlist('203.0.113.10', list)).toBe(true);
       expect(isIpInAllowlist('::ffff:203.0.113.10', list)).toBe(true);

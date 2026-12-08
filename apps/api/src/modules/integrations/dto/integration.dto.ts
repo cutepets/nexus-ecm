@@ -1,5 +1,5 @@
-import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { Type } from "class-transformer";
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
   ArrayNotEmpty,
   ArrayUnique,
@@ -17,54 +17,49 @@ import {
   Max,
   MaxLength,
   Min,
-} from "class-validator";
+} from 'class-validator';
 
 export const INTEGRATION_SCOPES = [
-  "employees:read",
-  "branches:read",
-  "attendance:read",
-  "kpi-events:write",
+  'employees:read',
+  'branches:read',
+  'attendance:read',
+  'kpi-events:write',
 ] as const;
 export type IntegrationScope = (typeof INTEGRATION_SCOPES)[number];
 
 export const INTEGRATION_API_KEY_SCOPE_OPTIONS = [
   {
-    key: "employees:read" as const,
-    label: "Đọc danh sách nhân viên",
-    description:
-      "Cho phép đọc hồ sơ cơ bản nhân viên đang hoạt động qua API tích hợp.",
+    key: 'employees:read' as const,
+    label: 'Đọc danh sách nhân viên',
+    description: 'Cho phép đọc hồ sơ cơ bản nhân viên đang hoạt động qua API tích hợp.',
   },
   {
-    key: "branches:read" as const,
-    label: "Đọc danh sách chi nhánh",
-    description:
-      "Cho phép đọc danh sách chi nhánh và mã chi nhánh đang hoạt động.",
+    key: 'branches:read' as const,
+    label: 'Đọc danh sách chi nhánh',
+    description: 'Cho phép đọc danh sách chi nhánh và mã chi nhánh đang hoạt động.',
   },
   {
-    key: "attendance:read" as const,
-    label: "Đọc dữ liệu chấm công",
-    description:
-      "Cho phép đồng bộ bản ghi chấm công theo khoảng ngày và chi nhánh.",
+    key: 'attendance:read' as const,
+    label: 'Đọc dữ liệu chấm công',
+    description: 'Cho phép đồng bộ bản ghi chấm công theo khoảng ngày và chi nhánh.',
   },
   {
-    key: "kpi-events:write" as const,
-    label: "Gửi sự kiện KPI / POS",
-    description:
-      "Cho phép hệ thống POS đẩy sự kiện doanh số và chỉ số KPI vào hệ thống.",
+    key: 'kpi-events:write' as const,
+    label: 'Gửi sự kiện KPI / POS',
+    description: 'Cho phép hệ thống POS đẩy sự kiện doanh số và chỉ số KPI vào hệ thống.',
   },
 ] as const;
 
 export const INTEGRATION_WEBHOOK_EVENT_OPTIONS = [
   {
-    key: "kpi.event.accepted" as const,
-    label: "Sự kiện KPI / POS được tiếp nhận",
-    description:
-      "Kích hoạt mỗi khi hệ thống tiếp nhận thành công một sự kiện POS/KPI hợp lệ.",
+    key: 'kpi.event.accepted' as const,
+    label: 'Sự kiện KPI / POS được tiếp nhận',
+    description: 'Kích hoạt mỗi khi hệ thống tiếp nhận thành công một sự kiện POS/KPI hợp lệ.',
   },
 ] as const;
 
 export class CreateIntegrationApiKeyDto {
-  @ApiProperty({ example: "POS cửa hàng" })
+  @ApiProperty({ example: 'POS cửa hàng' })
   @IsString()
   @MaxLength(120)
   name!: string;
@@ -72,7 +67,7 @@ export class CreateIntegrationApiKeyDto {
   @ApiProperty({
     enum: INTEGRATION_SCOPES,
     isArray: true,
-    example: ["employees:read", "branches:read"],
+    example: ['employees:read', 'branches:read'],
   })
   @IsArray()
   @ArrayNotEmpty()
@@ -81,7 +76,7 @@ export class CreateIntegrationApiKeyDto {
 
   @ApiProperty({
     required: false,
-    description: "Giới hạn dữ liệu theo các mã định danh chi nhánh.",
+    description: 'Giới hạn dữ liệu theo các mã định danh chi nhánh.',
   })
   @IsOptional()
   @IsArray()
@@ -89,14 +84,14 @@ export class CreateIntegrationApiKeyDto {
   @IsString({ each: true })
   branchIds?: string[];
 
-  @ApiProperty({ required: false, example: "2027-01-01" })
+  @ApiProperty({ required: false, example: '2027-01-01' })
   @IsOptional()
   @IsDateString()
   expiresAt?: string;
 }
 
 export class CreateKpiEventDto {
-  @ApiProperty({ description: "Mã sự kiện duy nhất do POS/KPI cung cấp." })
+  @ApiProperty({ description: 'Mã sự kiện duy nhất do POS/KPI cung cấp.' })
   @IsString()
   @MaxLength(160)
   externalId!: string;
@@ -109,7 +104,7 @@ export class CreateKpiEventDto {
   @IsString()
   branchId!: string;
 
-  @ApiProperty({ example: "2026-11-20T08:00:00.000Z" })
+  @ApiProperty({ example: '2026-11-20T08:00:00.000Z' })
   @IsDateString()
   occurredAt!: string;
 
@@ -128,7 +123,7 @@ export class CreateKpiEventDto {
   @Max(1_000_000)
   orderCount?: number;
 
-  @ApiProperty({ required: false, default: "VND" })
+  @ApiProperty({ required: false, default: 'VND' })
   @IsOptional()
   @IsString()
   @MaxLength(3)
@@ -136,7 +131,7 @@ export class CreateKpiEventDto {
 
   @ApiProperty({
     required: false,
-    description: "Metadata nghiệp vụ không chứa dữ liệu sinh trắc học/GPS.",
+    description: 'Metadata nghiệp vụ không chứa dữ liệu sinh trắc học/GPS.',
   })
   @IsOptional()
   @IsObject()
@@ -144,19 +139,19 @@ export class CreateKpiEventDto {
 }
 
 export class CreateIntegrationKpiFieldDto {
-  @ApiProperty({ example: "customerCount" })
+  @ApiProperty({ example: 'customerCount' })
   @IsString()
   @Matches(/^[a-z][a-zA-Z0-9_]{1,63}$/)
   key!: string;
 
-  @ApiProperty({ example: "Số khách phục vụ" })
+  @ApiProperty({ example: 'Số khách phục vụ' })
   @IsString()
   @MaxLength(120)
   label!: string;
 
-  @ApiProperty({ enum: ["NUMBER", "TEXT", "BOOLEAN"], default: "NUMBER" })
-  @IsIn(["NUMBER", "TEXT", "BOOLEAN"])
-  fieldType!: "NUMBER" | "TEXT" | "BOOLEAN";
+  @ApiProperty({ enum: ['NUMBER', 'TEXT', 'BOOLEAN'], default: 'NUMBER' })
+  @IsIn(['NUMBER', 'TEXT', 'BOOLEAN'])
+  fieldType!: 'NUMBER' | 'TEXT' | 'BOOLEAN';
 
   @ApiProperty({ default: false })
   @IsOptional()
@@ -171,74 +166,69 @@ export class CreateIntegrationKpiFieldDto {
 }
 
 export class CreateIntegrationWebhookDto {
-  @ApiProperty({ example: "https://pos.example.vn/webhooks/nexus" })
+  @ApiProperty({ example: 'https://pos.example.vn/webhooks/nexus' })
   @IsUrl(
-    { protocols: ["https"], require_protocol: true },
-    { message: "URL webhook phải dùng giao thức HTTPS hợp lệ" },
+    { protocols: ['https'], require_protocol: true },
+    { message: 'URL webhook phải dùng giao thức HTTPS hợp lệ' },
   )
-  @MaxLength(2048, { message: "URL webhook không được vượt quá 2048 ký tự" })
+  @MaxLength(2048, { message: 'URL webhook không được vượt quá 2048 ký tự' })
   url!: string;
 
   @ApiPropertyOptional({
-    example: ["kpi.event.accepted"],
-    description: "Danh sách loại sự kiện đăng ký (để trống [] để nhận tất cả sự kiện).",
+    example: ['kpi.event.accepted'],
+    description: 'Danh sách loại sự kiện đăng ký (để trống [] để nhận tất cả sự kiện).',
   })
   @IsOptional()
-  @IsArray({ message: "eventTypes phải là một mảng chuỗi" })
-  @ArrayUnique({ message: "Danh sách sự kiện webhook không được trùng lặp" })
-  @IsString({ each: true, message: "Mỗi sự kiện webhook phải là chuỗi" })
-  @MaxLength(100, { each: true, message: "Tên sự kiện webhook tối đa 100 ký tự" })
+  @IsArray({ message: 'eventTypes phải là một mảng chuỗi' })
+  @ArrayUnique({ message: 'Danh sách sự kiện webhook không được trùng lặp' })
+  @IsString({ each: true, message: 'Mỗi sự kiện webhook phải là chuỗi' })
+  @MaxLength(100, { each: true, message: 'Tên sự kiện webhook tối đa 100 ký tự' })
   eventTypes?: string[];
 }
 
 export class UpdateIntegrationWebhookDto {
-  @ApiPropertyOptional({ example: "https://pos.example.vn/webhooks/nexus-v2" })
+  @ApiPropertyOptional({ example: 'https://pos.example.vn/webhooks/nexus-v2' })
   @IsOptional()
   @IsUrl(
-    { protocols: ["https"], require_protocol: true },
-    { message: "URL webhook phải dùng giao thức HTTPS hợp lệ" },
+    { protocols: ['https'], require_protocol: true },
+    { message: 'URL webhook phải dùng giao thức HTTPS hợp lệ' },
   )
-  @MaxLength(2048, { message: "URL webhook không được vượt quá 2048 ký tự" })
+  @MaxLength(2048, { message: 'URL webhook không được vượt quá 2048 ký tự' })
   url?: string;
 
   @ApiPropertyOptional({
-    example: ["kpi.event.accepted"],
-    description: "Danh sách loại sự kiện đăng ký (để trống [] để nhận tất cả sự kiện).",
+    example: ['kpi.event.accepted'],
+    description: 'Danh sách loại sự kiện đăng ký (để trống [] để nhận tất cả sự kiện).',
   })
   @IsOptional()
-  @IsArray({ message: "eventTypes phải là một mảng chuỗi" })
-  @ArrayUnique({ message: "Danh sách sự kiện webhook không được trùng lặp" })
-  @IsString({ each: true, message: "Mỗi sự kiện webhook phải là chuỗi" })
-  @MaxLength(100, { each: true, message: "Tên sự kiện webhook tối đa 100 ký tự" })
+  @IsArray({ message: 'eventTypes phải là một mảng chuỗi' })
+  @ArrayUnique({ message: 'Danh sách sự kiện webhook không được trùng lặp' })
+  @IsString({ each: true, message: 'Mỗi sự kiện webhook phải là chuỗi' })
+  @MaxLength(100, { each: true, message: 'Tên sự kiện webhook tối đa 100 ký tự' })
   eventTypes?: string[];
 
   @ApiPropertyOptional({ example: true })
   @IsOptional()
-  @IsBoolean({ message: "isActive phải là giá trị đúng/sai" })
+  @IsBoolean({ message: 'isActive phải là giá trị đúng/sai' })
   isActive?: boolean;
 }
 
-export const WEBHOOK_DELIVERY_STATUSES = [
-  "PENDING",
-  "DELIVERED",
-  "DEAD_LETTER",
-] as const;
+export const WEBHOOK_DELIVERY_STATUSES = ['PENDING', 'DELIVERED', 'DEAD_LETTER'] as const;
 export type WebhookDeliveryStatus = (typeof WEBHOOK_DELIVERY_STATUSES)[number];
 
 export const WEBHOOK_DELIVERY_FILTER_STATUSES = [
-  "PENDING",
-  "DELIVERED",
-  "DEAD_LETTER",
-  "FAILED",
+  'PENDING',
+  'DELIVERED',
+  'DEAD_LETTER',
+  'FAILED',
 ] as const;
-export type WebhookDeliveryFilterStatus =
-  (typeof WEBHOOK_DELIVERY_FILTER_STATUSES)[number];
+export type WebhookDeliveryFilterStatus = (typeof WEBHOOK_DELIVERY_FILTER_STATUSES)[number];
 
 export class QueryWebhookDeliveriesDto {
   @ApiPropertyOptional({ enum: WEBHOOK_DELIVERY_FILTER_STATUSES })
   @IsOptional()
   @IsIn(WEBHOOK_DELIVERY_FILTER_STATUSES, {
-    message: "status phải thuộc PENDING, DELIVERED, DEAD_LETTER hoặc FAILED",
+    message: 'status phải thuộc PENDING, DELIVERED, DEAD_LETTER hoặc FAILED',
   })
   status?: WebhookDeliveryFilterStatus;
 

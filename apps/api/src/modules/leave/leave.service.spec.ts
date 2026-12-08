@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { AuditService } from '../../core/audit/audit.service';
 import { NotificationService } from '../../core/notification/notification.service';
@@ -10,11 +11,11 @@ describe('LeaveService', () => {
   function createService() {
     const tx = {
       leaveBalance: {
-        upsert: jest.fn().mockResolvedValue({ id: 'bal-1', allocated: 12, used: 0 }),
+        upsert: vi.fn().mockResolvedValue({ id: 'bal-1', allocated: 12, used: 0 }),
       },
       leaveRequest: {
-        findFirst: jest.fn().mockResolvedValue(null),
-        create: jest.fn().mockResolvedValue({
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({
           id: 'req-1',
           employeeId: 'emp-1',
           leaveTypeId: 'lt-annual',
@@ -29,41 +30,41 @@ describe('LeaveService', () => {
         }),
       },
       leaveRequestEvent: {
-        create: jest.fn().mockResolvedValue({ id: 'evt-1' }),
+        create: vi.fn().mockResolvedValue({ id: 'evt-1' }),
       },
     };
 
     const prisma = {
       leaveType: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           { id: 'lt-sick', name: 'Nghỉ ốm', defaultQuota: 0, requiresDoc: true },
           { id: 'lt-annual', name: 'Nghỉ phép năm', defaultQuota: 12, requiresDoc: false },
           { id: 'lt-personal', name: 'Nghỉ việc riêng', defaultQuota: 0, requiresDoc: false },
         ]),
-        findUnique: jest.fn(),
+        findUnique: vi.fn(),
       },
       employee: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'emp-1', fullName: 'Nguyễn Văn A' }),
+        findFirst: vi.fn().mockResolvedValue({ id: 'emp-1', fullName: 'Nguyễn Văn A' }),
       },
       leaveRequest: {
-        findFirst: jest.fn().mockResolvedValue(null),
+        findFirst: vi.fn().mockResolvedValue(null),
       },
       leaveBalance: {
-        upsert: jest.fn().mockResolvedValue({ id: 'bal-1', allocated: 12, used: 0 }),
+        upsert: vi.fn().mockResolvedValue({ id: 'bal-1', allocated: 12, used: 0 }),
       },
-      $transaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+      $transaction: vi.fn((fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
     };
 
     const storage = {
-      buildKey: jest.fn(),
-      presignedUpload: jest.fn(),
-      presignedDownload: jest.fn((k: string) => Promise.resolve(`https://cdn.local/${k}`)),
-      putBase64Image: jest.fn(),
+      buildKey: vi.fn(),
+      presignedUpload: vi.fn(),
+      presignedDownload: vi.fn((k: string) => Promise.resolve(`https://cdn.local/${k}`)),
+      putBase64Image: vi.fn(),
     };
-    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const audit = { record: vi.fn().mockResolvedValue(undefined) };
     const notify = {
-      notifyEmployee: jest.fn().mockResolvedValue(undefined),
-      notifyPermission: jest.fn().mockResolvedValue(undefined),
+      notifyEmployee: vi.fn().mockResolvedValue(undefined),
+      notifyPermission: vi.fn().mockResolvedValue(undefined),
     };
 
     const service = new LeaveService(
@@ -96,15 +97,13 @@ describe('LeaveService', () => {
       defaultQuota: 12,
       requiresDoc: false,
     });
-    prisma.leaveRequest.findFirst
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({
-        id: 'req-1',
-        employeeId: 'emp-1',
-        leaveTypeId: 'lt-annual',
-        evidencePhotoUrls: [],
-        leaveType: { id: 'lt-annual', name: 'Nghỉ phép năm', requiresDoc: false },
-      });
+    prisma.leaveRequest.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({
+      id: 'req-1',
+      employeeId: 'emp-1',
+      leaveTypeId: 'lt-annual',
+      evidencePhotoUrls: [],
+      leaveType: { id: 'lt-annual', name: 'Nghỉ phép năm', requiresDoc: false },
+    });
 
     await service.create(
       {
@@ -169,7 +168,7 @@ describe('LeaveService', () => {
     const prismaWithLocks = {
       ...prisma,
       timesheetPeriod: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           {
             startDate: new Date('2027-09-01T00:00:00.000Z'),
             endDate: new Date('2027-09-30T00:00:00.000Z'),
@@ -178,7 +177,7 @@ describe('LeaveService', () => {
       },
       leaveRequest: {
         ...prisma.leaveRequest,
-        findFirst: jest.fn().mockResolvedValue({
+        findFirst: vi.fn().mockResolvedValue({
           id: 'req-lock',
           employeeId: 'emp-1',
           leaveTypeId: 'lt-annual',
@@ -190,7 +189,7 @@ describe('LeaveService', () => {
           employee: { id: 'emp-1', fullName: 'Nguyễn Văn A', employeeNo: 'EMP-001' },
           leaveType: { id: 'lt-annual', name: 'Nghỉ phép năm', requiresDoc: false },
         }),
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           id: 'req-lock',
           employeeId: 'emp-1',
           leaveTypeId: 'lt-annual',
@@ -233,24 +232,26 @@ describe('LeaveService', () => {
       service.update('req-lock', 'emp-1', { reason: 'Updated' }, { actorId: 'user-1' }),
     ).rejects.toThrow(ConflictException);
     await expect(
-      service.decide('req-lock', { decision: 'REJECTED', comment: 'No' }, 'user-mgr', { actorId: 'user-mgr' }),
+      service.decide('req-lock', { decision: 'REJECTED', comment: 'No' }, 'user-mgr', {
+        actorId: 'user-mgr',
+      }),
     ).rejects.toThrow(ConflictException);
-    await expect(
-      service.deletePending('req-lock', { actorId: 'user-mgr' }),
-    ).rejects.toThrow(ConflictException);
-    await expect(
-      service.remove('req-lock', 'emp-1', { actorId: 'user-1' }),
-    ).rejects.toThrow(ConflictException);
+    await expect(service.deletePending('req-lock', { actorId: 'user-mgr' })).rejects.toThrow(
+      ConflictException,
+    );
+    await expect(service.remove('req-lock', 'emp-1', { actorId: 'user-1' })).rejects.toThrow(
+      ConflictException,
+    );
   });
 
   it('blocks leave mutations with 409 when Payslip is locked and throws 409 when withdrawing APPROVED leave', async () => {
     const { prisma, storage, audit, notify } = createService();
     const payslipSync = {
-      payrollMonthsInRange: jest.fn().mockReturnValue(['2027-10']),
-      assertPayrollMonthsEditableForEmployees: jest
+      payrollMonthsInRange: vi.fn().mockReturnValue(['2027-10']),
+      assertPayrollMonthsEditableForEmployees: vi
         .fn()
         .mockRejectedValue(new ConflictException('Phiếu lương đã chốt')),
-      markNeedsRecalc: jest.fn(),
+      markNeedsRecalc: vi.fn(),
     };
     prisma.leaveType.findUnique.mockResolvedValue({
       id: 'lt-annual',
@@ -262,7 +263,7 @@ describe('LeaveService', () => {
       ...prisma,
       leaveRequest: {
         ...prisma.leaveRequest,
-        findFirst: jest.fn().mockResolvedValue({
+        findFirst: vi.fn().mockResolvedValue({
           id: 'req-appr',
           employeeId: 'emp-1',
           leaveTypeId: 'lt-annual',
@@ -292,8 +293,8 @@ describe('LeaveService', () => {
         { actorId: 'user-1' },
       ),
     ).rejects.toThrow(ConflictException);
-    await expect(
-      service.remove('req-appr', 'emp-1', { actorId: 'user-1' }),
-    ).rejects.toThrow(ConflictException);
+    await expect(service.remove('req-appr', 'emp-1', { actorId: 'user-1' })).rejects.toThrow(
+      ConflictException,
+    );
   });
 });

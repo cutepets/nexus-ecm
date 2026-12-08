@@ -1,4 +1,4 @@
-"use client";
+'use client';
 
 export interface CompressImageOptions {
   maxDimension?: number;
@@ -12,18 +12,18 @@ const DEFAULT_MAX_DATA_URL_BYTES = 750_000;
 const IMAGE_EXTENSION_PATTERN = /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif)$/i;
 const HEIC_PATTERN = /\.(heic|heif)$/i;
 
-export function isImageFile(file: Pick<File, "type" | "name">): boolean {
-  if (file.type?.startsWith("image/")) return true;
-  if (!file.type && IMAGE_EXTENSION_PATTERN.test(file.name ?? "")) return true;
+export function isImageFile(file: Pick<File, 'type' | 'name'>): boolean {
+  if (file.type?.startsWith('image/')) return true;
+  if (!file.type && IMAGE_EXTENSION_PATTERN.test(file.name ?? '')) return true;
   return false;
 }
 
-function isHeicFile(file: Pick<File, "type" | "name">): boolean {
-  const type = (file.type ?? "").toLowerCase();
-  return type === "image/heic" || type === "image/heif" || HEIC_PATTERN.test(file.name ?? "");
+function isHeicFile(file: Pick<File, 'type' | 'name'>): boolean {
+  const type = (file.type ?? '').toLowerCase();
+  return type === 'image/heic' || type === 'image/heif' || HEIC_PATTERN.test(file.name ?? '');
 }
 
-function buildDecodeError(file: Pick<File, "type" | "name">): Error {
+function buildDecodeError(file: Pick<File, 'type' | 'name'>): Error {
   if (isHeicFile(file)) {
     return new Error(
       `Trình duyệt không giải mã được ảnh HEIC/HEIF (${file.name}). Hãy chọn ảnh JPEG/PNG hoặc bật định dạng Tương thích nhất trên iPhone.`,
@@ -42,20 +42,20 @@ async function renderSourceToCanvas(
   const scale = Math.min(1, maxDimension / longestSide);
   const width = Math.max(1, Math.round(rawWidth * scale));
   const height = Math.max(1, Math.round(rawHeight * scale));
-  const canvas = document.createElement("canvas");
+  const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Không thể khởi tạo bộ xử lý ảnh trên trình duyệt.");
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Không thể khởi tạo bộ xử lý ảnh trên trình duyệt.');
   // Fill opaque background so PNG/WebP transparency does not turn black in JPEG.
-  context.fillStyle = "#ffffff";
+  context.fillStyle = '#ffffff';
   context.fillRect(0, 0, width, height);
   context.drawImage(source, 0, 0, width, height);
   return canvas;
 }
 
 async function loadViaImageElement(file: File): Promise<HTMLImageElement> {
-  if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
     const objectUrl = URL.createObjectURL(file);
     try {
       return await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -82,22 +82,14 @@ async function loadViaImageElement(file: File): Promise<HTMLImageElement> {
   });
 }
 
-async function renderFileToCanvas(
-  file: File,
-  maxDimension: number,
-): Promise<HTMLCanvasElement> {
-  if (typeof createImageBitmap === "function") {
+async function renderFileToCanvas(file: File, maxDimension: number): Promise<HTMLCanvasElement> {
+  if (typeof createImageBitmap === 'function') {
     try {
       const bitmap = await createImageBitmap(file, {
-        imageOrientation: "from-image",
+        imageOrientation: 'from-image',
       });
       try {
-        return await renderSourceToCanvas(
-          bitmap,
-          bitmap.width,
-          bitmap.height,
-          maxDimension,
-        );
+        return await renderSourceToCanvas(bitmap, bitmap.width, bitmap.height, maxDimension);
       } finally {
         bitmap.close();
       }
@@ -128,18 +120,18 @@ export async function compressImageToDataUrl(
   const maxDataUrlBytes = options.maxDataUrlBytes ?? DEFAULT_MAX_DATA_URL_BYTES;
 
   const canvas = await renderFileToCanvas(file, maxDimension);
-  let encoded = canvas.toDataURL("image/jpeg", quality);
+  let encoded = canvas.toDataURL('image/jpeg', quality);
   if (encoded.length <= maxDataUrlBytes) return encoded;
 
   for (const fallbackQuality of [0.68, 0.56]) {
     if (fallbackQuality < quality) {
-      encoded = canvas.toDataURL("image/jpeg", fallbackQuality);
+      encoded = canvas.toDataURL('image/jpeg', fallbackQuality);
       if (encoded.length <= maxDataUrlBytes) return encoded;
     }
   }
 
   const smallerCanvas = await renderFileToCanvas(file, Math.min(maxDimension, 1280));
-  return smallerCanvas.toDataURL("image/jpeg", 0.65);
+  return smallerCanvas.toDataURL('image/jpeg', 0.65);
 }
 
 /**
@@ -157,7 +149,7 @@ export async function compressEvidenceFiles(
   const errors: string[] = [];
 
   if (allFiles.length > 0 && imageFiles.length === 0) {
-    errors.push("Vui lòng chọn tệp hình ảnh (JPEG, PNG, WebP...).");
+    errors.push('Vui lòng chọn tệp hình ảnh (JPEG, PNG, WebP...).');
     return { photos: [], errors };
   }
 
@@ -169,7 +161,7 @@ export async function compressEvidenceFiles(
   );
   const photos: string[] = [];
   for (const [index, result] of settled.entries()) {
-    if (result.status === "fulfilled") {
+    if (result.status === 'fulfilled') {
       photos.push(result.value);
     } else {
       const reason =
@@ -188,7 +180,7 @@ export async function compressEvidenceFiles(
  */
 export async function compressImageToFile(
   file: File,
-  options: Omit<CompressImageOptions, "maxDataUrlBytes"> = {},
+  options: Omit<CompressImageOptions, 'maxDataUrlBytes'> = {},
 ): Promise<File> {
   if (!isImageFile(file)) return file;
   const maxDimension = options.maxDimension ?? DEFAULT_MAX_DIMENSION;
@@ -196,12 +188,12 @@ export async function compressImageToFile(
 
   const canvas = await renderFileToCanvas(file, maxDimension);
   const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob((result) => resolve(result), "image/jpeg", quality),
+    canvas.toBlob((result) => resolve(result), 'image/jpeg', quality),
   );
   if (!blob) throw buildDecodeError(file);
-  const baseName = file.name.replace(/\.[^.]+$/, "") || "evidence";
+  const baseName = file.name.replace(/\.[^.]+$/, '') || 'evidence';
   return new File([blob], `${baseName}.jpg`, {
-    type: "image/jpeg",
+    type: 'image/jpeg',
     lastModified: file.lastModified,
   });
 }

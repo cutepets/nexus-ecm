@@ -1,6 +1,6 @@
-"use client";
+'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
@@ -14,20 +14,15 @@ import {
   SlidersHorizontal,
   Trash2,
   Webhook,
-} from "lucide-react";
-import { toast } from "sonner";
-import { Badge, type BadgeProps } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { Badge, type BadgeProps } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
 import {
   INTEGRATION_API_KEY_SCOPES,
   INTEGRATION_WEBHOOK_EVENTS,
@@ -58,16 +53,16 @@ import {
   useRevokeIntegrationApiKey,
   useUpdateIntegrationSettings,
   useUpdateIntegrationWebhook,
-} from "./api";
+} from './api';
 import {
   SettingsCard,
   SettingsField,
   SettingsSwitchRow,
   formatTimeHHMM,
   type RegisterSettingsForm,
-} from "./ui";
+} from './ui';
 
-type IntegrationTab = "general" | "api-keys" | "webhooks" | "kpi-fields";
+type IntegrationTab = 'general' | 'api-keys' | 'webhooks' | 'kpi-fields';
 
 interface GeneralSettingsFormState {
   integrationApiEnabled: boolean;
@@ -77,17 +72,14 @@ interface GeneralSettingsFormState {
 
 const DEFAULT_GENERAL_FORM: GeneralSettingsFormState = {
   integrationApiEnabled: false,
-  allowedOriginsText: "",
-  trustedWebOriginsText: "",
+  allowedOriginsText: '',
+  trustedWebOriginsText: '',
 };
 
-const KPI_FIELD_TYPE_LABEL: Record<
-  IntegrationKpiFieldDto["fieldType"],
-  string
-> = {
-  NUMBER: "Số",
-  TEXT: "Văn bản",
-  BOOLEAN: "Đúng/Sai",
+const KPI_FIELD_TYPE_LABEL: Record<IntegrationKpiFieldDto['fieldType'], string> = {
+  NUMBER: 'Số',
+  TEXT: 'Văn bản',
+  BOOLEAN: 'Đúng/Sai',
 };
 
 const KPI_KEY_REGEX = /^[a-z][a-zA-Z0-9_]{1,63}$/;
@@ -99,20 +91,15 @@ function parseOriginsList(text: string): string[] {
     .filter(Boolean);
 }
 
-function toGeneralForm(
-  data: IntegrationSettingsResponse,
-): GeneralSettingsFormState {
+function toGeneralForm(data: IntegrationSettingsResponse): GeneralSettingsFormState {
   return {
     integrationApiEnabled: Boolean(data.integrationApiEnabled),
-    allowedOriginsText: (data.integrationAllowedOrigins ?? []).join("\n"),
-    trustedWebOriginsText: (data.trustedWebOrigins ?? []).join("\n"),
+    allowedOriginsText: (data.integrationAllowedOrigins ?? []).join('\n'),
+    trustedWebOriginsText: (data.trustedWebOrigins ?? []).join('\n'),
   };
 }
 
-function isGeneralFormEqual(
-  a: GeneralSettingsFormState,
-  b: GeneralSettingsFormState,
-): boolean {
+function isGeneralFormEqual(a: GeneralSettingsFormState, b: GeneralSettingsFormState): boolean {
   return (
     a.integrationApiEnabled === b.integrationApiEnabled &&
     a.allowedOriginsText === b.allowedOriginsText &&
@@ -121,26 +108,26 @@ function isGeneralFormEqual(
 }
 
 function formatDateVi(value?: string | null): string {
-  if (!value) return "—";
+  if (!value) return '—';
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
   }).format(date);
 }
 
 function formatDateTimeVi(value?: string | null): string {
-  if (!value) return "—";
+  if (!value) return '—';
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   }).format(date);
 }
 
@@ -155,14 +142,14 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
     // Fallback below
   }
   try {
-    const textarea = document.createElement("textarea");
+    const textarea = document.createElement('textarea');
     textarea.value = text;
-    textarea.setAttribute("readonly", "");
-    textarea.style.position = "fixed";
-    textarea.style.opacity = "0";
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
     document.body.appendChild(textarea);
     textarea.select();
-    const ok = document.execCommand("copy");
+    const ok = document.execCommand('copy');
     document.body.removeChild(textarea);
     return ok;
   } catch {
@@ -172,40 +159,40 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 
 function getApiKeyStatusBadge(key: IntegrationApiKeyDto): {
   label: string;
-  tone: NonNullable<BadgeProps["tone"]>;
+  tone: NonNullable<BadgeProps['tone']>;
 } {
   if (key.revokedAt) {
-    return { label: "Đã thu hồi", tone: "neutral" };
+    return { label: 'Đã thu hồi', tone: 'neutral' };
   }
   if (key.isExpired) {
-    return { label: "Hết hạn", tone: "amber" };
+    return { label: 'Hết hạn', tone: 'amber' };
   }
   if (key.isActive) {
-    return { label: "Đang dùng", tone: "mint" };
+    return { label: 'Đang dùng', tone: 'mint' };
   }
-  return { label: "Không hoạt động", tone: "neutral" };
+  return { label: 'Không hoạt động', tone: 'neutral' };
 }
 
 function getDeliveryStatusBadge(delivery: IntegrationWebhookDeliveryDto): {
   label: string;
-  tone: NonNullable<BadgeProps["tone"]>;
+  tone: NonNullable<BadgeProps['tone']>;
 } {
-  if (delivery.status === "DELIVERED") {
-    return { label: "Thành công", tone: "mint" };
+  if (delivery.status === 'DELIVERED') {
+    return { label: 'Thành công', tone: 'mint' };
   }
-  if (delivery.status === "DEAD_LETTER") {
-    return { label: "Lỗi dừng thử", tone: "red" };
+  if (delivery.status === 'DEAD_LETTER') {
+    return { label: 'Lỗi dừng thử', tone: 'red' };
   }
-  if (delivery.status === "PENDING" && delivery.lastError) {
-    return { label: "Đang thử lại", tone: "amber" };
+  if (delivery.status === 'PENDING' && delivery.lastError) {
+    return { label: 'Đang thử lại', tone: 'amber' };
   }
-  return { label: "Đang chờ", tone: "cyan" };
+  return { label: 'Đang chờ', tone: 'cyan' };
 }
 
 function canReplayDelivery(delivery: IntegrationWebhookDeliveryDto): boolean {
   return (
-    delivery.status === "DEAD_LETTER" ||
-    (delivery.status === "PENDING" && Boolean(delivery.lastError))
+    delivery.status === 'DEAD_LETTER' ||
+    (delivery.status === 'PENDING' && Boolean(delivery.lastError))
   );
 }
 
@@ -218,7 +205,7 @@ export function IntegrationSettingsSection({
   canUpdate: boolean;
   registerForm: RegisterSettingsForm;
 }) {
-  const [activeTab, setActiveTab] = useState<IntegrationTab>("general");
+  const [activeTab, setActiveTab] = useState<IntegrationTab>('general');
 
   // Queries
   const settingsQuery = useIntegrationSettings(canRead);
@@ -230,17 +217,16 @@ export function IntegrationSettingsSection({
 
   // Delivery filter state
   const [deliveryStatusFilter, setDeliveryStatusFilter] = useState<
-    IntegrationWebhookDeliveryFilterStatus | ""
-  >("");
-  const [deliverySubscriptionFilter, setDeliverySubscriptionFilter] =
-    useState("");
+    IntegrationWebhookDeliveryFilterStatus | ''
+  >('');
+  const [deliverySubscriptionFilter, setDeliverySubscriptionFilter] = useState('');
   const deliveriesQuery = useIntegrationWebhookDeliveries(
     {
       status: deliveryStatusFilter || undefined,
       subscriptionId: deliverySubscriptionFilter || undefined,
       limit: 100,
     },
-    canRead && activeTab === "webhooks",
+    canRead && activeTab === 'webhooks',
   );
 
   // Mutations
@@ -254,11 +240,10 @@ export function IntegrationSettingsSection({
   const deleteKpiField = useDeleteIntegrationKpiField();
 
   // Tab 1: General & Trusted Web Origins state
-  const [generalForm, setGeneralForm] =
-    useState<GeneralSettingsFormState>(DEFAULT_GENERAL_FORM);
+  const [generalForm, setGeneralForm] = useState<GeneralSettingsFormState>(DEFAULT_GENERAL_FORM);
   const [savedGeneralForm, setSavedGeneralForm] =
     useState<GeneralSettingsFormState>(DEFAULT_GENERAL_FORM);
-  const [generalError, setGeneralError] = useState("");
+  const [generalError, setGeneralError] = useState('');
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
   const isGeneralDirty = useMemo(
@@ -279,12 +264,11 @@ export function IntegrationSettingsSection({
     const next = toGeneralForm(serverData);
     setGeneralForm(next);
     setSavedGeneralForm(next);
-    setGeneralError("");
+    setGeneralError('');
     hasHydratedGeneralRef.current = true;
   }, [settingsQuery.data]);
 
-  const isSettingsForbidden =
-    getSettingsErrorStatus(settingsQuery.error) === 403;
+  const isSettingsForbidden = getSettingsErrorStatus(settingsQuery.error) === 403;
   const isSettingsError = settingsQuery.isError && !isSettingsForbidden;
 
   const handleSaveGeneral = useCallback(() => {
@@ -297,21 +281,18 @@ export function IntegrationSettingsSection({
       integrationAllowedOrigins: parseOriginsList(current.allowedOriginsText),
       trustedWebOrigins: parseOriginsList(current.trustedWebOriginsText),
     };
-    setGeneralError("");
+    setGeneralError('');
     updateSettings.mutate(payload, {
       onSuccess: (updated) => {
         const next = toGeneralForm(updated);
         setGeneralForm(next);
         setSavedGeneralForm(next);
-        setGeneralError("");
+        setGeneralError('');
         setSavedAt(formatTimeHHMM(new Date()));
-        toast.success("Đã lưu cài đặt tích hợp & CORS.");
+        toast.success('Đã lưu cài đặt tích hợp & CORS.');
       },
       onError: (error) => {
-        const msg = extractSettingsError(
-          error,
-          "Không thể lưu cài đặt tích hợp.",
-        );
+        const msg = extractSettingsError(error, 'Không thể lưu cài đặt tích hợp.');
         setGeneralError(msg);
         toast.error(msg);
       },
@@ -320,7 +301,7 @@ export function IntegrationSettingsSection({
 
   const handleResetGeneral = useCallback(() => {
     setGeneralForm(savedGeneralForm);
-    setGeneralError("");
+    setGeneralError('');
   }, [savedGeneralForm]);
 
   useEffect(() => {
@@ -329,7 +310,7 @@ export function IntegrationSettingsSection({
         canUpdate &&
         !isSettingsError &&
         !isSettingsForbidden &&
-        (activeTab === "general" || isGeneralDirty),
+        (activeTab === 'general' || isGeneralDirty),
       isDirty: canUpdate && isGeneralDirty,
       isSaving: updateSettings.isPending,
       savedAt,
@@ -377,66 +358,55 @@ export function IntegrationSettingsSection({
   );
 
   const webhookUrlById = useMemo(
-    () =>
-      new Map<string, string>(
-        (webhooksQuery.data ?? []).map((w) => [w.id, w.url]),
-      ),
+    () => new Map<string, string>((webhooksQuery.data ?? []).map((w) => [w.id, w.url])),
     [webhooksQuery.data],
   );
 
   // Tab 2: API Keys dialogs state
   const [createKeyOpen, setCreateKeyOpen] = useState(false);
-  const [newKeyName, setNewKeyName] = useState("");
+  const [newKeyName, setNewKeyName] = useState('');
   const [newKeyScopes, setNewKeyScopes] = useState<IntegrationApiKeyScope[]>([
-    "employees:read",
-    "branches:read",
+    'employees:read',
+    'branches:read',
   ]);
-  const [newKeyExpiresAt, setNewKeyExpiresAt] = useState("");
-  const [createKeyError, setCreateKeyError] = useState("");
-  const [createdKeyOnce, setCreatedKeyOnce] =
-    useState<CreatedIntegrationApiKeyResponse | null>(null);
+  const [newKeyExpiresAt, setNewKeyExpiresAt] = useState('');
+  const [createKeyError, setCreateKeyError] = useState('');
+  const [createdKeyOnce, setCreatedKeyOnce] = useState<CreatedIntegrationApiKeyResponse | null>(
+    null,
+  );
   const [copiedApiKey, setCopiedApiKey] = useState(false);
-  const [revokeKeyTarget, setRevokeKeyTarget] =
-    useState<IntegrationApiKeyDto | null>(null);
+  const [revokeKeyTarget, setRevokeKeyTarget] = useState<IntegrationApiKeyDto | null>(null);
 
   // Tab 3: Webhooks dialogs & row action state
   const [webhookDialogOpen, setWebhookDialogOpen] = useState(false);
-  const [editingWebhook, setEditingWebhook] =
-    useState<IntegrationWebhookSubscriptionDto | null>(null);
-  const [webhookUrl, setWebhookUrl] = useState("");
-  const [webhookEvents, setWebhookEvents] = useState<string[]>([
-    "kpi.event.accepted",
-  ]);
+  const [editingWebhook, setEditingWebhook] = useState<IntegrationWebhookSubscriptionDto | null>(
+    null,
+  );
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [webhookEvents, setWebhookEvents] = useState<string[]>(['kpi.event.accepted']);
   const [webhookIsActive, setWebhookIsActive] = useState(true);
-  const [webhookFormError, setWebhookFormError] = useState("");
+  const [webhookFormError, setWebhookFormError] = useState('');
   const [createdWebhookOnce, setCreatedWebhookOnce] =
     useState<CreatedIntegrationWebhookResponse | null>(null);
   const [copiedWebhookSecret, setCopiedWebhookSecret] = useState(false);
   const [deleteWebhookTarget, setDeleteWebhookTarget] =
     useState<IntegrationWebhookSubscriptionDto | null>(null);
-  const [togglingWebhookId, setTogglingWebhookId] = useState<string | null>(
-    null,
-  );
-  const [replayingDeliveryId, setReplayingDeliveryId] = useState<string | null>(
-    null,
-  );
+  const [togglingWebhookId, setTogglingWebhookId] = useState<string | null>(null);
+  const [replayingDeliveryId, setReplayingDeliveryId] = useState<string | null>(null);
 
   // Tab 4: KPI Fields dialogs state
   const [createKpiOpen, setCreateKpiOpen] = useState(false);
-  const [kpiKey, setKpiKey] = useState("");
-  const [kpiLabel, setKpiLabel] = useState("");
-  const [kpiFieldType, setKpiFieldType] =
-    useState<IntegrationKpiFieldDto["fieldType"]>("NUMBER");
+  const [kpiKey, setKpiKey] = useState('');
+  const [kpiLabel, setKpiLabel] = useState('');
+  const [kpiFieldType, setKpiFieldType] = useState<IntegrationKpiFieldDto['fieldType']>('NUMBER');
   const [kpiRequired, setKpiRequired] = useState(false);
-  const [kpiFormError, setKpiFormError] = useState("");
-  const [deleteKpiTarget, setDeleteKpiTarget] =
-    useState<IntegrationKpiFieldDto | null>(null);
+  const [kpiFormError, setKpiFormError] = useState('');
+  const [deleteKpiTarget, setDeleteKpiTarget] = useState<IntegrationKpiFieldDto | null>(null);
 
   if (isSettingsForbidden || isSettingsError) {
     return (
       <div className="rounded-card border border-red-200 bg-red-50/70 p-4 text-sm text-red-700">
-        Không thể tải cấu hình tích hợp. Hãy kiểm tra quyền truy cập của tài
-        khoản.
+        Không thể tải cấu hình tích hợp. Hãy kiểm tra quyền truy cập của tài khoản.
       </div>
     );
   }
@@ -446,37 +416,33 @@ export function IntegrationSettingsSection({
   // Handlers: API Keys
   const openCreateKeyDialog = () => {
     if (!canUpdate) return;
-    setNewKeyName("");
-    setNewKeyScopes(["employees:read", "branches:read"]);
-    setNewKeyExpiresAt("");
-    setCreateKeyError("");
+    setNewKeyName('');
+    setNewKeyScopes(['employees:read', 'branches:read']);
+    setNewKeyExpiresAt('');
+    setCreateKeyError('');
     setCreateKeyOpen(true);
   };
 
   const toggleNewKeyScope = (scope: IntegrationApiKeyScope) => {
-    setCreateKeyError("");
+    setCreateKeyError('');
     setNewKeyScopes((prev) =>
-      prev.includes(scope)
-        ? prev.filter((item) => item !== scope)
-        : [...prev, scope],
+      prev.includes(scope) ? prev.filter((item) => item !== scope) : [...prev, scope],
     );
   };
 
-  const handleCreateApiKeySubmit = (
-    event: React.FormEvent<HTMLFormElement>,
-  ) => {
+  const handleCreateApiKeySubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!canUpdate || createApiKey.isPending) return;
     const trimmedName = newKeyName.trim();
     if (!trimmedName) {
-      setCreateKeyError("Vui lòng nhập tên API Key.");
+      setCreateKeyError('Vui lòng nhập tên API Key.');
       return;
     }
     if (newKeyScopes.length === 0) {
-      setCreateKeyError("Vui lòng chọn ít nhất một phạm vi quyền.");
+      setCreateKeyError('Vui lòng chọn ít nhất một phạm vi quyền.');
       return;
     }
-    setCreateKeyError("");
+    setCreateKeyError('');
     createApiKey.mutate(
       {
         name: trimmedName,
@@ -488,10 +454,10 @@ export function IntegrationSettingsSection({
           setCreateKeyOpen(false);
           setCopiedApiKey(false);
           setCreatedKeyOnce(created);
-          toast.success("Đã tạo API Key mới.");
+          toast.success('Đã tạo API Key mới.');
         },
         onError: (error) => {
-          const msg = extractSettingsError(error, "Không thể tạo API Key.");
+          const msg = extractSettingsError(error, 'Không thể tạo API Key.');
           setCreateKeyError(msg);
           toast.error(msg);
         },
@@ -504,10 +470,10 @@ export function IntegrationSettingsSection({
     const ok = await copyTextToClipboard(createdKeyOnce.apiKey);
     if (ok) {
       setCopiedApiKey(true);
-      toast.success("Đã sao chép API Key.");
+      toast.success('Đã sao chép API Key.');
       window.setTimeout(() => setCopiedApiKey(false), 2000);
     } else {
-      toast.error("Không thể tự động sao chép, vui lòng chọn và copy thủ công.");
+      toast.error('Không thể tự động sao chép, vui lòng chọn và copy thủ công.');
     }
   };
 
@@ -517,13 +483,11 @@ export function IntegrationSettingsSection({
       onSuccess: (res) => {
         setRevokeKeyTarget(null);
         toast.success(
-          res.alreadyRevoked
-            ? "API Key này đã được thu hồi trước đó."
-            : "Đã thu hồi API Key.",
+          res.alreadyRevoked ? 'API Key này đã được thu hồi trước đó.' : 'Đã thu hồi API Key.',
         );
       },
       onError: (error) => {
-        toast.error(extractSettingsError(error, "Không thể thu hồi API Key."));
+        toast.error(extractSettingsError(error, 'Không thể thu hồi API Key.'));
       },
     });
   };
@@ -532,52 +496,46 @@ export function IntegrationSettingsSection({
   const openCreateWebhookDialog = () => {
     if (!canUpdate) return;
     setEditingWebhook(null);
-    setWebhookUrl("");
+    setWebhookUrl('');
     setWebhookEvents(eventOptions.map((item) => item.key));
     setWebhookIsActive(true);
-    setWebhookFormError("");
+    setWebhookFormError('');
     setWebhookDialogOpen(true);
   };
 
-  const openEditWebhookDialog = (
-    subscription: IntegrationWebhookSubscriptionDto,
-  ) => {
+  const openEditWebhookDialog = (subscription: IntegrationWebhookSubscriptionDto) => {
     if (!canUpdate) return;
     setEditingWebhook(subscription);
     setWebhookUrl(subscription.url);
     setWebhookEvents(subscription.eventTypes ?? []);
     setWebhookIsActive(subscription.isActive);
-    setWebhookFormError("");
+    setWebhookFormError('');
     setWebhookDialogOpen(true);
   };
 
   const toggleWebhookEvent = (eventKey: string) => {
-    setWebhookFormError("");
+    setWebhookFormError('');
     setWebhookEvents((prev) =>
-      prev.includes(eventKey)
-        ? prev.filter((item) => item !== eventKey)
-        : [...prev, eventKey],
+      prev.includes(eventKey) ? prev.filter((item) => item !== eventKey) : [...prev, eventKey],
     );
   };
 
-  const handleSubmitWebhookDialog = (
-    event: React.FormEvent<HTMLFormElement>,
-  ) => {
+  const handleSubmitWebhookDialog = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!canUpdate || createWebhook.isPending || updateWebhook.isPending) {
       return;
     }
     const trimmedUrl = webhookUrl.trim();
     if (!trimmedUrl) {
-      setWebhookFormError("Vui lòng nhập URL đích HTTPS.");
+      setWebhookFormError('Vui lòng nhập URL đích HTTPS.');
       return;
     }
     if (!/^https:\/\//i.test(trimmedUrl)) {
-      setWebhookFormError("URL webhook phải bắt đầu bằng https://.");
+      setWebhookFormError('URL webhook phải bắt đầu bằng https://.');
       return;
     }
 
-    setWebhookFormError("");
+    setWebhookFormError('');
     if (editingWebhook) {
       updateWebhook.mutate(
         {
@@ -592,13 +550,10 @@ export function IntegrationSettingsSection({
           onSuccess: () => {
             setWebhookDialogOpen(false);
             setEditingWebhook(null);
-            toast.success("Đã cập nhật webhook.");
+            toast.success('Đã cập nhật webhook.');
           },
           onError: (error) => {
-            const msg = extractSettingsError(
-              error,
-              "Không thể cập nhật webhook.",
-            );
+            const msg = extractSettingsError(error, 'Không thể cập nhật webhook.');
             setWebhookFormError(msg);
             toast.error(msg);
           },
@@ -617,10 +572,10 @@ export function IntegrationSettingsSection({
           setWebhookDialogOpen(false);
           setCopiedWebhookSecret(false);
           setCreatedWebhookOnce(created);
-          toast.success("Đã thêm webhook mới.");
+          toast.success('Đã thêm webhook mới.');
         },
         onError: (error) => {
-          const msg = extractSettingsError(error, "Không thể thêm webhook.");
+          const msg = extractSettingsError(error, 'Không thể thêm webhook.');
           setWebhookFormError(msg);
           toast.error(msg);
         },
@@ -633,16 +588,14 @@ export function IntegrationSettingsSection({
     const ok = await copyTextToClipboard(createdWebhookOnce.secret);
     if (ok) {
       setCopiedWebhookSecret(true);
-      toast.success("Đã sao chép khóa bí mật HMAC.");
+      toast.success('Đã sao chép khóa bí mật HMAC.');
       window.setTimeout(() => setCopiedWebhookSecret(false), 2000);
     } else {
-      toast.error("Không thể tự động sao chép, vui lòng chọn và copy thủ công.");
+      toast.error('Không thể tự động sao chép, vui lòng chọn và copy thủ công.');
     }
   };
 
-  const handleQuickToggleWebhook = (
-    subscription: IntegrationWebhookSubscriptionDto,
-  ) => {
+  const handleQuickToggleWebhook = (subscription: IntegrationWebhookSubscriptionDto) => {
     if (!canUpdate || updateWebhook.isPending) return;
     const nextActive = !subscription.isActive;
     setTogglingWebhookId(subscription.id);
@@ -653,15 +606,10 @@ export function IntegrationSettingsSection({
       },
       {
         onSuccess: () => {
-          toast.success(nextActive ? "Đã bật webhook." : "Đã tắt webhook.");
+          toast.success(nextActive ? 'Đã bật webhook.' : 'Đã tắt webhook.');
         },
         onError: (error) => {
-          toast.error(
-            extractSettingsError(
-              error,
-              "Không thể thay đổi trạng thái webhook.",
-            ),
-          );
+          toast.error(extractSettingsError(error, 'Không thể thay đổi trạng thái webhook.'));
         },
         onSettled: () => {
           setTogglingWebhookId(null);
@@ -675,16 +623,14 @@ export function IntegrationSettingsSection({
     deleteWebhook.mutate(deleteWebhookTarget.id, {
       onSuccess: (res) => {
         setDeleteWebhookTarget(null);
-        if (res.mode === "HARD_DELETE") {
-          toast.success("Đã xóa vĩnh viễn webhook.");
+        if (res.mode === 'HARD_DELETE') {
+          toast.success('Đã xóa vĩnh viễn webhook.');
         } else {
-          toast.success(
-            "Webhook đã có lịch sử gửi nên đã được tắt để bảo toàn nhật ký.",
-          );
+          toast.success('Webhook đã có lịch sử gửi nên đã được tắt để bảo toàn nhật ký.');
         }
       },
       onError: (error) => {
-        toast.error(extractSettingsError(error, "Không thể xóa webhook."));
+        toast.error(extractSettingsError(error, 'Không thể xóa webhook.'));
       },
     });
   };
@@ -694,12 +640,10 @@ export function IntegrationSettingsSection({
     setReplayingDeliveryId(delivery.id);
     replayDelivery.mutate(delivery.id, {
       onSuccess: () => {
-        toast.success("Đã xếp hàng gửi lại sự kiện webhook.");
+        toast.success('Đã xếp hàng gửi lại sự kiện webhook.');
       },
       onError: (error) => {
-        toast.error(
-          extractSettingsError(error, "Không thể gửi lại sự kiện webhook."),
-        );
+        toast.error(extractSettingsError(error, 'Không thể gửi lại sự kiện webhook.'));
       },
       onSettled: () => {
         setReplayingDeliveryId(null);
@@ -710,11 +654,11 @@ export function IntegrationSettingsSection({
   // Handlers: KPI Fields
   const openCreateKpiDialog = () => {
     if (!canUpdate) return;
-    setKpiKey("");
-    setKpiLabel("");
-    setKpiFieldType("NUMBER");
+    setKpiKey('');
+    setKpiLabel('');
+    setKpiFieldType('NUMBER');
     setKpiRequired(false);
-    setKpiFormError("");
+    setKpiFormError('');
     setCreateKpiOpen(true);
   };
 
@@ -725,30 +669,30 @@ export function IntegrationSettingsSection({
     const trimmedLabel = kpiLabel.trim();
     if (!KPI_KEY_REGEX.test(trimmedKey)) {
       setKpiFormError(
-        "Mã trường phải bắt đầu bằng chữ thường (a-z), dài 2–64 ký tự và chỉ gồm chữ, số hoặc gạch dưới.",
+        'Mã trường phải bắt đầu bằng chữ thường (a-z), dài 2–64 ký tự và chỉ gồm chữ, số hoặc gạch dưới.',
       );
       return;
     }
     if (!trimmedLabel) {
-      setKpiFormError("Vui lòng nhập tên hiển thị của trường KPI.");
+      setKpiFormError('Vui lòng nhập tên hiển thị của trường KPI.');
       return;
     }
-    setKpiFormError("");
+    setKpiFormError('');
     createKpiField.mutate(
       {
         key: trimmedKey,
         label: trimmedLabel,
         fieldType: kpiFieldType,
         required: kpiRequired,
-        sortOrder: (kpiFieldsQuery.data?.length ?? 0),
+        sortOrder: kpiFieldsQuery.data?.length ?? 0,
       },
       {
         onSuccess: () => {
           setCreateKpiOpen(false);
-          toast.success("Đã thêm trường KPI.");
+          toast.success('Đã thêm trường KPI.');
         },
         onError: (error) => {
-          const msg = extractSettingsError(error, "Không thể thêm trường KPI.");
+          const msg = extractSettingsError(error, 'Không thể thêm trường KPI.');
           setKpiFormError(msg);
           toast.error(msg);
         },
@@ -761,10 +705,10 @@ export function IntegrationSettingsSection({
     deleteKpiField.mutate(deleteKpiTarget.id, {
       onSuccess: () => {
         setDeleteKpiTarget(null);
-        toast.success("Đã xóa trường KPI.");
+        toast.success('Đã xóa trường KPI.');
       },
       onError: (error) => {
-        toast.error(extractSettingsError(error, "Không thể xóa trường KPI."));
+        toast.error(extractSettingsError(error, 'Không thể xóa trường KPI.'));
       },
     });
   };
@@ -781,23 +725,23 @@ export function IntegrationSettingsSection({
     dirty?: boolean;
   }> = [
     {
-      id: "general",
-      label: "Chung & Web",
+      id: 'general',
+      label: 'Chung & Web',
       dirty: canUpdate && isGeneralDirty,
     },
     {
-      id: "api-keys",
-      label: "API Keys",
+      id: 'api-keys',
+      label: 'API Keys',
       count: apiKeysQuery.data ? apiKeys.length : undefined,
     },
     {
-      id: "webhooks",
-      label: "Webhooks",
+      id: 'webhooks',
+      label: 'Webhooks',
       count: webhooksQuery.data ? webhooks.length : undefined,
     },
     {
-      id: "kpi-fields",
-      label: "Trường KPI",
+      id: 'kpi-fields',
+      label: 'Trường KPI',
       count: kpiFieldsQuery.data ? kpiFields.length : undefined,
     },
   ];
@@ -820,10 +764,8 @@ export function IntegrationSettingsSection({
               aria-selected={active}
               onClick={() => setActiveTab(tab.id)}
               className={cn(
-                "inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors sm:flex-initial",
-                active
-                  ? "bg-card text-ink shadow-sm"
-                  : "text-ink-muted hover:text-ink",
+                'inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors sm:flex-initial',
+                active ? 'bg-card text-ink shadow-sm' : 'text-ink-muted hover:text-ink',
               )}
             >
               <span>{tab.label}</span>
@@ -833,13 +775,11 @@ export function IntegrationSettingsSection({
                   className="size-2 shrink-0 rounded-full bg-amber-500"
                 />
               ) : null}
-              {typeof tab.count === "number" ? (
+              {typeof tab.count === 'number' ? (
                 <span
                   className={cn(
-                    "rounded-full px-1.5 py-0.5 text-[11px] tabular-nums",
-                    active
-                      ? "bg-canvas text-ink"
-                      : "bg-card/70 text-ink-muted",
+                    'rounded-full px-1.5 py-0.5 text-[11px] tabular-nums',
+                    active ? 'bg-canvas text-ink' : 'bg-card/70 text-ink-muted',
                   )}
                 >
                   {tab.count}
@@ -851,7 +791,7 @@ export function IntegrationSettingsSection({
       </div>
 
       {/* TAB 1: CHUNG & WEB */}
-      {activeTab === "general" ? (
+      {activeTab === 'general' ? (
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -880,7 +820,7 @@ export function IntegrationSettingsSection({
                   checked={generalForm.integrationApiEnabled}
                   disabled={generalDisabled}
                   onCheckedChange={(checked) => {
-                    setGeneralError("");
+                    setGeneralError('');
                     setGeneralForm((prev) => ({
                       ...prev,
                       integrationApiEnabled: checked,
@@ -894,10 +834,10 @@ export function IntegrationSettingsSection({
                 >
                   <Textarea
                     rows={4}
-                    placeholder={"https://pos.example.vn\nhttps://pos-backup.example.vn:8443"}
+                    placeholder={'https://pos.example.vn\nhttps://pos-backup.example.vn:8443'}
                     value={generalForm.allowedOriginsText}
                     onChange={(event) => {
-                      setGeneralError("");
+                      setGeneralError('');
                       setGeneralForm((prev) => ({
                         ...prev,
                         allowedOriginsText: event.target.value,
@@ -912,10 +852,10 @@ export function IntegrationSettingsSection({
                 >
                   <Textarea
                     rows={4}
-                    placeholder={"https://chamcong.example.vn\nhttps://app.example.vn"}
+                    placeholder={'https://chamcong.example.vn\nhttps://app.example.vn'}
                     value={generalForm.trustedWebOriginsText}
                     onChange={(event) => {
-                      setGeneralError("");
+                      setGeneralError('');
                       setGeneralForm((prev) => ({
                         ...prev,
                         trustedWebOriginsText: event.target.value,
@@ -930,7 +870,7 @@ export function IntegrationSettingsSection({
       ) : null}
 
       {/* TAB 2: API KEYS */}
-      {activeTab === "api-keys" ? (
+      {activeTab === 'api-keys' ? (
         <SettingsCard
           title="Quản lý API Keys"
           subtitle="Khóa truy cập dành cho phần mềm POS hoặc hệ thống ngoài. Chuỗi khóa đầy đủ chỉ hiển thị 1 lần duy nhất lúc tạo."
@@ -951,12 +891,9 @@ export function IntegrationSettingsSection({
           ) : apiKeys.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border p-6 text-center">
               <KeyRound className="mx-auto size-6 text-ink-subtle" />
-              <p className="mt-2 text-sm font-medium text-ink">
-                Chưa có API Key nào
-              </p>
+              <p className="mt-2 text-sm font-medium text-ink">Chưa có API Key nào</p>
               <p className="mt-0.5 text-xs text-ink-muted">
-                Tạo khóa mới để cấp quyền cho hệ thống POS hoặc phần mềm bên
-                ngoài kết nối.
+                Tạo khóa mới để cấp quyền cho hệ thống POS hoặc phần mềm bên ngoài kết nối.
               </p>
             </div>
           ) : (
@@ -972,9 +909,7 @@ export function IntegrationSettingsSection({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="truncate font-semibold text-ink">
-                            {item.name}
-                          </p>
+                          <p className="truncate font-semibold text-ink">{item.name}</p>
                           <p className="mt-0.5 font-mono text-xs text-ink-muted">
                             {item.maskedKey}
                           </p>
@@ -994,19 +929,13 @@ export function IntegrationSettingsSection({
                         <div>
                           <span className="block text-ink-subtle">Hạn dùng</span>
                           <span className="font-medium text-ink">
-                            {item.expiresAt
-                              ? formatDateVi(item.expiresAt)
-                              : "Không giới hạn"}
+                            {item.expiresAt ? formatDateVi(item.expiresAt) : 'Không giới hạn'}
                           </span>
                         </div>
                         <div>
-                          <span className="block text-ink-subtle">
-                            Lần dùng cuối
-                          </span>
+                          <span className="block text-ink-subtle">Lần dùng cuối</span>
                           <span className="font-medium text-ink">
-                            {item.lastUsedAt
-                              ? formatDateTimeVi(item.lastUsedAt)
-                              : "Chưa dùng"}
+                            {item.lastUsedAt ? formatDateTimeVi(item.lastUsedAt) : 'Chưa dùng'}
                           </span>
                         </div>
                       </div>
@@ -1039,9 +968,7 @@ export function IntegrationSettingsSection({
                       <th className="px-3.5 py-2.5">Trạng thái</th>
                       <th className="px-3.5 py-2.5">Hạn dùng</th>
                       <th className="px-3.5 py-2.5">Lần dùng cuối</th>
-                      {canUpdate ? (
-                        <th className="px-3.5 py-2.5 text-right">Thao tác</th>
-                      ) : null}
+                      {canUpdate ? <th className="px-3.5 py-2.5 text-right">Thao tác</th> : null}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border bg-card">
@@ -1068,14 +995,10 @@ export function IntegrationSettingsSection({
                             <Badge tone={status.tone}>{status.label}</Badge>
                           </td>
                           <td className="px-3.5 py-3 whitespace-nowrap text-xs text-ink-muted">
-                            {item.expiresAt
-                              ? formatDateVi(item.expiresAt)
-                              : "Không giới hạn"}
+                            {item.expiresAt ? formatDateVi(item.expiresAt) : 'Không giới hạn'}
                           </td>
                           <td className="px-3.5 py-3 whitespace-nowrap text-xs text-ink-muted">
-                            {item.lastUsedAt
-                              ? formatDateTimeVi(item.lastUsedAt)
-                              : "Chưa dùng"}
+                            {item.lastUsedAt ? formatDateTimeVi(item.lastUsedAt) : 'Chưa dùng'}
                           </td>
                           {canUpdate ? (
                             <td className="px-3.5 py-3 text-right whitespace-nowrap">
@@ -1106,7 +1029,7 @@ export function IntegrationSettingsSection({
       ) : null}
 
       {/* TAB 3: WEBHOOKS */}
-      {activeTab === "webhooks" ? (
+      {activeTab === 'webhooks' ? (
         <div className="space-y-4">
           {/* Khối 1: Danh sách Webhook */}
           <SettingsCard
@@ -1114,11 +1037,7 @@ export function IntegrationSettingsSection({
             subtitle="Nhận thông báo đẩy thời gian thực qua HTTPS công khai kèm chữ ký HMAC-SHA256."
             action={
               canUpdate ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={openCreateWebhookDialog}
-                >
+                <Button type="button" size="sm" onClick={openCreateWebhookDialog}>
                   <Plus /> Thêm
                 </Button>
               ) : null
@@ -1133,12 +1052,9 @@ export function IntegrationSettingsSection({
             ) : webhooks.length === 0 ? (
               <div className="rounded-xl border border-dashed border-border p-6 text-center">
                 <Webhook className="mx-auto size-6 text-ink-subtle" />
-                <p className="mt-2 text-sm font-medium text-ink">
-                  Chưa có webhook nào
-                </p>
+                <p className="mt-2 text-sm font-medium text-ink">Chưa có webhook nào</p>
                 <p className="mt-0.5 text-xs text-ink-muted">
-                  Thêm endpoint HTTPS công khai để hệ thống tự động đẩy sự kiện
-                  khi có dữ liệu mới.
+                  Thêm endpoint HTTPS công khai để hệ thống tự động đẩy sự kiện khi có dữ liệu mới.
                 </p>
               </div>
             ) : (
@@ -1146,8 +1062,7 @@ export function IntegrationSettingsSection({
                 {/* Mobile cards */}
                 <div className="space-y-3 sm:hidden">
                   {webhooks.map((item) => {
-                    const count =
-                      item.deliveryCount ?? item._count?.deliveries ?? 0;
+                    const count = item.deliveryCount ?? item._count?.deliveries ?? 0;
                     const busy = togglingWebhookId === item.id;
                     return (
                       <div
@@ -1158,8 +1073,8 @@ export function IntegrationSettingsSection({
                           <p className="min-w-0 break-all font-mono text-xs font-medium text-ink">
                             {item.url}
                           </p>
-                          <Badge tone={item.isActive ? "mint" : "neutral"}>
-                            {item.isActive ? "Đang bật" : "Đang tắt"}
+                          <Badge tone={item.isActive ? 'mint' : 'neutral'}>
+                            {item.isActive ? 'Đang bật' : 'Đang tắt'}
                           </Badge>
                         </div>
 
@@ -1176,10 +1091,7 @@ export function IntegrationSettingsSection({
                         </div>
 
                         <p className="text-xs text-ink-muted">
-                          Số lượt gửi:{" "}
-                          <strong className="tabular-nums text-ink">
-                            {count}
-                          </strong>
+                          Số lượt gửi: <strong className="tabular-nums text-ink">{count}</strong>
                         </p>
 
                         {canUpdate ? (
@@ -1191,7 +1103,7 @@ export function IntegrationSettingsSection({
                               disabled={busy}
                               onClick={() => handleQuickToggleWebhook(item)}
                             >
-                              {item.isActive ? "Tắt" : "Bật"}
+                              {item.isActive ? 'Tắt' : 'Bật'}
                             </Button>
                             <Button
                               type="button"
@@ -1226,15 +1138,12 @@ export function IntegrationSettingsSection({
                         <th className="px-3.5 py-2.5">Sự kiện</th>
                         <th className="px-3.5 py-2.5 text-right">Lượt gửi</th>
                         <th className="px-3.5 py-2.5">Trạng thái</th>
-                        {canUpdate ? (
-                          <th className="px-3.5 py-2.5 text-right">Thao tác</th>
-                        ) : null}
+                        {canUpdate ? <th className="px-3.5 py-2.5 text-right">Thao tác</th> : null}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border bg-card">
                       {webhooks.map((item) => {
-                        const count =
-                          item.deliveryCount ?? item._count?.deliveries ?? 0;
+                        const count = item.deliveryCount ?? item._count?.deliveries ?? 0;
                         const busy = togglingWebhookId === item.id;
                         return (
                           <tr key={item.id} className="align-top">
@@ -1260,8 +1169,8 @@ export function IntegrationSettingsSection({
                               {count}
                             </td>
                             <td className="px-3.5 py-3 whitespace-nowrap">
-                              <Badge tone={item.isActive ? "mint" : "neutral"}>
-                                {item.isActive ? "Đang bật" : "Đang tắt"}
+                              <Badge tone={item.isActive ? 'mint' : 'neutral'}>
+                                {item.isActive ? 'Đang bật' : 'Đang tắt'}
                               </Badge>
                             </td>
                             {canUpdate ? (
@@ -1272,11 +1181,9 @@ export function IntegrationSettingsSection({
                                     size="sm"
                                     variant="secondary"
                                     disabled={busy}
-                                    onClick={() =>
-                                      handleQuickToggleWebhook(item)
-                                    }
+                                    onClick={() => handleQuickToggleWebhook(item)}
                                   >
-                                    {item.isActive ? "Tắt" : "Bật"}
+                                    {item.isActive ? 'Tắt' : 'Bật'}
                                   </Button>
                                   <Button
                                     type="button"
@@ -1320,12 +1227,7 @@ export function IntegrationSettingsSection({
                 disabled={deliveriesQuery.isFetching}
                 onClick={() => void deliveriesQuery.refetch()}
               >
-                <RefreshCw
-                  className={cn(
-                    deliveriesQuery.isFetching && "animate-spin",
-                  )}
-                />{" "}
-                Làm mới
+                <RefreshCw className={cn(deliveriesQuery.isFetching && 'animate-spin')} /> Làm mới
               </Button>
             }
           >
@@ -1335,9 +1237,7 @@ export function IntegrationSettingsSection({
                 value={deliveryStatusFilter}
                 onChange={(event) =>
                   setDeliveryStatusFilter(
-                    event.target.value as
-                      | IntegrationWebhookDeliveryFilterStatus
-                      | "",
+                    event.target.value as IntegrationWebhookDeliveryFilterStatus | '',
                   )
                 }
                 className="w-full sm:w-52"
@@ -1352,9 +1252,7 @@ export function IntegrationSettingsSection({
               <Select
                 aria-label="Lọc theo webhook"
                 value={deliverySubscriptionFilter}
-                onChange={(event) =>
-                  setDeliverySubscriptionFilter(event.target.value)
-                }
+                onChange={(event) => setDeliverySubscriptionFilter(event.target.value)}
                 className="w-full sm:w-72"
               >
                 <option value="">Tất cả webhook</option>
@@ -1371,9 +1269,7 @@ export function IntegrationSettingsSection({
                 Không thể tải lịch sử gửi webhook.
               </div>
             ) : deliveriesQuery.isLoading ? (
-              <p className="text-sm text-ink-muted">
-                Đang tải lịch sử gửi webhook…
-              </p>
+              <p className="text-sm text-ink-muted">Đang tải lịch sử gửi webhook…</p>
             ) : deliveries.length === 0 ? (
               <p className="rounded-xl border border-dashed border-border p-5 text-center text-sm text-ink-muted">
                 Chưa có lịch sử gửi webhook phù hợp bộ lọc.
@@ -1388,8 +1284,7 @@ export function IntegrationSettingsSection({
                       delivery.subscription?.url ??
                       webhookUrlById.get(delivery.subscriptionId) ??
                       delivery.subscriptionId;
-                    const showReplay =
-                      canUpdate && canReplayDelivery(delivery);
+                    const showReplay = canUpdate && canReplayDelivery(delivery);
                     const busyReplay = replayingDeliveryId === delivery.id;
 
                     return (
@@ -1400,44 +1295,33 @@ export function IntegrationSettingsSection({
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <p className="font-semibold text-ink">
-                              {eventLabelByKey.get(delivery.eventType) ??
-                                delivery.eventType}
+                              {eventLabelByKey.get(delivery.eventType) ?? delivery.eventType}
                             </p>
                             <p className="mt-0.5 break-all font-mono text-xs text-ink-muted">
                               {targetUrl}
                             </p>
                           </div>
-                          <Badge tone={statusBadge.tone}>
-                            {statusBadge.label}
-                          </Badge>
+                          <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
                         </div>
 
                         <div className="grid grid-cols-3 gap-2 text-xs text-ink-muted">
                           <div>
-                            <span className="block text-ink-subtle">
-                              Mã HTTP
-                            </span>
+                            <span className="block text-ink-subtle">Mã HTTP</span>
                             <span className="font-mono font-medium text-ink">
-                              {delivery.lastStatusCode ?? "—"}
+                              {delivery.lastStatusCode ?? '—'}
                             </span>
                           </div>
                           <div>
-                            <span className="block text-ink-subtle">
-                              Số lần thử
-                            </span>
+                            <span className="block text-ink-subtle">Số lần thử</span>
                             <span className="font-medium tabular-nums text-ink">
                               {delivery.attempts}
                             </span>
                           </div>
                           <div>
-                            <span className="block text-ink-subtle">
-                              Thời gian
-                            </span>
+                            <span className="block text-ink-subtle">Thời gian</span>
                             <span className="font-medium text-ink">
                               {formatDateTimeVi(
-                                delivery.deliveredAt ??
-                                  delivery.updatedAt ??
-                                  delivery.createdAt,
+                                delivery.deliveredAt ?? delivery.updatedAt ?? delivery.createdAt,
                               )}
                             </span>
                           </div>
@@ -1458,8 +1342,7 @@ export function IntegrationSettingsSection({
                               disabled={busyReplay}
                               onClick={() => handleReplayDelivery(delivery)}
                             >
-                              <RotateCcw />{" "}
-                              {busyReplay ? "Đang gửi…" : "Gửi lại"}
+                              <RotateCcw /> {busyReplay ? 'Đang gửi…' : 'Gửi lại'}
                             </Button>
                           </div>
                         ) : null}
@@ -1479,9 +1362,7 @@ export function IntegrationSettingsSection({
                         <th className="px-3 py-2.5 text-right">Lần thử</th>
                         <th className="px-3 py-2.5">Lỗi cuối</th>
                         <th className="px-3 py-2.5">Thời gian</th>
-                        {canUpdate ? (
-                          <th className="px-3 py-2.5 text-right">Thao tác</th>
-                        ) : null}
+                        {canUpdate ? <th className="px-3 py-2.5 text-right">Thao tác</th> : null}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border bg-card">
@@ -1491,28 +1372,24 @@ export function IntegrationSettingsSection({
                           delivery.subscription?.url ??
                           webhookUrlById.get(delivery.subscriptionId) ??
                           delivery.subscriptionId;
-                        const showReplay =
-                          canUpdate && canReplayDelivery(delivery);
+                        const showReplay = canUpdate && canReplayDelivery(delivery);
                         const busyReplay = replayingDeliveryId === delivery.id;
 
                         return (
                           <tr key={delivery.id} className="align-top">
                             <td className="max-w-xs px-3 py-2.5">
                               <p className="font-medium text-ink">
-                                {eventLabelByKey.get(delivery.eventType) ??
-                                  delivery.eventType}
+                                {eventLabelByKey.get(delivery.eventType) ?? delivery.eventType}
                               </p>
                               <p className="mt-0.5 break-all font-mono text-xs text-ink-muted">
                                 {targetUrl}
                               </p>
                             </td>
                             <td className="px-3 py-2.5 whitespace-nowrap">
-                              <Badge tone={statusBadge.tone}>
-                                {statusBadge.label}
-                              </Badge>
+                              <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
                             </td>
                             <td className="px-3 py-2.5 font-mono text-xs text-ink whitespace-nowrap">
-                              {delivery.lastStatusCode ?? "—"}
+                              {delivery.lastStatusCode ?? '—'}
                             </td>
                             <td className="px-3 py-2.5 text-right tabular-nums text-xs text-ink">
                               {delivery.attempts}
@@ -1528,9 +1405,7 @@ export function IntegrationSettingsSection({
                             </td>
                             <td className="px-3 py-2.5 text-xs text-ink-muted whitespace-nowrap">
                               {formatDateTimeVi(
-                                delivery.deliveredAt ??
-                                  delivery.updatedAt ??
-                                  delivery.createdAt,
+                                delivery.deliveredAt ?? delivery.updatedAt ?? delivery.createdAt,
                               )}
                             </td>
                             {canUpdate ? (
@@ -1541,17 +1416,12 @@ export function IntegrationSettingsSection({
                                     size="sm"
                                     variant="secondary"
                                     disabled={busyReplay}
-                                    onClick={() =>
-                                      handleReplayDelivery(delivery)
-                                    }
+                                    onClick={() => handleReplayDelivery(delivery)}
                                   >
-                                    <RotateCcw />{" "}
-                                    {busyReplay ? "Đang gửi…" : "Gửi lại"}
+                                    <RotateCcw /> {busyReplay ? 'Đang gửi…' : 'Gửi lại'}
                                   </Button>
                                 ) : (
-                                  <span className="text-xs text-ink-subtle">
-                                    —
-                                  </span>
+                                  <span className="text-xs text-ink-subtle">—</span>
                                 )}
                               </td>
                             ) : null}
@@ -1568,7 +1438,7 @@ export function IntegrationSettingsSection({
       ) : null}
 
       {/* TAB 4: TRƯỜNG KPI */}
-      {activeTab === "kpi-fields" ? (
+      {activeTab === 'kpi-fields' ? (
         <SettingsCard
           title="Chỉ số KPI linh động"
           subtitle="Định nghĩa các trường KPI tùy chỉnh nhận từ hệ thống POS hoặc API bên ngoài."
@@ -1589,12 +1459,9 @@ export function IntegrationSettingsSection({
           ) : kpiFields.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border p-6 text-center">
               <SlidersHorizontal className="mx-auto size-6 text-ink-subtle" />
-              <p className="mt-2 text-sm font-medium text-ink">
-                Chưa có trường KPI nào
-              </p>
+              <p className="mt-2 text-sm font-medium text-ink">Chưa có trường KPI nào</p>
               <p className="mt-0.5 text-xs text-ink-muted">
-                Thêm trường KPI để chuẩn hóa dữ liệu bổ sung khi POS gửi sự kiện
-                về hệ thống.
+                Thêm trường KPI để chuẩn hóa dữ liệu bổ sung khi POS gửi sự kiện về hệ thống.
               </p>
             </div>
           ) : (
@@ -1608,13 +1475,10 @@ export function IntegrationSettingsSection({
                   >
                     <div className="min-w-0 space-y-1">
                       <p className="font-semibold text-ink">{field.label}</p>
-                      <p className="font-mono text-xs text-ink-muted">
-                        {field.key}
-                      </p>
+                      <p className="font-mono text-xs text-ink-muted">{field.key}</p>
                       <div className="flex flex-wrap gap-1.5 pt-0.5">
                         <Badge tone="cyan">
-                          {KPI_FIELD_TYPE_LABEL[field.fieldType] ??
-                            field.fieldType}
+                          {KPI_FIELD_TYPE_LABEL[field.fieldType] ?? field.fieldType}
                         </Badge>
                         {field.required ? (
                           <Badge tone="amber">Bắt buộc</Badge>
@@ -1647,24 +1511,19 @@ export function IntegrationSettingsSection({
                       <th className="px-3.5 py-2.5">Mã trường</th>
                       <th className="px-3.5 py-2.5">Kiểu dữ liệu</th>
                       <th className="px-3.5 py-2.5">Yêu cầu</th>
-                      {canUpdate ? (
-                        <th className="px-3.5 py-2.5 text-right">Thao tác</th>
-                      ) : null}
+                      {canUpdate ? <th className="px-3.5 py-2.5 text-right">Thao tác</th> : null}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border bg-card">
                     {kpiFields.map((field) => (
                       <tr key={field.id}>
-                        <td className="px-3.5 py-3 font-medium text-ink">
-                          {field.label}
-                        </td>
+                        <td className="px-3.5 py-3 font-medium text-ink">{field.label}</td>
                         <td className="px-3.5 py-3 font-mono text-xs text-ink-muted">
                           {field.key}
                         </td>
                         <td className="px-3.5 py-3">
                           <Badge tone="cyan">
-                            {KPI_FIELD_TYPE_LABEL[field.fieldType] ??
-                              field.fieldType}
+                            {KPI_FIELD_TYPE_LABEL[field.fieldType] ?? field.fieldType}
                           </Badge>
                         </td>
                         <td className="px-3.5 py-3">
@@ -1710,10 +1569,7 @@ export function IntegrationSettingsSection({
             Cấp khóa truy cập mới cho phần mềm POS hoặc hệ thống tích hợp.
           </DialogDescription>
 
-          <form
-            className="mt-4 space-y-4"
-            onSubmit={handleCreateApiKeySubmit}
-          >
+          <form className="mt-4 space-y-4" onSubmit={handleCreateApiKeySubmit}>
             {createKeyError ? (
               <div
                 role="alert"
@@ -1730,16 +1586,14 @@ export function IntegrationSettingsSection({
                 placeholder="Ví dụ: POS Cửa hàng Q1"
                 value={newKeyName}
                 onChange={(event) => {
-                  setCreateKeyError("");
+                  setCreateKeyError('');
                   setNewKeyName(event.target.value);
                 }}
               />
             </SettingsField>
 
             <div className="space-y-2">
-              <span className="block text-sm font-medium text-ink">
-                Phạm vi quyền
-              </span>
+              <span className="block text-sm font-medium text-ink">Phạm vi quyền</span>
               <div className="space-y-2">
                 {scopeOptions.map((scope) => {
                   const checked = newKeyScopes.includes(scope.key);
@@ -1747,10 +1601,10 @@ export function IntegrationSettingsSection({
                     <label
                       key={scope.key}
                       className={cn(
-                        "flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm transition-colors",
+                        'flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm transition-colors',
                         checked
-                          ? "border-accent-purple bg-accent-purple/5"
-                          : "border-border bg-canvas/40 hover:bg-canvas",
+                          ? 'border-accent-purple bg-accent-purple/5'
+                          : 'border-border bg-canvas/40 hover:bg-canvas',
                       )}
                     >
                       <input
@@ -1798,13 +1652,9 @@ export function IntegrationSettingsSection({
               </Button>
               <Button
                 type="submit"
-                disabled={
-                  createApiKey.isPending ||
-                  !newKeyName.trim() ||
-                  newKeyScopes.length === 0
-                }
+                disabled={createApiKey.isPending || !newKeyName.trim() || newKeyScopes.length === 0}
               >
-                {createApiKey.isPending ? "Đang tạo…" : "Tạo khóa"}
+                {createApiKey.isPending ? 'Đang tạo…' : 'Tạo khóa'}
               </Button>
             </div>
           </form>
@@ -1835,15 +1685,13 @@ export function IntegrationSettingsSection({
               >
                 <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
                 <span>
-                  Chỉ hiển thị một lần duy nhất, hãy sao chép và lưu lại ngay.
-                  Sau khi đóng cửa sổ này, bạn không thể xem lại chuỗi khóa.
+                  Chỉ hiển thị một lần duy nhất, hãy sao chép và lưu lại ngay. Sau khi đóng cửa sổ
+                  này, bạn không thể xem lại chuỗi khóa.
                 </span>
               </div>
 
               <div className="space-y-1.5">
-                <span className="block text-xs font-medium text-ink-subtle">
-                  Chuỗi API Key
-                </span>
+                <span className="block text-xs font-medium text-ink-subtle">Chuỗi API Key</span>
                 <div className="flex items-stretch gap-2">
                   <input
                     type="text"
@@ -1852,13 +1700,8 @@ export function IntegrationSettingsSection({
                     onFocus={(event) => event.currentTarget.select()}
                     className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-canvas px-3 font-mono text-xs text-ink outline-none sm:text-sm"
                   />
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => void handleCopyApiKey()}
-                  >
-                    {copiedApiKey ? <Check /> : <Copy />}{" "}
-                    {copiedApiKey ? "Đã chép" : "Sao chép"}
+                  <Button type="button" variant="secondary" onClick={() => void handleCopyApiKey()}>
+                    {copiedApiKey ? <Check /> : <Copy />} {copiedApiKey ? 'Đã chép' : 'Sao chép'}
                   </Button>
                 </div>
               </div>
@@ -1891,10 +1734,9 @@ export function IntegrationSettingsSection({
           <DialogDescription>
             {revokeKeyTarget ? (
               <span>
-                Khóa <strong className="text-ink">{revokeKeyTarget.name}</strong>{" "}
-                (<code className="font-mono">{revokeKeyTarget.maskedKey}</code>)
-                sẽ ngừng hoạt động ngay lập tức. Nhật ký kiểm toán vẫn được giữ
-                lại.
+                Khóa <strong className="text-ink">{revokeKeyTarget.name}</strong> (
+                <code className="font-mono">{revokeKeyTarget.maskedKey}</code>) sẽ ngừng hoạt động
+                ngay lập tức. Nhật ký kiểm toán vẫn được giữ lại.
               </span>
             ) : null}
           </DialogDescription>
@@ -1913,7 +1755,7 @@ export function IntegrationSettingsSection({
               disabled={revokeApiKey.isPending}
               onClick={handleConfirmRevokeKey}
             >
-              {revokeApiKey.isPending ? "Đang thu hồi…" : "Thu hồi"}
+              {revokeApiKey.isPending ? 'Đang thu hồi…' : 'Thu hồi'}
             </Button>
           </div>
         </DialogContent>
@@ -1930,19 +1772,14 @@ export function IntegrationSettingsSection({
         }}
       >
         <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto p-5 sm:p-6">
-          <DialogTitle>
-            {editingWebhook ? "Sửa Webhook" : "Thêm Webhook"}
-          </DialogTitle>
+          <DialogTitle>{editingWebhook ? 'Sửa Webhook' : 'Thêm Webhook'}</DialogTitle>
           <DialogDescription>
             {editingWebhook
-              ? "Cập nhật URL đích, danh sách sự kiện hoặc trạng thái hoạt động."
-              : "Đăng ký endpoint HTTPS công khai để nhận sự kiện kèm chữ ký HMAC-SHA256."}
+              ? 'Cập nhật URL đích, danh sách sự kiện hoặc trạng thái hoạt động.'
+              : 'Đăng ký endpoint HTTPS công khai để nhận sự kiện kèm chữ ký HMAC-SHA256.'}
           </DialogDescription>
 
-          <form
-            className="mt-4 space-y-4"
-            onSubmit={handleSubmitWebhookDialog}
-          >
+          <form className="mt-4 space-y-4" onSubmit={handleSubmitWebhookDialog}>
             {webhookFormError ? (
               <div
                 role="alert"
@@ -1963,16 +1800,14 @@ export function IntegrationSettingsSection({
                 placeholder="https://pos.example.vn/webhooks/nexus"
                 value={webhookUrl}
                 onChange={(event) => {
-                  setWebhookFormError("");
+                  setWebhookFormError('');
                   setWebhookUrl(event.target.value);
                 }}
               />
             </SettingsField>
 
             <div className="space-y-2">
-              <span className="block text-sm font-medium text-ink">
-                Sự kiện đăng ký
-              </span>
+              <span className="block text-sm font-medium text-ink">Sự kiện đăng ký</span>
               <div className="space-y-2">
                 {eventOptions.map((ev) => {
                   const checked = webhookEvents.includes(ev.key);
@@ -1980,10 +1815,10 @@ export function IntegrationSettingsSection({
                     <label
                       key={ev.key}
                       className={cn(
-                        "flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm transition-colors",
+                        'flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm transition-colors',
                         checked
-                          ? "border-accent-purple bg-accent-purple/5"
-                          : "border-border bg-canvas/40 hover:bg-canvas",
+                          ? 'border-accent-purple bg-accent-purple/5'
+                          : 'border-border bg-canvas/40 hover:bg-canvas',
                       )}
                     >
                       <input
@@ -2035,17 +1870,13 @@ export function IntegrationSettingsSection({
               </Button>
               <Button
                 type="submit"
-                disabled={
-                  createWebhook.isPending ||
-                  updateWebhook.isPending ||
-                  !webhookUrl.trim()
-                }
+                disabled={createWebhook.isPending || updateWebhook.isPending || !webhookUrl.trim()}
               >
                 {createWebhook.isPending || updateWebhook.isPending
-                  ? "Đang lưu…"
+                  ? 'Đang lưu…'
                   : editingWebhook
-                    ? "Lưu"
-                    : "Thêm"}
+                    ? 'Lưu'
+                    : 'Thêm'}
               </Button>
             </div>
           </form>
@@ -2066,9 +1897,7 @@ export function IntegrationSettingsSection({
           <DialogTitle>Khóa bí mật ký Webhook</DialogTitle>
           <DialogDescription>
             {createdWebhookOnce ? (
-              <span className="break-all font-mono text-xs">
-                {createdWebhookOnce.url}
-              </span>
+              <span className="break-all font-mono text-xs">{createdWebhookOnce.url}</span>
             ) : null}
           </DialogDescription>
 
@@ -2080,8 +1909,8 @@ export function IntegrationSettingsSection({
               >
                 <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
                 <span>
-                  Chỉ hiển thị một lần duy nhất, hãy sao chép và lưu lại ngay.
-                  Dùng khóa này để xác thực chữ ký HMAC-SHA256 từ Nexus ECM.
+                  Chỉ hiển thị một lần duy nhất, hãy sao chép và lưu lại ngay. Dùng khóa này để xác
+                  thực chữ ký HMAC-SHA256 từ Nexus ECM.
                 </span>
               </div>
 
@@ -2102,8 +1931,8 @@ export function IntegrationSettingsSection({
                     variant="secondary"
                     onClick={() => void handleCopyWebhookSecret()}
                   >
-                    {copiedWebhookSecret ? <Check /> : <Copy />}{" "}
-                    {copiedWebhookSecret ? "Đã chép" : "Sao chép"}
+                    {copiedWebhookSecret ? <Check /> : <Copy />}{' '}
+                    {copiedWebhookSecret ? 'Đã chép' : 'Sao chép'}
                   </Button>
                 </div>
               </div>
@@ -2136,12 +1965,10 @@ export function IntegrationSettingsSection({
           <DialogDescription>
             {deleteWebhookTarget ? (
               <span>
-                Endpoint{" "}
-                <code className="break-all font-mono text-ink">
-                  {deleteWebhookTarget.url}
-                </code>{" "}
-                sẽ bị xóa vĩnh viễn nếu chưa có lịch sử gửi, hoặc chuyển sang
-                trạng thái tắt để giữ lại lịch sử gửi đã phát sinh.
+                Endpoint{' '}
+                <code className="break-all font-mono text-ink">{deleteWebhookTarget.url}</code> sẽ
+                bị xóa vĩnh viễn nếu chưa có lịch sử gửi, hoặc chuyển sang trạng thái tắt để giữ lại
+                lịch sử gửi đã phát sinh.
               </span>
             ) : null}
           </DialogDescription>
@@ -2160,7 +1987,7 @@ export function IntegrationSettingsSection({
               disabled={deleteWebhook.isPending}
               onClick={handleConfirmDeleteWebhook}
             >
-              {deleteWebhook.isPending ? "Đang xóa…" : "Xóa"}
+              {deleteWebhook.isPending ? 'Đang xóa…' : 'Xóa'}
             </Button>
           </div>
         </DialogContent>
@@ -2198,10 +2025,8 @@ export function IntegrationSettingsSection({
                 placeholder="Ví dụ: sales_target"
                 value={kpiKey}
                 onChange={(event) => {
-                  setKpiFormError("");
-                  setKpiKey(
-                    event.target.value.replace(/[^a-zA-Z0-9_]/g, "_"),
-                  );
+                  setKpiFormError('');
+                  setKpiKey(event.target.value.replace(/[^a-zA-Z0-9_]/g, '_'));
                 }}
               />
             </SettingsField>
@@ -2213,7 +2038,7 @@ export function IntegrationSettingsSection({
                 placeholder="Ví dụ: Doanh số mục tiêu"
                 value={kpiLabel}
                 onChange={(event) => {
-                  setKpiFormError("");
+                  setKpiFormError('');
                   setKpiLabel(event.target.value);
                 }}
               />
@@ -2223,9 +2048,7 @@ export function IntegrationSettingsSection({
               <Select
                 value={kpiFieldType}
                 onChange={(event) =>
-                  setKpiFieldType(
-                    event.target.value as IntegrationKpiFieldDto["fieldType"],
-                  )
+                  setKpiFieldType(event.target.value as IntegrationKpiFieldDto['fieldType'])
                 }
               >
                 <option value="NUMBER">Số</option>
@@ -2255,11 +2078,9 @@ export function IntegrationSettingsSection({
               </Button>
               <Button
                 type="submit"
-                disabled={
-                  createKpiField.isPending || !kpiKey.trim() || !kpiLabel.trim()
-                }
+                disabled={createKpiField.isPending || !kpiKey.trim() || !kpiLabel.trim()}
               >
-                {createKpiField.isPending ? "Đang lưu…" : "Thêm"}
+                {createKpiField.isPending ? 'Đang lưu…' : 'Thêm'}
               </Button>
             </div>
           </form>
@@ -2278,9 +2099,9 @@ export function IntegrationSettingsSection({
           <DialogDescription>
             {deleteKpiTarget ? (
               <span>
-                Trường <strong className="text-ink">{deleteKpiTarget.label}</strong>{" "}
-                (<code className="font-mono">{deleteKpiTarget.key}</code>) sẽ bị
-                gỡ khỏi cấu hình KPI tích hợp.
+                Trường <strong className="text-ink">{deleteKpiTarget.label}</strong> (
+                <code className="font-mono">{deleteKpiTarget.key}</code>) sẽ bị gỡ khỏi cấu hình KPI
+                tích hợp.
               </span>
             ) : null}
           </DialogDescription>
@@ -2299,7 +2120,7 @@ export function IntegrationSettingsSection({
               disabled={deleteKpiField.isPending}
               onClick={handleConfirmDeleteKpi}
             >
-              {deleteKpiField.isPending ? "Đang xóa…" : "Xóa"}
+              {deleteKpiField.isPending ? 'Đang xóa…' : 'Xóa'}
             </Button>
           </div>
         </DialogContent>

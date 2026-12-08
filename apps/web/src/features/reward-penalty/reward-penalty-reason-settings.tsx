@@ -64,28 +64,15 @@ const GROUP_TABS: ReadonlyArray<{
   },
 ];
 
-export function RewardPenaltyReasonSettings({
-  embedded = false,
-}: {
-  embedded?: boolean;
-}) {
+export function RewardPenaltyReasonSettings({ embedded = false }: { embedded?: boolean }) {
   const user = useAuthStore((state) => state.user);
-  const readScope = getPayrollAdjustmentScope(
-    user,
-    PAYROLL_ADJUSTMENT_PERMISSIONS.READ,
-  );
-  const updateScope = getPayrollAdjustmentScope(
-    user,
-    PAYROLL_ADJUSTMENT_PERMISSIONS.UPDATE,
-  );
+  const readScope = getPayrollAdjustmentScope(user, PAYROLL_ADJUSTMENT_PERMISSIONS.READ);
+  const updateScope = getPayrollAdjustmentScope(user, PAYROLL_ADJUSTMENT_PERMISSIONS.UPDATE);
 
   const canRead = readScope === 'ALL' || readScope === 'BRANCH';
   const canManage = updateScope === 'ALL';
 
-  const reasonsQuery = useRewardPenaltyReasons(
-    { includeInactive: true },
-    canRead,
-  );
+  const reasonsQuery = useRewardPenaltyReasons({ includeInactive: true }, canRead);
 
   const createMutation = useCreateRewardPenaltyReason({ silent: true });
   const updateMutation = useUpdateRewardPenaltyReason({ silent: true });
@@ -96,9 +83,9 @@ export function RewardPenaltyReasonSettings({
   const [newReasonByType, setNewReasonByType] = useState<
     Partial<Record<RewardPenaltyType, string>>
   >({});
-  const [addErrorByType, setAddErrorByType] = useState<
-    Partial<Record<RewardPenaltyType, string>>
-  >({});
+  const [addErrorByType, setAddErrorByType] = useState<Partial<Record<RewardPenaltyType, string>>>(
+    {},
+  );
   const [addingType, setAddingType] = useState<RewardPenaltyType | null>(null);
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -106,10 +93,8 @@ export function RewardPenaltyReasonSettings({
   const [editError, setEditError] = useState<string | null>(null);
 
   const [togglingId, setTogglingId] = useState<string | null>(null);
-  const [reorderingType, setReorderingType] =
-    useState<RewardPenaltyType | null>(null);
-  const [deletingReason, setDeletingReason] =
-    useState<RewardPenaltyReason | null>(null);
+  const [reorderingType, setReorderingType] = useState<RewardPenaltyType | null>(null);
+  const [deletingReason, setDeletingReason] = useState<RewardPenaltyReason | null>(null);
 
   const itemsByType = useMemo(() => {
     const map = new Map<RewardPenaltyType, RewardPenaltyReason[]>();
@@ -126,10 +111,7 @@ export function RewardPenaltyReasonSettings({
       }
     }
     for (const list of map.values()) {
-      list.sort(
-        (a, b) =>
-          a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt),
-      );
+      list.sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt));
     }
     return map;
   }, [reasonsQuery.data?.items]);
@@ -152,8 +134,7 @@ export function RewardPenaltyReasonSettings({
     return stats;
   }, [itemsByType]);
 
-  const currentTabConfig =
-    GROUP_TABS.find((group) => group.id === activeTab) ?? GROUP_TABS[0];
+  const currentTabConfig = GROUP_TABS.find((group) => group.id === activeTab) ?? GROUP_TABS[0];
 
   const handleAdd = async (type: RewardPenaltyType) => {
     if (!canManage || addingType !== null) return;
@@ -170,9 +151,7 @@ export function RewardPenaltyReasonSettings({
     try {
       await createMutation.mutateAsync({ type, label });
       setNewReasonByType((prev) => ({ ...prev, [type]: '' }));
-      toast.success(
-        `Đã thêm lý do mẫu cho "${REWARD_PENALTY_TYPE_LABELS[type]}".`,
-      );
+      toast.success(`Đã thêm lý do mẫu cho "${REWARD_PENALTY_TYPE_LABELS[type]}".`);
     } catch (error) {
       const fallback = isConflictError(error)
         ? 'Lý do mẫu này đã tồn tại trong cùng loại phiếu.'
@@ -247,31 +226,17 @@ export function RewardPenaltyReasonSettings({
           : 'Đã ẩn lý do mẫu khỏi biểu mẫu lập phiếu.',
       );
     } catch (error) {
-      toast.error(
-        getRewardPenaltyErrorMessage(
-          error,
-          'Không thể cập nhật trạng thái lý do mẫu.',
-        ),
-      );
+      toast.error(getRewardPenaltyErrorMessage(error, 'Không thể cập nhật trạng thái lý do mẫu.'));
     } finally {
       setTogglingId(null);
     }
   };
 
-  const handleMove = async (
-    type: RewardPenaltyType,
-    index: number,
-    direction: -1 | 1,
-  ) => {
+  const handleMove = async (type: RewardPenaltyType, index: number, direction: -1 | 1) => {
     if (!canManage || reorderingType !== null) return;
     const list = itemsByType.get(type) ?? [];
     const targetIndex = index + direction;
-    if (
-      index < 0 ||
-      targetIndex < 0 ||
-      targetIndex >= list.length ||
-      index === targetIndex
-    ) {
+    if (index < 0 || targetIndex < 0 || targetIndex >= list.length || index === targetIndex) {
       return;
     }
 
@@ -286,12 +251,7 @@ export function RewardPenaltyReasonSettings({
         orderedIds: nextList.map((entry) => entry.id),
       });
     } catch (error) {
-      toast.error(
-        getRewardPenaltyErrorMessage(
-          error,
-          'Không thể sắp xếp lại thứ tự lý do mẫu.',
-        ),
-      );
+      toast.error(getRewardPenaltyErrorMessage(error, 'Không thể sắp xếp lại thứ tự lý do mẫu.'));
     } finally {
       setReorderingType(null);
     }
@@ -314,9 +274,7 @@ export function RewardPenaltyReasonSettings({
         toast.success(result.message || 'Đã xóa lý do mẫu.');
       }
     } catch (error) {
-      toast.error(
-        getRewardPenaltyErrorMessage(error, 'Không thể xóa lý do mẫu.'),
-      );
+      toast.error(getRewardPenaltyErrorMessage(error, 'Không thể xóa lý do mẫu.'));
     }
   };
 
@@ -340,13 +298,11 @@ export function RewardPenaltyReasonSettings({
               <Award className="size-5" aria-hidden="true" />
             </span>
             <div>
-              <h2 className="font-semibold text-ink">
-                Danh mục lý do thưởng phạt
-              </h2>
+              <h2 className="font-semibold text-ink">Danh mục lý do thưởng phạt</h2>
               <p className="mt-1 text-sm text-ink-muted">
-                Quản lý các lý do mẫu dùng sẵn khi lập phiếu thưởng phạt theo từng
-                loại phiếu. Lý do đã có phiếu sử dụng sẽ tự động chuyển sang trạng
-                thái ẩn thay vì xóa cứng để bảo toàn lịch sử.
+                Quản lý các lý do mẫu dùng sẵn khi lập phiếu thưởng phạt theo từng loại phiếu. Lý do
+                đã có phiếu sử dụng sẽ tự động chuyển sang trạng thái ẩn thay vì xóa cứng để bảo
+                toàn lịch sử.
               </p>
             </div>
           </div>
@@ -357,8 +313,8 @@ export function RewardPenaltyReasonSettings({
         <div className="flex items-start gap-2.5 rounded-xl border border-border bg-canvas/60 px-3.5 py-2.5 text-xs text-ink-muted">
           <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>
-            Bạn đang xem ở chế độ chỉ đọc. Chỉ quản trị viên hoặc nhân sự phạm
-            vi toàn công ty mới có quyền thêm, sửa, sắp xếp hoặc xóa lý do mẫu.
+            Bạn đang xem ở chế độ chỉ đọc. Chỉ quản trị viên hoặc nhân sự phạm vi toàn công ty mới
+            có quyền thêm, sửa, sắp xếp hoặc xóa lý do mẫu.
           </span>
         </div>
       ) : null}
@@ -384,18 +340,14 @@ export function RewardPenaltyReasonSettings({
               }}
               className={cn(
                 'inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors',
-                selected
-                  ? 'bg-ink text-white'
-                  : 'bg-canvas text-ink-muted hover:text-ink',
+                selected ? 'bg-ink text-white' : 'bg-canvas text-ink-muted hover:text-ink',
               )}
             >
               <span>{group.label}</span>
               <span
                 className={cn(
                   'rounded-full px-2 py-0.5 text-xs tabular-nums',
-                  selected
-                    ? 'bg-white/20 text-white'
-                    : 'bg-card text-ink-subtle',
+                  selected ? 'bg-white/20 text-white' : 'bg-card text-ink-subtle',
                 )}
               >
                 {stat.active}/{stat.total}
@@ -446,18 +398,13 @@ export function RewardPenaltyReasonSettings({
             const isReorderingThisType = reorderingType === type;
 
             return (
-              <div
-                key={type}
-                className="rounded-2xl border border-border bg-canvas/35 p-4"
-              >
+              <div key={type} className="rounded-2xl border border-border bg-canvas/35 p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge tone={REWARD_PENALTY_TYPE_TONES[type]}>
                       {REWARD_PENALTY_TYPE_LABELS[type]}
                     </Badge>
-                    <span className="font-mono text-xs text-ink-subtle">
-                      {type}
-                    </span>
+                    <span className="font-mono text-xs text-ink-subtle">{type}</span>
                   </div>
                   <span className="text-xs text-ink-muted">
                     Đang hoạt động {activeCount}/{items.length} lý do
@@ -472,8 +419,7 @@ export function RewardPenaltyReasonSettings({
                       const isRowBusy =
                         isToggling ||
                         isReorderingThisType ||
-                        (deleteMutation.isPending &&
-                          deletingReason?.id === item.id);
+                        (deleteMutation.isPending && deletingReason?.id === item.id);
 
                       return (
                         <div
@@ -529,9 +475,7 @@ export function RewardPenaltyReasonSettings({
                                 </Button>
                               </div>
                               {editError ? (
-                                <p className="text-xs text-red-600">
-                                  {editError}
-                                </p>
+                                <p className="text-xs text-red-600">{editError}</p>
                               ) : null}
                             </form>
                           ) : (
@@ -543,8 +487,7 @@ export function RewardPenaltyReasonSettings({
                                 <span
                                   className={cn(
                                     'min-w-0 break-words font-medium text-ink',
-                                    !item.isActive &&
-                                      'line-through text-ink-muted',
+                                    !item.isActive && 'line-through text-ink-muted',
                                   )}
                                 >
                                   {item.label}
@@ -577,9 +520,7 @@ export function RewardPenaltyReasonSettings({
                                     disabled={index === 0 || isRowBusy}
                                     aria-label={`Đưa "${item.label}" lên`}
                                     title="Đưa lên"
-                                    onClick={() =>
-                                      void handleMove(type, index, -1)
-                                    }
+                                    onClick={() => void handleMove(type, index, -1)}
                                   >
                                     <ArrowUp className="size-3.5" />
                                   </Button>
@@ -588,14 +529,10 @@ export function RewardPenaltyReasonSettings({
                                     size="icon"
                                     variant="ghost"
                                     className="size-8"
-                                    disabled={
-                                      index === items.length - 1 || isRowBusy
-                                    }
+                                    disabled={index === items.length - 1 || isRowBusy}
                                     aria-label={`Đưa "${item.label}" xuống`}
                                     title="Đưa xuống"
-                                    onClick={() =>
-                                      void handleMove(type, index, 1)
-                                    }
+                                    onClick={() => void handleMove(type, index, 1)}
                                   >
                                     <ArrowDown className="size-3.5" />
                                   </Button>
@@ -616,9 +553,7 @@ export function RewardPenaltyReasonSettings({
                                     variant="ghost"
                                     className="h-8 px-2"
                                     disabled={isRowBusy}
-                                    onClick={() =>
-                                      void handleToggleActive(item)
-                                    }
+                                    onClick={() => void handleToggleActive(item)}
                                   >
                                     {isToggling ? (
                                       <Loader2 className="size-3.5 animate-spin" />
@@ -697,9 +632,7 @@ export function RewardPenaltyReasonSettings({
                         Thêm
                       </Button>
                     </div>
-                    {addError ? (
-                      <p className="text-xs text-red-600">{addError}</p>
-                    ) : null}
+                    {addError ? <p className="text-xs text-red-600">{addError}</p> : null}
                   </form>
                 ) : null}
               </div>

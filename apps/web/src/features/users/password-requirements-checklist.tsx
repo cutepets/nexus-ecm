@@ -6,9 +6,7 @@ import { cn } from '@/lib/utils';
 
 const DEFAULT_MIN_LENGTH = 8;
 
-export function getEffectiveMinLength(
-  requirements?: PasswordRequirementsResponse | null,
-): number {
+export function getEffectiveMinLength(requirements?: PasswordRequirementsResponse | null): number {
   return requirements?.minLength ?? DEFAULT_MIN_LENGTH;
 }
 
@@ -105,15 +103,9 @@ export function PasswordRequirementsChecklist({
             )}
           >
             {rule.met ? (
-              <CheckCircle2
-                className="size-3.5 shrink-0 text-emerald-600"
-                aria-hidden="true"
-              />
+              <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
             ) : (
-              <Circle
-                className="size-3.5 shrink-0 text-ink-subtle"
-                aria-hidden="true"
-              />
+              <Circle className="size-3.5 shrink-0 text-ink-subtle" aria-hidden="true" />
             )}
             <span>{rule.label}</span>
           </li>

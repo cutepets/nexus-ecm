@@ -4,8 +4,7 @@ import * as React from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export interface InputProps
-  extends React.InputHTMLAttributes<HTMLInputElement> {
+export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   hidePasswordToggle?: boolean;
 }
 
@@ -34,11 +33,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             onClick={() => setRevealed((current) => !current)}
             className="absolute right-1.5 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-lg text-ink-muted transition hover:bg-canvas hover:text-ink disabled:pointer-events-none disabled:opacity-50"
           >
-            {revealed ? (
-              <EyeOff className="size-4" />
-            ) : (
-              <Eye className="size-4" />
-            )}
+            {revealed ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
           </button>
         </div>
       );

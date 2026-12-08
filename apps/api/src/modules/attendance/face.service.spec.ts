@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { ConflictException } from '@nestjs/common';
 import { FaceService } from './face.service';
 import { embeddingToBuffer, meanMinDistance } from './embedding.util';
@@ -11,20 +12,20 @@ function makeVector(base: number, delta = 0): number[] {
 
 describe('FaceService enrollment deduplication & status', () => {
   const crypto = {
-    encrypt: jest.fn((buf: Buffer) => Buffer.from(buf)),
-    decrypt: jest.fn((buf: Buffer) => Buffer.from(buf)),
+    encrypt: vi.fn((buf: Buffer) => Buffer.from(buf)),
+    decrypt: vi.fn((buf: Buffer) => Buffer.from(buf)),
   };
   const storage = {
-    putBase64Image: jest.fn(async () => 'employees/emp-1/face/sample.jpg'),
-    presignedDownload: jest.fn(async (key: string) => `https://signed.local/${key}`),
-    remove: jest.fn(async () => undefined),
+    putBase64Image: vi.fn(async () => 'employees/emp-1/face/sample.jpg'),
+    presignedDownload: vi.fn(async (key: string) => `https://signed.local/${key}`),
+    remove: vi.fn(async () => undefined),
   };
   const audit = {
-    record: jest.fn(async () => undefined),
+    record: vi.fn(async () => undefined),
   };
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it('includes matched employee fullName and employeeNo in ConflictException when duplicate face is found', async () => {
@@ -33,16 +34,16 @@ describe('FaceService enrollment deduplication & status', () => {
 
     const prisma = {
       companySetting: {
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           faceMatchThreshold: 0.55,
           faceDuplicateThreshold: 0.43,
         }),
       },
       employee: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'emp-1', fullName: 'Trần Thị B' }),
+        findFirst: vi.fn().mockResolvedValue({ id: 'emp-1', fullName: 'Trần Thị B' }),
       },
       faceProfile: {
-        findMany: jest
+        findMany: vi
           .fn()
           .mockResolvedValueOnce([]) // existingProfiles for emp-1
           .mockResolvedValueOnce([
@@ -63,23 +64,17 @@ describe('FaceService enrollment deduplication & status', () => {
     );
 
     await expect(
-      service.enroll(
-        { employeeId: 'emp-1', embeddings: [probeEmb] },
-        { actorId: 'user-1' },
-      ),
+      service.enroll({ employeeId: 'emp-1', embeddings: [probeEmb] }, { actorId: 'user-1' }),
     ).rejects.toThrow(ConflictException);
 
     try {
-      await service.enroll(
-        { employeeId: 'emp-1', embeddings: [] },
-        { actorId: 'user-1' },
-      );
+      await service.enroll({ employeeId: 'emp-1', embeddings: [] }, { actorId: 'user-1' });
     } catch {
       // ignore
     }
 
     // Re-run with fresh mock to inspect response payload
-    prisma.faceProfile.findMany = jest
+    prisma.faceProfile.findMany = vi
       .fn()
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
@@ -92,10 +87,7 @@ describe('FaceService enrollment deduplication & status', () => {
 
     let caught: ConflictException | null = null;
     try {
-      await service.enroll(
-        { employeeId: 'emp-1', embeddings: [probeEmb] },
-        { actorId: 'user-1' },
-      );
+      await service.enroll({ employeeId: 'emp-1', embeddings: [probeEmb] }, { actorId: 'user-1' });
     } catch (err) {
       caught = err as ConflictException;
     }
@@ -116,7 +108,7 @@ describe('FaceService enrollment deduplication & status', () => {
     const candidateEmb = makeVector(0.5, 0);
     // 1 noisy frame is close (0.30), 4 frames are clearly distinct (0.55) -> mean = 0.50 > 0.43
     const probes = [
-      makeVector(0.5, 0.30),
+      makeVector(0.5, 0.3),
       makeVector(0.5, 0.55),
       makeVector(0.5, 0.55),
       makeVector(0.5, 0.55),
@@ -127,16 +119,16 @@ describe('FaceService enrollment deduplication & status', () => {
     const createdRows: unknown[] = [];
     const prisma = {
       companySetting: {
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           faceMatchThreshold: 0.55,
           faceDuplicateThreshold: 0.43,
         }),
       },
       employee: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'emp-1', fullName: 'Trần Thị B' }),
+        findFirst: vi.fn().mockResolvedValue({ id: 'emp-1', fullName: 'Trần Thị B' }),
       },
       faceProfile: {
-        findMany: jest
+        findMany: vi
           .fn()
           .mockResolvedValueOnce([])
           .mockResolvedValueOnce([
@@ -147,10 +139,10 @@ describe('FaceService enrollment deduplication & status', () => {
             },
           ]),
       },
-      $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+      $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
         cb({
           faceProfile: {
-            create: jest.fn(async ({ data }: { data: unknown }) => {
+            create: vi.fn(async ({ data }: { data: unknown }) => {
               createdRows.push(data);
               return data;
             }),
@@ -189,7 +181,7 @@ describe('FaceService enrollment deduplication & status', () => {
   it('returns signed sampleImageUrl in status()', async () => {
     const prisma = {
       faceProfile: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           {
             sampleImageUrl: 'employees/emp-1/face/1700000.jpg',
             createdAt: new Date('2026-12-07T01:00:00.000Z'),
@@ -217,11 +209,11 @@ describe('FaceService enrollment deduplication & status', () => {
   it('falls back to latest readable check-in photo or null when stored sampleImageUrl is missing in storage', async () => {
     const storageWithExists = {
       ...storage,
-      objectExists: jest.fn(async (key: string) => key.startsWith('attendance/')),
+      objectExists: vi.fn(async (key: string) => key.startsWith('attendance/')),
     };
     const prisma = {
       faceProfile: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           {
             sampleImageUrl: 'employees/emp-1/face/missing-404.jpg',
             createdAt: new Date('2026-12-01T01:00:00.000Z'),
@@ -229,7 +221,7 @@ describe('FaceService enrollment deduplication & status', () => {
         ]),
       },
       attendance: {
-        findFirst: jest.fn().mockResolvedValue({
+        findFirst: vi.fn().mockResolvedValue({
           checkInPhotoUrl: 'attendance/emp-1/in/valid-checkin.jpg',
         }),
       },
@@ -263,16 +255,16 @@ describe('FaceService enrollment deduplication & status', () => {
     const createdRows: unknown[] = [];
     const makePrisma = () => ({
       companySetting: {
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           faceMatchThreshold: 0.55,
           faceDuplicateThreshold: 0.43,
         }),
       },
       employee: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'emp-1', fullName: 'Trần Thị Thùy Trang' }),
+        findFirst: vi.fn().mockResolvedValue({ id: 'emp-1', fullName: 'Trần Thị Thùy Trang' }),
       },
       faceProfile: {
-        findMany: jest
+        findMany: vi
           .fn()
           .mockResolvedValueOnce([
             {
@@ -284,11 +276,11 @@ describe('FaceService enrollment deduplication & status', () => {
           ])
           .mockResolvedValueOnce([]),
       },
-      $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+      $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
         cb({
           faceProfile: {
-            deleteMany: jest.fn(),
-            create: jest.fn(async ({ data }: { data: unknown }) => {
+            deleteMany: vi.fn(),
+            create: vi.fn(async ({ data }: { data: unknown }) => {
               createdRows.push(data);
               return data;
             }),

@@ -1,15 +1,15 @@
-"use client";
+'use client';
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
-import { api } from "@/lib/api-client";
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { api } from '@/lib/api-client';
 import type {
   AttendanceCorrectionRequest,
   AttendanceDetail,
   AttendanceRecord,
-} from "@/features/attendance/api";
+} from '@/features/attendance/api';
 
-export type TimesheetPeriodStatus = "DRAFT" | "REVIEW" | "LOCKED";
+export type TimesheetPeriodStatus = 'DRAFT' | 'REVIEW' | 'LOCKED';
 
 export interface TimesheetPeriod {
   id: string;
@@ -121,7 +121,7 @@ export interface TimesheetEntryScheduleInfo {
 }
 
 export interface TimesheetEntryCorrectionRequest
-  extends Omit<AttendanceCorrectionRequest, "evidencePhoto"> {
+  extends Omit<AttendanceCorrectionRequest, 'evidencePhoto'> {
   evidencePhoto?: string | null;
   evidencePhotos?: string[];
   reviewedAt?: string | null;
@@ -136,7 +136,7 @@ export interface TimesheetEntryDetailEntryPayload extends TimesheetEntry {
   penaltyNote?: string | null;
   manualReward?: string | number | null;
   branch?: { id: string; code: string; name: string } | null;
-  employee: TimesheetEntry["employee"] & {
+  employee: TimesheetEntry['employee'] & {
     jobTitle?: string | null;
     department?: { id: string; code?: string; name: string } | null;
   };
@@ -144,10 +144,7 @@ export interface TimesheetEntryDetailEntryPayload extends TimesheetEntry {
 
 export interface TimesheetEntryAttendanceDetail
   extends Partial<
-    Omit<
-      AttendanceDetail,
-      "sessions" | "approvalItems" | "checkInLocation" | "checkOutLocation"
-    >
+    Omit<AttendanceDetail, 'sessions' | 'approvalItems' | 'checkInLocation' | 'checkOutLocation'>
   > {
   id: string;
   checkInPhoto?: string | null;
@@ -206,7 +203,7 @@ export interface TimesheetEntryDetailResponse extends Partial<TimesheetEntry> {
 
 export interface ResolvedTimesheetEntryDetail {
   entry: TimesheetEntry;
-  source: "endpoint" | "fallback";
+  source: 'endpoint' | 'fallback';
   attendanceId: string | null;
   departmentName: string | null;
   attendanceBranchName: string | null;
@@ -250,10 +247,9 @@ export interface ResolvedTimesheetEntryDetail {
 }
 
 function errMsg(error: unknown, fallback: string) {
-  const msg = (
-    error as { response?: { data?: { message?: string | string[] } } }
-  )?.response?.data?.message;
-  if (Array.isArray(msg)) return msg.join(", ");
+  const msg = (error as { response?: { data?: { message?: string | string[] } } })?.response?.data
+    ?.message;
+  if (Array.isArray(msg)) return msg.join(', ');
   return msg ?? fallback;
 }
 
@@ -263,21 +259,16 @@ export function isForbiddenError(error: unknown) {
 
 export function useTimesheetPeriods(enabled = true) {
   return useQuery({
-    queryKey: ["timesheets", "periods"],
-    queryFn: async () =>
-      (await api.get<TimesheetPeriod[]>("/timesheets")).data,
+    queryKey: ['timesheets', 'periods'],
+    queryFn: async () => (await api.get<TimesheetPeriod[]>('/timesheets')).data,
     enabled,
     retry: (failureCount, error) => !isForbiddenError(error) && failureCount < 1,
   });
 }
 
-export function useTimesheetEntries(
-  periodId: string,
-  employeeId?: string,
-  enabled = true,
-) {
+export function useTimesheetEntries(periodId: string, employeeId?: string, enabled = true) {
   return useQuery({
-    queryKey: ["timesheets", "entries", periodId, employeeId ?? "all"],
+    queryKey: ['timesheets', 'entries', periodId, employeeId ?? 'all'],
     queryFn: async () =>
       (
         await api.get<TimesheetEntry[]>(`/timesheets/${periodId}/entries`, {
@@ -298,19 +289,17 @@ function toFiniteNumber(value: string | number | null | undefined): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function formatLocationLabel(
-  value?: string | TimesheetSafeLocation | null,
-): string | null {
+function formatLocationLabel(value?: string | TimesheetSafeLocation | null): string | null {
   if (!value) return null;
-  if (typeof value === "string") return value;
+  if (typeof value === 'string') return value;
   const parts = [value.branchName, value.name].filter(Boolean);
   const unique = [...new Set(parts)];
-  return unique.join(" · ") || value.address || null;
+  return unique.join(' · ') || value.address || null;
 }
 
 function normalizeEntryDetail(
   baseEntry: TimesheetEntry,
-  source: "endpoint" | "fallback",
+  source: 'endpoint' | 'fallback',
   payload: TimesheetEntryDetailResponse | null,
   fallbackAttendance: AttendanceDetail | AttendanceRecord | null,
   fallbackCorrections: AttendanceCorrectionRequest[],
@@ -319,18 +308,12 @@ function normalizeEntryDetail(
   const mergedEntry: TimesheetEntry = {
     ...baseEntry,
     ...(payloadEntry ?? payload ?? {}),
-    employee:
-      payloadEntry?.employee ??
-      payload?.employee ??
-      baseEntry.employee,
+    employee: payloadEntry?.employee ?? payload?.employee ?? baseEntry.employee,
   };
 
   const attendance = payload?.attendance ?? fallbackAttendance ?? null;
   const attendanceWithUpdate = attendance as TimesheetEntryAttendanceDetail | null;
-  const rawSessions =
-    payload?.sessions ??
-    attendanceWithUpdate?.sessions ??
-    [];
+  const rawSessions = payload?.sessions ?? attendanceWithUpdate?.sessions ?? [];
   const sessions: TimesheetEntryDetailSession[] = [...rawSessions].sort(
     (a, b) => a.sequence - b.sequence,
   );
@@ -344,9 +327,7 @@ function normalizeEntryDetail(
   const approvalReasons: string[] =
     payload?.approvalReasons ??
     attendanceWithUpdate?.approvalReasons ??
-    (attendanceWithUpdate?.exceptionType
-      ? [attendanceWithUpdate.exceptionType]
-      : []);
+    (attendanceWithUpdate?.exceptionType ? [attendanceWithUpdate.exceptionType] : []);
 
   const approvalEvidencePhotos: string[] =
     payload?.approvalEvidencePhotos ??
@@ -355,9 +336,7 @@ function normalizeEntryDetail(
     [];
 
   const correctionRequests: TimesheetEntryCorrectionRequest[] =
-    payload?.correctionRequests ??
-    attendanceWithUpdate?.correctionRequests ??
-    fallbackCorrections;
+    payload?.correctionRequests ?? attendanceWithUpdate?.correctionRequests ?? fallbackCorrections;
 
   const scheduleFromManual =
     attendanceWithUpdate?.manualScheduleTimes ??
@@ -397,63 +376,33 @@ function normalizeEntryDetail(
   return {
     entry: mergedEntry,
     source,
-    attendanceId:
-      attendanceWithUpdate?.id ??
-      mergedEntry.attendanceId ??
-      null,
+    attendanceId: attendanceWithUpdate?.id ?? mergedEntry.attendanceId ?? null,
     departmentName,
     attendanceBranchName:
-      attendanceWithUpdate?.attendanceBranchName ??
-      payloadEntry?.branch?.name ??
-      null,
+      attendanceWithUpdate?.attendanceBranchName ?? payloadEntry?.branch?.name ?? null,
     attendanceStatus: attendanceWithUpdate?.status ?? null,
-    approvalStatus:
-      payload?.approvalStatus ??
-      attendanceWithUpdate?.approvalStatus ??
-      null,
+    approvalStatus: payload?.approvalStatus ?? attendanceWithUpdate?.approvalStatus ?? null,
     approvalDisplayStatus:
-      payload?.approvalDisplayStatus ??
-      attendanceWithUpdate?.approvalDisplayStatus ??
-      null,
+      payload?.approvalDisplayStatus ?? attendanceWithUpdate?.approvalDisplayStatus ?? null,
     approvalReviewedAt:
-      payload?.approvalReviewedAt ??
-      attendanceWithUpdate?.approvalReviewedAt ??
-      null,
-    approvalReviewedByName:
-      attendanceWithUpdate?.approvalReviewedBy?.fullName ?? null,
+      payload?.approvalReviewedAt ?? attendanceWithUpdate?.approvalReviewedAt ?? null,
+    approvalReviewedByName: attendanceWithUpdate?.approvalReviewedBy?.fullName ?? null,
     approvalRequestNote:
       payload?.approvalRequestNote ??
       attendanceWithUpdate?.approvalRequestNote ??
       attendanceWithUpdate?.approvalUpdate?.note ??
       null,
     approvalReviewNote:
-      payload?.approvalReviewNote ??
-      attendanceWithUpdate?.approvalReviewNote ??
-      null,
+      payload?.approvalReviewNote ?? attendanceWithUpdate?.approvalReviewNote ?? null,
     approvalCorrectionReason:
-      payload?.approvalCorrectionReason ??
-      attendanceWithUpdate?.approvalCorrectionReason ??
-      null,
-    geofenceReason:
-      payload?.geofenceReason ??
-      attendanceWithUpdate?.geofenceReason ??
-      null,
+      payload?.approvalCorrectionReason ?? attendanceWithUpdate?.approvalCorrectionReason ?? null,
+    geofenceReason: payload?.geofenceReason ?? attendanceWithUpdate?.geofenceReason ?? null,
     latePenaltyWaiverNote: payloadEntry?.latePenaltyWaiverNote ?? null,
     penaltyNote: payloadEntry?.penaltyNote ?? null,
     note:
-      payload?.note ??
-      payload?.notes ??
-      mergedEntry.notes ??
-      attendanceWithUpdate?.notes ??
-      null,
-    checkInAt:
-      attendanceWithUpdate?.checkInAt ??
-      firstSession?.checkInAt ??
-      null,
-    checkOutAt:
-      attendanceWithUpdate?.checkOutAt ??
-      lastSessionWithCheckout?.checkOutAt ??
-      null,
+      payload?.note ?? payload?.notes ?? mergedEntry.notes ?? attendanceWithUpdate?.notes ?? null,
+    checkInAt: attendanceWithUpdate?.checkInAt ?? firstSession?.checkInAt ?? null,
+    checkOutAt: attendanceWithUpdate?.checkOutAt ?? lastSessionWithCheckout?.checkOutAt ?? null,
     checkInPhoto: attendanceWithUpdate?.checkInPhoto ?? null,
     checkOutPhoto: attendanceWithUpdate?.checkOutPhoto ?? null,
     checkInLat: attendanceWithUpdate?.checkInLat ?? null,
@@ -467,11 +416,9 @@ function normalizeEntryDetail(
     checkInLocationLabel: formatLocationLabel(attendanceWithUpdate?.checkInLocation),
     checkOutLocationLabel: formatLocationLabel(attendanceWithUpdate?.checkOutLocation),
     matchScore:
-      typeof attendanceWithUpdate?.matchScore === "number"
-        ? attendanceWithUpdate.matchScore
-        : null,
+      typeof attendanceWithUpdate?.matchScore === 'number' ? attendanceWithUpdate.matchScore : null,
     livenessPassed:
-      typeof attendanceWithUpdate?.livenessPassed === "boolean"
+      typeof attendanceWithUpdate?.livenessPassed === 'boolean'
         ? attendanceWithUpdate.livenessPassed
         : null,
     latePenaltyWaived: Boolean(
@@ -480,13 +427,10 @@ function normalizeEntryDetail(
         attendanceWithUpdate?.latePenaltyWaived,
     ),
     missingPunchPenaltyWaived: Boolean(
-      payloadEntry?.missingPunchPenaltyWaived ??
-        payload?.missingPunchPenaltyWaived,
+      payloadEntry?.missingPunchPenaltyWaived ?? payload?.missingPunchPenaltyWaived,
     ),
     manualReward: toFiniteNumber(
-      payloadEntry?.manualReward ??
-        payload?.manualReward ??
-        attendanceWithUpdate?.manualReward,
+      payloadEntry?.manualReward ?? payload?.manualReward ?? attendanceWithUpdate?.manualReward,
     ),
     schedule,
     sessions,
@@ -506,17 +450,17 @@ export function useTimesheetEntryDetail(
 
   return useQuery({
     queryKey: [
-      "timesheets",
-      "entry-detail",
-      entry?.id ?? "",
-      entry?.attendanceId ?? "",
+      'timesheets',
+      'entry-detail',
+      entry?.id ?? '',
+      entry?.attendanceId ?? '',
       canReadAttendance,
     ],
     enabled,
     retry: false,
     queryFn: async (): Promise<ResolvedTimesheetEntryDetail> => {
       if (!entry) {
-        throw new Error("Thiếu thông tin dòng bảng công");
+        throw new Error('Thiếu thông tin dòng bảng công');
       }
 
       try {
@@ -539,21 +483,10 @@ export function useTimesheetEntryDetail(
             .then((res) => res.data)
             .catch(() => []);
         }
-        return normalizeEntryDetail(
-          entry,
-          "endpoint",
-          data,
-          null,
-          extraCorrections,
-        );
+        return normalizeEntryDetail(entry, 'endpoint', data, null, extraCorrections);
       } catch (error) {
         const status = httpStatus(error);
-        if (
-          status !== 404 &&
-          status !== 403 &&
-          status !== 405 &&
-          status !== 501
-        ) {
+        if (status !== 404 && status !== 403 && status !== 405 && status !== 501) {
           // Even on transient errors, fall back gracefully to list entry data.
         }
       }
@@ -566,7 +499,7 @@ export function useTimesheetEntryDetail(
         if (!attendanceId) {
           const workDay = entry.workDate.slice(0, 10);
           const dayList = await api
-            .get<AttendanceRecord[]>("/attendance", {
+            .get<AttendanceRecord[]>('/attendance', {
               params: {
                 employeeId: entry.employeeId,
                 from: workDay,
@@ -594,9 +527,7 @@ export function useTimesheetEntryDetail(
               .then((res) => res.data)
               .catch(() => fallbackAttendance),
             api
-              .get<AttendanceCorrectionRequest[]>(
-                `/attendance/${attendanceId}/correction-requests`,
-              )
+              .get<AttendanceCorrectionRequest[]>(`/attendance/${attendanceId}/correction-requests`)
               .then((res) => res.data)
               .catch(() => []),
           ]);
@@ -605,13 +536,7 @@ export function useTimesheetEntryDetail(
         }
       }
 
-      return normalizeEntryDetail(
-        entry,
-        "fallback",
-        null,
-        fallbackAttendance,
-        fallbackCorrections,
-      );
+      return normalizeEntryDetail(entry, 'fallback', null, fallbackAttendance, fallbackCorrections);
     },
   });
 }
@@ -620,12 +545,12 @@ export function useCreateTimesheetPeriod() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (payload: { startDate: string; endDate: string }) =>
-      (await api.post<TimesheetPeriod>("/timesheets", payload)).data,
+      (await api.post<TimesheetPeriod>('/timesheets', payload)).data,
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["timesheets"] });
-      toast.success("Đã tạo kỳ bảng công");
+      void qc.invalidateQueries({ queryKey: ['timesheets'] });
+      toast.success('Đã tạo kỳ bảng công');
     },
-    onError: (error) => toast.error(errMsg(error, "Không thể tạo kỳ bảng công")),
+    onError: (error) => toast.error(errMsg(error, 'Không thể tạo kỳ bảng công')),
   });
 }
 
@@ -633,16 +558,13 @@ export function useRecalculateTimesheet() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (periodId: string) =>
-      (
-        await api.post<{ success: boolean; entries: number }>(
-          `/timesheets/${periodId}/recalculate`,
-        )
-      ).data,
+      (await api.post<{ success: boolean; entries: number }>(`/timesheets/${periodId}/recalculate`))
+        .data,
     onSuccess: (result) => {
-      void qc.invalidateQueries({ queryKey: ["timesheets"] });
+      void qc.invalidateQueries({ queryKey: ['timesheets'] });
       toast.success(`Đã tính lại ${result.entries} dòng bảng công`);
     },
-    onError: (error) => toast.error(errMsg(error, "Không thể tính lại bảng công")),
+    onError: (error) => toast.error(errMsg(error, 'Không thể tính lại bảng công')),
   });
 }
 
@@ -650,13 +572,12 @@ export function useSubmitTimesheetReview() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (periodId: string) =>
-      (await api.put<TimesheetPeriod>(`/timesheets/${periodId}/submit-review`))
-        .data,
+      (await api.put<TimesheetPeriod>(`/timesheets/${periodId}/submit-review`)).data,
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["timesheets"] });
-      toast.success("Đã chuyển kỳ bảng công sang chờ duyệt");
+      void qc.invalidateQueries({ queryKey: ['timesheets'] });
+      toast.success('Đã chuyển kỳ bảng công sang chờ duyệt');
     },
-    onError: (error) => toast.error(errMsg(error, "Không thể gửi duyệt kỳ công")),
+    onError: (error) => toast.error(errMsg(error, 'Không thể gửi duyệt kỳ công')),
   });
 }
 
@@ -666,10 +587,10 @@ export function useLockTimesheet() {
     mutationFn: async (periodId: string) =>
       (await api.put<TimesheetPeriod>(`/timesheets/${periodId}/lock`)).data,
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["timesheets"] });
-      toast.success("Đã chốt kỳ bảng công");
+      void qc.invalidateQueries({ queryKey: ['timesheets'] });
+      toast.success('Đã chốt kỳ bảng công');
     },
-    onError: (error) => toast.error(errMsg(error, "Không thể chốt kỳ bảng công")),
+    onError: (error) => toast.error(errMsg(error, 'Không thể chốt kỳ bảng công')),
   });
 }
 
@@ -683,10 +604,10 @@ export function useReopenTimesheet() {
         })
       ).data,
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["timesheets"] });
-      toast.success("Đã mở lại kỳ bảng công");
+      void qc.invalidateQueries({ queryKey: ['timesheets'] });
+      toast.success('Đã mở lại kỳ bảng công');
     },
-    onError: (error) => toast.error(errMsg(error, "Không thể mở lại kỳ bảng công")),
+    onError: (error) => toast.error(errMsg(error, 'Không thể mở lại kỳ bảng công')),
   });
 }
 
@@ -696,9 +617,9 @@ export function useDeleteTimesheetPeriod() {
     mutationFn: async (periodId: string) =>
       (await api.delete<{ success: boolean }>(`/timesheets/${periodId}`)).data,
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["timesheets"] });
-      toast.success("Đã xóa kỳ bảng công");
+      void qc.invalidateQueries({ queryKey: ['timesheets'] });
+      toast.success('Đã xóa kỳ bảng công');
     },
-    onError: (error) => toast.error(errMsg(error, "Không thể xóa kỳ bảng công")),
+    onError: (error) => toast.error(errMsg(error, 'Không thể xóa kỳ bảng công')),
   });
 }

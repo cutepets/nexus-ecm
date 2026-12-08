@@ -22,22 +22,42 @@ export default function TugasPage() {
 
   const columns = useMemo<ColumnDef<TaskListItem>[]>(
     () => [
-      { accessorKey: 'title', header: 'Công việc', cell: ({ row }) => <span className="font-medium">{row.original.title}</span> },
+      {
+        accessorKey: 'title',
+        header: 'Công việc',
+        cell: ({ row }) => <span className="font-medium">{row.original.title}</span>,
+      },
       { id: 'project', header: 'Dự án', cell: ({ row }) => row.original.project?.code ?? '' },
       {
         accessorKey: 'priority',
         header: 'Độ ưu tiên',
-        cell: ({ row }) => <Badge tone={PRIORITY_TONE[row.original.priority]}>{PRIORITY_LABEL[row.original.priority]}</Badge>,
+        cell: ({ row }) => (
+          <Badge tone={PRIORITY_TONE[row.original.priority]}>
+            {PRIORITY_LABEL[row.original.priority]}
+          </Badge>
+        ),
       },
-      { accessorKey: 'status', header: 'Trạng thái', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
-      { id: 'due', header: 'Hạn hoàn thành', cell: ({ row }) => (row.original.dueDate ? formatDate(row.original.dueDate) : '') },
+      {
+        accessorKey: 'status',
+        header: 'Trạng thái',
+        cell: ({ row }) => <StatusBadge status={row.original.status} />,
+      },
+      {
+        id: 'due',
+        header: 'Hạn hoàn thành',
+        cell: ({ row }) => (row.original.dueDate ? formatDate(row.original.dueDate) : ''),
+      },
     ],
     [],
   );
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Công việc" description="Quản lý công việc trên tất cả dự án" action={<TaskCreateDialog />} />
+      <PageHeader
+        title="Công việc"
+        description="Quản lý công việc trên tất cả dự án"
+        action={<TaskCreateDialog />}
+      />
 
       <Tabs defaultValue="kanban">
         <TabsList>
@@ -93,7 +113,8 @@ function CalendarView({ tasks }: { tasks: TaskListItem[] }) {
 
     const cells: { day: number | null; tasks: TaskListItem[] }[] = [];
     for (let i = 0; i < startWeekday; i++) cells.push({ day: null, tasks: [] });
-    for (let d = 1; d <= daysInMonth; d++) cells.push({ day: d, tasks: byDay.get(String(d)) ?? [] });
+    for (let d = 1; d <= daysInMonth; d++)
+      cells.push({ day: d, tasks: byDay.get(String(d)) ?? [] });
 
     return {
       cells,
@@ -106,17 +127,27 @@ function CalendarView({ tasks }: { tasks: TaskListItem[] }) {
       <div className="mb-4 flex items-center justify-between">
         <h3 className="text-base font-medium capitalize">{monthLabel}</h3>
         <div className="flex gap-2">
-          <Button variant="secondary" size="icon" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>
+          <Button
+            variant="secondary"
+            size="icon"
+            onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}
+          >
             <ChevronLeft />
           </Button>
-          <Button variant="secondary" size="icon" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>
+          <Button
+            variant="secondary"
+            size="icon"
+            onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}
+          >
             <ChevronRight />
           </Button>
         </div>
       </div>
       <div className="grid grid-cols-7 gap-1 text-center text-xs font-medium text-ink-subtle">
         {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => (
-          <div key={d} className="py-1">{d}</div>
+          <div key={d} className="py-1">
+            {d}
+          </div>
         ))}
       </div>
       <div className="mt-1 grid grid-cols-7 gap-1">

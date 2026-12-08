@@ -19,9 +19,18 @@ describe('assertProductionSecurityConfig', () => {
   });
 
   it('rejects missing, placeholder, or identical production JWT secrets', () => {
-    expect(() => assertProductionSecurityConfig({ NODE_ENV: 'production' })).toThrow(/JWT_ACCESS_SECRET/);
-    expect(() => assertProductionSecurityConfig({ ...valid, JWT_ACCESS_SECRET: 'change-me-access-secret-min-32-chars-long' })).toThrow(/non-placeholder/);
-    expect(() => assertProductionSecurityConfig({ ...valid, JWT_REFRESH_SECRET: valid.JWT_ACCESS_SECRET })).toThrow(/must be different/);
+    expect(() => assertProductionSecurityConfig({ NODE_ENV: 'production' })).toThrow(
+      /JWT_ACCESS_SECRET/,
+    );
+    expect(() =>
+      assertProductionSecurityConfig({
+        ...valid,
+        JWT_ACCESS_SECRET: 'change-me-access-secret-min-32-chars-long',
+      }),
+    ).toThrow(/non-placeholder/);
+    expect(() =>
+      assertProductionSecurityConfig({ ...valid, JWT_REFRESH_SECRET: valid.JWT_ACCESS_SECRET }),
+    ).toThrow(/must be different/);
   });
 
   it('does not constrain local development secrets', () => {
@@ -29,16 +38,20 @@ describe('assertProductionSecurityConfig', () => {
   });
 
   it('accepts Google Drive selected for settings-based personal OAuth', () => {
-    expect(() => assertProductionSecurityConfig({
-      ...valid,
-      STORAGE_PROVIDER: 'GOOGLE_DRIVE',
-    })).not.toThrow();
+    expect(() =>
+      assertProductionSecurityConfig({
+        ...valid,
+        STORAGE_PROVIDER: 'GOOGLE_DRIVE',
+      }),
+    ).not.toThrow();
   });
 
   it('rejects unsupported storage provider values', () => {
-    expect(() => assertProductionSecurityConfig({
-      ...valid,
-      STORAGE_PROVIDER: 'S3',
-    })).toThrow(/STORAGE_PROVIDER must be MINIO or GOOGLE_DRIVE/);
+    expect(() =>
+      assertProductionSecurityConfig({
+        ...valid,
+        STORAGE_PROVIDER: 'S3',
+      }),
+    ).toThrow(/STORAGE_PROVIDER must be MINIO or GOOGLE_DRIVE/);
   });
 });

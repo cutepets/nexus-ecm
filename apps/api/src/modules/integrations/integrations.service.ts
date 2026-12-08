@@ -6,18 +6,13 @@ import {
   OnModuleDestroy,
   OnModuleInit,
   UnauthorizedException,
-} from "@nestjs/common";
-import {
-  createHash,
-  createHmac,
-  randomBytes,
-  timingSafeEqual,
-} from "node:crypto";
-import { isIP } from "node:net";
-import { Prisma } from "@nexus/database";
-import { PrismaService } from "../../core/prisma/prisma.service";
-import { AuditContext, AuditService } from "../../core/audit/audit.service";
-import { CryptoService } from "../../core/crypto/crypto.service";
+} from '@nestjs/common';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { isIP } from 'node:net';
+import { Prisma } from '@nexus/database';
+import { PrismaService } from '../../core/prisma/prisma.service';
+import { AuditContext, AuditService } from '../../core/audit/audit.service';
+import { CryptoService } from '../../core/crypto/crypto.service';
 import {
   CreateIntegrationApiKeyDto,
   CreateIntegrationKpiFieldDto,
@@ -28,7 +23,7 @@ import {
   IntegrationScope,
   QueryWebhookDeliveriesDto,
   UpdateIntegrationWebhookDto,
-} from "./dto/integration.dto";
+} from './dto/integration.dto';
 
 const MAX_PAGE_SIZE = 100;
 const WEBHOOK_EVENT_PATTERN = /^[a-z0-9][a-z0-9._-]{1,99}$/i;
@@ -67,7 +62,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
         revokedAt: true,
         createdAt: true,
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: { createdAt: 'desc' },
     });
     return rows.map((row) => {
       const isExpired = Boolean(row.expiresAt && row.expiresAt <= now);
@@ -82,15 +77,15 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
 
   async createKey(dto: CreateIntegrationApiKeyDto, ctx: AuditContext) {
     const name = dto.name.trim();
-    if (!name) throw new BadRequestException("Tên API key không được để trống");
+    if (!name) throw new BadRequestException('Tên API key không được để trống');
     if (dto.scopes.some((scope) => !INTEGRATION_SCOPES.includes(scope)))
-      throw new BadRequestException("Scope tích hợp không hợp lệ");
+      throw new BadRequestException('Scope tích hợp không hợp lệ');
     const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
     if (expiresAt && expiresAt <= new Date())
-      throw new BadRequestException("Ngày hết hạn phải ở tương lai");
+      throw new BadRequestException('Ngày hết hạn phải ở tương lai');
 
-    const keyPrefix = `nxs_${randomBytes(6).toString("hex")}`;
-    const rawKey = `${keyPrefix}.${randomBytes(32).toString("base64url")}`;
+    const keyPrefix = `nxs_${randomBytes(6).toString('hex')}`;
+    const rawKey = `${keyPrefix}.${randomBytes(32).toString('base64url')}`;
     const key = await this.prisma.integrationApiKey.create({
       data: {
         name,
@@ -112,8 +107,8 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       },
     });
     await this.audit.record({
-      action: "CREATE",
-      entity: "IntegrationApiKey",
+      action: 'CREATE',
+      entity: 'IntegrationApiKey',
       entityId: key.id,
       after: key,
       ctx,
@@ -131,7 +126,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     const before = await this.prisma.integrationApiKey.findUnique({
       where: { id },
     });
-    if (!before) throw new NotFoundException("Không tìm thấy API key tích hợp");
+    if (!before) throw new NotFoundException('Không tìm thấy API key tích hợp');
     if (before.revokedAt) {
       return {
         success: true as const,
@@ -146,8 +141,8 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       data: { revokedAt },
     });
     await this.audit.record({
-      action: "DELETE",
-      entity: "IntegrationApiKey",
+      action: 'DELETE',
+      entity: 'IntegrationApiKey',
       entityId: id,
       before: this.safeKey(before),
       after: this.safeKey(key),
@@ -163,7 +158,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
 
   listKpiFields() {
     return this.prisma.integrationKpiField.findMany({
-      orderBy: [{ sortOrder: "asc" }, { key: "asc" }],
+      orderBy: [{ sortOrder: 'asc' }, { key: 'asc' }],
     });
   }
 
@@ -176,8 +171,8 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       },
     });
     await this.audit.record({
-      action: "CREATE",
-      entity: "IntegrationKpiField",
+      action: 'CREATE',
+      entity: 'IntegrationKpiField',
       entityId: field.id,
       after: field,
       ctx,
@@ -189,11 +184,11 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     const field = await this.prisma.integrationKpiField.findUnique({
       where: { id },
     });
-    if (!field) throw new NotFoundException("Không tìm thấy trường KPI");
+    if (!field) throw new NotFoundException('Không tìm thấy trường KPI');
     await this.prisma.integrationKpiField.delete({ where: { id } });
     await this.audit.record({
-      action: "DELETE",
-      entity: "IntegrationKpiField",
+      action: 'DELETE',
+      entity: 'IntegrationKpiField',
       entityId: id,
       before: field,
       ctx,
@@ -219,7 +214,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
         updatedAt: true,
         _count: { select: { deliveries: true } },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: { createdAt: 'desc' },
     });
     return rows.map((row) => ({
       ...row,
@@ -228,20 +223,16 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     }));
   }
 
-  async createWebhook(
-    url: string,
-    eventTypes: string[] | undefined,
-    ctx: AuditContext,
-  ) {
+  async createWebhook(url: string, eventTypes: string[] | undefined, ctx: AuditContext) {
     const normalizedUrl = url.trim();
     this.assertWebhookUrl(normalizedUrl);
     const normalizedEvents = this.normalizeWebhookEventTypes(eventTypes);
-    const secret = randomBytes(32).toString("hex");
+    const secret = randomBytes(32).toString('hex');
     const webhook = await this.prisma.integrationWebhookSubscription.create({
       data: {
         url: normalizedUrl,
         eventTypes: normalizedEvents,
-        secretCiphertext: this.crypto.encrypt(Buffer.from(secret, "utf8")),
+        secretCiphertext: this.crypto.encrypt(Buffer.from(secret, 'utf8')),
         createdById: ctx.actorId,
       },
       select: {
@@ -253,8 +244,8 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       },
     });
     await this.audit.record({
-      action: "CREATE",
-      entity: "IntegrationWebhookSubscription",
+      action: 'CREATE',
+      entity: 'IntegrationWebhookSubscription',
       entityId: webhook.id,
       after: { ...webhook, secretReturnedOnce: true },
       ctx,
@@ -262,11 +253,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     return { ...webhook, hasSecret: true, secret };
   }
 
-  async updateWebhook(
-    id: string,
-    dto: UpdateIntegrationWebhookDto,
-    ctx: AuditContext,
-  ) {
+  async updateWebhook(id: string, dto: UpdateIntegrationWebhookDto, ctx: AuditContext) {
     const before = await this.prisma.integrationWebhookSubscription.findUnique({
       where: { id },
       select: {
@@ -279,7 +266,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
         _count: { select: { deliveries: true } },
       },
     });
-    if (!before) throw new NotFoundException("Không tìm thấy webhook tích hợp");
+    if (!before) throw new NotFoundException('Không tìm thấy webhook tích hợp');
 
     const data: Prisma.IntegrationWebhookSubscriptionUpdateInput = {};
     let nextUrl = before.url;
@@ -304,10 +291,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     const eventsEqual =
       nextEventTypes.length === before.eventTypes.length &&
       nextEventTypes.every((item, idx) => item === before.eventTypes[idx]);
-    const hasChanges =
-      nextUrl !== before.url ||
-      !eventsEqual ||
-      nextIsActive !== before.isActive;
+    const hasChanges = nextUrl !== before.url || !eventsEqual || nextIsActive !== before.isActive;
 
     if (!hasChanges) {
       return {
@@ -332,8 +316,8 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     });
 
     await this.audit.record({
-      action: "UPDATE",
-      entity: "IntegrationWebhookSubscription",
+      action: 'UPDATE',
+      entity: 'IntegrationWebhookSubscription',
       entityId: id,
       before: {
         id: before.id,
@@ -357,11 +341,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async deactivateWebhook(
-    id: string,
-    ctx: AuditContext,
-    options?: { force?: boolean },
-  ) {
+  async deactivateWebhook(id: string, ctx: AuditContext, options?: { force?: boolean }) {
     const before = await this.prisma.integrationWebhookSubscription.findUnique({
       where: { id },
       select: {
@@ -372,7 +352,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
         _count: { select: { deliveries: true } },
       },
     });
-    if (!before) throw new NotFoundException("Không tìm thấy webhook tích hợp");
+    if (!before) throw new NotFoundException('Không tìm thấy webhook tích hợp');
 
     const deliveryCount = before._count?.deliveries ?? 0;
     const safeBefore = {
@@ -388,8 +368,8 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
         where: { id },
       });
       await this.audit.record({
-        action: "DELETE",
-        entity: "IntegrationWebhookSubscription",
+        action: 'DELETE',
+        entity: 'IntegrationWebhookSubscription',
         entityId: id,
         before: safeBefore,
         after: null,
@@ -398,7 +378,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       return {
         success: true as const,
         id,
-        mode: "HARD_DELETE" as const,
+        mode: 'HARD_DELETE' as const,
         deleted: true,
         deactivated: false,
       };
@@ -411,8 +391,8 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       });
     }
     await this.audit.record({
-      action: "DELETE",
-      entity: "IntegrationWebhookSubscription",
+      action: 'DELETE',
+      entity: 'IntegrationWebhookSubscription',
       entityId: id,
       before: safeBefore,
       after: { ...safeBefore, isActive: false },
@@ -421,7 +401,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     return {
       success: true as const,
       id,
-      mode: "DEACTIVATED" as const,
+      mode: 'DEACTIVATED' as const,
       deleted: false,
       deactivated: true,
     };
@@ -430,12 +410,9 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
   async listWebhookDeliveries(query: QueryWebhookDeliveriesDto) {
     const take = this.pageSize(query.limit);
     const statusFilter: Prisma.IntegrationWebhookDeliveryWhereInput =
-      query.status === "FAILED"
+      query.status === 'FAILED'
         ? {
-            OR: [
-              { status: "DEAD_LETTER" },
-              { status: "PENDING", lastError: { not: null } },
-            ],
+            OR: [{ status: 'DEAD_LETTER' }, { status: 'PENDING', lastError: { not: null } }],
           }
         : query.status
           ? { status: query.status }
@@ -466,7 +443,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
           },
         },
       },
-      orderBy: { updatedAt: "desc" },
+      orderBy: { updatedAt: 'desc' },
       take,
     });
   }
@@ -491,22 +468,21 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
         },
       },
     });
-    if (!delivery)
-      throw new NotFoundException("Không tìm thấy lượt gửi webhook");
+    if (!delivery) throw new NotFoundException('Không tìm thấy lượt gửi webhook');
     const canReplay =
-      delivery.status === "DEAD_LETTER" ||
-      (delivery.status === "PENDING" && delivery.lastError !== null);
+      delivery.status === 'DEAD_LETTER' ||
+      (delivery.status === 'PENDING' && delivery.lastError !== null);
     if (!canReplay)
       throw new BadRequestException(
-        "Chỉ có thể gửi lại lượt webhook thất bại hoặc ở trạng thái DEAD_LETTER",
+        'Chỉ có thể gửi lại lượt webhook thất bại hoặc ở trạng thái DEAD_LETTER',
       );
     if (!delivery.subscription.isActive)
-      throw new BadRequestException("Webhook đích đã bị vô hiệu hóa");
+      throw new BadRequestException('Webhook đích đã bị vô hiệu hóa');
 
     const updated = await this.prisma.integrationWebhookDelivery.update({
       where: { id },
       data: {
-        status: "PENDING",
+        status: 'PENDING',
         attempts: 0,
         nextAttemptAt: new Date(),
         lastStatusCode: null,
@@ -529,8 +505,8 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       },
     });
     await this.audit.record({
-      action: "UPDATE",
-      entity: "IntegrationWebhookDelivery",
+      action: 'UPDATE',
+      entity: 'IntegrationWebhookDelivery',
       entityId: id,
       before: {
         status: delivery.status,
@@ -549,31 +525,28 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async authenticate(rawKey: string | undefined, scope: IntegrationScope) {
-    if (!rawKey) throw new UnauthorizedException("Thiếu API key tích hợp");
-    const [keyPrefix, secret] = rawKey.split(".", 2);
-    if (!keyPrefix || !secret || !keyPrefix.startsWith("nxs_"))
-      throw new UnauthorizedException("API key không hợp lệ");
+    if (!rawKey) throw new UnauthorizedException('Thiếu API key tích hợp');
+    const [keyPrefix, secret] = rawKey.split('.', 2);
+    if (!keyPrefix || !secret || !keyPrefix.startsWith('nxs_'))
+      throw new UnauthorizedException('API key không hợp lệ');
     const key = await this.prisma.integrationApiKey.findUnique({
       where: { keyPrefix },
     });
     const suppliedHash = this.hash(rawKey);
-    if (
-      !key ||
-      !timingSafeEqual(Buffer.from(suppliedHash), Buffer.from(key.secretHash))
-    )
-      throw new UnauthorizedException("API key không hợp lệ");
+    if (!key || !timingSafeEqual(Buffer.from(suppliedHash), Buffer.from(key.secretHash)))
+      throw new UnauthorizedException('API key không hợp lệ');
     if (key.revokedAt || (key.expiresAt && key.expiresAt <= new Date()))
-      throw new ForbiddenException("API key đã bị thu hồi hoặc hết hạn");
+      throw new ForbiddenException('API key đã bị thu hồi hoặc hết hạn');
     if (!key.scopes.includes(scope))
-      throw new ForbiddenException("API key không có scope cần thiết");
+      throw new ForbiddenException('API key không có scope cần thiết');
     const setting = await this.prisma.companySetting.findUnique({
-      where: { id: "default" },
+      where: { id: 'default' },
       select: { integrationApiEnabled: true },
     });
     if (setting?.integrationApiEnabled === false)
       throw new ForbiddenException({
-        code: "INTEGRATION_API_DISABLED",
-        message: "API tích hợp đang bị tắt trong cài đặt hệ thống",
+        code: 'INTEGRATION_API_DISABLED',
+        message: 'API tích hợp đang bị tắt trong cài đặt hệ thống',
       });
     await this.prisma.integrationApiKey.update({
       where: { id: key.id },
@@ -583,10 +556,10 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async employees(rawKey: string | undefined, cursor?: string, limit?: number) {
-    const key = await this.authenticate(rawKey, "employees:read");
+    const key = await this.authenticate(rawKey, 'employees:read');
     const take = this.pageSize(limit);
     const items = await this.prisma.employee.findMany({
-      where: { deletedAt: null, workStatus: { notIn: ["INACTIVE", "ABANDONED"] } },
+      where: { deletedAt: null, workStatus: { notIn: ['INACTIVE', 'ABANDONED'] } },
       select: {
         id: true,
         employeeNo: true,
@@ -596,7 +569,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
         department: { select: { code: true, name: true } },
         position: { select: { title: true } },
       },
-      orderBy: { id: "asc" },
+      orderBy: { id: 'asc' },
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       take: take + 1,
     });
@@ -604,7 +577,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async branches(rawKey: string | undefined, cursor?: string, limit?: number) {
-    const key = await this.authenticate(rawKey, "branches:read");
+    const key = await this.authenticate(rawKey, 'branches:read');
     const take = this.pageSize(limit);
     const items = await this.prisma.branch.findMany({
       where: {
@@ -618,7 +591,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
         address: true,
         isActive: true,
       },
-      orderBy: { id: "asc" },
+      orderBy: { id: 'asc' },
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       take: take + 1,
     });
@@ -632,7 +605,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     cursor?: string,
     limit?: number,
   ) {
-    const key = await this.authenticate(rawKey, "attendance:read");
+    const key = await this.authenticate(rawKey, 'attendance:read');
     const take = this.pageSize(limit);
     const workDate = {
       ...(from ? { gte: new Date(`${from}T00:00:00.000Z`) } : {}),
@@ -665,7 +638,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
           select: { branch: { select: { id: true, code: true, name: true } } },
         },
       },
-      orderBy: { id: "asc" },
+      orderBy: { id: 'asc' },
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       take: take + 1,
     });
@@ -678,30 +651,24 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     dto: CreateKpiEventDto,
   ) {
     if (!idempotencyKey || idempotencyKey.length > 200)
-      throw new BadRequestException(
-        "Idempotency-Key là bắt buộc và không quá 200 ký tự",
-      );
-    const key = await this.authenticate(rawKey, "kpi-events:write");
+      throw new BadRequestException('Idempotency-Key là bắt buộc và không quá 200 ký tự');
+    const key = await this.authenticate(rawKey, 'kpi-events:write');
     if (key.branchIds.length && !key.branchIds.includes(dto.branchId))
-      throw new ForbiddenException(
-        "API key không có quyền ghi cho chi nhánh này",
-      );
+      throw new ForbiddenException('API key không có quyền ghi cho chi nhánh này');
     await this.assertKpiPayload(dto.payload);
     const requestHash = this.hash(this.canonicalJson(dto));
     const previous = await this.prisma.integrationIdempotencyRecord.findUnique({
       where: {
         apiKeyId_endpoint_idempotencyKey: {
           apiKeyId: key.id,
-          endpoint: "kpi-events",
+          endpoint: 'kpi-events',
           idempotencyKey,
         },
       },
     });
     if (previous) {
       if (previous.requestHash !== requestHash)
-        throw new BadRequestException(
-          "Idempotency-Key đã được dùng với dữ liệu khác",
-        );
+        throw new BadRequestException('Idempotency-Key đã được dùng với dữ liệu khác');
       return previous.response;
     }
 
@@ -715,10 +682,8 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
         select: { id: true },
       }),
     ]);
-    if (!employee)
-      throw new NotFoundException("Không tìm thấy nhân viên đang hoạt động");
-    if (!branch)
-      throw new NotFoundException("Không tìm thấy chi nhánh đang hoạt động");
+    if (!employee) throw new NotFoundException('Không tìm thấy nhân viên đang hoạt động');
+    if (!branch) throw new NotFoundException('Không tìm thấy chi nhánh đang hoạt động');
 
     const result = { accepted: true, externalId: dto.externalId };
     const webhookPayload = {
@@ -728,7 +693,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       occurredAt: dto.occurredAt,
       salesAmount: dto.salesAmount ?? 0,
       orderCount: dto.orderCount ?? 0,
-      currency: (dto.currency ?? "VND").toUpperCase(),
+      currency: (dto.currency ?? 'VND').toUpperCase(),
       payload: dto.payload ?? {},
     };
     try {
@@ -742,26 +707,23 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
             occurredAt: new Date(dto.occurredAt),
             salesAmount: new Prisma.Decimal(dto.salesAmount ?? 0),
             orderCount: dto.orderCount ?? 0,
-            currency: (dto.currency ?? "VND").toUpperCase(),
+            currency: (dto.currency ?? 'VND').toUpperCase(),
             payload: dto.payload as Prisma.InputJsonValue | undefined,
           },
         });
         await tx.integrationIdempotencyRecord.create({
           data: {
             apiKeyId: key.id,
-            endpoint: "kpi-events",
+            endpoint: 'kpi-events',
             idempotencyKey,
             requestHash,
             response: result,
           },
         });
-        await this.queueWebhook("kpi.event.accepted", webhookPayload, tx);
+        await this.queueWebhook('kpi.event.accepted', webhookPayload, tx);
       });
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
-      ) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const existing = await this.prisma.integrationKpiEvent.findUnique({
           where: {
             apiKeyId_externalId: {
@@ -781,8 +743,8 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       throw error;
     }
     await this.audit.record({
-      action: "CREATE",
-      entity: "IntegrationKpiEvent",
+      action: 'CREATE',
+      entity: 'IntegrationKpiEvent',
       entityId: dto.externalId,
       after: {
         externalId: dto.externalId,
@@ -800,17 +762,13 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     payload: Record<string, unknown>,
     db: Prisma.TransactionClient | PrismaService = this.prisma,
   ) {
-    const subscriptions =
-      await db.integrationWebhookSubscription.findMany({
-        where: {
-          isActive: true,
-          OR: [
-            { eventTypes: { isEmpty: true } },
-            { eventTypes: { has: eventType } },
-          ],
-        },
-        select: { id: true },
-      });
+    const subscriptions = await db.integrationWebhookSubscription.findMany({
+      where: {
+        isActive: true,
+        OR: [{ eventTypes: { isEmpty: true } }, { eventTypes: { has: eventType } }],
+      },
+      select: { id: true },
+    });
     if (!subscriptions.length) return;
     await db.integrationWebhookDelivery.createMany({
       data: subscriptions.map((subscription) => ({
@@ -827,14 +785,14 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     try {
       const deliveries = await this.prisma.integrationWebhookDelivery.findMany({
         where: {
-          status: "PENDING",
+          status: 'PENDING',
           nextAttemptAt: { lte: new Date() },
           subscription: { isActive: true },
         },
         include: {
           subscription: { select: { url: true, secretCiphertext: true } },
         },
-        orderBy: { nextAttemptAt: "asc" },
+        orderBy: { nextAttemptAt: 'asc' },
         take: 20,
       });
       for (const delivery of deliveries) await this.deliverWebhook(delivery);
@@ -852,26 +810,22 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
   }) {
     const timestamp = String(Math.floor(Date.now() / 1000));
     const body = JSON.stringify(delivery.payload);
-    const secret = this.crypto
-      .decrypt(delivery.subscription.secretCiphertext)
-      .toString("utf8");
-    const signature = createHmac("sha256", secret)
-      .update(`${timestamp}.${body}`)
-      .digest("hex");
+    const secret = this.crypto.decrypt(delivery.subscription.secretCiphertext).toString('utf8');
+    const signature = createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10_000);
     let statusCode: number | undefined;
     let errorMessage: string | undefined;
     try {
       const response = await fetch(delivery.subscription.url, {
-        method: "POST",
+        method: 'POST',
         signal: controller.signal,
         headers: {
-          "content-type": "application/json",
-          "x-nexus-event": delivery.eventType,
-          "x-nexus-delivery": delivery.id,
-          "x-nexus-timestamp": timestamp,
-          "x-nexus-signature": `sha256=${signature}`,
+          'content-type': 'application/json',
+          'x-nexus-event': delivery.eventType,
+          'x-nexus-delivery': delivery.id,
+          'x-nexus-timestamp': timestamp,
+          'x-nexus-signature': `sha256=${signature}`,
         },
         body,
       });
@@ -880,7 +834,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
         await this.prisma.integrationWebhookDelivery.update({
           where: { id: delivery.id },
           data: {
-            status: "DELIVERED",
+            status: 'DELIVERED',
             attempts: { increment: 1 },
             lastStatusCode: statusCode,
             lastError: null,
@@ -891,8 +845,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       }
       errorMessage = `HTTP ${statusCode}`;
     } catch (error) {
-      errorMessage =
-        error instanceof Error ? error.message : "Webhook delivery failed";
+      errorMessage = error instanceof Error ? error.message : 'Webhook delivery failed';
     } finally {
       clearTimeout(timeout);
     }
@@ -904,16 +857,16 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
         attempts,
         lastStatusCode: statusCode,
         lastError: errorMessage?.slice(0, 1000),
-        status: deadLetter ? "DEAD_LETTER" : "PENDING",
+        status: deadLetter ? 'DEAD_LETTER' : 'PENDING',
         nextAttemptAt: new Date(Date.now() + 60_000 * 2 ** (attempts - 1)),
       },
     });
     if (deadLetter)
       await this.audit.record({
-        action: "UPDATE",
-        entity: "IntegrationWebhookDelivery",
+        action: 'UPDATE',
+        entity: 'IntegrationWebhookDelivery',
         entityId: delivery.id,
-        after: { status: "DEAD_LETTER", attempts, error: errorMessage },
+        after: { status: 'DEAD_LETTER', attempts, error: errorMessage },
       });
   }
 
@@ -922,11 +875,9 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     const normalized: string[] = [];
     const seen = new Set<string>();
     for (const raw of eventTypes) {
-      const value = typeof raw === "string" ? raw.trim() : "";
+      const value = typeof raw === 'string' ? raw.trim() : '';
       if (!value || !WEBHOOK_EVENT_PATTERN.test(value)) {
-        throw new BadRequestException(
-          `Loại sự kiện webhook không hợp lệ: ${String(raw)}`,
-        );
+        throw new BadRequestException(`Loại sự kiện webhook không hợp lệ: ${String(raw)}`);
       }
       if (!seen.has(value)) {
         seen.add(value);
@@ -941,31 +892,28 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     try {
       url = new URL(rawUrl);
     } catch {
-      throw new BadRequestException("URL webhook không hợp lệ");
+      throw new BadRequestException('URL webhook không hợp lệ');
     }
     const rawHost = url.hostname.toLowerCase();
-    const host =
-      rawHost.startsWith("[") && rawHost.endsWith("]")
-        ? rawHost.slice(1, -1)
-        : rawHost;
+    const host = rawHost.startsWith('[') && rawHost.endsWith(']') ? rawHost.slice(1, -1) : rawHost;
     const ipVersion = isIP(host);
     const blockedHost =
-      url.protocol !== "https:" ||
+      url.protocol !== 'https:' ||
       !host ||
-      host === "localhost" ||
-      host.endsWith(".localhost") ||
-      host.endsWith(".local") ||
-      host.endsWith(".internal") ||
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
       (ipVersion === 4 && this.isPrivateOrReservedIpv4(host)) ||
       (ipVersion === 6 && this.isPrivateOrReservedIpv6(host));
     if (blockedHost)
       throw new BadRequestException(
-        "Webhook phải dùng HTTPS công khai; không được trỏ vào mạng nội bộ",
+        'Webhook phải dùng HTTPS công khai; không được trỏ vào mạng nội bộ',
       );
   }
 
   private isPrivateOrReservedIpv4(ip: string): boolean {
-    const parts = ip.split(".").map(Number);
+    const parts = ip.split('.').map(Number);
     if (
       parts.length !== 4 ||
       parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)
@@ -985,12 +933,10 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private isPrivateOrReservedIpv6(ip: string): boolean {
-    const normalized = ip.split("%")[0].toLowerCase();
+    const normalized = ip.split('%')[0].toLowerCase();
     const mappedDotted = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(normalized);
     if (mappedDotted) return this.isPrivateOrReservedIpv4(mappedDotted[1]);
-    const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(
-      normalized,
-    );
+    const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(normalized);
     if (mappedHex) {
       const hi = parseInt(mappedHex[1], 16);
       const lo = parseInt(mappedHex[2], 16);
@@ -1000,10 +946,8 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     const groups = this.expandIpv6Groups(normalized);
     if (!groups) return true;
     const isAllZero = groups.every((g) => g === 0);
-    const isLoopback =
-      groups.slice(0, 7).every((g) => g === 0) && groups[7] === 1;
-    const isMappedExpanded =
-      groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff;
+    const isLoopback = groups.slice(0, 7).every((g) => g === 0) && groups[7] === 1;
+    const isMappedExpanded = groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff;
     if (isMappedExpanded) {
       const hi = groups[6];
       const lo = groups[7];
@@ -1021,10 +965,10 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private expandIpv6Groups(ip: string): number[] | null {
-    const halves = ip.split("::");
+    const halves = ip.split('::');
     if (halves.length > 2) return null;
     const parsePart = (part: string) =>
-      part ? part.split(":").map((hex) => parseInt(hex, 16)) : [];
+      part ? part.split(':').map((hex) => parseInt(hex, 16)) : [];
     const left = parsePart(halves[0]);
     const right = halves.length === 2 ? parsePart(halves[1]) : [];
     if (
@@ -1039,7 +983,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private canonicalJson(value: unknown): string {
-    if (value === null || typeof value !== "object") {
+    if (value === null || typeof value !== 'object') {
       return JSON.stringify(value);
     }
     if (value instanceof Date) {
@@ -1047,21 +991,19 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     }
     if (Array.isArray(value)) {
       return `[${value
-        .map((item) =>
-          item === undefined ? "null" : this.canonicalJson(item),
-        )
-        .join(",")}]`;
+        .map((item) => (item === undefined ? 'null' : this.canonicalJson(item)))
+        .join(',')}]`;
     }
     const entries = Object.entries(value as Record<string, unknown>)
       .filter(([, val]) => val !== undefined)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     return `{${entries
       .map(([k, val]) => `${JSON.stringify(k)}:${this.canonicalJson(val)}`)
-      .join(",")}}`;
+      .join(',')}}`;
   }
 
   private hash(value: string) {
-    return createHash("sha256").update(value).digest("hex");
+    return createHash('sha256').update(value).digest('hex');
   }
 
   private async assertKpiPayload(payload: Record<string, unknown> | undefined) {
@@ -1072,33 +1014,21 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     const values = payload ?? {};
     for (const field of fields) {
       const value = values[field.key];
-      if (
-        field.required &&
-        (value === undefined || value === null || value === "")
-      )
-        throw new BadRequestException(
-          `Thiếu chỉ số KPI bắt buộc: ${field.key}`,
-        );
+      if (field.required && (value === undefined || value === null || value === ''))
+        throw new BadRequestException(`Thiếu chỉ số KPI bắt buộc: ${field.key}`);
       if (value === undefined || value === null) continue;
-      if (
-        field.fieldType === "NUMBER" &&
-        (typeof value !== "number" || !Number.isFinite(value))
-      )
+      if (field.fieldType === 'NUMBER' && (typeof value !== 'number' || !Number.isFinite(value)))
         throw new BadRequestException(`Chỉ số ${field.key} phải là số`);
-      if (field.fieldType === "TEXT" && typeof value !== "string")
+      if (field.fieldType === 'TEXT' && typeof value !== 'string')
         throw new BadRequestException(`Chỉ số ${field.key} phải là văn bản`);
-      if (field.fieldType === "BOOLEAN" && typeof value !== "boolean")
+      if (field.fieldType === 'BOOLEAN' && typeof value !== 'boolean')
         throw new BadRequestException(`Chỉ số ${field.key} phải là đúng/sai`);
     }
   }
   private pageSize(limit?: number) {
     return Math.max(1, Math.min(MAX_PAGE_SIZE, Number(limit) || 50));
   }
-  private cursorPage<T extends { id: string }>(
-    items: T[],
-    take: number,
-    keyPrefix: string,
-  ) {
+  private cursorPage<T extends { id: string }>(items: T[], take: number, keyPrefix: string) {
     const hasMore = items.length > take;
     const visible = hasMore ? items.slice(0, take) : items;
     return {

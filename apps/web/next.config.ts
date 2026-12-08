@@ -1,7 +1,9 @@
 import type { NextConfig } from 'next';
 import path from 'node:path';
 
-const apiUrl = new URL(process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4100');
+const apiUrl = new URL(
+  process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4100',
+);
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,

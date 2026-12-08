@@ -21,9 +21,14 @@ export function isPrivileged(user: RequestUser, managePermission: string): boole
   return user.permissions.includes(managePermission);
 }
 
-export function permissionScope(user: RequestUser, permission: string): 'ALL' | 'BRANCH' | 'SELF' | 'NONE' {
+export function permissionScope(
+  user: RequestUser,
+  permission: string,
+): 'ALL' | 'BRANCH' | 'SELF' | 'NONE' {
   if (user.isSuperAdmin) return 'ALL';
-  return user.permissionScopes?.[permission] ?? (user.permissions.includes(permission) ? 'ALL' : 'NONE');
+  return (
+    user.permissionScopes?.[permission] ?? (user.permissions.includes(permission) ? 'ALL' : 'NONE')
+  );
 }
 
 export function branchIdsForPeriod(user: RequestUser, from: Date, to: Date): string[] {
@@ -31,7 +36,9 @@ export function branchIdsForPeriod(user: RequestUser, from: Date, to: Date): str
   const periodIds = [
     ...new Set(
       assignments
-        .filter((item) => item.effectiveFrom <= to && (!item.effectiveTo || item.effectiveTo >= from))
+        .filter(
+          (item) => item.effectiveFrom <= to && (!item.effectiveTo || item.effectiveTo >= from),
+        )
         .map((item) => item.branchId),
     ),
   ];

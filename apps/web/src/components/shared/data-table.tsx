@@ -97,14 +97,9 @@ function SortableColumnOption({
   visible: boolean;
   onToggle: () => void;
 }) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id,
+  });
 
   return (
     <div
@@ -123,9 +118,7 @@ function SortableColumnOption({
         aria-label={`Hiển thị cột ${label}`}
         className="size-4 shrink-0 accent-emerald-600"
       />
-      <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
-        {label}
-      </span>
+      <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{label}</span>
       <button
         type="button"
         aria-label={`Kéo để sắp xếp cột ${label}`}
@@ -167,14 +160,16 @@ export function DataTable<TData, TValue>({
   const [columnsOpen, setColumnsOpen] = React.useState(false);
   const columnsPopoverRef = React.useRef<HTMLDivElement>(null);
   const columnIds = React.useMemo(
-    () => columns.map((column, index) =>
-      column.id ??
-      ('accessorKey' in column && typeof column.accessorKey === 'string'
-        ? column.accessorKey
-        : typeof column.header === 'string'
-          ? column.header
-          : `column-${index}`),
-    ),
+    () =>
+      columns.map(
+        (column, index) =>
+          column.id ??
+          ('accessorKey' in column && typeof column.accessorKey === 'string'
+            ? column.accessorKey
+            : typeof column.header === 'string'
+              ? column.header
+              : `column-${index}`),
+      ),
     [columns],
   );
   const resolvedTableId = tableId ?? columnIds.join('|');
@@ -247,21 +242,12 @@ export function DataTable<TData, TValue>({
       preferencesStorageKey,
       JSON.stringify({ order: nextOrder, visibility: columnVisibility }),
     );
-  }, [
-    columnIds,
-    columnOrder,
-    columnVisibility,
-    preferencesStorageKey,
-    restoredPreferencesKey,
-  ]);
+  }, [columnIds, columnOrder, columnVisibility, preferencesStorageKey, restoredPreferencesKey]);
 
   React.useEffect(() => {
     if (!columnsOpen) return;
     const closeOnOutsideClick = (event: PointerEvent) => {
-      if (
-        event.target instanceof Node &&
-        !columnsPopoverRef.current?.contains(event.target)
-      ) {
+      if (event.target instanceof Node && !columnsPopoverRef.current?.contains(event.target)) {
         setColumnsOpen(false);
       }
     };
@@ -281,15 +267,18 @@ export function DataTable<TData, TValue>({
     }
   }, [sizingStorageKey]);
 
-  const handleColumnSizingChange = React.useCallback((updater: React.SetStateAction<ColumnSizingState>) => {
-    setColumnSizing((current) => {
-      const next = typeof updater === 'function' ? updater(current) : updater;
-      if (sizingStorageKey && hasRestoredSizing.current) {
-        window.localStorage.setItem(sizingStorageKey, JSON.stringify(next));
-      }
-      return next;
-    });
-  }, [sizingStorageKey]);
+  const handleColumnSizingChange = React.useCallback(
+    (updater: React.SetStateAction<ColumnSizingState>) => {
+      setColumnSizing((current) => {
+        const next = typeof updater === 'function' ? updater(current) : updater;
+        if (sizingStorageKey && hasRestoredSizing.current) {
+          window.localStorage.setItem(sizingStorageKey, JSON.stringify(next));
+        }
+        return next;
+      });
+    },
+    [sizingStorageKey],
+  );
 
   const effectivePagination = React.useMemo(
     () =>
@@ -356,31 +345,21 @@ export function DataTable<TData, TValue>({
   const filteredRowCount = manualPagination
     ? manualPagination.total
     : table.getFilteredRowModel().rows.length;
-  const activePageSize = manualPagination
-    ? manualPagination.pageSize
-    : pagination.pageSize;
-  const pageSizeOptions = [...new Set([10, 25, 50, 100, activePageSize])].sort(
-    (a, b) => a - b,
-  );
+  const activePageSize = manualPagination ? manualPagination.pageSize : pagination.pageSize;
+  const pageSizeOptions = [...new Set([10, 25, 50, 100, activePageSize])].sort((a, b) => a - b);
   const currentPageNumber = manualPagination
     ? manualPagination.page
     : table.getState().pagination.pageIndex + 1;
   const totalPageCount = manualPagination
     ? Math.max(1, manualPagination.totalPages)
     : Math.max(1, table.getPageCount());
-  const canGoPrev = manualPagination
-    ? currentPageNumber > 1
-    : table.getCanPreviousPage();
-  const canGoNext = manualPagination
-    ? currentPageNumber < totalPageCount
-    : table.getCanNextPage();
-  const rangeStart =
-    filteredRowCount === 0 ? 0 : (currentPageNumber - 1) * activePageSize + 1;
+  const canGoPrev = manualPagination ? currentPageNumber > 1 : table.getCanPreviousPage();
+  const canGoNext = manualPagination ? currentPageNumber < totalPageCount : table.getCanNextPage();
+  const rangeStart = filteredRowCount === 0 ? 0 : (currentPageNumber - 1) * activePageSize + 1;
   const rangeEnd = manualPagination
     ? Math.min(filteredRowCount, rangeStart + Math.max(0, data.length - 1))
     : Math.min(filteredRowCount, currentPageNumber * activePageSize);
-  const columnWidth = (id: string, configuredSize?: number) =>
-    columnSizing[id] ?? configuredSize;
+  const columnWidth = (id: string, configuredSize?: number) => columnSizing[id] ?? configuredSize;
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -401,10 +380,12 @@ export function DataTable<TData, TValue>({
   };
 
   return (
-    <div className={cn(
-      'w-full max-w-full min-w-0',
-      fillAvailableHeight ? 'flex h-full min-h-0 flex-col gap-3' : 'space-y-3',
-    )}>
+    <div
+      className={cn(
+        'w-full max-w-full min-w-0',
+        fillAvailableHeight ? 'flex h-full min-h-0 flex-col gap-3' : 'space-y-3',
+      )}
+    >
       <div className="flex min-w-0 shrink-0 items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
           {toolbarContent}
@@ -460,9 +441,8 @@ export function DataTable<TData, TValue>({
                     <div className="space-y-2">
                       {table.getAllLeafColumns().map((column) => {
                         const header = column.columnDef.header;
-                        const label = typeof header === 'string' && header.trim()
-                          ? header
-                          : column.id;
+                        const label =
+                          typeof header === 'string' && header.trim() ? header : column.id;
                         return (
                           <SortableColumnOption
                             key={column.id}
@@ -473,7 +453,8 @@ export function DataTable<TData, TValue>({
                               if (
                                 column.getIsVisible() &&
                                 table.getVisibleLeafColumns().length <= 1
-                              ) return;
+                              )
+                                return;
                               column.toggleVisibility();
                             }}
                           />
@@ -488,10 +469,12 @@ export function DataTable<TData, TValue>({
         </div>
       </div>
 
-      <div className={cn(
-        'w-full min-w-0 overflow-hidden rounded-card border border-border bg-card shadow-card',
-        fillAvailableHeight && 'min-h-0 flex-1',
-      )}>
+      <div
+        className={cn(
+          'w-full min-w-0 overflow-hidden rounded-card border border-border bg-card shadow-card',
+          fillAvailableHeight && 'min-h-0 flex-1',
+        )}
+      >
         <div
           className={cn(
             'min-h-0 w-full min-w-0 overflow-x-auto overflow-y-auto overscroll-contain',
@@ -504,7 +487,7 @@ export function DataTable<TData, TValue>({
         >
           <table
             className="table-auto w-full min-w-max text-sm"
-            style={{ width: "100%", minWidth: minTableWidth || undefined }}
+            style={{ width: '100%', minWidth: minTableWidth || undefined }}
           >
             <thead>
               {table.getHeaderGroups().map((hg) => (
@@ -515,7 +498,9 @@ export function DataTable<TData, TValue>({
                       <th
                         key={header.id}
                         className="sticky top-0 z-10 relative truncate whitespace-nowrap bg-card px-3 py-4 text-left text-xs font-medium text-ink-subtle sm:px-2 sm:py-3"
-                        style={{ width: columnWidth(header.column.id, header.column.columnDef.size) }}
+                        style={{
+                          width: columnWidth(header.column.id, header.column.columnDef.size),
+                        }}
                       >
                         {header.isPlaceholder ? null : canSort ? (
                           <button
@@ -557,9 +542,8 @@ export function DataTable<TData, TValue>({
               ) : displayRows.length ? (
                 displayRows.map((row, index) => {
                   const groupKey = rowGroup?.getKey(row.original);
-                  const previousGroupKey = index > 0
-                    ? rowGroup?.getKey(displayRows[index - 1].original)
-                    : undefined;
+                  const previousGroupKey =
+                    index > 0 ? rowGroup?.getKey(displayRows[index - 1].original) : undefined;
                   const groupRows = groupKey ? groupedRows?.get(groupKey) : undefined;
                   return (
                     <React.Fragment key={row.id}>
@@ -587,7 +571,9 @@ export function DataTable<TData, TValue>({
                                 if (
                                   target &&
                                   target !== event.currentTarget &&
-                                  target.closest('button, a, input, select, textarea, [role="button"]')
+                                  target.closest(
+                                    'button, a, input, select, textarea, [role="button"]',
+                                  )
                                 ) {
                                   return;
                                 }
@@ -598,11 +584,18 @@ export function DataTable<TData, TValue>({
                         }
                         className={cn(
                           'border-b border-border last:border-0 transition-colors',
-                          onRowClick && 'cursor-pointer hover:bg-canvas focus-visible:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-purple/40',
+                          onRowClick &&
+                            'cursor-pointer hover:bg-canvas focus-visible:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-purple/40',
                         )}
                       >
                         {row.getVisibleCells().map((cell) => (
-                          <td key={cell.id} className="overflow-hidden text-ellipsis whitespace-nowrap px-3 py-4 text-ink sm:px-2 sm:py-3" style={{ width: columnWidth(cell.column.id, cell.column.columnDef.size) }}>
+                          <td
+                            key={cell.id}
+                            className="overflow-hidden text-ellipsis whitespace-nowrap px-3 py-4 text-ink sm:px-2 sm:py-3"
+                            style={{
+                              width: columnWidth(cell.column.id, cell.column.columnDef.size),
+                            }}
+                          >
                             {flexRender(cell.column.columnDef.cell, cell.getContext())}
                           </td>
                         ))}
@@ -629,7 +622,7 @@ export function DataTable<TData, TValue>({
       {filteredRowCount > 0 && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 text-sm text-ink-muted">
           <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor={`page-size-${resolvedTableId}`}>{"S\u1ed1 d\u00f2ng / trang"}</label>
+            <label htmlFor={`page-size-${resolvedTableId}`}>{'S\u1ed1 d\u00f2ng / trang'}</label>
             <select
               id={`page-size-${resolvedTableId}`}
               aria-label="Rows per page"
@@ -645,7 +638,9 @@ export function DataTable<TData, TValue>({
               className="h-9 rounded-xl border border-border bg-card px-3 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent-purple/30"
             >
               {pageSizeOptions.map((size) => (
-                <option key={size} value={size}>{size}</option>
+                <option key={size} value={size}>
+                  {size}
+                </option>
               ))}
             </select>
             {manualPagination ? (
@@ -658,7 +653,7 @@ export function DataTable<TData, TValue>({
             <Button
               variant="secondary"
               size="icon"
-              className={fillAvailableHeight ? "min-h-9 min-w-9" : "min-h-11 min-w-11"}
+              className={fillAvailableHeight ? 'min-h-9 min-w-9' : 'min-h-11 min-w-11'}
               aria-label="Previous page"
               title="Previous page"
               onClick={() => {
@@ -678,14 +673,12 @@ export function DataTable<TData, TValue>({
             <Button
               variant="secondary"
               size="icon"
-              className={fillAvailableHeight ? "min-h-9 min-w-9" : "min-h-11 min-w-11"}
+              className={fillAvailableHeight ? 'min-h-9 min-w-9' : 'min-h-11 min-w-11'}
               aria-label="Next page"
               title="Next page"
               onClick={() => {
                 if (manualPagination) {
-                  manualPagination.onPageChange(
-                    Math.min(totalPageCount, currentPageNumber + 1),
-                  );
+                  manualPagination.onPageChange(Math.min(totalPageCount, currentPageNumber + 1));
                 } else {
                   table.nextPage();
                 }

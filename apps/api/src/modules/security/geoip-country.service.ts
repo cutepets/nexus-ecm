@@ -32,7 +32,7 @@ export class GeoIpCountryService implements OnModuleInit {
     if (!existsSync(path)) {
       throw new Error(`GeoIP country database does not exist: ${path}`);
     }
-    this.reader = await open(path) as unknown as GeoReader;
+    this.reader = (await open(path)) as unknown as GeoReader;
   }
 
   countryCode(ip: string) {
@@ -48,8 +48,7 @@ export class GeoIpCountryService implements OnModuleInit {
   getStatus(): GeoIpStatusDto {
     const enabled = process.env.GEOIP_COUNTRY_FILTER_ENABLED === 'true';
     const dbPath = process.env.GEOIP_COUNTRY_DB_PATH?.trim();
-    const databaseReady =
-      this.reader !== null || Boolean(dbPath && existsSync(dbPath));
+    const databaseReady = this.reader !== null || Boolean(dbPath && existsSync(dbPath));
     return {
       enabled,
       allowedCountries: [...ALLOWED_GEOIP_COUNTRIES],

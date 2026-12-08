@@ -33,8 +33,7 @@ export const DEFAULT_NOTIFICATION_TEMPLATES: readonly DefaultNotificationTemplat
     eventKey: 'WORK_ROSTER_PUBLISHED',
     category: 'ATTENDANCE',
     name: 'Lịch làm việc & ca làm',
-    description:
-      'Thông báo khi lịch làm việc tháng mới được phát hành hoặc ca làm được cập nhật.',
+    description: 'Thông báo khi lịch làm việc tháng mới được phát hành hoặc ca làm được cập nhật.',
     titleTemplate: 'Lịch làm việc tháng {{month}} đã cập nhật',
     bodyTemplate:
       'Xin chào {{employeeName}}, lịch làm việc tháng {{month}} tại {{branchName}} đã được cập nhật. Vui lòng kiểm tra ca làm của bạn.',
@@ -45,8 +44,7 @@ export const DEFAULT_NOTIFICATION_TEMPLATES: readonly DefaultNotificationTemplat
     eventKey: 'REWARD_PENALTY_APPROVED',
     category: 'PAYROLL',
     name: 'Phiếu thưởng phạt',
-    description:
-      'Thông báo khi phiếu thưởng hoặc phiếu phạt có hiệu lực và ghi nhận vào kỳ lương.',
+    description: 'Thông báo khi phiếu thưởng hoặc phiếu phạt có hiệu lực và ghi nhận vào kỳ lương.',
     titleTemplate: 'Phiếu thưởng phạt tháng {{month}}: {{title}}',
     bodyTemplate:
       'Xin chào {{employeeName}}, phiếu "{{title}}" với giá trị {{amount}} cho kỳ tháng {{month}} đã có hiệu lực.',
@@ -69,8 +67,7 @@ export const DEFAULT_NOTIFICATION_TEMPLATES: readonly DefaultNotificationTemplat
     eventKey: 'CUTOFF_REMINDER',
     category: 'SYSTEM',
     name: 'Nhắc hạn chốt kỳ',
-    description:
-      'Nhắc trước hạn hoặc cảnh báo quá hạn chốt bảng công và bảng lương hàng tháng.',
+    description: 'Nhắc trước hạn hoặc cảnh báo quá hạn chốt bảng công và bảng lương hàng tháng.',
     titleTemplate: 'Nhắc hạn {{kindLabel}} tháng {{targetMonth}}',
     bodyTemplate:
       'Kỳ {{kindLabel}} tháng {{targetMonth}} có hạn chốt {{cutoffDate}}. Vui lòng kiểm tra và hoàn tất chốt kỳ đúng hạn.',
@@ -130,10 +127,7 @@ export function findInvalidTemplateVariables(
   texts: string[],
   allowedVariables: readonly string[],
 ): string[] {
-  const allowed = new Set<string>([
-    ...allowedVariables,
-    ...COMMON_TEMPLATE_VARIABLES,
-  ]);
+  const allowed = new Set<string>([...allowedVariables, ...COMMON_TEMPLATE_VARIABLES]);
   const invalid: string[] = [];
   const seen = new Set<string>();
   for (const text of texts) {

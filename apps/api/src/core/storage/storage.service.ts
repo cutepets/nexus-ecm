@@ -36,7 +36,8 @@ function storageCategory(key: string): StorageObjectCategory | null {
     normalized.startsWith('tasks/') ||
     normalized.startsWith('messages/') ||
     /(^|\/)documents\//.test(normalized)
-  ) return 'documents';
+  )
+    return 'documents';
   if (
     normalized.startsWith('attendance/') ||
     normalized.startsWith('avatars/') ||
@@ -45,8 +46,11 @@ function storageCategory(key: string): StorageObjectCategory | null {
     normalized.startsWith('company/share/') ||
     normalized.startsWith('leave/') ||
     normalized.startsWith('payroll/reward-penalty/') ||
-    /(^|\/)(photo|face|assets|identity-front|identity-back|evidence|approval-evidence|correction)(\/|$)/.test(normalized)
-  ) return 'photos';
+    /(^|\/)(photo|face|assets|identity-front|identity-back|evidence|approval-evidence|correction)(\/|$)/.test(
+      normalized,
+    )
+  )
+    return 'photos';
   return null;
 }
 
@@ -122,11 +126,19 @@ export class StorageService implements OnModuleInit {
     try {
       await this.prisma.storageUpload.upsert({
         where: { key },
-        update: { expiresAt: new Date(Date.now() + 48 * 60 * 60_000), deletedAt: null, claimedAt: null, lockedAt: null, lastError: null },
+        update: {
+          expiresAt: new Date(Date.now() + 48 * 60 * 60_000),
+          deletedAt: null,
+          claimedAt: null,
+          lockedAt: null,
+          lastError: null,
+        },
         create: { key, expiresAt: new Date(Date.now() + 48 * 60 * 60_000) },
       });
     } catch (error) {
-      this.logger.warn(`Could not track pending storage upload "${key}": ${(error as Error).message}`);
+      this.logger.warn(
+        `Could not track pending storage upload "${key}": ${(error as Error).message}`,
+      );
     }
   }
 
@@ -218,13 +230,20 @@ export class StorageService implements OnModuleInit {
     }
 
     const expected = Buffer.from(this.sign(method, key, expiresAt), 'hex');
-    const received = /^[a-f\d]{64}$/i.test(signature) ? Buffer.from(signature, 'hex') : Buffer.alloc(0);
+    const received = /^[a-f\d]{64}$/i.test(signature)
+      ? Buffer.from(signature, 'hex')
+      : Buffer.alloc(0);
     if (received.length !== expected.length || !timingSafeEqual(received, expected)) {
       throw new ForbiddenException('Storage URL is invalid or expired');
     }
   }
 
-  async putObjectStream(key: string, stream: Readable, size: number | undefined, contentType: string) {
+  async putObjectStream(
+    key: string,
+    stream: Readable,
+    size: number | undefined,
+    contentType: string,
+  ) {
     if (!this.prefersMinio(key) && (await this.getSelectedProviderSafely()) === 'GOOGLE_DRIVE') {
       if (!(await this.googleDrive.isConfigured())) {
         await this.putMinioFallbackObject(key, stream, size, contentType, 'drive_unverified');
@@ -318,11 +337,22 @@ export class StorageService implements OnModuleInit {
   }
 
   /** Server-side upload of an in-memory buffer (e.g. a base64 audit photo). */
-  async putObject(folder: string, fileName: string, body: Buffer, contentType = 'application/octet-stream') {
+  async putObject(
+    folder: string,
+    fileName: string,
+    body: Buffer,
+    contentType = 'application/octet-stream',
+  ) {
     const key = this.buildKey(folder, fileName);
     if (!this.prefersMinio(key) && (await this.getSelectedProviderSafely()) === 'GOOGLE_DRIVE') {
       if (!(await this.googleDrive.isConfigured())) {
-        await this.putMinioFallbackObject(key, Readable.from(body), body.length, contentType, 'drive_unverified');
+        await this.putMinioFallbackObject(
+          key,
+          Readable.from(body),
+          body.length,
+          contentType,
+          'drive_unverified',
+        );
         return key;
       }
       try {
@@ -331,13 +361,21 @@ export class StorageService implements OnModuleInit {
       } catch (error) {
         if (isGoogleDriveAuthError(error) || isGoogleDriveUnavailableError(error)) {
           const reason = isGoogleDriveAuthError(error) ? 'invalid_grant' : 'drive_unavailable';
-          await this.putMinioFallbackObject(key, Readable.from(body), body.length, contentType, reason);
+          await this.putMinioFallbackObject(
+            key,
+            Readable.from(body),
+            body.length,
+            contentType,
+            reason,
+          );
           return key;
         }
         throw error;
       }
     }
-    await this.client.putObject(this.bucket, key, Readable.from(body), body.length, { 'Content-Type': contentType });
+    await this.client.putObject(this.bucket, key, Readable.from(body), body.length, {
+      'Content-Type': contentType,
+    });
     return key;
   }
 
@@ -364,7 +402,9 @@ export class StorageService implements OnModuleInit {
         await this.googleDrive.deleteObject(key);
       } catch (err) {
         errors.push(err as Error);
-        this.logger.warn(`Failed to delete Google Drive object "${key}": ${(err as Error).message}`);
+        this.logger.warn(
+          `Failed to delete Google Drive object "${key}": ${(err as Error).message}`,
+        );
       }
     }
     try {
@@ -436,7 +476,11 @@ export class StorageService implements OnModuleInit {
           if (!object.name) return;
           const category = storageCategory(object.name);
           if (!category) return;
-          objects.set(object.name, { key: object.name, category, sizeBytes: Number(object.size ?? 0) });
+          objects.set(object.name, {
+            key: object.name,
+            category,
+            sizeBytes: Number(object.size ?? 0),
+          });
         });
         listing.once('error', reject);
         listing.once('end', resolve);
@@ -458,22 +502,28 @@ export class StorageService implements OnModuleInit {
         }
       } catch (error) {
         available = false;
-        this.logger.warn(`Could not list Google Drive objects for cleanup: ${(error as Error).message}`);
+        this.logger.warn(
+          `Could not list Google Drive objects for cleanup: ${(error as Error).message}`,
+        );
       }
     }
 
     return { available, objects: [...objects.values()] };
   }
 
-  async migrateMinioToGoogleDrive(options: {
-    dryRun?: boolean;
-    deleteMinio?: boolean;
-    category?: StorageObjectCategory;
-    skipMinioPreferred?: boolean;
-  } = {}) {
+  async migrateMinioToGoogleDrive(
+    options: {
+      dryRun?: boolean;
+      deleteMinio?: boolean;
+      category?: StorageObjectCategory;
+      skipMinioPreferred?: boolean;
+    } = {},
+  ) {
     const dryRun = options.dryRun ?? true;
     if (!(await this.googleDrive.isConfigured())) {
-      throw new ServiceUnavailableException('Hãy kết nối và xác minh Google Drive trước khi chuyển tệp từ MinIO.');
+      throw new ServiceUnavailableException(
+        'Hãy kết nối và xác minh Google Drive trước khi chuyển tệp từ MinIO.',
+      );
     }
 
     const report = {
@@ -521,13 +571,14 @@ export class StorageService implements OnModuleInit {
     return report;
   }
 
-  async migrateGoogleDriveToMinio(options: {
-    dryRun?: boolean;
-    category?: StorageObjectCategory;
-  } = {}) {
+  async migrateGoogleDriveToMinio(
+    options: { dryRun?: boolean; category?: StorageObjectCategory } = {},
+  ) {
     const dryRun = options.dryRun ?? true;
     if (!(await this.googleDrive.isConfigured())) {
-      throw new ServiceUnavailableException('Hãy kết nối và xác minh Google Drive trước khi sao chép tệp về MinIO.');
+      throw new ServiceUnavailableException(
+        'Hãy kết nối và xác minh Google Drive trước khi sao chép tệp về MinIO.',
+      );
     }
 
     const objects = await this.googleDrive.listManagedObjects();
@@ -548,7 +599,9 @@ export class StorageService implements OnModuleInit {
       report.bytesScanned += Number(file.size ?? 0);
       if (dryRun) continue;
       try {
-        const result = await this.migrateGoogleDriveObjectToMinio(key, { allowAllNamespaces: true });
+        const result = await this.migrateGoogleDriveObjectToMinio(key, {
+          allowAllNamespaces: true,
+        });
         if (result === 'migrated') report.migrated += 1;
         else report.alreadyPresent += 1;
       } catch (error) {
@@ -599,7 +652,9 @@ export class StorageService implements OnModuleInit {
     const streamPipeline = pipeline(copy.stream, hashingStream);
     try {
       await Promise.all([
-        this.client.putObject(this.bucket, key, hashingStream, copy.size, { 'Content-Type': copy.contentType }),
+        this.client.putObject(this.bucket, key, hashingStream, copy.size, {
+          'Content-Type': copy.contentType,
+        }),
         streamPipeline,
       ]);
     } catch (error) {
@@ -620,7 +675,10 @@ export class StorageService implements OnModuleInit {
     return 'migrated';
   }
 
-  private async migrateObjectToGoogleDrive(key: string, deleteMinio: boolean): Promise<'migrated' | 'already-present'> {
+  private async migrateObjectToGoogleDrive(
+    key: string,
+    deleteMinio: boolean,
+  ): Promise<'migrated' | 'already-present'> {
     const metadata = await this.client.statObject(this.bucket, key);
     const contentType = String(metadata.metaData['content-type'] ?? 'application/octet-stream');
     const sourceHash = await this.hashReadableStream(await this.client.getObject(this.bucket, key));
@@ -680,13 +738,20 @@ export class StorageService implements OnModuleInit {
     return code === 'NotFound' || code === 'NoSuchKey' || code === 'NoSuchObject';
   }
 
-  private signedProxyUrl(path: 'upload' | 'download', method: 'GET' | 'PUT', key: string, expirySeconds: number) {
+  private signedProxyUrl(
+    path: 'upload' | 'download',
+    method: 'GET' | 'PUT',
+    key: string,
+    expirySeconds: number,
+  ) {
     const expiresAt = Math.floor(Date.now() / 1000) + expirySeconds;
-    const configuredOrigin = process.env.PUBLIC_API_URL?.trim() || process.env.API_URL?.trim() || '';
+    const configuredOrigin =
+      process.env.PUBLIC_API_URL?.trim() || process.env.API_URL?.trim() || '';
     const fallbackPort = process.env.API_PORT?.trim() || '4100';
-    const rawOrigin = process.env.NODE_ENV === 'production'
-      ? configuredOrigin
-      : configuredOrigin || `http://localhost:${fallbackPort}`;
+    const rawOrigin =
+      process.env.NODE_ENV === 'production'
+        ? configuredOrigin
+        : configuredOrigin || `http://localhost:${fallbackPort}`;
     let baseUrl = rawOrigin.replace(/\/+$/, '');
     if (!baseUrl) throw new InternalServerErrorException('API_URL is required for storage links');
 
@@ -713,7 +778,8 @@ export class StorageService implements OnModuleInit {
 
   private sign(method: 'GET' | 'PUT', key: string, expiresAt: number) {
     const secret = process.env.JWT_ACCESS_SECRET;
-    if (!secret) throw new InternalServerErrorException('JWT_ACCESS_SECRET is required for storage links');
+    if (!secret)
+      throw new InternalServerErrorException('JWT_ACCESS_SECRET is required for storage links');
     return createHmac('sha256', secret)
       .update(`${method}\n${this.bucket}\n${key}\n${expiresAt}`)
       .digest('hex');

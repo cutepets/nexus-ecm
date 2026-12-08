@@ -14,7 +14,11 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
-import { CurrentUser, permissionScope, RequestUser } from '../../common/decorators/current-user.decorator';
+import {
+  CurrentUser,
+  permissionScope,
+  RequestUser,
+} from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 import { AuditContext } from '../../core/audit/audit.service';
 import {
@@ -58,8 +62,7 @@ export class SecurityController {
 
   private assertAdminUser(user: RequestUser): void {
     const isAdmin = Boolean(
-      user.isSuperAdmin ||
-        user.roles.some((role) => role.toLowerCase() === 'admin'),
+      user.isSuperAdmin || user.roles.some((role) => role.toLowerCase() === 'admin'),
     );
     if (!isAdmin) {
       throw new ForbiddenException(
@@ -95,7 +98,9 @@ export class SecurityController {
 
   @Put('session-settings')
   @RequirePermissions('security:update')
-  @ApiOperation({ summary: 'Update session policy settings (partial update, does not revoke active sessions)' })
+  @ApiOperation({
+    summary: 'Update session policy settings (partial update, does not revoke active sessions)',
+  })
   updateSessionSettings(
     @Body() dto: UpdateSessionPolicySettingsDto,
     @CurrentUser() user: RequestUser,
@@ -125,7 +130,9 @@ export class SecurityController {
   @Post('sessions/revoke-all')
   @HttpCode(200)
   @RequirePermissions('security:update')
-  @ApiOperation({ summary: 'Revoke all active sessions (admin only; keeps current session by default)' })
+  @ApiOperation({
+    summary: 'Revoke all active sessions (admin only; keeps current session by default)',
+  })
   async revokeAllSessions(
     @Body() dto: RevokeAllSessionsDto,
     @CurrentUser() user: RequestUser,
@@ -207,11 +214,7 @@ export class SecurityController {
     @Req() request: Request,
   ) {
     this.assertAllScope(user, 'security:update');
-    return this.security.addAllowlistEntry(
-      dto,
-      user.id,
-      extractHttpClientIp(request) ?? undefined,
-    );
+    return this.security.addAllowlistEntry(dto, user.id, extractHttpClientIp(request) ?? undefined);
   }
 
   @Delete('ip-allowlist/:id')
@@ -322,10 +325,6 @@ export class SecurityController {
     @Req() request: Request,
   ) {
     this.assertAllScope(user, 'security:update');
-    return this.security.unblockIp(
-      ipAddress,
-      user.id,
-      extractHttpClientIp(request) ?? undefined,
-    );
+    return this.security.unblockIp(ipAddress, user.id, extractHttpClientIp(request) ?? undefined);
   }
 }

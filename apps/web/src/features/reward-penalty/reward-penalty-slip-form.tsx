@@ -38,12 +38,7 @@ import {
 } from '@nexus/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { MoneyInput } from '@/components/ui/money-input';
@@ -105,10 +100,7 @@ export interface RewardPenaltySlipFormProps {
   inDialog?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   onCancel?: () => void;
-  onSuccess?: (
-    slip: RewardPenaltySlipDetailResponse,
-    action: 'draft' | 'submit',
-  ) => void;
+  onSuccess?: (slip: RewardPenaltySlipDetailResponse, action: 'draft' | 'submit') => void;
 }
 
 function isInactiveStatus(status: string): boolean {
@@ -171,16 +163,11 @@ export function RewardPenaltySlipForm({
 }: RewardPenaltySlipFormProps) {
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
-  const readScope = getPayrollAdjustmentScope(
-    user,
-    PAYROLL_ADJUSTMENT_PERMISSIONS.READ,
-  );
+  const readScope = getPayrollAdjustmentScope(user, PAYROLL_ADJUSTMENT_PERMISSIONS.READ);
   const canReadReasons = readScope === 'ALL' || readScope === 'BRANCH';
   const createScope = getPayrollAdjustmentScope(
     user,
-    mode === 'edit'
-      ? PAYROLL_ADJUSTMENT_PERMISSIONS.UPDATE
-      : PAYROLL_ADJUSTMENT_PERMISSIONS.CREATE,
+    mode === 'edit' ? PAYROLL_ADJUSTMENT_PERMISSIONS.UPDATE : PAYROLL_ADJUSTMENT_PERMISSIONS.CREATE,
   );
   const isBranchScoped = createScope === 'BRANCH';
 
@@ -204,9 +191,7 @@ export function RewardPenaltySlipForm({
     initialSlip?.handling ?? 'PAYROLL_ADJUSTMENT',
   );
   const [orderCode, setOrderCode] = useState(initialSlip?.orderCode ?? '');
-  const [selectedReasonId, setSelectedReasonId] = useState<string | null>(
-    initialReasonId,
-  );
+  const [selectedReasonId, setSelectedReasonId] = useState<string | null>(initialReasonId);
   const [reason, setReason] = useState<string>(initialReason);
   const [lines, setLines] = useState<DraftLine[]>(() => toInitialLines(initialSlip));
   const [attachments, setAttachments] = useState<DraftAttachment[]>(() =>
@@ -243,9 +228,7 @@ export function RewardPenaltySlipForm({
     ),
   );
   const initialAttachmentsSerializedRef = useRef(
-    JSON.stringify(
-      toInitialAttachments(initialSlip).map((att) => att.storageKey ?? att.fileName),
-    ),
+    JSON.stringify(toInitialAttachments(initialSlip).map((att) => att.storageKey ?? att.fileName)),
   );
 
   const branchesQuery = useEmployeeBranches();
@@ -261,20 +244,17 @@ export function RewardPenaltySlipForm({
     }
   }, [branchId, branches]);
 
-  const reasonsQuery = useRewardPenaltyReasons(
-    { type, includeInactive: false },
-    canReadReasons,
-  );
+  const reasonsQuery = useRewardPenaltyReasons({ type, includeInactive: false }, canReadReasons);
 
   const reasonOptionsForType = useMemo<RewardPenaltyReasonTemplateRef[]>(() => {
-    const activeItems: RewardPenaltyReasonTemplateRef[] = (
-      reasonsQuery.data?.items ?? []
-    ).map((item) => ({
-      id: item.id,
-      type: item.type,
-      label: item.label,
-      isActive: item.isActive,
-    }));
+    const activeItems: RewardPenaltyReasonTemplateRef[] = (reasonsQuery.data?.items ?? []).map(
+      (item) => ({
+        id: item.id,
+        type: item.type,
+        label: item.label,
+        isActive: item.isActive,
+      }),
+    );
 
     // Giữ lại lý do mẫu đang gắn trên phiếu cũ nếu lý do đó đã bị ẩn.
     const initialTemplate = initialSlip?.reasonTemplate;
@@ -292,8 +272,7 @@ export function RewardPenaltySlipForm({
   const selectedReasonTemplate = useMemo(
     () =>
       selectedReasonId
-        ? (reasonOptionsForType.find((item) => item.id === selectedReasonId) ??
-          null)
+        ? (reasonOptionsForType.find((item) => item.id === selectedReasonId) ?? null)
         : null,
     [reasonOptionsForType, selectedReasonId],
   );
@@ -380,10 +359,7 @@ export function RewardPenaltySlipForm({
     [employeesQuery.data?.items],
   );
 
-  const addedEmployeeIds = useMemo(
-    () => new Set(lines.map((line) => line.employeeId)),
-    [lines],
-  );
+  const addedEmployeeIds = useMemo(() => new Set(lines.map((line) => line.employeeId)), [lines]);
 
   const availableEmployees = useMemo(() => {
     const q = employeeSearch.trim().toLowerCase();
@@ -403,14 +379,10 @@ export function RewardPenaltySlipForm({
   const outOfBranchLineIds = useMemo(() => {
     if (!isBranchScoped || !branchId || allEmployees.length === 0) return new Set<string>();
     const validIds = new Set(
-      allEmployees
-        .filter((emp) => employeeBelongsToBranch(emp, branchId))
-        .map((emp) => emp.id),
+      allEmployees.filter((emp) => employeeBelongsToBranch(emp, branchId)).map((emp) => emp.id),
     );
     return new Set(
-      lines
-        .filter((line) => !validIds.has(line.employeeId))
-        .map((line) => line.employeeId),
+      lines.filter((line) => !validIds.has(line.employeeId)).map((line) => line.employeeId),
     );
   }, [allEmployees, branchId, isBranchScoped, lines]);
 
@@ -453,8 +425,7 @@ export function RewardPenaltySlipForm({
     const employee = allEmployees.find((emp) => emp.id === targetId);
     if (!employee) return;
 
-    const defaultAmount =
-      Number(groupAmount) > 0 ? String(Math.round(Number(groupAmount))) : '';
+    const defaultAmount = Number(groupAmount) > 0 ? String(Math.round(Number(groupAmount))) : '';
 
     setLines((prev) => [
       ...prev,
@@ -508,9 +479,7 @@ export function RewardPenaltySlipForm({
     const remainingSlots =
       REWARD_PENALTY_UPLOAD_LIMITS.MAX_ATTACHMENTS_PER_SLIP - attachments.length;
     if (remainingSlots <= 0) {
-      toast.error(
-        `Tối đa ${REWARD_PENALTY_UPLOAD_LIMITS.MAX_ATTACHMENTS_PER_SLIP} ảnh mỗi phiếu`,
-      );
+      toast.error(`Tối đa ${REWARD_PENALTY_UPLOAD_LIMITS.MAX_ATTACHMENTS_PER_SLIP} ảnh mỗi phiếu`);
       return;
     }
 
@@ -567,9 +536,7 @@ export function RewardPenaltySlipForm({
         toast.error(`${file.name}: ${message}`);
         setAttachments((prev) =>
           prev.map((item) =>
-            item.localKey === localKey
-              ? { ...item, uploading: false, error: message }
-              : item,
+            item.localKey === localKey ? { ...item, uploading: false, error: message } : item,
           ),
         );
       }
@@ -670,19 +637,19 @@ export function RewardPenaltySlipForm({
 
     const failedAttachment = attachments.find((att) => att.error || !att.storageKey);
     if (failedAttachment) {
-      setFormError(`Ảnh "${failedAttachment.fileName}" chưa tải xong hoặc lỗi. Hãy gỡ ra trước khi lưu.`);
+      setFormError(
+        `Ảnh "${failedAttachment.fileName}" chưa tải xong hoặc lỗi. Hãy gỡ ra trước khi lưu.`,
+      );
       return null;
     }
 
-    const attachmentsPayload: RewardPenaltyAttachmentInput[] = attachments.map(
-      (att, index) => ({
-        storageKey: att.storageKey!,
-        fileName: att.fileName,
-        mimeType: att.mimeType,
-        sizeBytes: att.sizeBytes,
-        sortOrder: index,
-      }),
-    );
+    const attachmentsPayload: RewardPenaltyAttachmentInput[] = attachments.map((att, index) => ({
+      storageKey: att.storageKey!,
+      fileName: att.fileName,
+      mimeType: att.mimeType,
+      sizeBytes: att.sizeBytes,
+      sortOrder: index,
+    }));
 
     setFormError(null);
     return { occurredAt, attachmentsPayload, createLines, updateLines };
@@ -752,9 +719,7 @@ export function RewardPenaltySlipForm({
       }
 
       toast.success(
-        targetId
-          ? `Đã cập nhật phiếu nháp ${saved.code}`
-          : `Đã lưu nháp phiếu ${saved.code}`,
+        targetId ? `Đã cập nhật phiếu nháp ${saved.code}` : `Đã lưu nháp phiếu ${saved.code}`,
       );
       onDirtyChange?.(false);
       if (onSuccess) {
@@ -904,9 +869,7 @@ export function RewardPenaltySlipForm({
             <Select
               id="rp-handling"
               value={handling}
-              onChange={(event) =>
-                setHandling(event.target.value as RewardPenaltyHandling)
-              }
+              onChange={(event) => setHandling(event.target.value as RewardPenaltyHandling)}
               required
             >
               {REWARD_PENALTY_HANDLINGS.map((itemHandling) => (
@@ -942,9 +905,7 @@ export function RewardPenaltySlipForm({
                     const nextId = event.target.value || null;
                     setSelectedReasonId(nextId);
                     if (nextId) {
-                      const matched = reasonOptionsForType.find(
-                        (item) => item.id === nextId,
-                      );
+                      const matched = reasonOptionsForType.find((item) => item.id === nextId);
                       if (matched) {
                         setReason(matched.label);
                       }
@@ -1116,9 +1077,7 @@ export function RewardPenaltySlipForm({
                           {isInactiveStatus(line.workStatus) ? (
                             <Badge tone="amber">Đã nghỉ</Badge>
                           ) : null}
-                          {outOfBranch ? (
-                            <Badge tone="red">Khác chi nhánh</Badge>
-                          ) : null}
+                          {outOfBranch ? <Badge tone="red">Khác chi nhánh</Badge> : null}
                         </div>
                         <div className="text-xs text-ink-subtle">{line.employeeNo}</div>
                       </td>
@@ -1209,10 +1168,7 @@ export function RewardPenaltySlipForm({
                                 </option>
                                 {REWARD_PENALTY_HANDLINGS.map((itemHandling) => (
                                   <option key={itemHandling} value={itemHandling}>
-                                    {getRewardPenaltyHandlingLabel(
-                                      itemHandling,
-                                      effectiveLineType,
-                                    )}
+                                    {getRewardPenaltyHandlingLabel(itemHandling, effectiveLineType)}
                                   </option>
                                 ))}
                               </Select>
@@ -1259,7 +1215,8 @@ export function RewardPenaltySlipForm({
           <div className="flex items-center gap-2">
             <h2 className="text-base font-semibold text-ink">Ảnh đính kèm</h2>
             <span className="text-xs text-ink-subtle">
-              {attachments.length}/{REWARD_PENALTY_UPLOAD_LIMITS.MAX_ATTACHMENTS_PER_SLIP} · JPG, PNG, WEBP ≤ 5 MB
+              {attachments.length}/{REWARD_PENALTY_UPLOAD_LIMITS.MAX_ATTACHMENTS_PER_SLIP} · JPG,
+              PNG, WEBP ≤ 5 MB
             </span>
           </div>
 
@@ -1276,9 +1233,7 @@ export function RewardPenaltySlipForm({
               type="button"
               variant="secondary"
               size="sm"
-              disabled={
-                attachments.length >= REWARD_PENALTY_UPLOAD_LIMITS.MAX_ATTACHMENTS_PER_SLIP
-              }
+              disabled={attachments.length >= REWARD_PENALTY_UPLOAD_LIMITS.MAX_ATTACHMENTS_PER_SLIP}
               onClick={() => fileInputRef.current?.click()}
             >
               <ImagePlus className="size-4" /> Thêm ảnh
@@ -1318,9 +1273,7 @@ export function RewardPenaltySlipForm({
                   <span className="truncate text-ink" title={att.fileName}>
                     {att.fileName}
                   </span>
-                  <span className="shrink-0 text-ink-subtle">
-                    {formatFileSize(att.sizeBytes)}
-                  </span>
+                  <span className="shrink-0 text-ink-subtle">{formatFileSize(att.sizeBytes)}</span>
                 </div>
 
                 <div className="absolute right-1.5 top-1.5 flex gap-1">
@@ -1370,11 +1323,7 @@ export function RewardPenaltySlipForm({
           Hủy
         </Button>
 
-        <Button
-          type="submit"
-          variant="secondary"
-          disabled={isBusy || uploadingCount > 0}
-        >
+        <Button type="submit" variant="secondary" disabled={isBusy || uploadingCount > 0}>
           {submittingAction === 'draft' ? (
             <Loader2 className="size-4 animate-spin" />
           ) : (

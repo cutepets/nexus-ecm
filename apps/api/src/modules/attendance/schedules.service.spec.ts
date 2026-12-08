@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { BadRequestException } from '@nestjs/common';
 import { SchedulesService } from './schedules.service';
 
@@ -7,17 +8,21 @@ describe('SchedulesService employee assignments', () => {
 
   function createService(overrides: Record<string, unknown> = {}) {
     const prisma = {
-      employee: { findFirst: jest.fn().mockResolvedValue(employee) },
-      workSchedule: { findUnique: jest.fn().mockResolvedValue(schedule) },
+      employee: { findFirst: vi.fn().mockResolvedValue(employee) },
+      workSchedule: { findUnique: vi.fn().mockResolvedValue(schedule) },
       employeeWorkScheduleAssignment: {
-        findMany: jest.fn().mockResolvedValue([]),
-        create: jest.fn().mockResolvedValue({ id: 'assignment-1' }),
+        findMany: vi.fn().mockResolvedValue([]),
+        create: vi.fn().mockResolvedValue({ id: 'assignment-1' }),
       },
       ...overrides,
     };
-    const audit = { record: jest.fn().mockResolvedValue(undefined) };
-    const resolver = { resolve: jest.fn() };
-    return { service: new SchedulesService(prisma as never, audit as never, resolver as never), prisma, audit };
+    const audit = { record: vi.fn().mockResolvedValue(undefined) };
+    const resolver = { resolve: vi.fn() };
+    return {
+      service: new SchedulesService(prisma as never, audit as never, resolver as never),
+      prisma,
+      audit,
+    };
   }
 
   const assignment = {
@@ -30,16 +35,16 @@ describe('SchedulesService employee assignments', () => {
   it('rejects a period that ends before it starts', async () => {
     const { service } = createService();
 
-    await expect(service.assignEmployee({ ...assignment, effectiveTo: '2026-11-19' }, { actorId: 'admin-1' })).rejects.toThrow(
-      BadRequestException,
-    );
+    await expect(
+      service.assignEmployee({ ...assignment, effectiveTo: '2026-11-19' }, { actorId: 'admin-1' }),
+    ).rejects.toThrow(BadRequestException);
   });
 
   it('rejects overlapping effective dates when weekdays overlap', async () => {
     const { service } = createService({
       employeeWorkScheduleAssignment: {
-        findMany: jest.fn().mockResolvedValue([{ id: 'existing-1', weekdays: [1, 6] }]),
-        create: jest.fn(),
+        findMany: vi.fn().mockResolvedValue([{ id: 'existing-1', weekdays: [1, 6] }]),
+        create: vi.fn(),
       },
     });
 
@@ -51,8 +56,8 @@ describe('SchedulesService employee assignments', () => {
   it('allows assignments with different weekdays in the same period and audits them', async () => {
     const { service, prisma, audit } = createService({
       employeeWorkScheduleAssignment: {
-        findMany: jest.fn().mockResolvedValue([{ id: 'existing-1', weekdays: [0, 6] }]),
-        create: jest.fn().mockResolvedValue({ id: 'assignment-1', employee, workSchedule: schedule }),
+        findMany: vi.fn().mockResolvedValue([{ id: 'existing-1', weekdays: [0, 6] }]),
+        create: vi.fn().mockResolvedValue({ id: 'assignment-1', employee, workSchedule: schedule }),
       },
     });
 

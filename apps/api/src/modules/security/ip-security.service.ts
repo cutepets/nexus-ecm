@@ -150,18 +150,8 @@ export class IpSecurityService {
     };
   }
 
-  private normalizePositiveInt(
-    value: unknown,
-    fallback: number,
-    min: number,
-    max: number,
-  ): number {
-    if (
-      typeof value === 'number' &&
-      Number.isInteger(value) &&
-      value >= min &&
-      value <= max
-    ) {
+  private normalizePositiveInt(value: unknown, fallback: number, min: number, max: number): number {
+    if (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max) {
       return value;
     }
     return fallback;
@@ -170,7 +160,13 @@ export class IpSecurityService {
   async assertAccessAllowed(options: AssertAccessOptions) {
     const preDecision = evaluateIpAccess({
       ip: options.ip,
-      isHealthPath: Boolean(options.path && (options.path === '/health' || options.path.startsWith('/health/') || options.path === '/api/v1/health' || options.path.startsWith('/api/v1/health/'))),
+      isHealthPath: Boolean(
+        options.path &&
+          (options.path === '/health' ||
+            options.path.startsWith('/health/') ||
+            options.path === '/api/v1/health' ||
+            options.path.startsWith('/api/v1/health/')),
+      ),
       isProduction: options.isProduction,
       isAllowlisted: false,
       strictAllowlistEnabled: false,
@@ -210,12 +206,9 @@ export class IpSecurityService {
     const rescueDisableStrict = isStrictAllowlistRescueDisabled();
 
     const isBlocked = Boolean(
-      control?.blockedAt &&
-        (control.isPermanent || (control.expiresAt && control.expiresAt > now)),
+      control?.blockedAt && (control.isPermanent || (control.expiresAt && control.expiresAt > now)),
     );
-    const isExpiredBlock = Boolean(
-      control?.blockedAt && !isBlocked,
-    );
+    const isExpiredBlock = Boolean(control?.blockedAt && !isBlocked);
     if (isExpiredBlock) {
       await this.prisma.loginIpControl.update({
         where: { ipAddress: ip },
@@ -278,8 +271,7 @@ export class IpSecurityService {
       };
     }
     return (
-      this.allowlistCache.patterns.length > 0 &&
-      isIpInAllowlist(ip, this.allowlistCache.patterns)
+      this.allowlistCache.patterns.length > 0 && isIpInAllowlist(ip, this.allowlistCache.patterns)
     );
   }
 
@@ -418,8 +410,7 @@ export class IpSecurityService {
         grouped.set(groupKey, {
           key: groupKey,
           userId: entry.accountId ?? (key.startsWith('id:') ? key.slice(3) : null),
-          identifier:
-            entry.identifier ?? (key.startsWith('ident:') ? key.slice(6) : null),
+          identifier: entry.identifier ?? (key.startsWith('ident:') ? key.slice(6) : null),
           ipAddress: entry.ipAddress ?? null,
           failedAttempts: entry.count,
           lockedAt,
@@ -500,9 +491,7 @@ export class IpSecurityService {
         phone: user?.phone,
       });
     } else {
-      const identifier = trimmed.startsWith('ident:')
-        ? trimmed.slice('ident:'.length)
-        : trimmed;
+      const identifier = trimmed.startsWith('ident:') ? trimmed.slice('ident:'.length) : trimmed;
       const user =
         identifier && typeof this.prisma.user?.findFirst === 'function'
           ? await this.prisma.user.findFirst({
@@ -570,8 +559,7 @@ export class IpSecurityService {
       input.accountId ? `id:${input.accountId}` : null,
       normalizedIdent ? `ident:${normalizedIdent}` : null,
     ].filter((value): value is string => Boolean(value));
-    const distinctAcctKey =
-      acctKeys[0] ?? 'ident:anonymous';
+    const distinctAcctKey = acctKeys[0] ?? 'ident:anonymous';
 
     if (this.accountFailures.size > 5000) {
       for (const [key, entry] of this.accountFailures) {
@@ -620,9 +608,7 @@ export class IpSecurityService {
     const ip = normalizeIpAddress(input.ipAddress);
     const isAllowlisted = await this.isIpAllowlisted(ip);
     const isDevBridgeNat =
-      process.env.NODE_ENV !== 'production' &&
-      getTrustProxyHops() === 0 &&
-      isPrivateBridgeIp(ip);
+      process.env.NODE_ENV !== 'production' && getTrustProxyHops() === 0 && isPrivateBridgeIp(ip);
 
     if (isAllowlisted || isLoopbackIp(ip) || isDevBridgeNat) {
       return { accountLocked, retryAfterSeconds, ipBlocked: false };
@@ -742,9 +728,7 @@ export class IpSecurityService {
 
       const scopeKey = `${ip}::${normalizedIdentifier}`;
       const prev = this.scopedFailedAttempts.get(scopeKey);
-      const inScopedWindow = Boolean(
-        prev && nowMs - prev.windowStartedAt < failureWindowMs,
-      );
+      const inScopedWindow = Boolean(prev && nowMs - prev.windowStartedAt < failureWindowMs);
       const scopedCount = inScopedWindow ? prev!.count + 1 : 1;
       const scopedStart = inScopedWindow ? prev!.windowStartedAt : nowMs;
       this.scopedFailedAttempts.set(scopeKey, {
@@ -764,7 +748,7 @@ export class IpSecurityService {
 
       const inWindow = Boolean(
         existing?.failureWindowStartedAt &&
-        now.getTime() - existing.failureWindowStartedAt.getTime() < failureWindowMs,
+          now.getTime() - existing.failureWindowStartedAt.getTime() < failureWindowMs,
       );
       const failedAttempts = inWindow ? (existing?.failedAttempts ?? 0) + 1 : 1;
       const failureWindowStartedAt = inWindow ? existing!.failureWindowStartedAt! : now;
@@ -775,7 +759,9 @@ export class IpSecurityService {
       const data = {
         failedAttempts,
         failureWindowStartedAt,
-        ...(shouldBlock ? { blockedAt: now, expiresAt, isPermanent: false, reason: 'AUTO_LOGIN_FAILURES' } : {}),
+        ...(shouldBlock
+          ? { blockedAt: now, expiresAt, isPermanent: false, reason: 'AUTO_LOGIN_FAILURES' }
+          : {}),
       };
       await tx.loginIpControl.upsert({
         where: { ipAddress: ip },
@@ -843,14 +829,9 @@ export class IpSecurityService {
         patch.autoUnblockMinutes < 5 ||
         patch.autoUnblockMinutes > 10080)
     ) {
-      throw new BadRequestException(
-        'autoUnblockMinutes phải là số nguyên từ 5 đến 10080 phút',
-      );
+      throw new BadRequestException('autoUnblockMinutes phải là số nguyên từ 5 đến 10080 phút');
     }
-    if (
-      patch.allowlistOnly !== undefined &&
-      typeof patch.allowlistOnly !== 'boolean'
-    ) {
+    if (patch.allowlistOnly !== undefined && typeof patch.allowlistOnly !== 'boolean') {
       throw new BadRequestException('allowlistOnly phải là kiểu đúng/sai');
     }
     if (
@@ -860,9 +841,7 @@ export class IpSecurityService {
         patch.maxFailedAttempts < 3 ||
         patch.maxFailedAttempts > 50)
     ) {
-      throw new BadRequestException(
-        'maxFailedAttempts phải là số nguyên từ 3 đến 50 lần',
-      );
+      throw new BadRequestException('maxFailedAttempts phải là số nguyên từ 3 đến 50 lần');
     }
     if (
       patch.failureWindowMinutes !== undefined &&
@@ -871,9 +850,7 @@ export class IpSecurityService {
         patch.failureWindowMinutes < 5 ||
         patch.failureWindowMinutes > 1440)
     ) {
-      throw new BadRequestException(
-        'failureWindowMinutes phải là số nguyên từ 5 đến 1440 phút',
-      );
+      throw new BadRequestException('failureWindowMinutes phải là số nguyên từ 5 đến 1440 phút');
     }
 
     if (patch.allowlistOnly === true) {
@@ -901,8 +878,7 @@ export class IpSecurityService {
       autoUnblockMinutes: patch.autoUnblockMinutes ?? before.autoUnblockMinutes,
       allowlistOnly: patch.allowlistOnly ?? before.allowlistOnly,
       maxFailedAttempts: patch.maxFailedAttempts ?? before.maxFailedAttempts,
-      failureWindowMinutes:
-        patch.failureWindowMinutes ?? before.failureWindowMinutes,
+      failureWindowMinutes: patch.failureWindowMinutes ?? before.failureWindowMinutes,
     };
 
     const changed =
@@ -957,9 +933,7 @@ export class IpSecurityService {
         10080,
       ),
       allowlistOnly:
-        typeof setting?.allowlistOnly === 'boolean'
-          ? setting.allowlistOnly
-          : next.allowlistOnly,
+        typeof setting?.allowlistOnly === 'boolean' ? setting.allowlistOnly : next.allowlistOnly,
       maxFailedAttempts: this.normalizePositiveInt(
         setting?.maxFailedAttempts,
         next.maxFailedAttempts,
@@ -989,10 +963,7 @@ export class IpSecurityService {
     };
   }
 
-  async disableStrictAllowlist(
-    actorId: string,
-    actorIp?: string,
-  ): Promise<IpSecuritySettingsDto> {
+  async disableStrictAllowlist(actorId: string, actorIp?: string): Promise<IpSecuritySettingsDto> {
     const setting = await this.prisma.ipSecuritySettings.upsert({
       where: { id: 'default' },
       create: {
@@ -1083,9 +1054,7 @@ export class IpSecurityService {
       select: { id: true },
     });
     if (existing) {
-      throw new BadRequestException(
-        'Địa chỉ IP hoặc dải CIDR này đã có trong danh sách trắng.',
-      );
+      throw new BadRequestException('Địa chỉ IP hoặc dải CIDR này đã có trong danh sách trắng.');
     }
 
     const note = input.note?.trim() || null;
@@ -1128,14 +1097,8 @@ export class IpSecurityService {
     }
 
     const settings = await this.getSettings();
-    const remaining = entries
-      .filter((entry) => entry.id !== id)
-      .map((entry) => entry.cidrOrIp);
-    const check = canRemoveAllowlistEntry(
-      actorIp,
-      remaining,
-      settings.allowlistOnly,
-    );
+    const remaining = entries.filter((entry) => entry.id !== id).map((entry) => entry.cidrOrIp);
+    const check = canRemoveAllowlistEntry(actorIp, remaining, settings.allowlistOnly);
     if (!check.ok) {
       throw new BadRequestException(check.message);
     }
@@ -1156,12 +1119,25 @@ export class IpSecurityService {
     const now = new Date();
     await this.prisma.loginIpControl.updateMany({
       where: { isPermanent: false, blockedAt: { not: null }, expiresAt: { lte: now } },
-      data: { blockedAt: null, expiresAt: null, failedAttempts: 0, failureWindowStartedAt: null, isPermanent: false, reason: null },
+      data: {
+        blockedAt: null,
+        expiresAt: null,
+        failedAttempts: 0,
+        failureWindowStartedAt: null,
+        isPermanent: false,
+        reason: null,
+      },
     });
     return this.prisma.loginIpControl.findMany({
       where: { blockedAt: { not: null }, OR: [{ isPermanent: true }, { expiresAt: { gt: now } }] },
       orderBy: { blockedAt: 'desc' },
-      select: { ipAddress: true, blockedAt: true, expiresAt: true, isPermanent: true, reason: true },
+      select: {
+        ipAddress: true,
+        blockedAt: true,
+        expiresAt: true,
+        isPermanent: true,
+        reason: true,
+      },
     });
   }
 
@@ -1196,19 +1172,28 @@ export class IpSecurityService {
     const result = await this.prisma.loginIpControl.upsert({
       where: { ipAddress: ip },
       create: {
-        ipAddress: ip, failedAttempts: 0, blockedAt,
-        expiresAt: options.isPermanent ? null : new Date(blockedAt.getTime() + settings.autoUnblockMinutes * 60_000),
-        isPermanent: options.isPermanent, reason: 'ADMIN',
+        ipAddress: ip,
+        failedAttempts: 0,
+        blockedAt,
+        expiresAt: options.isPermanent
+          ? null
+          : new Date(blockedAt.getTime() + settings.autoUnblockMinutes * 60_000),
+        isPermanent: options.isPermanent,
+        reason: 'ADMIN',
       },
       update: {
         blockedAt,
-        expiresAt: options.isPermanent ? null : new Date(blockedAt.getTime() + settings.autoUnblockMinutes * 60_000),
+        expiresAt: options.isPermanent
+          ? null
+          : new Date(blockedAt.getTime() + settings.autoUnblockMinutes * 60_000),
         isPermanent: options.isPermanent,
         reason: 'ADMIN',
       },
     });
     await this.audit.record({
-      action: 'UPDATE', entity: 'LoginIpControl', entityId: ip,
+      action: 'UPDATE',
+      entity: 'LoginIpControl',
+      entityId: ip,
       after: { isPermanent: result.isPermanent, expiresAt: result.expiresAt },
       ctx: { actorId, ip: actorIp },
     });
@@ -1220,13 +1205,20 @@ export class IpSecurityService {
     const result = await this.prisma.loginIpControl.updateMany({
       where: { ipAddress: ip },
       data: {
-        failedAttempts: 0, failureWindowStartedAt: null, blockedAt: null,
-        expiresAt: null, isPermanent: false, reason: null,
+        failedAttempts: 0,
+        failureWindowStartedAt: null,
+        blockedAt: null,
+        expiresAt: null,
+        isPermanent: false,
+        reason: null,
       },
     });
     await this.audit.record({
-      action: 'UPDATE', entity: 'LoginIpControl', entityId: ip,
-      after: { unblocked: result.count > 0 }, ctx: { actorId, ip: actorIp },
+      action: 'UPDATE',
+      entity: 'LoginIpControl',
+      entityId: ip,
+      after: { unblocked: result.count > 0 },
+      ctx: { actorId, ip: actorIp },
     });
     return { success: true };
   }

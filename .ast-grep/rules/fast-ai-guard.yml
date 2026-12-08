@@ -1,0 +1,75 @@
+# Dev2 Fast Structural AI-Code Guardrails (ast-grep — native Windows <0.2s in gate:fast)
+# Managed by C:\Dev2\_workspace\templates\quality-gate
+
+id: no-prisma-query-raw-unsafe
+language: TypeScript
+severity: error
+message: "Forbidden `$queryRawUnsafe` / `$executeRawUnsafe`: use parameterized `$queryRaw` tagged template to prevent SQL injection."
+rule:
+  kind: call_expression
+  has:
+    field: function
+    kind: member_expression
+    has:
+      field: property
+      kind: property_identifier
+      regex: "^\\$(query|execute)RawUnsafe$"
+---
+id: no-fail-open-workspace-scope
+language: TypeScript
+severity: error
+message: "Tenant isolation violation: `workspaceScope` / `tenantScope` must fail-closed (throw), never return empty `{}`."
+rule:
+  kind: function_declaration
+  all:
+    - has:
+        field: name
+        kind: identifier
+        regex: "^(workspaceScope|tenantScope)$"
+    - has:
+        kind: return_statement
+        pattern: "return {};"
+        stopBy: end
+---
+id: no-pg-template-literal-sqli
+language: TypeScript
+severity: error
+message: "Potential SQL injection: do not interpolate `${...}` inside `query(...)`; pass parameterized `$1, $2` values array."
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        kind: member_expression
+        has:
+          field: property
+          kind: property_identifier
+          regex: "^query$"
+    - has:
+        field: arguments
+        kind: arguments
+        has:
+          kind: template_string
+          has:
+            kind: template_substitution
+            stopBy: end
+---
+id: no-eval-or-new-function
+language: TypeScript
+severity: error
+message: "Forbidden dynamic code execution (`eval` or `new Function`)."
+rule:
+  any:
+    - pattern: eval($$$ARGS)
+    - pattern: new Function($$$ARGS)
+---
+id: no-silent-empty-catch
+language: TypeScript
+severity: warning
+message: "Silent empty catch block swallows errors; log, rethrow, or document why ignoring is safe."
+rule:
+  kind: catch_clause
+  has:
+    field: body
+    kind: statement_block
+    regex: "^\\{\\s*\\}$"

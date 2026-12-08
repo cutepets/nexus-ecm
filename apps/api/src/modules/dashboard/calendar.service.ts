@@ -21,12 +21,8 @@ export class CalendarService {
   /** Aggregate company-wide calendar events within [from, to]. */
   async events(fromStr?: string, toStr?: string): Promise<CalendarEvent[]> {
     const now = new Date();
-    const from = fromStr
-      ? new Date(fromStr)
-      : new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const to = toStr
-      ? new Date(toStr)
-      : new Date(now.getFullYear(), now.getMonth() + 2, 0);
+    const from = fromStr ? new Date(fromStr) : new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const to = toStr ? new Date(toStr) : new Date(now.getFullYear(), now.getMonth() + 2, 0);
 
     const [tasks, milestones, leaves, holidays] = await Promise.all([
       this.prisma.task.findMany({
@@ -104,12 +100,8 @@ export class CalendarService {
 
     // Expand each approved leave across its days within range.
     for (const l of leaves) {
-      const start = new Date(
-        Math.max(new Date(l.startDate).getTime(), from.getTime()),
-      );
-      const end = new Date(
-        Math.min(new Date(l.endDate).getTime(), to.getTime()),
-      );
+      const start = new Date(Math.max(new Date(l.startDate).getTime(), from.getTime()));
+      const end = new Date(Math.min(new Date(l.endDate).getTime(), to.getTime()));
       for (let d = new Date(start); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
         events.push({
           date: this.iso(d),
@@ -128,9 +120,7 @@ export class CalendarService {
         type: 'holiday',
         title: h.name,
         detail:
-          bonusPercent > 0
-            ? `Ngày nghỉ lễ · Thưởng +${bonusPercent}% lương CB`
-            : 'Ngày nghỉ lễ',
+          bonusPercent > 0 ? `Ngày nghỉ lễ · Thưởng +${bonusPercent}% lương CB` : 'Ngày nghỉ lễ',
       });
     }
 

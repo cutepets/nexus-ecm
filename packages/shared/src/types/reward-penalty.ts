@@ -43,8 +43,7 @@ export const REWARD_PENALTY_SETTLEMENT_STATUSES = [
   'SETTLED',
 ] as const;
 
-export type RewardPenaltySettlementStatus =
-  (typeof REWARD_PENALTY_SETTLEMENT_STATUSES)[number];
+export type RewardPenaltySettlementStatus = (typeof REWARD_PENALTY_SETTLEMENT_STATUSES)[number];
 
 /**
  * Derived status shown in list/detail UI.
@@ -59,8 +58,7 @@ export const REWARD_PENALTY_DISPLAY_STATUSES = [
   'CANCELED',
 ] as const;
 
-export type RewardPenaltyDisplayStatus =
-  (typeof REWARD_PENALTY_DISPLAY_STATUSES)[number];
+export type RewardPenaltyDisplayStatus = (typeof REWARD_PENALTY_DISPLAY_STATUSES)[number];
 
 export const REWARD_PENALTY_AUDIT_ACTIONS = [
   'CREATED',
@@ -74,14 +72,9 @@ export const REWARD_PENALTY_AUDIT_ACTIONS = [
 
 export type RewardPenaltyAuditAction = (typeof REWARD_PENALTY_AUDIT_ACTIONS)[number];
 
-export const REWARD_PENALTY_ALLOWED_MIME_TYPES = [
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-] as const;
+export const REWARD_PENALTY_ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 
-export type RewardPenaltyAllowedMimeType =
-  (typeof REWARD_PENALTY_ALLOWED_MIME_TYPES)[number];
+export type RewardPenaltyAllowedMimeType = (typeof REWARD_PENALTY_ALLOWED_MIME_TYPES)[number];
 
 export const REWARD_PENALTY_UPLOAD_LIMITS = {
   MAX_ATTACHMENTS_PER_SLIP: 5,
@@ -98,10 +91,7 @@ export const REWARD_PENALTY_TYPE_LABELS: Record<RewardPenaltyType, string> = {
   OTHER_DEDUCTION: 'Trừ khác',
 };
 
-export const REWARD_PENALTY_DISPLAY_STATUS_LABELS: Record<
-  RewardPenaltyDisplayStatus,
-  string
-> = {
+export const REWARD_PENALTY_DISPLAY_STATUS_LABELS: Record<RewardPenaltyDisplayStatus, string> = {
   DRAFT: 'Nháp',
   PENDING_REVIEW: 'Chờ kiểm tra',
   APPROVED: 'Đã duyệt',
@@ -154,10 +144,7 @@ export function computeRewardPenaltyDisplayStatus(
   if (hasPendingCash) return 'PENDING_COLLECTION';
 
   const activeLines = lines.filter((line) => line.effectiveHandling !== 'WAIVED');
-  if (
-    activeLines.length > 0 &&
-    activeLines.every((line) => line.settlementStatus === 'SETTLED')
-  ) {
+  if (activeLines.length > 0 && activeLines.every((line) => line.settlementStatus === 'SETTLED')) {
     return 'SETTLED';
   }
 

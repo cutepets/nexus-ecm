@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import type { ExecutionContext } from '@nestjs/common';
 import { IpSecurityGuard } from './ip-security.guard';
 
@@ -12,11 +13,11 @@ function makeContext(req: { ip?: string; path?: string }): ExecutionContext {
 describe('IpSecurityGuard', () => {
   it('normalizes request.ip via extractHttpClientIp and forwards to IpSecurityService.assertAccessAllowed', async () => {
     const geoIp = {
-      isCountryFilteringEnabled: jest.fn().mockReturnValue(true),
-      countryCode: jest.fn().mockReturnValue('VN'),
+      isCountryFilteringEnabled: vi.fn().mockReturnValue(true),
+      countryCode: vi.fn().mockReturnValue('VN'),
     };
     const ipSecurity = {
-      assertAccessAllowed: jest.fn().mockResolvedValue({ allowed: true, reason: 'ALLOWED' }),
+      assertAccessAllowed: vi.fn().mockResolvedValue({ allowed: true, reason: 'ALLOWED' }),
     };
     const guard = new IpSecurityGuard(geoIp as never, ipSecurity as never);
 

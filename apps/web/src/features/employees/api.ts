@@ -3,12 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
-import type {
-  Department,
-  EmployeeDetail,
-  EmployeeListItem,
-  Position,
-} from '@nexus/shared';
+import type { Department, EmployeeDetail, EmployeeListItem, Position } from '@nexus/shared';
 import type { PaginatedResult } from '@nexus/shared';
 
 export interface EmployeeFilters {
@@ -34,7 +29,8 @@ const keys = {
 export function useEmployeeBranches() {
   return useQuery({
     queryKey: ['employees', 'branch-options'],
-    queryFn: async () => (await api.get<{ id: string; name: string }[]>('/employees/options/branches')).data,
+    queryFn: async () =>
+      (await api.get<{ id: string; name: string }[]>('/employees/options/branches')).data,
   });
 }
 
@@ -65,9 +61,18 @@ export function useEmployee(id: string) {
 }
 
 export interface EmployeeAssetRecord {
-  id: string; employeeId: string; name: string; category: string | null; imageUrl: string | null;
-  quantity: number; condition: string | null; note: string | null; issuedAt: string; returnedAt: string | null;
-  issuedByUserId: string | null; returnedByUserId: string | null;
+  id: string;
+  employeeId: string;
+  name: string;
+  category: string | null;
+  imageUrl: string | null;
+  quantity: number;
+  condition: string | null;
+  note: string | null;
+  issuedAt: string;
+  returnedAt: string | null;
+  issuedByUserId: string | null;
+  returnedByUserId: string | null;
   issuedByUser: { id: string; fullName: string; username: string } | null;
   returnedByUser: { id: string; fullName: string; username: string } | null;
 }
@@ -75,7 +80,8 @@ export interface EmployeeAssetRecord {
 export function useEmployeeAssets(employeeId: string) {
   return useQuery({
     queryKey: ['employees', 'assets', employeeId],
-    queryFn: async () => (await api.get<EmployeeAssetRecord[]>(`/employees/${employeeId}/assets`)).data,
+    queryFn: async () =>
+      (await api.get<EmployeeAssetRecord[]>(`/employees/${employeeId}/assets`)).data,
     enabled: !!employeeId,
   });
 }
@@ -83,8 +89,12 @@ export function useEmployeeAssets(employeeId: string) {
 export function useCreateEmployeeAsset(employeeId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: Record<string, unknown>) => (await api.post(`/employees/${employeeId}/assets`, payload)).data,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['employees', 'assets', employeeId] }); toast.success('Đã ghi nhận cấp tài sản'); },
+    mutationFn: async (payload: Record<string, unknown>) =>
+      (await api.post(`/employees/${employeeId}/assets`, payload)).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['employees', 'assets', employeeId] });
+      toast.success('Đã ghi nhận cấp tài sản');
+    },
     onError: (e) => toast.error(errMsg(e, 'Không thể cấp tài sản')),
   });
 }
@@ -92,9 +102,17 @@ export function useCreateEmployeeAsset(employeeId: string) {
 export function useUpdateEmployeeAsset(employeeId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ assetId, payload }: { assetId: string; payload: Record<string, unknown> }) =>
-      (await api.put(`/employees/${employeeId}/assets/${assetId}`, payload)).data,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['employees', 'assets', employeeId] }); toast.success('Đã cập nhật tài sản'); },
+    mutationFn: async ({
+      assetId,
+      payload,
+    }: {
+      assetId: string;
+      payload: Record<string, unknown>;
+    }) => (await api.put(`/employees/${employeeId}/assets/${assetId}`, payload)).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['employees', 'assets', employeeId] });
+      toast.success('Đã cập nhật tài sản');
+    },
     onError: (e) => toast.error(errMsg(e, 'Không thể cập nhật tài sản')),
   });
 }
@@ -102,8 +120,12 @@ export function useUpdateEmployeeAsset(employeeId: string) {
 export function useReturnEmployeeAsset(employeeId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (assetId: string) => (await api.post(`/employees/${employeeId}/assets/${assetId}/return`)).data,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['employees', 'assets', employeeId] }); toast.success('Đã ghi nhận trả tài sản'); },
+    mutationFn: async (assetId: string) =>
+      (await api.post(`/employees/${employeeId}/assets/${assetId}/return`)).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['employees', 'assets', employeeId] });
+      toast.success('Đã ghi nhận trả tài sản');
+    },
     onError: (e) => toast.error(errMsg(e, 'Không thể ghi nhận trả tài sản')),
   });
 }
@@ -159,8 +181,15 @@ export function useResetEmployeePassword(employeeId: string, userId: string) {
 /** Upload the two identity-card images before the employee record is created. */
 export async function uploadNewEmployeeIdentityCards(files: { front?: File; back?: File }) {
   const upload = async (file: File, kind: 'identity-front' | 'identity-back') => {
-    const { data: presign } = await api.post<{ url: string; key: string }>('/employees/uploads/create', { fileName: file.name, kind });
-    const response = await fetch(presign.url, { method: 'PUT', body: file, headers: { 'Content-Type': file.type || 'image/jpeg' } });
+    const { data: presign } = await api.post<{ url: string; key: string }>(
+      '/employees/uploads/create',
+      { fileName: file.name, kind },
+    );
+    const response = await fetch(presign.url, {
+      method: 'PUT',
+      body: file,
+      headers: { 'Content-Type': file.type || 'image/jpeg' },
+    });
     if (!response.ok) throw new Error('Identity-card upload failed');
     return presign.key;
   };
@@ -213,16 +242,25 @@ export function findIdentityCardImageUrl(
   return documents?.find((document) => isIdentityCardDocument(document.fileName, side))?.fileUrl;
 }
 
-export async function uploadEmployeeIdentityCards(employeeId: string, files: { front?: File; back?: File }) {
+export async function uploadEmployeeIdentityCards(
+  employeeId: string,
+  files: { front?: File; back?: File },
+) {
   const upload = async (file: File, label: string) => {
     const { data: presign } = await api.post<{ url: string; key: string }>(
       `/employees/${employeeId}/uploads`,
       { fileName: file.name, kind: 'document' },
     );
-    const response = await fetch(presign.url, { method: 'PUT', body: file, headers: { 'Content-Type': file.type || 'image/jpeg' } });
+    const response = await fetch(presign.url, {
+      method: 'PUT',
+      body: file,
+      headers: { 'Content-Type': file.type || 'image/jpeg' },
+    });
     if (!response.ok) throw new Error('Identity-card upload failed');
     await api.post(`/employees/${employeeId}/documents`, {
-      docType: 'OTHER', fileUrl: presign.key, fileName: label,
+      docType: 'OTHER',
+      fileUrl: presign.key,
+      fileName: label,
     });
   };
   await Promise.all([
@@ -232,15 +270,17 @@ export async function uploadEmployeeIdentityCards(employeeId: string, files: { f
 }
 
 export async function uploadEmploymentHistoryDocuments(employeeId: string, files: File[]) {
-  return Promise.all(files.map(async (file) => {
-    const { data: presign } = await api.post<{ url: string; key: string }>(
-      `/employees/${employeeId}/uploads`,
-      { fileName: file.name, kind: 'document' },
-    );
-    const response = await fetch(presign.url, { method: 'PUT', body: file });
-    if (!response.ok) throw new Error(`Upload failed: ${file.name}`);
-    return { fileUrl: presign.key, fileName: file.name };
-  }));
+  return Promise.all(
+    files.map(async (file) => {
+      const { data: presign } = await api.post<{ url: string; key: string }>(
+        `/employees/${employeeId}/uploads`,
+        { fileName: file.name, kind: 'document' },
+      );
+      const response = await fetch(presign.url, { method: 'PUT', body: file });
+      if (!response.ok) throw new Error(`Upload failed: ${file.name}`);
+      return { fileUrl: presign.key, fileName: file.name };
+    }),
+  );
 }
 
 export function useDeleteEmployee() {
@@ -268,7 +308,8 @@ export interface DeletionEligibility {
 export function useDeletionEligibility(id: string, enabled = true) {
   return useQuery({
     queryKey: [...keys.detail(id), 'deletion-eligibility'],
-    queryFn: async () => (await api.get<DeletionEligibility>(`/employees/${id}/deletion-eligibility`)).data,
+    queryFn: async () =>
+      (await api.get<DeletionEligibility>(`/employees/${id}/deletion-eligibility`)).data,
     enabled: !!id && enabled,
   });
 }
@@ -276,8 +317,27 @@ export function useDeletionEligibility(id: string, enabled = true) {
 export function useTerminateEmployee() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, terminationDate, terminationReason, decisionNumber, historyDocuments }: { id: string; terminationDate: string; terminationReason: string; decisionNumber?: string; historyDocuments?: { fileUrl: string; fileName: string }[] }) =>
-      (await api.post(`/employees/${id}/terminate`, { terminationDate, terminationReason, decisionNumber, historyDocuments })).data,
+    mutationFn: async ({
+      id,
+      terminationDate,
+      terminationReason,
+      decisionNumber,
+      historyDocuments,
+    }: {
+      id: string;
+      terminationDate: string;
+      terminationReason: string;
+      decisionNumber?: string;
+      historyDocuments?: { fileUrl: string; fileName: string }[];
+    }) =>
+      (
+        await api.post(`/employees/${id}/terminate`, {
+          terminationDate,
+          terminationReason,
+          decisionNumber,
+          historyDocuments,
+        })
+      ).data,
     onSuccess: (_, variables) => {
       qc.invalidateQueries({ queryKey: keys.all });
       qc.invalidateQueries({ queryKey: keys.detail(variables.id) });
@@ -314,8 +374,12 @@ export function usePositions(departmentId?: string) {
 export function useCreateDepartment() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: { name: string; code: string }) => (await api.post<Department>('/departments', payload)).data,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: keys.departments }); toast.success('Đã thêm phòng ban'); },
+    mutationFn: async (payload: { name: string; code: string }) =>
+      (await api.post<Department>('/departments', payload)).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.departments });
+      toast.success('Đã thêm phòng ban');
+    },
     onError: (e) => toast.error(errMsg(e, 'Không thể thêm phòng ban')),
   });
 }
@@ -323,8 +387,12 @@ export function useCreateDepartment() {
 export function useUpdateDepartment() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...payload }: { id: string; name: string; code: string }) => (await api.put<Department>(`/departments/${id}`, payload)).data,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: keys.departments }); toast.success('Đã cập nhật phòng ban'); },
+    mutationFn: async ({ id, ...payload }: { id: string; name: string; code: string }) =>
+      (await api.put<Department>(`/departments/${id}`, payload)).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.departments });
+      toast.success('Đã cập nhật phòng ban');
+    },
     onError: (e) => toast.error(errMsg(e, 'Không thể cập nhật phòng ban')),
   });
 }
@@ -333,7 +401,10 @@ export function useDeleteDepartment() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => (await api.delete(`/departments/${id}`)).data,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: keys.departments }); toast.success('Đã xóa phòng ban'); },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.departments });
+      toast.success('Đã xóa phòng ban');
+    },
     onError: (e) => toast.error(errMsg(e, 'Không thể xóa phòng ban đang được sử dụng')),
   });
 }
@@ -341,8 +412,12 @@ export function useDeleteDepartment() {
 export function useCreatePosition() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: { title: string; departmentId: string; level: number }) => (await api.post<Position>('/positions', payload)).data,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['positions'] }); toast.success('Đã thêm chức vụ'); },
+    mutationFn: async (payload: { title: string; departmentId: string; level: number }) =>
+      (await api.post<Position>('/positions', payload)).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['positions'] });
+      toast.success('Đã thêm chức vụ');
+    },
     onError: (e) => toast.error(errMsg(e, 'Không thể thêm chức vụ')),
   });
 }
@@ -350,8 +425,19 @@ export function useCreatePosition() {
 export function useUpdatePosition() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...payload }: { id: string; title: string; departmentId: string; level: number }) => (await api.put<Position>(`/positions/${id}`, payload)).data,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['positions'] }); toast.success('Đã cập nhật chức vụ'); },
+    mutationFn: async ({
+      id,
+      ...payload
+    }: {
+      id: string;
+      title: string;
+      departmentId: string;
+      level: number;
+    }) => (await api.put<Position>(`/positions/${id}`, payload)).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['positions'] });
+      toast.success('Đã cập nhật chức vụ');
+    },
     onError: (e) => toast.error(errMsg(e, 'Không thể cập nhật chức vụ')),
   });
 }
@@ -360,7 +446,10 @@ export function useDeletePosition() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => (await api.delete(`/positions/${id}`)).data,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['positions'] }); toast.success('Đã xóa chức vụ'); },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['positions'] });
+      toast.success('Đã xóa chức vụ');
+    },
     onError: (e) => toast.error(errMsg(e, 'Không thể xóa chức vụ đang được nhân viên sử dụng')),
   });
 }
@@ -426,7 +515,8 @@ export function useUploadDocument(employeeId: string) {
 }
 
 function errMsg(e: unknown, fallback: string) {
-  const msg = (e as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message;
+  const msg = (e as { response?: { data?: { message?: string | string[] } } })?.response?.data
+    ?.message;
   if (Array.isArray(msg)) return msg.join(', ');
   return msg ?? fallback;
 }

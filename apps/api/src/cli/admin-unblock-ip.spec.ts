@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { AuditService } from '../core/audit/audit.service';
 import type { PrismaService } from '../core/prisma/prisma.service';
 import { IpSecurityService } from '../modules/security/ip-security.service';
@@ -129,7 +130,7 @@ describe('admin-unblock-ip CLI', () => {
   describe('runCli', () => {
     it('returns exitCode 1 with usage on invalid args without connecting to DB', async () => {
       const { out, err, io } = createIo();
-      const createService = jest.fn();
+      const createService = vi.fn();
 
       const code = await runCli({
         argv: ['--all'],
@@ -148,9 +149,9 @@ describe('admin-unblock-ip CLI', () => {
 
     it('lists blocked IPs via IpSecurityService.listBlockedIps and disconnects', async () => {
       const { out, err, io } = createIo();
-      const close = jest.fn().mockResolvedValue(undefined);
+      const close = vi.fn().mockResolvedValue(undefined);
       const service: IpSecurityPort = {
-        listBlockedIps: jest.fn().mockResolvedValue([
+        listBlockedIps: vi.fn().mockResolvedValue([
           {
             ipAddress: '127.0.0.1',
             blockedAt: new Date('2026-12-04T09:30:00.000Z'),
@@ -166,7 +167,7 @@ describe('admin-unblock-ip CLI', () => {
             reason: 'ADMIN',
           },
         ]),
-        unblockIp: jest.fn(),
+        unblockIp: vi.fn(),
       };
 
       const code = await runCli({
@@ -191,10 +192,10 @@ describe('admin-unblock-ip CLI', () => {
 
     it('prints empty message when --list finds no blocked IPs', async () => {
       const { out, err, io } = createIo();
-      const close = jest.fn().mockResolvedValue(undefined);
+      const close = vi.fn().mockResolvedValue(undefined);
       const service: IpSecurityPort = {
-        listBlockedIps: jest.fn().mockResolvedValue([]),
-        unblockIp: jest.fn(),
+        listBlockedIps: vi.fn().mockResolvedValue([]),
+        unblockIp: vi.fn(),
       };
 
       const code = await runCli({
@@ -213,13 +214,13 @@ describe('admin-unblock-ip CLI', () => {
 
     it('unblocks a single IP via real IpSecurityService + CliAuditService with FK-safe audit trail', async () => {
       const { out, err, io } = createIo();
-      const close = jest.fn().mockResolvedValue(undefined);
+      const close = vi.fn().mockResolvedValue(undefined);
       const prisma = {
         loginIpControl: {
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         auditLog: {
-          create: jest.fn().mockResolvedValue({ id: 'audit-1' }),
+          create: vi.fn().mockResolvedValue({ id: 'audit-1' }),
         },
       };
       const audit: AuditService = new CliAuditService(prisma as unknown as PrismaService);
@@ -264,9 +265,9 @@ describe('admin-unblock-ip CLI', () => {
 
     it('unblocks all currently blocked IPs when --all --yes is passed', async () => {
       const { out, err, io } = createIo();
-      const close = jest.fn().mockResolvedValue(undefined);
+      const close = vi.fn().mockResolvedValue(undefined);
       const service: IpSecurityPort = {
-        listBlockedIps: jest.fn().mockResolvedValue([
+        listBlockedIps: vi.fn().mockResolvedValue([
           {
             ipAddress: '127.0.0.1',
             blockedAt: new Date('2026-12-04T09:30:00.000Z'),
@@ -282,7 +283,7 @@ describe('admin-unblock-ip CLI', () => {
             reason: 'ADMIN',
           },
         ]),
-        unblockIp: jest.fn().mockResolvedValue({ success: true }),
+        unblockIp: vi.fn().mockResolvedValue({ success: true }),
       };
 
       const code = await runCli({
@@ -317,12 +318,12 @@ describe('admin-unblock-ip CLI', () => {
 
       const secretUrl = 'postgresql://nexus:top-secret-password@db.internal:5440/nexus_ecm';
       const errorIo = createIo();
-      const close = jest.fn().mockResolvedValue(undefined);
+      const close = vi.fn().mockResolvedValue(undefined);
       const service: IpSecurityPort = {
-        listBlockedIps: jest
+        listBlockedIps: vi
           .fn()
           .mockRejectedValue(new Error(`Can't reach database server at ${secretUrl}`)),
-        unblockIp: jest.fn(),
+        unblockIp: vi.fn(),
       };
 
       const errorCode = await runCli({
@@ -353,15 +354,15 @@ describe('admin-unblock-ip CLI', () => {
       expect(parseCliArgs(['--disable-allowlist', '--list']).ok).toBe(false);
 
       const { out, err, io } = createIo();
-      const close = jest.fn().mockResolvedValue(undefined);
+      const close = vi.fn().mockResolvedValue(undefined);
       const service: IpSecurityPort = {
-        listBlockedIps: jest.fn(),
-        unblockIp: jest.fn(),
-        disableStrictAllowlist: jest.fn().mockResolvedValue({
+        listBlockedIps: vi.fn(),
+        unblockIp: vi.fn(),
+        disableStrictAllowlist: vi.fn().mockResolvedValue({
           autoUnblockMinutes: 60,
           allowlistOnly: false,
         }),
-        addAllowlistEntry: jest.fn().mockResolvedValue({
+        addAllowlistEntry: vi.fn().mockResolvedValue({
           cidrOrIp: '203.0.113.0/24',
         }),
       };

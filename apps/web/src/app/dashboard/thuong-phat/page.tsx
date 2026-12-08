@@ -39,9 +39,7 @@ type ActiveSlipModal =
   | { kind: 'detail'; id: string }
   | null;
 
-function parseModalFromSearchParams(params: {
-  get(name: string): string | null;
-}): ActiveSlipModal {
+function parseModalFromSearchParams(params: { get(name: string): string | null }): ActiveSlipModal {
   const editId = params.get('editId')?.trim();
   if (editId) return { kind: 'edit', id: editId };
   if (params.get('create') === '1') return { kind: 'create' };
@@ -65,8 +63,7 @@ function RewardPenaltyListPageContent() {
   const canRead = hasPermission(PAYROLL_ADJUSTMENT_PERMISSIONS.READ);
   const readScope = getPayrollAdjustmentScope(user, PAYROLL_ADJUSTMENT_PERMISSIONS.READ);
   const isSelfScope = readScope === 'SELF';
-  const canCreate =
-    hasPermission(PAYROLL_ADJUSTMENT_PERMISSIONS.CREATE) && !isSelfScope;
+  const canCreate = hasPermission(PAYROLL_ADJUSTMENT_PERMISSIONS.CREATE) && !isSelfScope;
 
   const [payrollMonth, setPayrollMonth] = useState('');
   const [branchId, setBranchId] = useState('');
@@ -79,17 +76,13 @@ function RewardPenaltyListPageContent() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
-  const urlModal = useMemo(
-    () => parseModalFromSearchParams(searchParams),
-    [searchParams],
-  );
+  const urlModal = useMemo(() => parseModalFromSearchParams(searchParams), [searchParams]);
   const urlModalKey = serializeModalKey(urlModal);
   const [activeModal, setActiveModal] = useState<ActiveSlipModal>(() => urlModal);
 
   useEffect(() => {
     setActiveModal(urlModal);
     // Sync only when modal query params change in URL.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlModalKey]);
 
   const setModalAndSyncUrl = useCallback(
@@ -205,10 +198,7 @@ function RewardPenaltyListPageContent() {
         title={isSelfScope ? 'Thưởng phạt của tôi' : 'Thưởng phạt'}
         action={
           canCreate ? (
-            <Button
-              type="button"
-              onClick={() => setModalAndSyncUrl({ kind: 'create' })}
-            >
+            <Button type="button" onClick={() => setModalAndSyncUrl({ kind: 'create' })}>
               <Plus className="size-4" /> Lập phiếu
             </Button>
           ) : null
@@ -240,9 +230,7 @@ function RewardPenaltyListPageContent() {
           totalPages={slipsQuery.data?.totalPages ?? 1}
           loading={slipsQuery.isLoading}
           isSelfScope={isSelfScope}
-          onRowClick={(item) =>
-            setModalAndSyncUrl({ kind: 'detail', id: item.id })
-          }
+          onRowClick={(item) => setModalAndSyncUrl({ kind: 'detail', id: item.id })}
           onPageChange={setPage}
           onPageSizeChange={(nextSize) => {
             setPageSize(nextSize);
@@ -345,9 +333,7 @@ function RewardPenaltyListPageContent() {
               <Select
                 value={displayStatus}
                 onChange={(event) => {
-                  setDisplayStatus(
-                    event.target.value as RewardPenaltyDisplayStatus | '',
-                  );
+                  setDisplayStatus(event.target.value as RewardPenaltyDisplayStatus | '');
                   setPage(1);
                 }}
                 aria-label="Trạng thái"
@@ -362,12 +348,7 @@ function RewardPenaltyListPageContent() {
               </Select>
 
               {hasActiveFilters ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={resetFilters}
-                >
+                <Button type="button" variant="ghost" size="sm" onClick={resetFilters}>
                   <RotateCcw className="size-3.5" /> Xóa lọc
                 </Button>
               ) : null}
@@ -400,9 +381,7 @@ function RewardPenaltyListPageContent() {
         onOpenChange={(open) => {
           if (!open) setModalAndSyncUrl(null);
         }}
-        onEditSlip={(slipId) =>
-          setModalAndSyncUrl({ kind: 'edit', id: slipId })
-        }
+        onEditSlip={(slipId) => setModalAndSyncUrl({ kind: 'edit', id: slipId })}
       />
     </div>
   );

@@ -20,9 +20,20 @@ interface AvatarCropDialogProps {
   onConfirm: (file: File) => void;
 }
 
-export function AvatarCropDialog({ file, sourceUrl, shape, onCancel, onConfirm }: AvatarCropDialogProps) {
+export function AvatarCropDialog({
+  file,
+  sourceUrl,
+  shape,
+  onCancel,
+  onConfirm,
+}: AvatarCropDialogProps) {
   const imageRef = useRef<HTMLImageElement>(null);
-  const dragRef = useRef<{ pointerX: number; pointerY: number; offsetX: number; offsetY: number }>();
+  const dragRef = useRef<{
+    pointerX: number;
+    pointerY: number;
+    offsetX: number;
+    offsetY: number;
+  }>();
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -31,9 +42,13 @@ export function AvatarCropDialog({ file, sourceUrl, shape, onCancel, onConfirm }
   const previewHeight = shape === 'portrait' ? PORTRAIT_PREVIEW.height : PREVIEW_SIZE;
   const outputWidth = shape === 'portrait' ? PORTRAIT_OUTPUT.width : CIRCLE_OUTPUT;
   const outputHeight = shape === 'portrait' ? PORTRAIT_OUTPUT.height : CIRCLE_OUTPUT;
-  const baseScale = useMemo(() => dimensions.width && dimensions.height
-    ? Math.max(previewWidth / dimensions.width, previewHeight / dimensions.height)
-    : 1, [dimensions, previewHeight, previewWidth]);
+  const baseScale = useMemo(
+    () =>
+      dimensions.width && dimensions.height
+        ? Math.max(previewWidth / dimensions.width, previewHeight / dimensions.height)
+        : 1,
+    [dimensions, previewHeight, previewWidth],
+  );
   const renderedWidth = dimensions.width * baseScale * zoom;
   const renderedHeight = dimensions.height * baseScale * zoom;
   const maxOffsetX = Math.max(0, (renderedWidth - previewWidth) / 2);
@@ -49,8 +64,16 @@ export function AvatarCropDialog({ file, sourceUrl, shape, onCancel, onConfirm }
   const moveImage = (event: PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current) return;
     setOffset({
-      x: clamp(dragRef.current.offsetX + event.clientX - dragRef.current.pointerX, -maxOffsetX, maxOffsetX),
-      y: clamp(dragRef.current.offsetY + event.clientY - dragRef.current.pointerY, -maxOffsetY, maxOffsetY),
+      x: clamp(
+        dragRef.current.offsetX + event.clientX - dragRef.current.pointerX,
+        -maxOffsetX,
+        maxOffsetX,
+      ),
+      y: clamp(
+        dragRef.current.offsetY + event.clientY - dragRef.current.pointerY,
+        -maxOffsetY,
+        maxOffsetY,
+      ),
     });
   };
 
@@ -75,11 +98,13 @@ export function AvatarCropDialog({ file, sourceUrl, shape, onCancel, onConfirm }
         renderedWidth * outputScaleX,
         renderedHeight * outputScaleY,
       );
-      const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(
-        (result) => result ? resolve(result) : reject(new Error('Cannot crop avatar')),
-        'image/jpeg',
-        0.9,
-      ));
+      const blob = await new Promise<Blob>((resolve, reject) =>
+        canvas.toBlob(
+          (result) => (result ? resolve(result) : reject(new Error('Cannot crop avatar'))),
+          'image/jpeg',
+          0.9,
+        ),
+      );
       const baseName = file.name.replace(/\.[^.]+$/, '') || 'avatar';
       onConfirm(new File([blob], `${baseName}-${shape}.jpg`, { type: 'image/jpeg' }));
     } finally {
@@ -90,17 +115,28 @@ export function AvatarCropDialog({ file, sourceUrl, shape, onCancel, onConfirm }
   return (
     <DialogContent className="top-[5%] -translate-y-0 max-h-[90dvh] max-w-md overflow-y-auto p-4 sm:p-6">
       <DialogTitle>{shape === 'portrait' ? 'Căn ảnh chân dung' : 'Căn icon tròn'}</DialogTitle>
-      <DialogDescription className="sr-only">Điều chỉnh vùng ảnh đại diện trước khi tải lên.</DialogDescription>
+      <DialogDescription className="sr-only">
+        Điều chỉnh vùng ảnh đại diện trước khi tải lên.
+      </DialogDescription>
       <div className="mt-5 space-y-5">
         <div
           className={`relative mx-auto touch-none cursor-grab overflow-hidden bg-[#f1f0f5] active:cursor-grabbing ${shape === 'portrait' ? 'h-72 w-56 rounded-2xl' : 'size-72 rounded-full'}`}
           onPointerDown={(event) => {
             event.currentTarget.setPointerCapture(event.pointerId);
-            dragRef.current = { pointerX: event.clientX, pointerY: event.clientY, offsetX: offset.x, offsetY: offset.y };
+            dragRef.current = {
+              pointerX: event.clientX,
+              pointerY: event.clientY,
+              offsetX: offset.x,
+              offsetY: offset.y,
+            };
           }}
           onPointerMove={moveImage}
-          onPointerUp={() => { dragRef.current = undefined; }}
-          onPointerCancel={() => { dragRef.current = undefined; }}
+          onPointerUp={() => {
+            dragRef.current = undefined;
+          }}
+          onPointerCancel={() => {
+            dragRef.current = undefined;
+          }}
         >
           <img
             ref={imageRef}
@@ -124,17 +160,35 @@ export function AvatarCropDialog({ file, sourceUrl, shape, onCancel, onConfirm }
               transform: 'translate(-50%, -50%)',
             }}
           />
-          <div className={`pointer-events-none absolute inset-0 border-4 border-white/90 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.2)] ${shape === 'portrait' ? 'rounded-2xl' : 'rounded-full'}`} />
+          <div
+            className={`pointer-events-none absolute inset-0 border-4 border-white/90 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.2)] ${shape === 'portrait' ? 'rounded-2xl' : 'rounded-full'}`}
+          />
           <div className="pointer-events-none absolute left-1/2 top-0 h-full w-px bg-white/25" />
           <div className="pointer-events-none absolute left-0 top-1/2 h-px w-full bg-white/25" />
         </div>
         <label className="grid gap-2 text-sm font-medium">
           Phóng to
-          <input type="range" min="0.5" max="3" step="0.05" value={zoom} onChange={(event) => setZoom(Number(event.target.value))} className="w-full accent-ink" />
+          <input
+            type="range"
+            min="0.5"
+            max="3"
+            step="0.05"
+            value={zoom}
+            onChange={(event) => setZoom(Number(event.target.value))}
+            className="w-full accent-ink"
+          />
         </label>
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onCancel}>Hủy</Button>
-          <Button type="button" disabled={saving || !dimensions.width} onClick={() => void cropImage()}>{saving ? 'Đang xử lý…' : 'Dùng ảnh này'}</Button>
+          <Button type="button" variant="secondary" onClick={onCancel}>
+            Hủy
+          </Button>
+          <Button
+            type="button"
+            disabled={saving || !dimensions.width}
+            onClick={() => void cropImage()}
+          >
+            {saving ? 'Đang xử lý…' : 'Dùng ảnh này'}
+          </Button>
         </div>
       </div>
     </DialogContent>

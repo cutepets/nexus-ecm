@@ -1,4 +1,10 @@
-import { BadRequestException, ExecutionContext, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { type Mock, vi } from 'vitest';
+import {
+  BadRequestException,
+  ExecutionContext,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -29,9 +35,7 @@ interface MockSmtpCapture {
   dataText: string;
 }
 
-function startLocalMockSmtpServer(options?: {
-  rejectAuth535?: boolean;
-}): Promise<{
+function startLocalMockSmtpServer(options?: { rejectAuth535?: boolean }): Promise<{
   port: number;
   capture: MockSmtpCapture;
   close: () => Promise<void>;
@@ -208,12 +212,12 @@ function makeHarness() {
 
   const prisma = {
     companySetting: {
-      findUnique: jest.fn().mockResolvedValue({ companyName: 'Cửa hàng Minh Phát' }),
+      findUnique: vi.fn().mockResolvedValue({ companyName: 'Cửa hàng Minh Phát' }),
     },
     notificationChannelSettings: {
-      upsert: jest.fn(async () => ({ ...channelRow })),
-      findUnique: jest.fn(async () => ({ ...channelRow })),
-      update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      upsert: vi.fn(async () => ({ ...channelRow })),
+      findUnique: vi.fn(async () => ({ ...channelRow })),
+      update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         channelRow = {
           ...channelRow,
           ...data,
@@ -223,15 +227,15 @@ function makeHarness() {
       }),
     },
     notificationTemplate: {
-      findMany: jest.fn(async () =>
+      findMany: vi.fn(async () =>
         Array.from(templateMap.values()).sort((a, b) => a.sortOrder - b.sortOrder),
       ),
-      findUnique: jest.fn(async ({ where }: { where: { eventKey: string } }) => {
+      findUnique: vi.fn(async ({ where }: { where: { eventKey: string } }) => {
         const found = templateMap.get(where.eventKey);
         return found ? { ...found } : null;
       }),
-      createMany: jest.fn(async () => ({ count: 0 })),
-      update: jest.fn(
+      createMany: vi.fn(async () => ({ count: 0 })),
+      update: vi.fn(
         async ({ where, data }: { where: { eventKey: string }; data: Record<string, unknown> }) => {
           const existing = templateMap.get(where.eventKey);
           if (!existing) throw new Error('Not found');
@@ -242,13 +246,13 @@ function makeHarness() {
       ),
     },
     notification: {
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         notificationsCreated.push(data);
         return { id: `notif_${notificationsCreated.length}`, ...data };
       }),
     },
     user: {
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
         id: where.id,
         email: `${where.id}@company.test`,
         isActive: true,
@@ -257,7 +261,7 @@ function makeHarness() {
   };
 
   const audit = {
-    record: jest.fn(async (entry: Record<string, unknown>) => {
+    record: vi.fn(async (entry: Record<string, unknown>) => {
       auditLogs.push(entry);
     }),
   };
@@ -526,7 +530,8 @@ describe('Settings Phase 3 Stage 3 — Notification Channels & Templates', () =>
           inAppEnabled: true,
           emailEnabled: true,
           titleTemplate: '[{{companyName}}] Phiếu lương {{month}}',
-          bodyTemplate: 'Chào {{employeeName}}, thực nhận {{netPay}} (xác nhận trong {{confirmDays}} ngày).',
+          bodyTemplate:
+            'Chào {{employeeName}}, thực nhận {{netPay}} (xác nhận trong {{confirmDays}} ngày).',
         },
         { actorId: 'admin-1' },
       );
@@ -606,10 +611,7 @@ describe('Settings Phase 3 Stage 3 — Notification Channels & Templates', () =>
       expect(notificationsCreated[1].body).toBe('Vui lòng hoàn tất chốt công trước 02/12/2026.');
 
       // Disable In-App globally -> skips creating notifications
-      await channelsService.updateChannelSettings(
-        { inAppEnabled: false },
-        { actorId: 'admin-1' },
-      );
+      await channelsService.updateChannelSettings({ inAppEnabled: false }, { actorId: 'admin-1' });
       await notificationService.notifyUser('u-1', {
         type: 'TEST',
         title: 'Should be skipped',
@@ -717,12 +719,14 @@ describe('Settings Phase 3 Stage 3 — Notification Channels & Templates', () =>
 
     it('enforces Admin=R/W, Manager=R only, HR & branch_scoped=403 across all 6 routes', async () => {
       const mockChannels = {
-        getSettingsAndTemplates: jest.fn().mockResolvedValue({ settings: {}, templates: [] }),
-        updateChannelSettings: jest.fn().mockResolvedValue({}),
-        testSmtp: jest.fn().mockResolvedValue({ success: true }),
-        previewTemplate: jest.fn().mockResolvedValue({ renderedTitle: '', renderedBody: '', variablesUsed: [] }),
-        updateTemplate: jest.fn().mockResolvedValue({}),
-        resetTemplate: jest.fn().mockResolvedValue({}),
+        getSettingsAndTemplates: vi.fn().mockResolvedValue({ settings: {}, templates: [] }),
+        updateChannelSettings: vi.fn().mockResolvedValue({}),
+        testSmtp: vi.fn().mockResolvedValue({ success: true }),
+        previewTemplate: vi
+          .fn()
+          .mockResolvedValue({ renderedTitle: '', renderedBody: '', variablesUsed: [] }),
+        updateTemplate: vi.fn().mockResolvedValue({}),
+        resetTemplate: vi.fn().mockResolvedValue({}),
       };
       const controller = new SettingsController(
         {} as unknown as SettingsService,
@@ -751,7 +755,10 @@ describe('Settings Phase 3 Stage 3 — Notification Channels & Templates', () =>
       );
       expect(() =>
         guard.canActivate(
-          makeExecCtx(SettingsController.prototype.updateNotificationChannels as never, managerUser),
+          makeExecCtx(
+            SettingsController.prototype.updateNotificationChannels as never,
+            managerUser,
+          ),
         ),
       ).toThrow(ForbiddenException);
       expect(() => controller.updateNotificationChannels({}, managerUser)).toThrow(
@@ -763,9 +770,9 @@ describe('Settings Phase 3 Stage 3 — Notification Channels & Templates', () =>
       expect(() =>
         controller.updateNotificationTemplate('CUTOFF_REMINDER', {}, managerUser),
       ).toThrow(ForbiddenException);
-      expect(() =>
-        controller.resetNotificationTemplate('CUTOFF_REMINDER', managerUser),
-      ).toThrow(ForbiddenException);
+      expect(() => controller.resetNotificationTemplate('CUTOFF_REMINDER', managerUser)).toThrow(
+        ForbiddenException,
+      );
 
       // HR & branch_scoped blocked everywhere
       for (const user of [hrUser, branchScopedUser]) {
@@ -789,7 +796,7 @@ describe('Settings Phase 3 Stage 3 — Notification Channels & Templates', () =>
     it('preserves hasSmtpPassword/smtpPasswordChanged in audit logs while redacting raw/encrypted smtpPassword fields', async () => {
       const prismaMock = {
         auditLog: {
-          findMany: jest.fn().mockResolvedValue([
+          findMany: vi.fn().mockResolvedValue([
             {
               id: 'log-1',
               entity: 'NotificationChannelSettings',

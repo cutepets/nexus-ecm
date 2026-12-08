@@ -1,10 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import { PrismaService } from '../../core/prisma/prisma.service';
-import {
-  resolveSafeTimezone,
-  workDateInTimeZone,
-} from '../../common/utils/company-time';
+import { resolveSafeTimezone, workDateInTimeZone } from '../../common/utils/company-time';
 
 const VALID_AUDIT_ACTIONS = new Set([
   'LOGIN',
@@ -67,7 +64,10 @@ export class DashboardService {
   /** Executive KPI summary aggregated across modules. */
   async summary() {
     const today = new Date();
-    const setting = await this.prisma.companySetting.findUnique({ where: { id: 'default' }, select: { timezone: true } });
+    const setting = await this.prisma.companySetting.findUnique({
+      where: { id: 'default' },
+      select: { timezone: true },
+    });
     const workDate = workDateInTimeZone(today, resolveSafeTimezone(setting?.timezone));
     const [
       totalEmployees,
@@ -78,7 +78,9 @@ export class DashboardService {
       pendingLeaves,
     ] = await Promise.all([
       this.prisma.employee.count({ where: { deletedAt: null } }),
-      this.prisma.employee.count({ where: { deletedAt: null, workStatus: { in: ['PERMANENT', 'PROBATION'] } } }),
+      this.prisma.employee.count({
+        where: { deletedAt: null, workStatus: { in: ['PERMANENT', 'PROBATION'] } },
+      }),
       this.prisma.attendance.count({ where: { workDate, status: { in: ['PRESENT', 'LATE'] } } }),
       this.prisma.project.count({ where: { status: 'ACTIVE' } }),
       this.prisma.task.count({ where: { status: { not: 'DONE' } } }),

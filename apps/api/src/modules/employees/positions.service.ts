@@ -26,7 +26,13 @@ export class PositionsService {
     if (!dept) throw new BadRequestException('Department not found');
 
     const position = await this.prisma.position.create({ data: dto });
-    await this.audit.record({ action: 'CREATE', entity: 'Position', entityId: position.id, after: position, ctx });
+    await this.audit.record({
+      action: 'CREATE',
+      entity: 'Position',
+      entityId: position.id,
+      after: position,
+      ctx,
+    });
     return position;
   }
 
@@ -35,7 +41,14 @@ export class PositionsService {
     if (!before) throw new NotFoundException('Position not found');
 
     const position = await this.prisma.position.update({ where: { id }, data: dto });
-    await this.audit.record({ action: 'UPDATE', entity: 'Position', entityId: id, before, after: position, ctx });
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'Position',
+      entityId: id,
+      before,
+      after: position,
+      ctx,
+    });
     return position;
   }
 
@@ -50,7 +63,13 @@ export class PositionsService {
     }
 
     await this.prisma.position.delete({ where: { id } });
-    await this.audit.record({ action: 'DELETE', entity: 'Position', entityId: id, before: position, ctx });
+    await this.audit.record({
+      action: 'DELETE',
+      entity: 'Position',
+      entityId: id,
+      before: position,
+      ctx,
+    });
     return { success: true };
   }
 }

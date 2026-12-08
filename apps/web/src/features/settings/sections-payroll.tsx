@@ -1,14 +1,14 @@
-"use client";
+'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarClock, Globe2, Info } from "lucide-react";
-import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { MoneyInput } from "@/components/ui/money-input";
-import { Select } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CalendarClock, Globe2, Info } from 'lucide-react';
+import { toast } from 'sonner';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
+import { Select } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
 import {
   CUTOFF_MONTH_TARGET_OPTIONS,
   PAYROLL_ROUNDING_MODE_OPTIONS,
@@ -43,12 +43,12 @@ import {
   useUpdatePayrollCutoffSettings,
   useUpdatePayrollPolicies,
   useUpdateSocialInsuranceSettings,
-} from "@/features/payroll/api";
-import { PAYROLL_MESSAGES } from "@/features/payroll/payroll-messages";
+} from '@/features/payroll/api';
+import { PAYROLL_MESSAGES } from '@/features/payroll/payroll-messages';
 import {
   validatePayrollAdvanceLimit,
   validatePayrollAutoConfirmSettings,
-} from "@/features/payroll/payslip-stage3c-utils";
+} from '@/features/payroll/payslip-stage3c-utils';
 import {
   SettingsCard,
   SettingsField,
@@ -56,13 +56,13 @@ import {
   extractApiErrorMessage,
   formatTimeHHMM,
   type RegisterSettingsForm,
-} from "./ui";
+} from './ui';
 
 // ============================================================================
 // 1. THAM SỐ LƯƠNG (`payroll-params`)
 // ============================================================================
 
-type PayrollBranchKey = "fullTime" | "partTime";
+type PayrollBranchKey = 'fullTime' | 'partTime';
 
 interface PayrollPolicyBranchFormState {
   standardHoursPerDay: string;
@@ -88,37 +88,37 @@ interface PayrollPoliciesFormState {
 }
 
 const DEFAULT_FULL_TIME_POLICY: PayrollPolicyBranchFormState = {
-  standardHoursPerDay: "5",
-  roundingUnit: "1000",
-  roundingMode: "NEAREST",
-  weekdayOtMultiplier: "1.5",
-  weekendOtMultiplier: "2",
-  holidayOtMultiplier: "3",
-  probationRate: "80",
+  standardHoursPerDay: '5',
+  roundingUnit: '1000',
+  roundingMode: 'NEAREST',
+  weekdayOtMultiplier: '1.5',
+  weekendOtMultiplier: '2',
+  holidayOtMultiplier: '3',
+  probationRate: '80',
   probationAppliesToAllowances: true,
-  seniorityAllowancePerYear: "0",
-  attendanceBonusAmount: "0",
-  allowedOffDaysPerMonth: "2",
-  minShiftRatioForAttendanceDay: "0.5",
-  minMonthlyHoursForBonus: "",
+  seniorityAllowancePerYear: '0',
+  attendanceBonusAmount: '0',
+  allowedOffDaysPerMonth: '2',
+  minShiftRatioForAttendanceDay: '0.5',
+  minMonthlyHoursForBonus: '',
   noWeekendOffCondition: true,
   approvedLeaveOnScheduledWeekendLosesBonus: true,
 };
 
 const DEFAULT_PART_TIME_POLICY: PayrollPolicyBranchFormState = {
-  standardHoursPerDay: "4",
-  roundingUnit: "1000",
-  roundingMode: "NEAREST",
-  weekdayOtMultiplier: "1.5",
-  weekendOtMultiplier: "2",
-  holidayOtMultiplier: "3",
-  probationRate: "80",
+  standardHoursPerDay: '4',
+  roundingUnit: '1000',
+  roundingMode: 'NEAREST',
+  weekdayOtMultiplier: '1.5',
+  weekendOtMultiplier: '2',
+  holidayOtMultiplier: '3',
+  probationRate: '80',
   probationAppliesToAllowances: true,
-  seniorityAllowancePerYear: "0",
-  attendanceBonusAmount: "0",
-  allowedOffDaysPerMonth: "0",
-  minShiftRatioForAttendanceDay: "0.5",
-  minMonthlyHoursForBonus: "",
+  seniorityAllowancePerYear: '0',
+  attendanceBonusAmount: '0',
+  allowedOffDaysPerMonth: '0',
+  minShiftRatioForAttendanceDay: '0.5',
+  minMonthlyHoursForBonus: '',
   noWeekendOffCondition: true,
   approvedLeaveOnScheduledWeekendLosesBonus: true,
 };
@@ -129,13 +129,11 @@ const DEFAULT_PAYROLL_POLICIES_FORM: PayrollPoliciesFormState = {
 };
 
 function moneyToInput(value: number): string {
-  if (!Number.isFinite(value)) return "0";
+  if (!Number.isFinite(value)) return '0';
   return String(Math.round(value));
 }
 
-function toPolicyBranchForm(
-  dto: PayrollPolicyBranchDto,
-): PayrollPolicyBranchFormState {
+function toPolicyBranchForm(dto: PayrollPolicyBranchDto): PayrollPolicyBranchFormState {
   return {
     standardHoursPerDay: String(dto.standardHoursPerDay),
     roundingUnit: moneyToInput(dto.roundingUnit),
@@ -150,34 +148,24 @@ function toPolicyBranchForm(
     allowedOffDaysPerMonth: String(dto.allowedOffDaysPerMonth),
     minShiftRatioForAttendanceDay: String(dto.minShiftRatioForAttendanceDay),
     minMonthlyHoursForBonus:
-      dto.minMonthlyHoursForBonus === null ||
-      dto.minMonthlyHoursForBonus === undefined
-        ? ""
+      dto.minMonthlyHoursForBonus === null || dto.minMonthlyHoursForBonus === undefined
+        ? ''
         : String(dto.minMonthlyHoursForBonus),
     noWeekendOffCondition: dto.noWeekendOffCondition,
-    approvedLeaveOnScheduledWeekendLosesBonus:
-      dto.approvedLeaveOnScheduledWeekendLosesBonus,
+    approvedLeaveOnScheduledWeekendLosesBonus: dto.approvedLeaveOnScheduledWeekendLosesBonus,
   };
 }
 
-function toPoliciesForm(
-  data: PayrollPoliciesResponse,
-): PayrollPoliciesFormState {
+function toPoliciesForm(data: PayrollPoliciesResponse): PayrollPoliciesFormState {
   return {
     fullTime: toPolicyBranchForm(data.fullTime),
     partTime: toPolicyBranchForm(data.partTime),
   };
 }
 
-function getLatestPolicyUpdatedAt(
-  data: PayrollPoliciesResponse,
-): string | null {
-  const ftTime = data.fullTime.updatedAt
-    ? new Date(data.fullTime.updatedAt).getTime()
-    : 0;
-  const ptTime = data.partTime.updatedAt
-    ? new Date(data.partTime.updatedAt).getTime()
-    : 0;
+function getLatestPolicyUpdatedAt(data: PayrollPoliciesResponse): string | null {
+  const ftTime = data.fullTime.updatedAt ? new Date(data.fullTime.updatedAt).getTime() : 0;
+  const ptTime = data.partTime.updatedAt ? new Date(data.partTime.updatedAt).getTime() : 0;
   const latest = Math.max(
     Number.isFinite(ftTime) ? ftTime : 0,
     Number.isFinite(ptTime) ? ptTime : 0,
@@ -202,12 +190,11 @@ function isPolicyBranchEqual(
     a.seniorityAllowancePerYear === b.seniorityAllowancePerYear &&
     a.attendanceBonusAmount === b.attendanceBonusAmount &&
     a.noWeekendOffCondition === b.noWeekendOffCondition &&
-    a.approvedLeaveOnScheduledWeekendLosesBonus ===
-      b.approvedLeaveOnScheduledWeekendLosesBonus;
+    a.approvedLeaveOnScheduledWeekendLosesBonus === b.approvedLeaveOnScheduledWeekendLosesBonus;
 
   if (!commonEqual) return false;
 
-  if (branchKey === "fullTime") {
+  if (branchKey === 'fullTime') {
     return (
       a.allowedOffDaysPerMonth === b.allowedOffDaysPerMonth &&
       a.minShiftRatioForAttendanceDay === b.minShiftRatioForAttendanceDay
@@ -220,10 +207,8 @@ function isPolicyBranchEqual(
 function validateAndParsePolicyBranch(
   branch: PayrollPolicyBranchFormState,
   branchKey: PayrollBranchKey,
-):
-  | { ok: true; payload: UpdatePayrollPolicyBranchPayload }
-  | { ok: false; error: string } {
-  const branchLabel = branchKey === "fullTime" ? "Full-time" : "Part-time";
+): { ok: true; payload: UpdatePayrollPolicyBranchPayload } | { ok: false; error: string } {
+  const branchLabel = branchKey === 'fullTime' ? 'Full-time' : 'Part-time';
 
   const standardHoursRaw = branch.standardHoursPerDay.trim();
   const standardHoursPerDay = Number(standardHoursRaw);
@@ -310,13 +295,8 @@ function validateAndParsePolicyBranch(
   }
 
   const seniorityPerYearRaw = branch.seniorityAllowancePerYear.trim();
-  const seniorityAllowancePerYear = seniorityPerYearRaw
-    ? Number(seniorityPerYearRaw)
-    : 0;
-  if (
-    !Number.isFinite(seniorityAllowancePerYear) ||
-    seniorityAllowancePerYear < 0
-  ) {
+  const seniorityAllowancePerYear = seniorityPerYearRaw ? Number(seniorityPerYearRaw) : 0;
+  if (!Number.isFinite(seniorityAllowancePerYear) || seniorityAllowancePerYear < 0) {
     return {
       ok: false,
       error: `${branchLabel}: Phụ cấp thâm niên / năm phải lớn hơn hoặc bằng 0.`,
@@ -324,13 +304,8 @@ function validateAndParsePolicyBranch(
   }
 
   const attendanceBonusRaw = branch.attendanceBonusAmount.trim();
-  const attendanceBonusAmount = attendanceBonusRaw
-    ? Number(attendanceBonusRaw)
-    : 0;
-  if (
-    !Number.isFinite(attendanceBonusAmount) ||
-    attendanceBonusAmount < 0
-  ) {
+  const attendanceBonusAmount = attendanceBonusRaw ? Number(attendanceBonusRaw) : 0;
+  if (!Number.isFinite(attendanceBonusAmount) || attendanceBonusAmount < 0) {
     return {
       ok: false,
       error: `${branchLabel}: Tiền thưởng chuyên cần phải lớn hơn hoặc bằng 0.`,
@@ -349,11 +324,10 @@ function validateAndParsePolicyBranch(
     seniorityAllowancePerYear,
     attendanceBonusAmount,
     noWeekendOffCondition: branch.noWeekendOffCondition,
-    approvedLeaveOnScheduledWeekendLosesBonus:
-      branch.approvedLeaveOnScheduledWeekendLosesBonus,
+    approvedLeaveOnScheduledWeekendLosesBonus: branch.approvedLeaveOnScheduledWeekendLosesBonus,
   };
 
-  if (branchKey === "fullTime") {
+  if (branchKey === 'fullTime') {
     const allowedOffRaw = branch.allowedOffDaysPerMonth.trim();
     const allowedOffDaysPerMonth = Number(allowedOffRaw);
     if (
@@ -364,8 +338,7 @@ function validateAndParsePolicyBranch(
     ) {
       return {
         ok: false,
-        error:
-          "Full-time: Số ngày nghỉ cho phép / tháng phải là số nguyên từ 0 đến 31.",
+        error: 'Full-time: Số ngày nghỉ cho phép / tháng phải là số nguyên từ 0 đến 31.',
       };
     }
 
@@ -379,8 +352,7 @@ function validateAndParsePolicyBranch(
     ) {
       return {
         ok: false,
-        error:
-          "Full-time: Tỷ lệ ca tối thiểu tính công chuyên cần phải từ 0.01 đến 1.00.",
+        error: 'Full-time: Tỷ lệ ca tối thiểu tính công chuyên cần phải từ 0.01 đến 1.00.',
       };
     }
 
@@ -396,13 +368,13 @@ function validateAndParsePolicyBranch(
 
   const minMonthlyHoursRaw = branch.minMonthlyHoursForBonus.trim();
   let minMonthlyHoursForBonus: number | null = null;
-  if (minMonthlyHoursRaw !== "") {
+  if (minMonthlyHoursRaw !== '') {
     const parsed = Number(minMonthlyHoursRaw);
     if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 744) {
       return {
         ok: false,
         error:
-          "Part-time: Ngưỡng giờ tối thiểu / tháng phải lớn hơn 0 và tối đa 744 (hoặc để trống).",
+          'Part-time: Ngưỡng giờ tối thiểu / tháng phải lớn hơn 0 và tối đa 744 (hoặc để trống).',
       };
     }
     minMonthlyHoursForBonus = parsed;
@@ -431,17 +403,14 @@ export function PayrollParamsSettingsSection({
   const calcSettingsQuery = usePayrollCalculationSettings(canRead);
   const updateCalcSettings = useUpdatePayrollCalculationSettings();
 
-  const [activeBranch, setActiveBranch] =
-    useState<PayrollBranchKey>("fullTime");
-  const [form, setForm] = useState<PayrollPoliciesFormState>(
-    DEFAULT_PAYROLL_POLICIES_FORM,
-  );
+  const [activeBranch, setActiveBranch] = useState<PayrollBranchKey>('fullTime');
+  const [form, setForm] = useState<PayrollPoliciesFormState>(DEFAULT_PAYROLL_POLICIES_FORM);
   const [savedForm, setSavedForm] = useState<PayrollPoliciesFormState>(
     DEFAULT_PAYROLL_POLICIES_FORM,
   );
-  const [maxSalaryAdvancePercent, setMaxSalaryAdvancePercent] = useState("50");
-  const [savedMaxAdvancePercent, setSavedMaxAdvancePercent] = useState("50");
-  const [validationError, setValidationError] = useState("");
+  const [maxSalaryAdvancePercent, setMaxSalaryAdvancePercent] = useState('50');
+  const [savedMaxAdvancePercent, setSavedMaxAdvancePercent] = useState('50');
+  const [validationError, setValidationError] = useState('');
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
   useEffect(() => {
@@ -449,24 +418,24 @@ export function PayrollParamsSettingsSection({
     const next = toPoliciesForm(policiesQuery.data);
     setForm(next);
     setSavedForm(next);
-    setValidationError("");
+    setValidationError('');
     setSavedAt(getLatestPolicyUpdatedAt(policiesQuery.data));
   }, [policiesQuery.data]);
 
   useEffect(() => {
     if (!calcSettingsQuery.data) return;
     const raw = calcSettingsQuery.data.maxSalaryAdvancePercent;
-    const formatted = raw === null || raw === undefined ? "" : String(raw);
+    const formatted = raw === null || raw === undefined ? '' : String(raw);
     setMaxSalaryAdvancePercent(formatted);
     setSavedMaxAdvancePercent(formatted);
   }, [calcSettingsQuery.data]);
 
   const fullTimeDirty = useMemo(
-    () => isPolicyBranchEqual(form.fullTime, savedForm.fullTime, "fullTime") === false,
+    () => isPolicyBranchEqual(form.fullTime, savedForm.fullTime, 'fullTime') === false,
     [form.fullTime, savedForm.fullTime],
   );
   const partTimeDirty = useMemo(
-    () => isPolicyBranchEqual(form.partTime, savedForm.partTime, "partTime") === false,
+    () => isPolicyBranchEqual(form.partTime, savedForm.partTime, 'partTime') === false,
     [form.partTime, savedForm.partTime],
   );
   const advanceLimitDirty = maxSalaryAdvancePercent !== savedMaxAdvancePercent;
@@ -495,24 +464,18 @@ export function PayrollParamsSettingsSection({
     }
     const current = formRef.current;
 
-    const fullTimeCheck = validateAndParsePolicyBranch(
-      current.fullTime,
-      "fullTime",
-    );
+    const fullTimeCheck = validateAndParsePolicyBranch(current.fullTime, 'fullTime');
     if (!fullTimeCheck.ok) {
       setValidationError(fullTimeCheck.error);
-      setActiveBranch("fullTime");
+      setActiveBranch('fullTime');
       toast.error(fullTimeCheck.error);
       return;
     }
 
-    const partTimeCheck = validateAndParsePolicyBranch(
-      current.partTime,
-      "partTime",
-    );
+    const partTimeCheck = validateAndParsePolicyBranch(current.partTime, 'partTime');
     if (!partTimeCheck.ok) {
       setValidationError(partTimeCheck.error);
-      setActiveBranch("partTime");
+      setActiveBranch('partTime');
       toast.error(partTimeCheck.error);
       return;
     }
@@ -524,7 +487,7 @@ export function PayrollParamsSettingsSection({
       return;
     }
 
-    setValidationError("");
+    setValidationError('');
     const shouldSavePolicies = policiesDirtyRef.current || !advanceDirtyRef.current;
     const shouldSaveAdvance = advanceDirtyRef.current;
 
@@ -547,7 +510,7 @@ export function PayrollParamsSettingsSection({
         const formatted =
           updatedSettings.maxSalaryAdvancePercent === null ||
           updatedSettings.maxSalaryAdvancePercent === undefined
-            ? ""
+            ? ''
             : String(updatedSettings.maxSalaryAdvancePercent);
         setMaxSalaryAdvancePercent(formatted);
         setSavedMaxAdvancePercent(formatted);
@@ -555,13 +518,10 @@ export function PayrollParamsSettingsSection({
 
       setSavedAt(formatTimeHHMM(new Date()));
       if (shouldSavePolicies && !shouldSaveAdvance) {
-        toast.success("Đã lưu tham số lương.");
+        toast.success('Đã lưu tham số lương.');
       }
     } catch (error) {
-      const msg = extractApiErrorMessage(
-        error,
-        "Không thể lưu tham số lương.",
-      );
+      const msg = extractApiErrorMessage(error, 'Không thể lưu tham số lương.');
       setValidationError(msg);
       if (shouldSavePolicies && !shouldSaveAdvance) {
         toast.error(msg);
@@ -578,11 +538,10 @@ export function PayrollParamsSettingsSection({
   const handleReset = useCallback(() => {
     setForm(savedForm);
     setMaxSalaryAdvancePercent(savedMaxAdvancePercent);
-    setValidationError("");
+    setValidationError('');
   }, [savedForm, savedMaxAdvancePercent]);
 
-  const isError =
-    policiesQuery.isError && !isForbiddenError(policiesQuery.error);
+  const isError = policiesQuery.isError && !isForbiddenError(policiesQuery.error);
 
   useEffect(() => {
     registerForm({
@@ -608,18 +567,17 @@ export function PayrollParamsSettingsSection({
   if (isForbiddenError(policiesQuery.error) || isError) {
     return (
       <div className="rounded-card border border-red-200 bg-red-50/70 p-4 text-sm text-red-700">
-        Không thể tải tham số tính lương. Hãy kiểm tra quyền truy cập của tài
-        khoản.
+        Không thể tải tham số tính lương. Hãy kiểm tra quyền truy cập của tài khoản.
       </div>
     );
   }
 
   const disabled = !canUpdate || policiesQuery.isLoading;
   const branch = form[activeBranch];
-  const branchLabel = activeBranch === "fullTime" ? "Full-time" : "Part-time";
+  const branchLabel = activeBranch === 'fullTime' ? 'Full-time' : 'Part-time';
 
   const updateActiveBranch = (patch: Partial<PayrollPolicyBranchFormState>) => {
-    setValidationError("");
+    setValidationError('');
     setForm((prev) => ({
       ...prev,
       [activeBranch]: {
@@ -657,13 +615,13 @@ export function PayrollParamsSettingsSection({
           {(
             [
               {
-                key: "fullTime" as const,
-                label: "Full-time (Ngày công)",
+                key: 'fullTime' as const,
+                label: 'Full-time (Ngày công)',
                 dirty: fullTimeDirty,
               },
               {
-                key: "partTime" as const,
-                label: "Part-time (Theo giờ)",
+                key: 'partTime' as const,
+                label: 'Part-time (Theo giờ)',
                 dirty: partTimeDirty,
               },
             ] as const
@@ -677,10 +635,8 @@ export function PayrollParamsSettingsSection({
                 aria-selected={active}
                 onClick={() => setActiveBranch(tab.key)}
                 className={cn(
-                  "inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors sm:flex-initial",
-                  active
-                    ? "bg-card text-ink shadow-sm"
-                    : "text-ink-muted hover:text-ink",
+                  'inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors sm:flex-initial',
+                  active ? 'bg-card text-ink shadow-sm' : 'text-ink-muted hover:text-ink',
                 )}
               >
                 <span>{tab.label}</span>
@@ -735,9 +691,7 @@ export function PayrollParamsSettingsSection({
                 required
                 disabled={disabled}
                 value={branch.roundingUnit}
-                onValueChange={(value) =>
-                  updateActiveBranch({ roundingUnit: value })
-                }
+                onValueChange={(value) => updateActiveBranch({ roundingUnit: value })}
               />
             </SettingsField>
 
@@ -822,10 +776,7 @@ export function PayrollParamsSettingsSection({
           subtitle={`Tỷ lệ hưởng lương trong thời gian thử việc cho nhánh ${branchLabel}.`}
         >
           <div className="grid gap-4 sm:grid-cols-2">
-            <SettingsField
-              label="Tỷ lệ lương thử việc (%)"
-              hint="Từ 0 đến 100%."
-            >
+            <SettingsField label="Tỷ lệ lương thử việc (%)" hint="Từ 0 đến 100%.">
               <Input
                 type="number"
                 step="0.01"
@@ -833,9 +784,7 @@ export function PayrollParamsSettingsSection({
                 max={100}
                 required
                 value={branch.probationRate}
-                onChange={(event) =>
-                  updateActiveBranch({ probationRate: event.target.value })
-                }
+                onChange={(event) => updateActiveBranch({ probationRate: event.target.value })}
               />
             </SettingsField>
 
@@ -868,9 +817,7 @@ export function PayrollParamsSettingsSection({
               <MoneyInput
                 disabled={disabled}
                 value={branch.seniorityAllowancePerYear}
-                onValueChange={(value) =>
-                  updateActiveBranch({ seniorityAllowancePerYear: value })
-                }
+                onValueChange={(value) => updateActiveBranch({ seniorityAllowancePerYear: value })}
               />
             </SettingsField>
           </div>
@@ -880,24 +827,19 @@ export function PayrollParamsSettingsSection({
         <SettingsCard
           title="Thưởng chuyên cần & Điều kiện cuối tuần"
           subtitle={
-            activeBranch === "fullTime"
-              ? "Mức thưởng, số ngày nghỉ cho phép, tỷ lệ ca tối thiểu và điều kiện cuối tuần cho Full-time."
-              : "Mức thưởng, ngưỡng giờ tháng tối thiểu và điều kiện cuối tuần cho Part-time."
+            activeBranch === 'fullTime'
+              ? 'Mức thưởng, số ngày nghỉ cho phép, tỷ lệ ca tối thiểu và điều kiện cuối tuần cho Full-time.'
+              : 'Mức thưởng, ngưỡng giờ tháng tối thiểu và điều kiện cuối tuần cho Part-time.'
           }
         >
           <div className="space-y-4">
-            {activeBranch === "fullTime" ? (
+            {activeBranch === 'fullTime' ? (
               <div className="grid gap-4 sm:grid-cols-3">
-                <SettingsField
-                  label="Tiền thưởng chuyên cần (VND)"
-                  hint="Lớn hơn hoặc bằng 0 VND."
-                >
+                <SettingsField label="Tiền thưởng chuyên cần (VND)" hint="Lớn hơn hoặc bằng 0 VND.">
                   <MoneyInput
                     disabled={disabled}
                     value={branch.attendanceBonusAmount}
-                    onValueChange={(value) =>
-                      updateActiveBranch({ attendanceBonusAmount: value })
-                    }
+                    onValueChange={(value) => updateActiveBranch({ attendanceBonusAmount: value })}
                   />
                 </SettingsField>
 
@@ -941,16 +883,11 @@ export function PayrollParamsSettingsSection({
               </div>
             ) : (
               <div className="grid gap-4 sm:grid-cols-2">
-                <SettingsField
-                  label="Tiền thưởng chuyên cần (VND)"
-                  hint="Lớn hơn hoặc bằng 0 VND."
-                >
+                <SettingsField label="Tiền thưởng chuyên cần (VND)" hint="Lớn hơn hoặc bằng 0 VND.">
                   <MoneyInput
                     disabled={disabled}
                     value={branch.attendanceBonusAmount}
-                    onValueChange={(value) =>
-                      updateActiveBranch({ attendanceBonusAmount: value })
-                    }
+                    onValueChange={(value) => updateActiveBranch({ attendanceBonusAmount: value })}
                   />
                 </SettingsField>
 
@@ -1004,11 +941,7 @@ export function PayrollParamsSettingsSection({
         <SettingsCard
           title={PAYROLL_MESSAGES.automation.advanceLimitCardTitle}
           subtitle={PAYROLL_MESSAGES.automation.advanceLimitCardSubtitle}
-          badge={
-            <Badge tone="cyan">
-              {PAYROLL_MESSAGES.automation.advanceLimitBadge}
-            </Badge>
-          }
+          badge={<Badge tone="cyan">{PAYROLL_MESSAGES.automation.advanceLimitBadge}</Badge>}
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <SettingsField
@@ -1024,7 +957,7 @@ export function PayrollParamsSettingsSection({
                 disabled={disabled || calcSettingsQuery.isLoading}
                 value={maxSalaryAdvancePercent}
                 onChange={(event) => {
-                  setValidationError("");
+                  setValidationError('');
                   setMaxSalaryAdvancePercent(event.target.value);
                 }}
               />
@@ -1057,22 +990,22 @@ interface SocialInsuranceFormState {
 
 const DEFAULT_FULL_TIME_SI: SocialInsuranceBranchFormState = {
   socialInsuranceDefaultEnabled: true,
-  socialInsuranceEmployeeRate: "10.5",
-  socialInsuranceEmployerRate: "21.5",
-  socialInsuranceBaseMode: "COMPENSATION_SI_SALARY",
-  socialInsuranceFixedBase: "0",
+  socialInsuranceEmployeeRate: '10.5',
+  socialInsuranceEmployerRate: '21.5',
+  socialInsuranceBaseMode: 'COMPENSATION_SI_SALARY',
+  socialInsuranceFixedBase: '0',
   socialInsuranceApplyProbation: false,
-  socialInsuranceMinMonthlyHours: "",
+  socialInsuranceMinMonthlyHours: '',
 };
 
 const DEFAULT_PART_TIME_SI: SocialInsuranceBranchFormState = {
   socialInsuranceDefaultEnabled: false,
-  socialInsuranceEmployeeRate: "10.5",
-  socialInsuranceEmployerRate: "21.5",
-  socialInsuranceBaseMode: "COMPENSATION_SI_SALARY",
-  socialInsuranceFixedBase: "0",
+  socialInsuranceEmployeeRate: '10.5',
+  socialInsuranceEmployerRate: '21.5',
+  socialInsuranceBaseMode: 'COMPENSATION_SI_SALARY',
+  socialInsuranceFixedBase: '0',
   socialInsuranceApplyProbation: false,
-  socialInsuranceMinMonthlyHours: "",
+  socialInsuranceMinMonthlyHours: '',
 };
 
 const DEFAULT_SI_FORM: SocialInsuranceFormState = {
@@ -1093,14 +1026,12 @@ function toSocialInsuranceBranchForm(
     socialInsuranceMinMonthlyHours:
       dto.socialInsuranceMinMonthlyHours === null ||
       dto.socialInsuranceMinMonthlyHours === undefined
-        ? ""
+        ? ''
         : String(dto.socialInsuranceMinMonthlyHours),
   };
 }
 
-function toSocialInsuranceForm(
-  data: SocialInsuranceSettingsResponse,
-): SocialInsuranceFormState {
+function toSocialInsuranceForm(data: SocialInsuranceSettingsResponse): SocialInsuranceFormState {
   return {
     fullTime: toSocialInsuranceBranchForm(data.fullTime),
     partTime: toSocialInsuranceBranchForm(data.partTime),
@@ -1134,10 +1065,8 @@ function isSocialInsuranceBranchEqual(
     a.socialInsuranceApplyProbation === b.socialInsuranceApplyProbation;
 
   if (!commonEqual) return false;
-  if (branchKey === "partTime") {
-    return (
-      a.socialInsuranceMinMonthlyHours === b.socialInsuranceMinMonthlyHours
-    );
+  if (branchKey === 'partTime') {
+    return a.socialInsuranceMinMonthlyHours === b.socialInsuranceMinMonthlyHours;
   }
   return true;
 }
@@ -1145,10 +1074,8 @@ function isSocialInsuranceBranchEqual(
 function validateAndParseSocialInsuranceBranch(
   branch: SocialInsuranceBranchFormState,
   branchKey: PayrollBranchKey,
-):
-  | { ok: true; payload: UpdateSocialInsuranceBranchPayload }
-  | { ok: false; error: string } {
-  const branchLabel = branchKey === "fullTime" ? "Full-time" : "Part-time";
+): { ok: true; payload: UpdateSocialInsuranceBranchPayload } | { ok: false; error: string } {
+  const branchLabel = branchKey === 'fullTime' ? 'Full-time' : 'Part-time';
 
   const employeeRateRaw = branch.socialInsuranceEmployeeRate.trim();
   const socialInsuranceEmployeeRate = Number(employeeRateRaw);
@@ -1180,10 +1107,7 @@ function validateAndParseSocialInsuranceBranch(
 
   const fixedBaseRaw = branch.socialInsuranceFixedBase.trim();
   const socialInsuranceFixedBase = fixedBaseRaw ? Number(fixedBaseRaw) : 0;
-  if (
-    !Number.isFinite(socialInsuranceFixedBase) ||
-    socialInsuranceFixedBase < 0
-  ) {
+  if (!Number.isFinite(socialInsuranceFixedBase) || socialInsuranceFixedBase < 0) {
     return {
       ok: false,
       error: `${branchLabel}: Mức lương đóng cố định phải lớn hơn hoặc bằng 0 VND.`,
@@ -1199,16 +1123,16 @@ function validateAndParseSocialInsuranceBranch(
     socialInsuranceApplyProbation: branch.socialInsuranceApplyProbation,
   };
 
-  if (branchKey === "partTime") {
+  if (branchKey === 'partTime') {
     const minHoursRaw = branch.socialInsuranceMinMonthlyHours.trim();
     let socialInsuranceMinMonthlyHours: number | null = null;
-    if (minHoursRaw !== "") {
+    if (minHoursRaw !== '') {
       const parsed = Number(minHoursRaw);
       if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 744) {
         return {
           ok: false,
           error:
-            "Part-time: Ngưỡng giờ tối thiểu / tháng để đóng BHXH phải lớn hơn 0 và tối đa 744 (hoặc để trống).",
+            'Part-time: Ngưỡng giờ tối thiểu / tháng để đóng BHXH phải lớn hơn 0 và tối đa 744 (hoặc để trống).',
         };
       }
       socialInsuranceMinMonthlyHours = parsed;
@@ -1250,13 +1174,13 @@ function PayrollBranchSwitcher({
         {(
           [
             {
-              key: "fullTime" as const,
-              label: "Full-time (Ngày công)",
+              key: 'fullTime' as const,
+              label: 'Full-time (Ngày công)',
               dirty: fullTimeDirty,
             },
             {
-              key: "partTime" as const,
-              label: "Part-time (Theo giờ)",
+              key: 'partTime' as const,
+              label: 'Part-time (Theo giờ)',
               dirty: partTimeDirty,
             },
           ] as const
@@ -1270,10 +1194,8 @@ function PayrollBranchSwitcher({
               aria-selected={active}
               onClick={() => onSelectBranch(tab.key)}
               className={cn(
-                "inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors sm:flex-initial",
-                active
-                  ? "bg-card text-ink shadow-sm"
-                  : "text-ink-muted hover:text-ink",
+                'inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors sm:flex-initial',
+                active ? 'bg-card text-ink shadow-sm' : 'text-ink-muted hover:text-ink',
               )}
             >
               <span>{tab.label}</span>
@@ -1307,12 +1229,10 @@ export function SocialInsuranceSettingsSection({
   const settingsQuery = useSocialInsuranceSettings(canRead);
   const updateSettings = useUpdateSocialInsuranceSettings();
 
-  const [activeBranch, setActiveBranch] =
-    useState<PayrollBranchKey>("fullTime");
+  const [activeBranch, setActiveBranch] = useState<PayrollBranchKey>('fullTime');
   const [form, setForm] = useState<SocialInsuranceFormState>(DEFAULT_SI_FORM);
-  const [savedForm, setSavedForm] =
-    useState<SocialInsuranceFormState>(DEFAULT_SI_FORM);
-  const [validationError, setValidationError] = useState("");
+  const [savedForm, setSavedForm] = useState<SocialInsuranceFormState>(DEFAULT_SI_FORM);
+  const [validationError, setValidationError] = useState('');
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
   useEffect(() => {
@@ -1320,7 +1240,7 @@ export function SocialInsuranceSettingsSection({
     const next = toSocialInsuranceForm(settingsQuery.data);
     setForm(next);
     setSavedForm(next);
-    setValidationError("");
+    setValidationError('');
     setSavedAt(
       getLatestBranchesUpdatedAt(
         settingsQuery.data.fullTime.updatedAt,
@@ -1330,21 +1250,11 @@ export function SocialInsuranceSettingsSection({
   }, [settingsQuery.data]);
 
   const fullTimeDirty = useMemo(
-    () =>
-      !isSocialInsuranceBranchEqual(
-        form.fullTime,
-        savedForm.fullTime,
-        "fullTime",
-      ),
+    () => !isSocialInsuranceBranchEqual(form.fullTime, savedForm.fullTime, 'fullTime'),
     [form.fullTime, savedForm.fullTime],
   );
   const partTimeDirty = useMemo(
-    () =>
-      !isSocialInsuranceBranchEqual(
-        form.partTime,
-        savedForm.partTime,
-        "partTime",
-      ),
+    () => !isSocialInsuranceBranchEqual(form.partTime, savedForm.partTime, 'partTime'),
     [form.partTime, savedForm.partTime],
   );
   const isDirty = fullTimeDirty || partTimeDirty;
@@ -1358,29 +1268,23 @@ export function SocialInsuranceSettingsSection({
     }
     const current = formRef.current;
 
-    const fullTimeCheck = validateAndParseSocialInsuranceBranch(
-      current.fullTime,
-      "fullTime",
-    );
+    const fullTimeCheck = validateAndParseSocialInsuranceBranch(current.fullTime, 'fullTime');
     if (!fullTimeCheck.ok) {
       setValidationError(fullTimeCheck.error);
-      setActiveBranch("fullTime");
+      setActiveBranch('fullTime');
       toast.error(fullTimeCheck.error);
       return;
     }
 
-    const partTimeCheck = validateAndParseSocialInsuranceBranch(
-      current.partTime,
-      "partTime",
-    );
+    const partTimeCheck = validateAndParseSocialInsuranceBranch(current.partTime, 'partTime');
     if (!partTimeCheck.ok) {
       setValidationError(partTimeCheck.error);
-      setActiveBranch("partTime");
+      setActiveBranch('partTime');
       toast.error(partTimeCheck.error);
       return;
     }
 
-    setValidationError("");
+    setValidationError('');
     const payload: UpdateSocialInsuranceSettingsPayload = {
       fullTime: fullTimeCheck.payload,
       partTime: partTimeCheck.payload,
@@ -1392,13 +1296,10 @@ export function SocialInsuranceSettingsSection({
         setForm(next);
         setSavedForm(next);
         setSavedAt(formatTimeHHMM(new Date()));
-        toast.success("Đã lưu cấu hình BHXH.");
+        toast.success('Đã lưu cấu hình BHXH.');
       },
       onError: (error) => {
-        const msg = extractApiErrorMessage(
-          error,
-          "Không thể lưu cấu hình BHXH.",
-        );
+        const msg = extractApiErrorMessage(error, 'Không thể lưu cấu hình BHXH.');
         setValidationError(msg);
         toast.error(msg);
       },
@@ -1407,16 +1308,14 @@ export function SocialInsuranceSettingsSection({
 
   const handleReset = useCallback(() => {
     setForm(savedForm);
-    setValidationError("");
+    setValidationError('');
   }, [savedForm]);
 
-  const isError =
-    settingsQuery.isError && !isForbiddenError(settingsQuery.error);
+  const isError = settingsQuery.isError && !isForbiddenError(settingsQuery.error);
 
   useEffect(() => {
     registerForm({
-      hasSaveBar:
-        canUpdate && !isError && !isForbiddenError(settingsQuery.error),
+      hasSaveBar: canUpdate && !isError && !isForbiddenError(settingsQuery.error),
       isDirty: canUpdate && isDirty,
       isSaving: updateSettings.isPending,
       savedAt,
@@ -1445,12 +1344,10 @@ export function SocialInsuranceSettingsSection({
 
   const disabled = !canUpdate || settingsQuery.isLoading;
   const branch = form[activeBranch];
-  const branchLabel = activeBranch === "fullTime" ? "Full-time" : "Part-time";
+  const branchLabel = activeBranch === 'fullTime' ? 'Full-time' : 'Part-time';
 
-  const updateActiveBranch = (
-    patch: Partial<SocialInsuranceBranchFormState>,
-  ) => {
-    setValidationError("");
+  const updateActiveBranch = (patch: Partial<SocialInsuranceBranchFormState>) => {
+    setValidationError('');
     setForm((prev) => ({
       ...prev,
       [activeBranch]: {
@@ -1553,10 +1450,10 @@ export function SocialInsuranceSettingsSection({
           <div className="space-y-4">
             <div
               className={cn(
-                "grid gap-4",
-                branch.socialInsuranceBaseMode === "FIXED_AMOUNT"
-                  ? "sm:grid-cols-2"
-                  : "sm:max-w-md",
+                'grid gap-4',
+                branch.socialInsuranceBaseMode === 'FIXED_AMOUNT'
+                  ? 'sm:grid-cols-2'
+                  : 'sm:max-w-md',
               )}
             >
               <SettingsField label="Cơ sở tính đóng BHXH">
@@ -1564,8 +1461,7 @@ export function SocialInsuranceSettingsSection({
                   value={branch.socialInsuranceBaseMode}
                   onChange={(event) =>
                     updateActiveBranch({
-                      socialInsuranceBaseMode: event.target
-                        .value as SocialInsuranceBaseMode,
+                      socialInsuranceBaseMode: event.target.value as SocialInsuranceBaseMode,
                     })
                   }
                 >
@@ -1577,7 +1473,7 @@ export function SocialInsuranceSettingsSection({
                 </Select>
               </SettingsField>
 
-              {branch.socialInsuranceBaseMode === "FIXED_AMOUNT" ? (
+              {branch.socialInsuranceBaseMode === 'FIXED_AMOUNT' ? (
                 <SettingsField
                   label="Mức lương đóng cố định (VND)"
                   hint="Lớn hơn hoặc bằng 0 VND — áp dụng đồng nhất cho toàn công ty."
@@ -1604,7 +1500,7 @@ export function SocialInsuranceSettingsSection({
               }
             />
 
-            {activeBranch === "partTime" ? (
+            {activeBranch === 'partTime' ? (
               <SettingsField
                 label="Ngưỡng giờ tối thiểu / tháng để đóng BHXH"
                 hint="Để trống = không áp dụng ngưỡng giờ tối thiểu (nếu nhập phải lớn hơn 0 và tối đa 744 giờ)."
@@ -1653,14 +1549,14 @@ interface AttendancePenaltiesFormState {
 }
 
 const DEFAULT_ATTENDANCE_PENALTY_BRANCH: AttendancePenaltyBranchFormState = {
-  latePenaltyMode: "PER_MINUTE",
-  latePenaltyAmount: "0",
-  latePenaltyMaxPerShift: "",
-  earlyLeavePenaltyMode: "PER_MINUTE",
-  earlyLeavePenaltyAmount: "0",
-  earlyLeavePenaltyMaxPerShift: "",
-  missingPunchPenalty: "0",
-  freeMissingPunchesPerMonth: "0",
+  latePenaltyMode: 'PER_MINUTE',
+  latePenaltyAmount: '0',
+  latePenaltyMaxPerShift: '',
+  earlyLeavePenaltyMode: 'PER_MINUTE',
+  earlyLeavePenaltyAmount: '0',
+  earlyLeavePenaltyMaxPerShift: '',
+  missingPunchPenalty: '0',
+  freeMissingPunchesPerMonth: '0',
 };
 
 const DEFAULT_ATTENDANCE_PENALTIES_FORM: AttendancePenaltiesFormState = {
@@ -1670,7 +1566,7 @@ const DEFAULT_ATTENDANCE_PENALTIES_FORM: AttendancePenaltiesFormState = {
 
 function nullableMoneyToInput(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) {
-    return "";
+    return '';
   }
   return String(Math.round(value));
 }
@@ -1684,9 +1580,7 @@ function toAttendancePenaltyBranchForm(
     latePenaltyMaxPerShift: nullableMoneyToInput(dto.latePenaltyMaxPerShift),
     earlyLeavePenaltyMode: dto.earlyLeavePenaltyMode,
     earlyLeavePenaltyAmount: moneyToInput(dto.earlyLeavePenaltyAmount),
-    earlyLeavePenaltyMaxPerShift: nullableMoneyToInput(
-      dto.earlyLeavePenaltyMaxPerShift,
-    ),
+    earlyLeavePenaltyMaxPerShift: nullableMoneyToInput(dto.earlyLeavePenaltyMaxPerShift),
     missingPunchPenalty: moneyToInput(dto.missingPunchPenalty),
     freeMissingPunchesPerMonth: String(dto.freeMissingPunchesPerMonth),
   };
@@ -1720,10 +1614,8 @@ function isAttendancePenaltyBranchEqual(
 function validateAndParseAttendancePenaltyBranch(
   branch: AttendancePenaltyBranchFormState,
   branchKey: PayrollBranchKey,
-):
-  | { ok: true; payload: UpdateAttendancePenaltyBranchPayload }
-  | { ok: false; error: string } {
-  const branchLabel = branchKey === "fullTime" ? "Full-time" : "Part-time";
+): { ok: true; payload: UpdateAttendancePenaltyBranchPayload } | { ok: false; error: string } {
+  const branchLabel = branchKey === 'fullTime' ? 'Full-time' : 'Part-time';
 
   const lateAmountRaw = branch.latePenaltyAmount.trim();
   const latePenaltyAmount = lateAmountRaw ? Number(lateAmountRaw) : 0;
@@ -1736,7 +1628,7 @@ function validateAndParseAttendancePenaltyBranch(
 
   const lateMaxRaw = branch.latePenaltyMaxPerShift.trim();
   let latePenaltyMaxPerShift: number | null = null;
-  if (lateMaxRaw !== "") {
+  if (lateMaxRaw !== '') {
     const parsed = Number(lateMaxRaw);
     if (!Number.isFinite(parsed) || parsed < 0) {
       return {
@@ -1749,10 +1641,7 @@ function validateAndParseAttendancePenaltyBranch(
 
   const earlyAmountRaw = branch.earlyLeavePenaltyAmount.trim();
   const earlyLeavePenaltyAmount = earlyAmountRaw ? Number(earlyAmountRaw) : 0;
-  if (
-    !Number.isFinite(earlyLeavePenaltyAmount) ||
-    earlyLeavePenaltyAmount < 0
-  ) {
+  if (!Number.isFinite(earlyLeavePenaltyAmount) || earlyLeavePenaltyAmount < 0) {
     return {
       ok: false,
       error: `${branchLabel}: Mức phạt về sớm phải lớn hơn hoặc bằng 0.`,
@@ -1761,7 +1650,7 @@ function validateAndParseAttendancePenaltyBranch(
 
   const earlyMaxRaw = branch.earlyLeavePenaltyMaxPerShift.trim();
   let earlyLeavePenaltyMaxPerShift: number | null = null;
-  if (earlyMaxRaw !== "") {
+  if (earlyMaxRaw !== '') {
     const parsed = Number(earlyMaxRaw);
     if (!Number.isFinite(parsed) || parsed < 0) {
       return {
@@ -1822,15 +1711,12 @@ export function AttendancePenaltiesSettingsSection({
   const penaltiesQuery = useAttendancePenaltiesSettings(canRead);
   const updatePenalties = useUpdateAttendancePenaltiesSettings();
 
-  const [activeBranch, setActiveBranch] =
-    useState<PayrollBranchKey>("fullTime");
-  const [form, setForm] = useState<AttendancePenaltiesFormState>(
-    DEFAULT_ATTENDANCE_PENALTIES_FORM,
-  );
+  const [activeBranch, setActiveBranch] = useState<PayrollBranchKey>('fullTime');
+  const [form, setForm] = useState<AttendancePenaltiesFormState>(DEFAULT_ATTENDANCE_PENALTIES_FORM);
   const [savedForm, setSavedForm] = useState<AttendancePenaltiesFormState>(
     DEFAULT_ATTENDANCE_PENALTIES_FORM,
   );
-  const [validationError, setValidationError] = useState("");
+  const [validationError, setValidationError] = useState('');
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
   useEffect(() => {
@@ -1838,7 +1724,7 @@ export function AttendancePenaltiesSettingsSection({
     const next = toAttendancePenaltiesForm(penaltiesQuery.data);
     setForm(next);
     setSavedForm(next);
-    setValidationError("");
+    setValidationError('');
     setSavedAt(
       getLatestBranchesUpdatedAt(
         penaltiesQuery.data.fullTime.updatedAt,
@@ -1866,29 +1752,23 @@ export function AttendancePenaltiesSettingsSection({
     }
     const current = formRef.current;
 
-    const fullTimeCheck = validateAndParseAttendancePenaltyBranch(
-      current.fullTime,
-      "fullTime",
-    );
+    const fullTimeCheck = validateAndParseAttendancePenaltyBranch(current.fullTime, 'fullTime');
     if (!fullTimeCheck.ok) {
       setValidationError(fullTimeCheck.error);
-      setActiveBranch("fullTime");
+      setActiveBranch('fullTime');
       toast.error(fullTimeCheck.error);
       return;
     }
 
-    const partTimeCheck = validateAndParseAttendancePenaltyBranch(
-      current.partTime,
-      "partTime",
-    );
+    const partTimeCheck = validateAndParseAttendancePenaltyBranch(current.partTime, 'partTime');
     if (!partTimeCheck.ok) {
       setValidationError(partTimeCheck.error);
-      setActiveBranch("partTime");
+      setActiveBranch('partTime');
       toast.error(partTimeCheck.error);
       return;
     }
 
-    setValidationError("");
+    setValidationError('');
     const payload: UpdateAttendancePenaltiesPayload = {
       fullTime: fullTimeCheck.payload,
       partTime: partTimeCheck.payload,
@@ -1900,13 +1780,10 @@ export function AttendancePenaltiesSettingsSection({
         setForm(next);
         setSavedForm(next);
         setSavedAt(formatTimeHHMM(new Date()));
-        toast.success("Đã lưu mức phạt chấm công.");
+        toast.success('Đã lưu mức phạt chấm công.');
       },
       onError: (error) => {
-        const msg = extractApiErrorMessage(
-          error,
-          "Không thể lưu mức phạt chấm công.",
-        );
+        const msg = extractApiErrorMessage(error, 'Không thể lưu mức phạt chấm công.');
         setValidationError(msg);
         toast.error(msg);
       },
@@ -1915,16 +1792,14 @@ export function AttendancePenaltiesSettingsSection({
 
   const handleReset = useCallback(() => {
     setForm(savedForm);
-    setValidationError("");
+    setValidationError('');
   }, [savedForm]);
 
-  const isError =
-    penaltiesQuery.isError && !isForbiddenError(penaltiesQuery.error);
+  const isError = penaltiesQuery.isError && !isForbiddenError(penaltiesQuery.error);
 
   useEffect(() => {
     registerForm({
-      hasSaveBar:
-        canUpdate && !isError && !isForbiddenError(penaltiesQuery.error),
+      hasSaveBar: canUpdate && !isError && !isForbiddenError(penaltiesQuery.error),
       isDirty: canUpdate && isDirty,
       isSaving: updatePenalties.isPending,
       savedAt,
@@ -1946,25 +1821,21 @@ export function AttendancePenaltiesSettingsSection({
   if (isForbiddenError(penaltiesQuery.error) || isError) {
     return (
       <div className="rounded-card border border-red-200 bg-red-50/70 p-4 text-sm text-red-700">
-        Không thể tải mức phạt chấm công. Hãy kiểm tra quyền truy cập của tài
-        khoản.
+        Không thể tải mức phạt chấm công. Hãy kiểm tra quyền truy cập của tài khoản.
       </div>
     );
   }
 
   const disabled = !canUpdate || penaltiesQuery.isLoading;
   const branch = form[activeBranch];
-  const branchLabel = activeBranch === "fullTime" ? "Full-time" : "Part-time";
+  const branchLabel = activeBranch === 'fullTime' ? 'Full-time' : 'Part-time';
 
-  const lateUnitLabel =
-    branch.latePenaltyMode === "PER_MINUTE" ? "VND / phút" : "VND / lần";
+  const lateUnitLabel = branch.latePenaltyMode === 'PER_MINUTE' ? 'VND / phút' : 'VND / lần';
   const earlyLeaveUnitLabel =
-    branch.earlyLeavePenaltyMode === "PER_MINUTE" ? "VND / phút" : "VND / lần";
+    branch.earlyLeavePenaltyMode === 'PER_MINUTE' ? 'VND / phút' : 'VND / lần';
 
-  const updateActiveBranch = (
-    patch: Partial<AttendancePenaltyBranchFormState>,
-  ) => {
-    setValidationError("");
+  const updateActiveBranch = (patch: Partial<AttendancePenaltyBranchFormState>) => {
+    setValidationError('');
     setForm((prev) => ({
       ...prev,
       [activeBranch]: {
@@ -2012,8 +1883,7 @@ export function AttendancePenaltiesSettingsSection({
                 value={branch.latePenaltyMode}
                 onChange={(event) =>
                   updateActiveBranch({
-                    latePenaltyMode: event.target
-                      .value as PenaltyCalculationMode,
+                    latePenaltyMode: event.target.value as PenaltyCalculationMode,
                   })
                 }
               >
@@ -2025,16 +1895,11 @@ export function AttendancePenaltiesSettingsSection({
               </Select>
             </SettingsField>
 
-            <SettingsField
-              label={`Mức phạt (${lateUnitLabel})`}
-              hint="Lớn hơn hoặc bằng 0 VND."
-            >
+            <SettingsField label={`Mức phạt (${lateUnitLabel})`} hint="Lớn hơn hoặc bằng 0 VND.">
               <MoneyInput
                 disabled={disabled}
                 value={branch.latePenaltyAmount}
-                onValueChange={(value) =>
-                  updateActiveBranch({ latePenaltyAmount: value })
-                }
+                onValueChange={(value) => updateActiveBranch({ latePenaltyAmount: value })}
               />
             </SettingsField>
 
@@ -2046,9 +1911,7 @@ export function AttendancePenaltiesSettingsSection({
                 disabled={disabled}
                 placeholder="Không giới hạn"
                 value={branch.latePenaltyMaxPerShift}
-                onValueChange={(value) =>
-                  updateActiveBranch({ latePenaltyMaxPerShift: value })
-                }
+                onValueChange={(value) => updateActiveBranch({ latePenaltyMaxPerShift: value })}
               />
             </SettingsField>
           </div>
@@ -2065,8 +1928,7 @@ export function AttendancePenaltiesSettingsSection({
                 value={branch.earlyLeavePenaltyMode}
                 onChange={(event) =>
                   updateActiveBranch({
-                    earlyLeavePenaltyMode: event.target
-                      .value as PenaltyCalculationMode,
+                    earlyLeavePenaltyMode: event.target.value as PenaltyCalculationMode,
                   })
                 }
               >
@@ -2085,9 +1947,7 @@ export function AttendancePenaltiesSettingsSection({
               <MoneyInput
                 disabled={disabled}
                 value={branch.earlyLeavePenaltyAmount}
-                onValueChange={(value) =>
-                  updateActiveBranch({ earlyLeavePenaltyAmount: value })
-                }
+                onValueChange={(value) => updateActiveBranch({ earlyLeavePenaltyAmount: value })}
               />
             </SettingsField>
 
@@ -2120,9 +1980,7 @@ export function AttendancePenaltiesSettingsSection({
               <MoneyInput
                 disabled={disabled}
                 value={branch.missingPunchPenalty}
-                onValueChange={(value) =>
-                  updateActiveBranch({ missingPunchPenalty: value })
-                }
+                onValueChange={(value) => updateActiveBranch({ missingPunchPenalty: value })}
               />
             </SettingsField>
 
@@ -2169,19 +2027,17 @@ interface PayrollCutoffFormState {
 }
 
 const DEFAULT_PAYROLL_CUTOFF_FORM: PayrollCutoffFormState = {
-  cutoffDay: "5",
-  cutoffTarget: "NEXT_MONTH",
-  employeeConfirmDays: "2",
+  cutoffDay: '5',
+  cutoffTarget: 'NEXT_MONTH',
+  employeeConfirmDays: '2',
   remindEnabled: true,
-  remindDaysBefore: "2",
+  remindDaysBefore: '2',
   overdueRemindEnabled: true,
   showCompanyTaxOnPayslip: true,
-  payslipFooterNote: "",
+  payslipFooterNote: '',
 };
 
-function toPayrollCutoffForm(
-  data: PayrollCutoffSettingsResponse,
-): PayrollCutoffFormState {
+function toPayrollCutoffForm(data: PayrollCutoffSettingsResponse): PayrollCutoffFormState {
   return {
     cutoffDay: String(data.cutoffDay),
     cutoffTarget: data.cutoffTarget,
@@ -2190,14 +2046,11 @@ function toPayrollCutoffForm(
     remindDaysBefore: String(data.remindDaysBefore),
     overdueRemindEnabled: data.overdueRemindEnabled,
     showCompanyTaxOnPayslip: data.showCompanyTaxOnPayslip,
-    payslipFooterNote: data.payslipFooterNote ?? "",
+    payslipFooterNote: data.payslipFooterNote ?? '',
   };
 }
 
-function isPayrollCutoffEqual(
-  a: PayrollCutoffFormState,
-  b: PayrollCutoffFormState,
-): boolean {
+function isPayrollCutoffEqual(a: PayrollCutoffFormState, b: PayrollCutoffFormState): boolean {
   return (
     a.cutoffDay === b.cutoffDay &&
     a.cutoffTarget === b.cutoffTarget &&
@@ -2212,20 +2065,13 @@ function isPayrollCutoffEqual(
 
 function validateAndParsePayrollCutoff(
   form: PayrollCutoffFormState,
-):
-  | { ok: true; payload: UpdatePayrollCutoffSettingsPayload }
-  | { ok: false; error: string } {
+): { ok: true; payload: UpdatePayrollCutoffSettingsPayload } | { ok: false; error: string } {
   const cutoffDayRaw = form.cutoffDay.trim();
   const cutoffDay = Number(cutoffDayRaw);
-  if (
-    !cutoffDayRaw ||
-    !Number.isInteger(cutoffDay) ||
-    cutoffDay < 1 ||
-    cutoffDay > 28
-  ) {
+  if (!cutoffDayRaw || !Number.isInteger(cutoffDay) || cutoffDay < 1 || cutoffDay > 28) {
     return {
       ok: false,
-      error: "Ngày chốt lương hàng tháng phải là số nguyên từ 1 đến 28.",
+      error: 'Ngày chốt lương hàng tháng phải là số nguyên từ 1 đến 28.',
     };
   }
 
@@ -2239,8 +2085,7 @@ function validateAndParsePayrollCutoff(
   ) {
     return {
       ok: false,
-      error:
-        "Thời hạn nhân viên xác nhận phiếu phải là số nguyên từ 1 đến 15 ngày.",
+      error: 'Thời hạn nhân viên xác nhận phiếu phải là số nguyên từ 1 đến 15 ngày.',
     };
   }
 
@@ -2248,15 +2093,10 @@ function validateAndParsePayrollCutoff(
   let parsedRemindDays: number | undefined;
   if (form.remindEnabled) {
     const remindDays = Number(remindDaysRaw);
-    if (
-      !remindDaysRaw ||
-      !Number.isInteger(remindDays) ||
-      remindDays < 0 ||
-      remindDays > 14
-    ) {
+    if (!remindDaysRaw || !Number.isInteger(remindDays) || remindDays < 0 || remindDays > 14) {
       return {
         ok: false,
-        error: "Số ngày nhắc trước hạn phải là số nguyên từ 0 đến 14 ngày.",
+        error: 'Số ngày nhắc trước hạn phải là số nguyên từ 0 đến 14 ngày.',
       };
     }
     parsedRemindDays = remindDays;
@@ -2265,7 +2105,7 @@ function validateAndParsePayrollCutoff(
     if (!Number.isInteger(remindDays) || remindDays < 0 || remindDays > 14) {
       return {
         ok: false,
-        error: "Số ngày nhắc trước hạn phải là số nguyên từ 0 đến 14 ngày.",
+        error: 'Số ngày nhắc trước hạn phải là số nguyên từ 0 đến 14 ngày.',
       };
     }
     parsedRemindDays = remindDays;
@@ -2286,9 +2126,7 @@ function validateAndParsePayrollCutoff(
       cutoffTarget: form.cutoffTarget,
       employeeConfirmDays,
       remindEnabled: form.remindEnabled,
-      ...(parsedRemindDays !== undefined
-        ? { remindDaysBefore: parsedRemindDays }
-        : {}),
+      ...(parsedRemindDays !== undefined ? { remindDaysBefore: parsedRemindDays } : {}),
       overdueRemindEnabled: form.overdueRemindEnabled,
       showCompanyTaxOnPayslip: form.showCompanyTaxOnPayslip,
       payslipFooterNote: trimmedFooterNote,
@@ -2305,9 +2143,9 @@ interface AutoConfirmSettingsFormState {
 
 const DEFAULT_AUTO_CONFIRM_FORM: AutoConfirmSettingsFormState = {
   autoConfirmEnabled: true,
-  autoConfirmDays: "3",
-  confirmRemindAfterDays: "1",
-  confirmRemindIntervalHours: "24",
+  autoConfirmDays: '3',
+  confirmRemindAfterDays: '1',
+  confirmRemindIntervalHours: '24',
 };
 
 function isAutoConfirmEqual(
@@ -2336,18 +2174,12 @@ export function PayrollCutoffSettingsSection({
   const calcSettingsQuery = usePayrollCalculationSettings(canRead);
   const updateCalcSettings = useUpdatePayrollCalculationSettings();
 
-  const [form, setForm] = useState<PayrollCutoffFormState>(
-    DEFAULT_PAYROLL_CUTOFF_FORM,
-  );
-  const [savedForm, setSavedForm] = useState<PayrollCutoffFormState>(
-    DEFAULT_PAYROLL_CUTOFF_FORM,
-  );
-  const [autoForm, setAutoForm] = useState<AutoConfirmSettingsFormState>(
-    DEFAULT_AUTO_CONFIRM_FORM,
-  );
+  const [form, setForm] = useState<PayrollCutoffFormState>(DEFAULT_PAYROLL_CUTOFF_FORM);
+  const [savedForm, setSavedForm] = useState<PayrollCutoffFormState>(DEFAULT_PAYROLL_CUTOFF_FORM);
+  const [autoForm, setAutoForm] = useState<AutoConfirmSettingsFormState>(DEFAULT_AUTO_CONFIRM_FORM);
   const [savedAutoForm, setSavedAutoForm] =
     useState<AutoConfirmSettingsFormState>(DEFAULT_AUTO_CONFIRM_FORM);
-  const [validationError, setValidationError] = useState("");
+  const [validationError, setValidationError] = useState('');
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
   useEffect(() => {
@@ -2355,7 +2187,7 @@ export function PayrollCutoffSettingsSection({
     const next = toPayrollCutoffForm(cutoffQuery.data);
     setForm(next);
     setSavedForm(next);
-    setValidationError("");
+    setValidationError('');
     setSavedAt(formatTimeHHMM(cutoffQuery.data.updatedAt));
   }, [cutoffQuery.data]);
 
@@ -2364,21 +2196,14 @@ export function PayrollCutoffSettingsSection({
     const nextAuto: AutoConfirmSettingsFormState = {
       autoConfirmEnabled: calcSettingsQuery.data.autoConfirmEnabled ?? true,
       autoConfirmDays: String(calcSettingsQuery.data.autoConfirmDays ?? 3),
-      confirmRemindAfterDays: String(
-        calcSettingsQuery.data.confirmRemindAfterDays ?? 1,
-      ),
-      confirmRemindIntervalHours: String(
-        calcSettingsQuery.data.confirmRemindIntervalHours ?? 24,
-      ),
+      confirmRemindAfterDays: String(calcSettingsQuery.data.confirmRemindAfterDays ?? 1),
+      confirmRemindIntervalHours: String(calcSettingsQuery.data.confirmRemindIntervalHours ?? 24),
     };
     setAutoForm(nextAuto);
     setSavedAutoForm(nextAuto);
   }, [calcSettingsQuery.data]);
 
-  const cutoffDirty = useMemo(
-    () => !isPayrollCutoffEqual(form, savedForm),
-    [form, savedForm],
-  );
+  const cutoffDirty = useMemo(() => !isPayrollCutoffEqual(form, savedForm), [form, savedForm]);
   const autoDirty = useMemo(
     () => !isAutoConfirmEqual(autoForm, savedAutoForm),
     [autoForm, savedAutoForm],
@@ -2420,7 +2245,7 @@ export function PayrollCutoffSettingsSection({
       return;
     }
 
-    setValidationError("");
+    setValidationError('');
     const shouldSaveCutoff = cutoffDirtyRef.current || !autoDirtyRef.current;
     const shouldSaveAuto = autoDirtyRef.current;
 
@@ -2433,18 +2258,12 @@ export function PayrollCutoffSettingsSection({
       }
 
       if (shouldSaveAuto) {
-        const updatedSettings = await updateCalcSettings.mutateAsync(
-          autoCheck.payload,
-        );
+        const updatedSettings = await updateCalcSettings.mutateAsync(autoCheck.payload);
         const nextAuto: AutoConfirmSettingsFormState = {
           autoConfirmEnabled: updatedSettings.autoConfirmEnabled ?? true,
           autoConfirmDays: String(updatedSettings.autoConfirmDays ?? 3),
-          confirmRemindAfterDays: String(
-            updatedSettings.confirmRemindAfterDays ?? 1,
-          ),
-          confirmRemindIntervalHours: String(
-            updatedSettings.confirmRemindIntervalHours ?? 24,
-          ),
+          confirmRemindAfterDays: String(updatedSettings.confirmRemindAfterDays ?? 1),
+          confirmRemindIntervalHours: String(updatedSettings.confirmRemindIntervalHours ?? 24),
         };
         setAutoForm(nextAuto);
         setSavedAutoForm(nextAuto);
@@ -2452,13 +2271,10 @@ export function PayrollCutoffSettingsSection({
 
       setSavedAt(formatTimeHHMM(new Date()));
       if (shouldSaveCutoff && !shouldSaveAuto) {
-        toast.success("Đã lưu cài đặt chốt lương.");
+        toast.success('Đã lưu cài đặt chốt lương.');
       }
     } catch (error) {
-      const msg = extractApiErrorMessage(
-        error,
-        "Không thể lưu cài đặt chốt lương.",
-      );
+      const msg = extractApiErrorMessage(error, 'Không thể lưu cài đặt chốt lương.');
       setValidationError(msg);
       if (shouldSaveCutoff && !shouldSaveAuto) {
         toast.error(msg);
@@ -2475,7 +2291,7 @@ export function PayrollCutoffSettingsSection({
   const handleReset = useCallback(() => {
     setForm(savedForm);
     setAutoForm(savedAutoForm);
-    setValidationError("");
+    setValidationError('');
   }, [savedAutoForm, savedForm]);
 
   const isForbidden = isForbiddenError(cutoffQuery.error);
@@ -2505,8 +2321,7 @@ export function PayrollCutoffSettingsSection({
   if (isForbidden || isError) {
     return (
       <div className="rounded-card border border-red-200 bg-red-50/70 p-4 text-sm text-red-700">
-        Không thể tải cài đặt chốt lương. Hãy kiểm tra quyền truy cập của tài
-        khoản.
+        Không thể tải cài đặt chốt lương. Hãy kiểm tra quyền truy cập của tài khoản.
       </div>
     );
   }
@@ -2514,17 +2329,17 @@ export function PayrollCutoffSettingsSection({
   const disabled = !canUpdate || cutoffQuery.isLoading;
   const parsedDay = Number(form.cutoffDay.trim());
   const isDayValid =
-    form.cutoffDay.trim() !== "" &&
+    form.cutoffDay.trim() !== '' &&
     Number.isInteger(parsedDay) &&
     parsedDay >= 1 &&
     parsedDay <= 28;
   const previewDate = isDayValid
-    ? `${String(parsedDay).padStart(2, "0")}/${form.cutoffTarget === "NEXT_MONTH" ? "12" : "11"}`
+    ? `${String(parsedDay).padStart(2, '0')}/${form.cutoffTarget === 'NEXT_MONTH' ? '12' : '11'}`
     : null;
-  const effectiveTimezone = cutoffQuery.data?.timezone || "Asia/Ho_Chi_Minh";
+  const effectiveTimezone = cutoffQuery.data?.timezone || 'Asia/Ho_Chi_Minh';
 
   const updateField = (patch: Partial<PayrollCutoffFormState>) => {
-    setValidationError("");
+    setValidationError('');
     setForm((prev) => ({ ...prev, ...patch }));
   };
 
@@ -2553,10 +2368,7 @@ export function PayrollCutoffSettingsSection({
         >
           <div className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-3">
-              <SettingsField
-                label="Ngày chốt lương hàng tháng"
-                hint="Số nguyên từ 1 đến 28."
-              >
+              <SettingsField label="Ngày chốt lương hàng tháng" hint="Số nguyên từ 1 đến 28.">
                 <Input
                   type="number"
                   min={1}
@@ -2564,9 +2376,7 @@ export function PayrollCutoffSettingsSection({
                   step={1}
                   required
                   value={form.cutoffDay}
-                  onChange={(event) =>
-                    updateField({ cutoffDay: event.target.value })
-                  }
+                  onChange={(event) => updateField({ cutoffDay: event.target.value })}
                 />
               </SettingsField>
 
@@ -2601,9 +2411,7 @@ export function PayrollCutoffSettingsSection({
                   step={1}
                   required
                   value={form.employeeConfirmDays}
-                  onChange={(event) =>
-                    updateField({ employeeConfirmDays: event.target.value })
-                  }
+                  onChange={(event) => updateField({ employeeConfirmDays: event.target.value })}
                 />
               </SettingsField>
             </div>
@@ -2617,15 +2425,13 @@ export function PayrollCutoffSettingsSection({
                 <span>
                   {previewDate ? (
                     <>
-                      Ví dụ: Bảng lương tháng 11 có hạn chốt vào ngày{" "}
+                      Ví dụ: Bảng lương tháng 11 có hạn chốt vào ngày{' '}
                       <strong className="text-ink">{previewDate}</strong> (
-                      {form.cutoffTarget === "NEXT_MONTH"
-                        ? "Tháng kế tiếp"
-                        : "Cùng tháng"}
+                      {form.cutoffTarget === 'NEXT_MONTH' ? 'Tháng kế tiếp' : 'Cùng tháng'}
                       ).
                     </>
                   ) : (
-                    "Nhập ngày chốt lương hợp lệ từ 1 đến 28 để xem ví dụ minh họa."
+                    'Nhập ngày chốt lương hợp lệ từ 1 đến 28 để xem ví dụ minh họa.'
                   )}
                 </span>
               </div>
@@ -2649,7 +2455,7 @@ export function PayrollCutoffSettingsSection({
               checked={autoForm.autoConfirmEnabled}
               disabled={disabled || calcSettingsQuery.isLoading}
               onCheckedChange={(checked) => {
-                setValidationError("");
+                setValidationError('');
                 setAutoForm((prev) => ({
                   ...prev,
                   autoConfirmEnabled: checked,
@@ -2671,7 +2477,7 @@ export function PayrollCutoffSettingsSection({
                   disabled={disabled || calcSettingsQuery.isLoading}
                   value={autoForm.autoConfirmDays}
                   onChange={(event) => {
-                    setValidationError("");
+                    setValidationError('');
                     setAutoForm((prev) => ({
                       ...prev,
                       autoConfirmDays: event.target.value,
@@ -2693,7 +2499,7 @@ export function PayrollCutoffSettingsSection({
                   disabled={disabled || calcSettingsQuery.isLoading}
                   value={autoForm.confirmRemindAfterDays}
                   onChange={(event) => {
-                    setValidationError("");
+                    setValidationError('');
                     setAutoForm((prev) => ({
                       ...prev,
                       confirmRemindAfterDays: event.target.value,
@@ -2715,7 +2521,7 @@ export function PayrollCutoffSettingsSection({
                   disabled={disabled || calcSettingsQuery.isLoading}
                   value={autoForm.confirmRemindIntervalHours}
                   onChange={(event) => {
-                    setValidationError("");
+                    setValidationError('');
                     setAutoForm((prev) => ({
                       ...prev,
                       confirmRemindIntervalHours: event.target.value,
@@ -2738,17 +2544,15 @@ export function PayrollCutoffSettingsSection({
               description="Gửi thông báo nhắc HR và người phụ trách trước khi đến ngày chốt lương."
               checked={form.remindEnabled}
               disabled={disabled}
-              onCheckedChange={(checked) =>
-                updateField({ remindEnabled: checked })
-              }
+              onCheckedChange={(checked) => updateField({ remindEnabled: checked })}
             />
 
             <SettingsField
               label="Số ngày nhắc trước"
               hint={
                 form.remindEnabled
-                  ? "Số nguyên từ 0 đến 14 ngày (0 = nhắc đúng ngày chốt)."
-                  : "Bật Nhắc trước hạn chốt để điều chỉnh số ngày nhắc."
+                  ? 'Số nguyên từ 0 đến 14 ngày (0 = nhắc đúng ngày chốt).'
+                  : 'Bật Nhắc trước hạn chốt để điều chỉnh số ngày nhắc.'
               }
             >
               <Input
@@ -2759,9 +2563,7 @@ export function PayrollCutoffSettingsSection({
                 disabled={disabled || !form.remindEnabled}
                 className="sm:max-w-xs"
                 value={form.remindDaysBefore}
-                onChange={(event) =>
-                  updateField({ remindDaysBefore: event.target.value })
-                }
+                onChange={(event) => updateField({ remindDaysBefore: event.target.value })}
               />
             </SettingsField>
 
@@ -2770,17 +2572,12 @@ export function PayrollCutoffSettingsSection({
               description="Gửi thông báo nhắc nếu đã qua ngày chốt mà bảng lương vẫn còn phiếu nháp hoặc chưa lập."
               checked={form.overdueRemindEnabled}
               disabled={disabled}
-              onCheckedChange={(checked) =>
-                updateField({ overdueRemindEnabled: checked })
-              }
+              onCheckedChange={(checked) => updateField({ overdueRemindEnabled: checked })}
             />
 
             <div className="flex items-start gap-2.5 rounded-xl border border-cyan-200 bg-accent-cyan/15 px-3.5 py-2.5 text-xs text-cyan-950 sm:text-sm">
               <Info className="mt-0.5 size-4 shrink-0 text-cyan-700" aria-hidden="true" />
-              <span>
-                Quá hạn chỉ gửi thông báo nhắc, hệ thống không tự động khóa bảng
-                lương.
-              </span>
+              <span>Quá hạn chỉ gửi thông báo nhắc, hệ thống không tự động khóa bảng lương.</span>
             </div>
           </div>
         </SettingsCard>
@@ -2796,9 +2593,7 @@ export function PayrollCutoffSettingsSection({
               description="Khi tắt, mã số thuế công ty sẽ tự động ẩn khỏi mẫu in phiếu lương."
               checked={form.showCompanyTaxOnPayslip}
               disabled={disabled}
-              onCheckedChange={(checked) =>
-                updateField({ showCompanyTaxOnPayslip: checked })
-              }
+              onCheckedChange={(checked) => updateField({ showCompanyTaxOnPayslip: checked })}
             />
 
             <div className="space-y-1.5">
@@ -2810,8 +2605,7 @@ export function PayrollCutoffSettingsSection({
                   Ghi chú chân phiếu lương
                 </label>
                 <span className="text-xs tabular-nums text-ink-subtle">
-                  {form.payslipFooterNote.length}/
-                  {MAX_PAYSLIP_FOOTER_NOTE_LENGTH}
+                  {form.payslipFooterNote.length}/{MAX_PAYSLIP_FOOTER_NOTE_LENGTH}
                 </span>
               </div>
               <Textarea
@@ -2819,14 +2613,12 @@ export function PayrollCutoffSettingsSection({
                 rows={3}
                 maxLength={MAX_PAYSLIP_FOOTER_NOTE_LENGTH}
                 value={form.payslipFooterNote}
-                onChange={(event) =>
-                  updateField({ payslipFooterNote: event.target.value })
-                }
+                onChange={(event) => updateField({ payslipFooterNote: event.target.value })}
                 placeholder="VD: Mọi thắc mắc về phiếu lương vui lòng liên hệ phòng Nhân sự trong vòng 3 ngày làm việc."
               />
               <p className="text-xs text-ink-subtle">
-                Tối đa {MAX_PAYSLIP_FOOTER_NOTE_LENGTH} ký tự. Để trống nếu
-                không hiển thị ghi chú cuối phiếu.
+                Tối đa {MAX_PAYSLIP_FOOTER_NOTE_LENGTH} ký tự. Để trống nếu không hiển thị ghi chú
+                cuối phiếu.
               </p>
             </div>
           </div>

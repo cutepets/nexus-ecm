@@ -7,26 +7,25 @@ import { inspectFaceFrame } from './face/detectFace';
 import { checkQuality } from './face/quality';
 import { FaceStabilityTracker } from './face/liveness';
 import { extractAttendanceErrorMessage, useEnrollFace } from './api';
-import {
-  FaceEnrollmentCameraView,
-  type EnrollmentViewPhase,
-} from './face-enrollment-camera-view';
+import { FaceEnrollmentCameraView, type EnrollmentViewPhase } from './face-enrollment-camera-view';
 
 const TARGET_FRAMES = 4;
 const CAPTURE_TIMEOUT_MS = 20_000;
 const MIN_STABLE_MS = 200;
 
 function formatEnrollSaveError(err: unknown): string {
-  const response = (err as {
-    response?: {
-      status?: number;
-      data?: {
-        code?: string;
-        message?: string | string[];
-        matchedEmployee?: { employeeNo?: string; fullName?: string };
+  const response = (
+    err as {
+      response?: {
+        status?: number;
+        data?: {
+          code?: string;
+          message?: string | string[];
+          matchedEmployee?: { employeeNo?: string; fullName?: string };
+        };
       };
-    };
-  })?.response;
+    }
+  )?.response;
 
   if (!response) {
     return 'Mất kết nối máy chủ. Kiểm tra mạng rồi thử lại.';
@@ -41,10 +40,7 @@ function formatEnrollSaveError(err: unknown): string {
   }
 
   const apiMessage = extractAttendanceErrorMessage(err, '').trim();
-  if (
-    apiMessage &&
-    apiMessage !== 'Dữ liệu không hợp lệ hoặc không thể xử lý yêu cầu.'
-  ) {
+  if (apiMessage && apiMessage !== 'Dữ liệu không hợp lệ hoặc không thể xử lý yêu cầu.') {
     return apiMessage;
   }
 
@@ -77,10 +73,9 @@ export function EnrollScanner({
   const router = useRouter();
   const [appendMode, setAppendMode] = useState(initialAppend);
   const idleHint = (isGlassesStep: boolean) =>
-    isGlassesStep
-      ? 'Đeo kính vào và nhìn thẳng camera'
-      : 'Bỏ kính ra và nhìn thẳng camera';
-  const { videoRef, ready, error, capturePhoto, facingMode, switchCamera, retry, stopCamera } = useFaceCamera();
+    isGlassesStep ? 'Đeo kính vào và nhìn thẳng camera' : 'Bỏ kính ra và nhìn thẳng camera';
+  const { videoRef, ready, error, capturePhoto, facingMode, switchCamera, retry, stopCamera } =
+    useFaceCamera();
   const enroll = useEnrollFace();
   const [phase, setPhase] = useState<EnrollmentViewPhase>('idle');
   const [count, setCount] = useState(0);
@@ -115,18 +110,27 @@ export function EnrollScanner({
     startedAtRef.current = Date.now();
     setCount(0);
     setPhase('capturing');
-    setHint(appendMode ? 'Đeo kính và giữ yên mặt trước camera' : 'Không đeo kính, giữ yên mặt trước camera');
+    setHint(
+      appendMode
+        ? 'Đeo kính và giữ yên mặt trước camera'
+        : 'Không đeo kính, giữ yên mặt trước camera',
+    );
     activeRef.current = true;
     const tick = async () => {
       if (!activeRef.current) return;
       if (Date.now() - startedAtRef.current > CAPTURE_TIMEOUT_MS) {
         stopLoop();
         setPhase('error');
-        setHint(`Chưa đủ mẫu (${framesRef.current.length}/${TARGET_FRAMES}): ${lastIssueRef.current}`);
+        setHint(
+          `Chưa đủ mẫu (${framesRef.current.length}/${TARGET_FRAMES}): ${lastIssueRef.current}`,
+        );
         return;
       }
       const video = videoRef.current;
-      if (!video || video.readyState < 2) { rafRef.current = requestAnimationFrame(tick); return; }
+      if (!video || video.readyState < 2) {
+        rafRef.current = requestAnimationFrame(tick);
+        return;
+      }
       if (video.currentTime === lastVideoTimeRef.current) {
         rafRef.current = requestAnimationFrame(tick);
         return;
@@ -218,20 +222,23 @@ export function EnrollScanner({
         setHint('Đang lưu khuôn mặt…');
         const sampleImages = framesRef.current;
         const sampleImage = primaryPhotoRef.current ?? sampleImages[0];
-        enroll.mutate({ employeeId, sampleImages, sampleImage, append: appendMode }, {
-          onSuccess: () => {
-            if (!appendMode) {
-              setPhase('ask_glasses');
-            } else {
-              setPhase('done');
-              stopCamera();
-            }
+        enroll.mutate(
+          { employeeId, sampleImages, sampleImage, append: appendMode },
+          {
+            onSuccess: () => {
+              if (!appendMode) {
+                setPhase('ask_glasses');
+              } else {
+                setPhase('done');
+                stopCamera();
+              }
+            },
+            onError: (err) => {
+              setPhase('error');
+              setHint(formatEnrollSaveError(err));
+            },
           },
-          onError: (err) => {
-            setPhase('error');
-            setHint(formatEnrollSaveError(err));
-          },
-        });
+        );
         return;
       }
       timeoutRef.current = window.setTimeout(() => {
@@ -242,10 +249,27 @@ export function EnrollScanner({
     rafRef.current = requestAnimationFrame(tick);
   };
 
-  useEffect(() => () => { stopLoop(); stopCamera(); }, [stopCamera]);
+  useEffect(
+    () => () => {
+      stopLoop();
+      stopCamera();
+    },
+    [stopCamera],
+  );
 
-  const handleExit = () => { stopLoop(); stopCamera(); if (onExit) onExit(); else router.push('/dashboard/cham-cong'); };
-  const handleRetry = () => { stopLoop(); setCount(0); setPhase('idle'); setHint(idleHint(appendMode)); retry(); };
+  const handleExit = () => {
+    stopLoop();
+    stopCamera();
+    if (onExit) onExit();
+    else router.push('/dashboard/cham-cong');
+  };
+  const handleRetry = () => {
+    stopLoop();
+    setCount(0);
+    setPhase('idle');
+    setHint(idleHint(appendMode));
+    retry();
+  };
   const handleAddGlasses = () => {
     stopLoop();
     setAppendMode(true);
@@ -260,21 +284,27 @@ export function EnrollScanner({
     else router.push('/dashboard/cham-cong');
   };
 
-  return <FaceEnrollmentCameraView
-    videoRef={videoRef}
-    facingMode={facingMode}
-    phase={phase}
-    count={count}
-    targetFrames={TARGET_FRAMES}
-    ready={ready}
-    hasCameraError={Boolean(error)}
-    statusMessage={error ?? hint}
-    append={appendMode}
-    onExit={handleExit}
-    onStart={start}
-    onRetry={handleRetry}
-    onSwitchCamera={() => { stopLoop(); setPhase('idle'); switchCamera(); }}
-    onAddGlasses={handleAddGlasses}
-    onDone={handleDone}
-  />;
+  return (
+    <FaceEnrollmentCameraView
+      videoRef={videoRef}
+      facingMode={facingMode}
+      phase={phase}
+      count={count}
+      targetFrames={TARGET_FRAMES}
+      ready={ready}
+      hasCameraError={Boolean(error)}
+      statusMessage={error ?? hint}
+      append={appendMode}
+      onExit={handleExit}
+      onStart={start}
+      onRetry={handleRetry}
+      onSwitchCamera={() => {
+        stopLoop();
+        setPhase('idle');
+        switchCamera();
+      }}
+      onAddGlasses={handleAddGlasses}
+      onDone={handleDone}
+    />
+  );
 }

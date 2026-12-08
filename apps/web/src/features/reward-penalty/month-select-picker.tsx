@@ -65,10 +65,7 @@ export function MonthSelectPicker({
     if (!open) return;
 
     const handlePointerDown = (event: PointerEvent) => {
-      if (
-        event.target instanceof Node &&
-        !containerRef.current?.contains(event.target)
-      ) {
+      if (event.target instanceof Node && !containerRef.current?.contains(event.target)) {
         setOpen(false);
       }
     };
@@ -122,10 +119,7 @@ export function MonthSelectPicker({
           className="flex h-full min-w-0 flex-1 items-center justify-between gap-2 rounded-xl px-3 text-left outline-none hover:bg-canvas/60 disabled:cursor-not-allowed"
         >
           <span className="flex min-w-0 items-center gap-2">
-            <Calendar
-              className="size-4 shrink-0 text-ink-subtle"
-              aria-hidden="true"
-            />
+            <Calendar className="size-4 shrink-0 text-ink-subtle" aria-hidden="true" />
             <span
               className={cn(
                 'whitespace-nowrap',
@@ -179,9 +173,7 @@ export function MonthSelectPicker({
             >
               <ChevronLeft className="size-4" />
             </button>
-            <span className="text-sm font-semibold tabular-nums text-ink">
-              Năm {viewYear}
-            </span>
+            <span className="text-sm font-semibold tabular-nums text-ink">Năm {viewYear}</span>
             <button
               type="button"
               aria-label="Năm sau"
@@ -194,10 +186,8 @@ export function MonthSelectPicker({
 
           <div className="grid grid-cols-3 gap-1.5">
             {MONTHS.map((month) => {
-              const isSelected =
-                selected?.year === viewYear && selected?.month === month;
-              const isCurrent =
-                currentParsed.year === viewYear && currentParsed.month === month;
+              const isSelected = selected?.year === viewYear && selected?.month === month;
+              const isCurrent = currentParsed.year === viewYear && currentParsed.month === month;
               return (
                 <button
                   key={month}

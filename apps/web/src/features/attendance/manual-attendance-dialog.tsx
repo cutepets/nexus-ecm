@@ -1,22 +1,17 @@
-"use client";
+'use client';
 
-import { useEffect, useRef, useState } from "react";
-import { Camera, Loader2, Send, X } from "lucide-react";
-import { useAuthStore } from "@/stores/auth-store";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { useEffect, useRef, useState } from 'react';
+import { Camera, Loader2, Send, X } from 'lucide-react';
+import { useAuthStore } from '@/stores/auth-store';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import {
   useCreateManualAttendanceRequest,
   useManualAttendanceLocations,
   useManualAttendanceSuggestions,
   useManualAttendanceWorkSchedules,
-} from "./api";
-import { createCameraUnavailableAttendancePhoto } from "./attendance-photo";
+} from './api';
+import { createCameraUnavailableAttendancePhoto } from './attendance-photo';
 
 type Coordinates = {
   lat: number;
@@ -36,28 +31,34 @@ export function ManualAttendanceDialog({
 }: {
   open: boolean;
   employeeId: string;
-  kind: "check-in" | "check-out";
+  kind: 'check-in' | 'check-out';
   initialPhoto?: string;
   coords: Coordinates;
-  exceptionType: "GPS_UNAVAILABLE" | "GPS_PERMISSION_DENIED" | "OUTSIDE_GEOFENCE" | "CAMERA_PERMISSION_DENIED" | "FACE_UNRECOGNIZED";
+  exceptionType:
+    | 'GPS_UNAVAILABLE'
+    | 'GPS_PERMISSION_DENIED'
+    | 'OUTSIDE_GEOFENCE'
+    | 'CAMERA_PERMISSION_DENIED'
+    | 'FACE_UNRECOGNIZED';
   onOpenChange: (open: boolean) => void;
   onCompleted: () => void;
 }) {
-  const [photo, setPhoto] = useState(initialPhoto ?? "");
-  const [scheduleId, setScheduleId] = useState("");
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState("");
+  const [photo, setPhoto] = useState(initialPhoto ?? '');
+  const [scheduleId, setScheduleId] = useState('');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const submittingRef = useRef(false);
   const manualAttendance = useCreateManualAttendanceRequest();
-  const { data: workSchedules } = useManualAttendanceWorkSchedules(
-    open && Boolean(employeeId),
+  const { data: workSchedules } = useManualAttendanceWorkSchedules(open && Boolean(employeeId));
+  const { data: eligibleLocations, isLoading: locationsLoading } = useManualAttendanceLocations(
+    employeeId,
+    open,
   );
-  const { data: eligibleLocations, isLoading: locationsLoading } = useManualAttendanceLocations(employeeId, open);
   const { data: suggestions } = useManualAttendanceSuggestions(employeeId, open);
-  const [branchLocationId, setBranchLocationId] = useState("");
+  const [branchLocationId, setBranchLocationId] = useState('');
   const currentUser = useAuthStore((state) => state.user);
 
   useEffect(() => {
@@ -66,23 +67,27 @@ export function ManualAttendanceDialog({
       return;
     }
     submittingRef.current = false;
-    setPhoto(initialPhoto ?? "");
-    setScheduleId("");
-    setBranchLocationId("");
+    setPhoto(initialPhoto ?? '');
+    setScheduleId('');
+    setBranchLocationId('');
     setReason(
-      exceptionType === "CAMERA_PERMISSION_DENIED"
-        ? "Không cấp được quyền camera sau 3 lần thử. Ảnh minh chứng không có hình do camera bị từ chối."
-        : exceptionType !== "FACE_UNRECOGNIZED"
-        ? exceptionType === "GPS_PERMISSION_DENIED" ? "Chưa cấp quyền vị trí GPS." : exceptionType === "OUTSIDE_GEOFENCE" ? "Đã định vị nhưng ngoài điểm chấm công." : "Không lấy được vị trí GPS."
-        : "Camera không nhận diện được khuôn mặt.",
+      exceptionType === 'CAMERA_PERMISSION_DENIED'
+        ? 'Không cấp được quyền camera sau 3 lần thử. Ảnh minh chứng không có hình do camera bị từ chối.'
+        : exceptionType !== 'FACE_UNRECOGNIZED'
+          ? exceptionType === 'GPS_PERMISSION_DENIED'
+            ? 'Chưa cấp quyền vị trí GPS.'
+            : exceptionType === 'OUTSIDE_GEOFENCE'
+              ? 'Đã định vị nhưng ngoài điểm chấm công.'
+              : 'Không lấy được vị trí GPS.'
+          : 'Camera không nhận diện được khuôn mặt.',
     );
-    setError("");
+    setError('');
   }, [exceptionType, initialPhoto, open]);
 
   useEffect(() => {
     if (!open || !suggestions) return;
-    setScheduleId((current) => current || suggestions.workScheduleId || "");
-    setBranchLocationId((current) => current || suggestions.branchLocationId || "");
+    setScheduleId((current) => current || suggestions.workScheduleId || '');
+    setBranchLocationId((current) => current || suggestions.branchLocationId || '');
   }, [open, suggestions]);
 
   useEffect(() => {
@@ -97,10 +102,10 @@ export function ManualAttendanceDialog({
     const startCamera = async () => {
       try {
         if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error("Trình duyệt không hỗ trợ mở camera.");
+          throw new Error('Trình duyệt không hỗ trợ mở camera.');
         }
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "user" } },
+          video: { facingMode: { ideal: 'user' } },
           audio: false,
         });
         if (cancelled) {
@@ -108,7 +113,7 @@ export function ManualAttendanceDialog({
           return;
         }
         const video = videoElement ?? videoRef.current;
-        if (!video) throw new Error("Không tìm thấy khung camera.");
+        if (!video) throw new Error('Không tìm thấy khung camera.');
         video.srcObject = stream;
         await video.play();
         if (!cancelled) setCameraReady(true);
@@ -116,7 +121,7 @@ export function ManualAttendanceDialog({
         setError(
           caught instanceof Error
             ? caught.message
-            : "Không thể mở camera. Hãy kiểm tra quyền camera rồi thử lại.",
+            : 'Không thể mở camera. Hãy kiểm tra quyền camera rồi thử lại.',
         );
         setCameraActive(false);
       }
@@ -133,66 +138,70 @@ export function ManualAttendanceDialog({
   const capturePhoto = () => {
     const video = videoRef.current;
     if (!video?.videoWidth) {
-      setError("Camera chưa sẵn sàng. Hãy đợi hình ảnh xuất hiện rồi thử lại.");
+      setError('Camera chưa sẵn sàng. Hãy đợi hình ảnh xuất hiện rồi thử lại.');
       return;
     }
     const scale = Math.min(1, 960 / video.videoWidth);
-    const canvas = document.createElement("canvas");
+    const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth * scale;
     canvas.height = video.videoHeight * scale;
-    const context = canvas.getContext("2d");
+    const context = canvas.getContext('2d');
     if (!context) {
-      setError("Không thể tạo ảnh minh chứng. Hãy thử lại.");
+      setError('Không thể tạo ảnh minh chứng. Hãy thử lại.');
       return;
     }
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    setPhoto(canvas.toDataURL("image/jpeg", 0.88));
-    setError("");
+    setPhoto(canvas.toDataURL('image/jpeg', 0.88));
+    setError('');
     setCameraActive(false);
   };
 
   const loadPhoto = (file?: File) => {
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setError("Vui lòng chọn một tệp hình ảnh.");
+    if (!file.type.startsWith('image/')) {
+      setError('Vui lòng chọn một tệp hình ảnh.');
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === "string") {
+      if (typeof reader.result === 'string') {
         setPhoto(reader.result);
-        setError("");
+        setError('');
       }
     };
-    reader.onerror = () => setError("Không thể đọc ảnh đã chọn.");
+    reader.onerror = () => setError('Không thể đọc ảnh đã chọn.');
     reader.readAsDataURL(file);
   };
 
   const sendManualAttendance = () => {
     if (submittingRef.current || manualAttendance.isPending) return;
-    if (["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(exceptionType) && !branchLocationId) {
-      setError("Chọn điểm chấm công để quản lý đối chiếu vị trí.");
+    if (
+      ['GPS_UNAVAILABLE', 'GPS_PERMISSION_DENIED', 'OUTSIDE_GEOFENCE'].includes(exceptionType) &&
+      !branchLocationId
+    ) {
+      setError('Chọn điểm chấm công để quản lý đối chiếu vị trí.');
       return;
     }
-    const evidencePhoto = exceptionType === "CAMERA_PERMISSION_DENIED"
-      ? createCameraUnavailableAttendancePhoto({
-          employeeName: currentUser?.fullName ?? "Nhân viên",
-          branchName: eligibleLocations?.find((location) => location.id === branchLocationId)?.branchName ?? "Chưa định vị",
-          kind,
-          capturedAt: new Date(),
-        })
-      : photo;
+    const evidencePhoto =
+      exceptionType === 'CAMERA_PERMISSION_DENIED'
+        ? createCameraUnavailableAttendancePhoto({
+            employeeName: currentUser?.fullName ?? 'Nhân viên',
+            branchName:
+              eligibleLocations?.find((location) => location.id === branchLocationId)?.branchName ??
+              'Chưa định vị',
+            kind,
+            capturedAt: new Date(),
+          })
+        : photo;
     if (!evidencePhoto || !scheduleId || reason.trim().length < 5) {
-      setError(
-        "Hãy có ảnh minh chứng, chọn ca làm và nhập lý do tối thiểu 5 ký tự.",
-      );
+      setError('Hãy có ảnh minh chứng, chọn ca làm và nhập lý do tối thiểu 5 ký tự.');
       return;
     }
     submittingRef.current = true;
     manualAttendance.mutate(
       {
         employeeId,
-        action: kind === "check-in" ? "CHECK_IN" : "CHECK_OUT",
+        action: kind === 'check-in' ? 'CHECK_IN' : 'CHECK_OUT',
         workScheduleId: scheduleId,
         branchLocationId,
         exceptionType,
@@ -201,7 +210,7 @@ export function ManualAttendanceDialog({
         lat: coords?.lat,
         lng: coords?.lng,
         accuracyMeters: coords?.accuracyMeters,
-        deviceInfo: { userAgent: navigator.userAgent, camera: "user" },
+        deviceInfo: { userAgent: navigator.userAgent, camera: 'user' },
       },
       {
         onSuccess: onCompleted,
@@ -232,20 +241,14 @@ export function ManualAttendanceDialog({
               Biểu mẫu gửi ảnh và thông tin chấm công thủ công chờ quản lý duyệt.
             </DialogDescription>
           </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={closeDialog}
-            aria-label="Đóng"
-          >
+          <Button type="button" variant="ghost" size="icon" onClick={closeDialog} aria-label="Đóng">
             <X />
           </Button>
         </div>
 
         <div className="mt-4 space-y-4">
           <div className="overflow-hidden rounded-xl border border-border bg-ink/5">
-            {exceptionType === "CAMERA_PERMISSION_DENIED" ? (
+            {exceptionType === 'CAMERA_PERMISSION_DENIED' ? (
               <div className="flex aspect-[4/3] items-center justify-center bg-black px-6 text-center text-sm font-medium text-white">
                 Không có quyền camera
               </div>
@@ -271,13 +274,8 @@ export function ManualAttendanceDialog({
             )}
           </div>
 
-          {exceptionType === "CAMERA_PERMISSION_DENIED" ? null : cameraActive ? (
-            <Button
-              type="button"
-              className="w-full"
-              onClick={capturePhoto}
-              disabled={!cameraReady}
-            >
+          {exceptionType === 'CAMERA_PERMISSION_DENIED' ? null : cameraActive ? (
+            <Button type="button" className="w-full" onClick={capturePhoto} disabled={!cameraReady}>
               <Camera /> Chụp ảnh minh chứng
             </Button>
           ) : (
@@ -286,7 +284,7 @@ export function ManualAttendanceDialog({
                 type="button"
                 variant="secondary"
                 onClick={() => {
-                  setError("");
+                  setError('');
                   setCameraActive(true);
                 }}
               >
@@ -306,14 +304,22 @@ export function ManualAttendanceDialog({
           )}
 
           <label className="block text-sm font-medium text-ink">
-            {exceptionType === "CAMERA_PERMISSION_DENIED" ? "Chi nhánh (nếu định vị được)" : "Chi nhánh"}
+            {exceptionType === 'CAMERA_PERMISSION_DENIED'
+              ? 'Chi nhánh (nếu định vị được)'
+              : 'Chi nhánh'}
             <select
               value={branchLocationId}
               onChange={(event) => setBranchLocationId(event.target.value)}
               className="mt-1 h-11 w-full rounded-xl border border-border bg-card px-3 text-sm"
               disabled={locationsLoading}
             >
-              <option value="">{locationsLoading ? "Đang tải điểm chấm…" : exceptionType === "CAMERA_PERMISSION_DENIED" ? "Chưa định vị được" : "Chọn chi nhánh / điểm chấm"}</option>
+              <option value="">
+                {locationsLoading
+                  ? 'Đang tải điểm chấm…'
+                  : exceptionType === 'CAMERA_PERMISSION_DENIED'
+                    ? 'Chưa định vị được'
+                    : 'Chọn chi nhánh / điểm chấm'}
+              </option>
               {eligibleLocations?.map((location) => (
                 <option key={location.id} value={location.id}>
                   {location.branchName}
@@ -344,13 +350,23 @@ export function ManualAttendanceDialog({
           </label>
 
           <label className="block text-sm font-medium text-ink">
-            {exceptionType === "CAMERA_PERMISSION_DENIED" ? "Lý do không cấp quyền camera" : exceptionType === "FACE_UNRECOGNIZED" ? "Lý do lỗi nhận diện" : "Lý do GPS"}
+            {exceptionType === 'CAMERA_PERMISSION_DENIED'
+              ? 'Lý do không cấp quyền camera'
+              : exceptionType === 'FACE_UNRECOGNIZED'
+                ? 'Lý do lỗi nhận diện'
+                : 'Lý do GPS'}
             <textarea
               value={reason}
               onChange={(event) => setReason(event.target.value)}
               minLength={5}
               maxLength={1000}
-            placeholder={exceptionType === "CAMERA_PERMISSION_DENIED" ? "Ảnh sẽ là nền đen có thông tin chấm công vì không có quyền camera." : exceptionType === "FACE_UNRECOGNIZED" ? "Ví dụ: Camera không nhận diện được khuôn mặt." : "Mô tả tình trạng GPS hoặc điểm chấm."}
+              placeholder={
+                exceptionType === 'CAMERA_PERMISSION_DENIED'
+                  ? 'Ảnh sẽ là nền đen có thông tin chấm công vì không có quyền camera.'
+                  : exceptionType === 'FACE_UNRECOGNIZED'
+                    ? 'Ví dụ: Camera không nhận diện được khuôn mặt.'
+                    : 'Mô tả tình trạng GPS hoặc điểm chấm.'
+              }
               className="mt-1 min-h-28 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm"
             />
           </label>
@@ -363,10 +379,16 @@ export function ManualAttendanceDialog({
           <Button
             className="w-full"
             onClick={sendManualAttendance}
-            disabled={manualAttendance.isPending || (["GPS_UNAVAILABLE", "GPS_PERMISSION_DENIED", "OUTSIDE_GEOFENCE"].includes(exceptionType) && !branchLocationId)}
+            disabled={
+              manualAttendance.isPending ||
+              (['GPS_UNAVAILABLE', 'GPS_PERMISSION_DENIED', 'OUTSIDE_GEOFENCE'].includes(
+                exceptionType,
+              ) &&
+                !branchLocationId)
+            }
           >
             {manualAttendance.isPending ? <Loader2 className="animate-spin" /> : <Send />}
-            {manualAttendance.isPending ? "Đang gửi…" : "Gửi chấm công thủ công"}
+            {manualAttendance.isPending ? 'Đang gửi…' : 'Gửi chấm công thủ công'}
           </Button>
         </div>
       </DialogContent>

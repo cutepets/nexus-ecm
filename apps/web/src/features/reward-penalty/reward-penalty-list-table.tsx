@@ -1,18 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import {
-  type ColumnDef,
-  flexRender,
-  getCoreRowModel,
-  useReactTable,
-} from '@tanstack/react-table';
-import {
-  ChevronLeft,
-  ChevronRight,
-  Columns3,
-  Paperclip,
-} from 'lucide-react';
+import { type ColumnDef, flexRender, getCoreRowModel, useReactTable } from '@tanstack/react-table';
+import { ChevronLeft, ChevronRight, Columns3, Paperclip } from 'lucide-react';
 import type { RewardPenaltySlipListItem } from '@nexus/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -102,10 +92,7 @@ export function RewardPenaltyListTable({
   React.useEffect(() => {
     if (!restoredVisibility) return;
     try {
-      window.localStorage.setItem(
-        COLUMN_VISIBILITY_KEY,
-        JSON.stringify(columnVisibility),
-      );
+      window.localStorage.setItem(COLUMN_VISIBILITY_KEY, JSON.stringify(columnVisibility));
     } catch {
       // Ignore storage errors in restricted browser modes.
     }
@@ -114,10 +101,7 @@ export function RewardPenaltyListTable({
   React.useEffect(() => {
     if (!columnsOpen) return;
     const handlePointerDown = (event: PointerEvent) => {
-      if (
-        event.target instanceof Node &&
-        !columnsPopoverRef.current?.contains(event.target)
-      ) {
+      if (event.target instanceof Node && !columnsPopoverRef.current?.contains(event.target)) {
         setColumnsOpen(false);
       }
     };
@@ -172,9 +156,7 @@ export function RewardPenaltyListTable({
         cell: ({ row }) => {
           const type = getEffectiveSlipType(row.original);
           return (
-            <Badge tone={REWARD_PENALTY_TYPE_TONES[type]}>
-              {REWARD_PENALTY_TYPE_LABELS[type]}
-            </Badge>
+            <Badge tone={REWARD_PENALTY_TYPE_TONES[type]}>{REWARD_PENALTY_TYPE_LABELS[type]}</Badge>
           );
         },
       },
@@ -182,26 +164,19 @@ export function RewardPenaltyListTable({
         id: 'orderCode',
         header: 'Mã đơn',
         cell: ({ row }) => (
-          <span className="font-mono text-xs text-ink-muted">
-            {row.original.orderCode || '—'}
-          </span>
+          <span className="font-mono text-xs text-ink-muted">{row.original.orderCode || '—'}</span>
         ),
       },
       {
         id: 'branch',
         header: 'Chi nhánh',
-        cell: ({ row }) => (
-          <span className="text-ink">{row.original.branch.name}</span>
-        ),
+        cell: ({ row }) => <span className="text-ink">{row.original.branch.name}</span>,
       },
       {
         id: 'reason',
         header: 'Lý do',
         cell: ({ row }) => (
-          <div
-            className="max-w-[160px] truncate text-ink"
-            title={row.original.reason}
-          >
+          <div className="max-w-[160px] truncate text-ink" title={row.original.reason}>
             {row.original.reason}
           </div>
         ),
@@ -217,12 +192,8 @@ export function RewardPenaltyListTable({
             }
             return (
               <div className="min-w-0">
-                <div className="truncate font-medium text-ink">
-                  {item.myLine.employee.fullName}
-                </div>
-                <div className="text-xs text-ink-subtle">
-                  {item.myLine.employee.employeeNo}
-                </div>
+                <div className="truncate font-medium text-ink">{item.myLine.employee.fullName}</div>
+                <div className="text-xs text-ink-subtle">{item.myLine.employee.employeeNo}</div>
               </div>
             );
           }
@@ -240,9 +211,7 @@ export function RewardPenaltyListTable({
           return (
             <div className="flex items-center gap-1.5" title={allNames}>
               <div className="min-w-0">
-                <div className="max-w-[130px] truncate font-medium text-ink">
-                  {first.fullName}
-                </div>
+                <div className="max-w-[130px] truncate font-medium text-ink">{first.fullName}</div>
                 <div className="text-xs text-ink-subtle">{first.employeeNo}</div>
               </div>
               {extraCount > 0 ? (
@@ -287,9 +256,7 @@ export function RewardPenaltyListTable({
           const type = getEffectiveSlipType(row.original);
           const handling = getEffectiveSlipHandling(row.original);
           return (
-            <span className="text-ink-muted">
-              {getRewardPenaltyHandlingLabel(handling, type)}
-            </span>
+            <span className="text-ink-muted">{getRewardPenaltyHandlingLabel(handling, type)}</span>
           );
         },
       },
@@ -309,9 +276,7 @@ export function RewardPenaltyListTable({
         id: 'reviewer',
         header: 'Người kiểm tra',
         cell: ({ row }) => (
-          <span className="text-ink-muted">
-            {row.original.reviewer?.fullName ?? '—'}
-          </span>
+          <span className="text-ink-muted">{row.original.reviewer?.fullName ?? '—'}</span>
         ),
       },
       {
@@ -328,12 +293,8 @@ export function RewardPenaltyListTable({
         header: 'Ngày báo',
         cell: ({ row }) => (
           <div className="text-xs text-ink-muted">
-            <div className="tabular-nums">
-              {formatTimestampVn(row.original.reportedAt)}
-            </div>
-            <div className="text-ink-subtle">
-              {row.original.reportedBy.fullName}
-            </div>
+            <div className="tabular-nums">{formatTimestampVn(row.original.reportedAt)}</div>
+            <div className="text-ink-subtle">{row.original.reportedBy.fullName}</div>
           </div>
         ),
       },
@@ -364,9 +325,7 @@ export function RewardPenaltyListTable({
   return (
     <div className="w-full min-w-0 space-y-3">
       <div className="flex min-w-0 items-start gap-3">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
-          {toolbarContent}
-        </div>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">{toolbarContent}</div>
         <div ref={columnsPopoverRef} className="relative ml-auto shrink-0">
           <Button
             type="button"
@@ -396,10 +355,7 @@ export function RewardPenaltyListTable({
               <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
                 {table.getAllLeafColumns().map((column) => {
                   const header = column.columnDef.header;
-                  const label =
-                    typeof header === 'string' && header.trim()
-                      ? header
-                      : column.id;
+                  const label = typeof header === 'string' && header.trim() ? header : column.id;
                   return (
                     <label
                       key={column.id}
@@ -409,10 +365,7 @@ export function RewardPenaltyListTable({
                         type="checkbox"
                         checked={column.getIsVisible()}
                         onChange={() => {
-                          if (
-                            column.getIsVisible() &&
-                            table.getVisibleLeafColumns().length <= 1
-                          ) {
+                          if (column.getIsVisible() && table.getVisibleLeafColumns().length <= 1) {
                             return;
                           }
                           column.toggleVisibility();
@@ -445,10 +398,7 @@ export function RewardPenaltyListTable({
                     >
                       {header.isPlaceholder
                         ? null
-                        : flexRender(
-                            header.column.columnDef.header,
-                            header.getContext(),
-                          )}
+                        : flexRender(header.column.columnDef.header, header.getContext())}
                     </th>
                   ))}
                 </tr>
@@ -457,17 +407,12 @@ export function RewardPenaltyListTable({
             <tbody>
               {loading ? (
                 Array.from({ length: 5 }).map((_, rowIndex) => (
-                  <tr
-                    key={rowIndex}
-                    className="border-b border-border last:border-0"
-                  >
-                    {Array.from({ length: visibleColumnCount }).map(
-                      (__, colIndex) => (
-                        <td key={colIndex} className="px-3 py-3.5">
-                          <Skeleton className="h-4 w-24" />
-                        </td>
-                      ),
-                    )}
+                  <tr key={rowIndex} className="border-b border-border last:border-0">
+                    {Array.from({ length: visibleColumnCount }).map((__, colIndex) => (
+                      <td key={colIndex} className="px-3 py-3.5">
+                        <Skeleton className="h-4 w-24" />
+                      </td>
+                    ))}
                   </tr>
                 ))
               ) : rows.length > 0 ? (
@@ -482,9 +427,7 @@ export function RewardPenaltyListTable({
                       if (
                         target &&
                         target !== event.currentTarget &&
-                        target.closest(
-                          'button, a, input, select, textarea, [role="button"]',
-                        )
+                        target.closest('button, a, input, select, textarea, [role="button"]')
                       ) {
                         return;
                       }
@@ -494,14 +437,8 @@ export function RewardPenaltyListTable({
                     className="cursor-pointer border-b border-border transition-colors last:border-0 hover:bg-canvas focus-visible:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-purple/40"
                   >
                     {row.getVisibleCells().map((cell) => (
-                      <td
-                        key={cell.id}
-                        className="whitespace-nowrap px-2.5 py-3 text-ink"
-                      >
-                        {flexRender(
-                          cell.column.columnDef.cell,
-                          cell.getContext(),
-                        )}
+                      <td key={cell.id} className="whitespace-nowrap px-2.5 py-3 text-ink">
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </td>
                     ))}
                   </tr>

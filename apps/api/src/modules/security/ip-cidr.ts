@@ -37,11 +37,7 @@ export type IpAccessDecision =
     }
   | {
       allowed: false;
-      code:
-        | 'IP_ADDRESS_UNAVAILABLE'
-        | 'IP_NOT_ALLOWED'
-        | 'IP_BLOCKED'
-        | 'VIETNAM_ONLY';
+      code: 'IP_ADDRESS_UNAVAILABLE' | 'IP_NOT_ALLOWED' | 'IP_BLOCKED' | 'VIETNAM_ONLY';
     };
 
 export class InvalidIpOrCidrError extends Error {
@@ -88,14 +84,9 @@ function ipv6ToBigInt(ip: string): bigint {
 
   const sides = working.split('::');
   const left = sides[0] ? sides[0].split(':').filter(Boolean) : [];
-  const right =
-    sides.length === 2 && sides[1] ? sides[1].split(':').filter(Boolean) : [];
+  const right = sides.length === 2 && sides[1] ? sides[1].split(':').filter(Boolean) : [];
   const missing = 8 - (left.length + right.length);
-  const groups = [
-    ...left,
-    ...Array.from({ length: Math.max(0, missing) }, () => '0'),
-    ...right,
-  ];
+  const groups = [...left, ...Array.from({ length: Math.max(0, missing) }, () => '0'), ...right];
 
   let result = 0n;
   for (const group of groups) {
@@ -224,14 +215,10 @@ export function parseIpOrCidr(rawInput: string): ParsedIpOrCidr {
   const prefix = Number(rest);
 
   if (!Number.isInteger(prefix) || prefix < 0 || prefix > maxPrefix) {
-    throw new InvalidIpOrCidrError(
-      `Prefix CIDR phải từ 1 đến ${maxPrefix}.`,
-    );
+    throw new InvalidIpOrCidrError(`Prefix CIDR phải từ 1 đến ${maxPrefix}.`);
   }
   if (prefix === 0) {
-    throw new InvalidIpOrCidrError(
-      'Không cho phép dải /0 vì sẽ mở truy cập toàn bộ Internet.',
-    );
+    throw new InvalidIpOrCidrError('Không cho phép dải /0 vì sẽ mở truy cập toàn bộ Internet.');
   }
 
   if (family === 4) {
@@ -350,9 +337,7 @@ export function getTrustProxyHops(env: NodeJS.ProcessEnv = process.env): number 
   return hops;
 }
 
-export function isStrictAllowlistRescueDisabled(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
+export function isStrictAllowlistRescueDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.IP_ALLOWLIST_RESCUE_DISABLE_STRICT === 'true';
 }
 
@@ -365,8 +350,7 @@ export function extractHttpClientIp(
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
   const directIp = request.socket?.remoteAddress ?? request.ip;
-  const forwardedFor =
-    request.headers?.['x-forwarded-for'] ?? request.headers?.['x-real-ip'];
+  const forwardedFor = request.headers?.['x-forwarded-for'] ?? request.headers?.['x-real-ip'];
   return (
     extractClientIp({
       directIp,

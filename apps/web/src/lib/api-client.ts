@@ -14,11 +14,7 @@ export function resolveClientApiBaseUrl(): string {
   try {
     const parsed = new URL(configured);
     const browserHost = window.location.hostname;
-    if (
-      LOOPBACK_HOSTS.has(parsed.hostname) &&
-      browserHost &&
-      !LOOPBACK_HOSTS.has(browserHost)
-    ) {
+    if (LOOPBACK_HOSTS.has(parsed.hostname) && browserHost && !LOOPBACK_HOSTS.has(browserHost)) {
       parsed.protocol = window.location.protocol;
       parsed.hostname = browserHost;
       return parsed.toString().replace(/\/$/, '');
@@ -76,8 +72,10 @@ export function resolveClientUrl(rawUrl: string): string {
 export const api = axios.create({ baseURL: resolveClientApiBaseUrl(), withCredentials: false });
 
 const vietnameseApiMessages: Record<string, string> = {
-  'This face is already enrolled to another employee': 'Khuôn mặt này đã được đăng ký cho một nhân viên khác',
-  'Employee already has an enrolled face; a manager must delete it before re-enrollment': 'Nhân viên này đã có dữ liệu khuôn mặt; quản lý cần xóa khuôn mặt cũ trước khi đăng ký lại',
+  'This face is already enrolled to another employee':
+    'Khuôn mặt này đã được đăng ký cho một nhân viên khác',
+  'Employee already has an enrolled face; a manager must delete it before re-enrollment':
+    'Nhân viên này đã có dữ liệu khuôn mặt; quản lý cần xóa khuôn mặt cũ trước khi đăng ký lại',
   'Employee not found': 'Không tìm thấy nhân viên',
   'Employee has no enrolled face': 'Nhân viên chưa đăng ký khuôn mặt',
   'Face not recognized': 'Không nhận diện được khuôn mặt',
@@ -86,12 +84,14 @@ const vietnameseApiMessages: Record<string, string> = {
   'Already checked out today': 'Hôm nay đã chấm ra',
   'Schedule not found': 'Không tìm thấy ca làm',
   'Invalid credentials': 'Thông tin đăng nhập không chính xác',
-  'ACCOUNT_DISABLED': 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên để kích hoạt lại.',
-  'ACCOUNT_TEMPORARILY_LOCKED': 'Tài khoản tạm thời bị khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau.',
-  'IP_BLOCKED': 'Địa chỉ IP này đang bị chặn. Vui lòng liên hệ quản trị viên.',
-  'IP_NOT_ALLOWED': 'Địa chỉ IP này chưa được phép truy cập. Vui lòng liên hệ quản trị viên.',
-  'VIETNAM_ONLY': 'Ứng dụng chỉ cho phép truy cập từ Việt Nam.',
-  'You cannot block your current IP address': 'Không thể tự chặn IP đang dùng để quản trị. Hãy nhập IP khác.',
+  ACCOUNT_DISABLED: 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên để kích hoạt lại.',
+  ACCOUNT_TEMPORARILY_LOCKED:
+    'Tài khoản tạm thời bị khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau.',
+  IP_BLOCKED: 'Địa chỉ IP này đang bị chặn. Vui lòng liên hệ quản trị viên.',
+  IP_NOT_ALLOWED: 'Địa chỉ IP này chưa được phép truy cập. Vui lòng liên hệ quản trị viên.',
+  VIETNAM_ONLY: 'Ứng dụng chỉ cho phép truy cập từ Việt Nam.',
+  'You cannot block your current IP address':
+    'Không thể tự chặn IP đang dùng để quản trị. Hãy nhập IP khác.',
   'Invalid IP address': 'Địa chỉ IP không hợp lệ. Hãy nhập IPv4 hoặc IPv6.',
   'Invalid refresh token': 'Phiên đăng nhập không hợp lệ',
   'Refresh token expired': 'Phiên đăng nhập đã hết hạn',
@@ -127,7 +127,12 @@ function localizeApiMessage(message: string) {
   if (vietnameseApiMessages[message]) return vietnameseApiMessages[message];
   // Validation libraries and legacy modules can still return English text.
   // Never surface that implementation text to a Vietnamese end user.
-  if (/\b(must|should|required|invalid|not found|already|cannot|only|need|insufficient)\b/i.test(message)) return 'Dữ liệu không hợp lệ hoặc không thể xử lý yêu cầu.';
+  if (
+    /\b(must|should|required|invalid|not found|already|cannot|only|need|insufficient)\b/i.test(
+      message,
+    )
+  )
+    return 'Dữ liệu không hợp lệ hoặc không thể xử lý yêu cầu.';
   return message;
 }
 
@@ -139,7 +144,9 @@ function localizeApiError(error: AxiosError) {
   if (!body.errorCode) {
     body.errorCode = Array.isArray(body.message) ? body.message[0] : body.message;
   }
-  body.message = Array.isArray(body.message) ? body.message.map(localizeApiMessage) : localizeApiMessage(body.message);
+  body.message = Array.isArray(body.message)
+    ? body.message.map(localizeApiMessage)
+    : localizeApiMessage(body.message);
 }
 
 // Attach the access token to every request.
@@ -172,7 +179,10 @@ async function withRefreshLock<T>(work: () => Promise<T>): Promise<T> {
     const now = Date.now();
     let expiresAt = 0;
     try {
-      expiresAt = Number((JSON.parse(storage.getItem(refreshLockKey) ?? '{}') as { expiresAt?: number }).expiresAt ?? 0);
+      expiresAt = Number(
+        (JSON.parse(storage.getItem(refreshLockKey) ?? '{}') as { expiresAt?: number }).expiresAt ??
+          0,
+      );
     } catch {
       expiresAt = 0;
     }

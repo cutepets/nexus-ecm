@@ -1,8 +1,5 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-} from '@nestjs/common';
+import { vi } from 'vitest';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -78,21 +75,21 @@ const employeeUser: RequestUser = {
 describe('Settings Phase 2 Stage 1 — Controller RBAC (scope === ALL)', () => {
   function createControllerHarness() {
     const service = {
-      getAttendanceRules: jest.fn().mockResolvedValue({ fullTime: {}, partTime: {} }),
-      updateAttendanceRules: jest.fn().mockResolvedValue({ fullTime: {}, partTime: {} }),
-      getWorkCalendar: jest.fn().mockResolvedValue({
+      getAttendanceRules: vi.fn().mockResolvedValue({ fullTime: {}, partTime: {} }),
+      updateAttendanceRules: vi.fn().mockResolvedValue({ fullTime: {}, partTime: {} }),
+      getWorkCalendar: vi.fn().mockResolvedValue({
         standardWorkWeekdays: [1, 2, 3, 4, 5, 6],
         weekendDays: [0, 6],
       }),
-      updateWorkCalendar: jest.fn().mockResolvedValue({
+      updateWorkCalendar: vi.fn().mockResolvedValue({
         standardWorkWeekdays: [1, 2, 3, 4, 5],
         weekendDays: [0, 6],
       }),
-      listHolidays: jest.fn().mockResolvedValue({ year: 2026, items: [] }),
-      createHoliday: jest.fn().mockResolvedValue({ id: 'h-1' }),
-      updateHoliday: jest.fn().mockResolvedValue({ id: 'h-1' }),
-      deleteHoliday: jest.fn().mockResolvedValue({ success: true }),
-      copyHolidaysYear: jest.fn().mockResolvedValue({ copiedCount: 4, skippedCount: 0, items: [] }),
+      listHolidays: vi.fn().mockResolvedValue({ year: 2026, items: [] }),
+      createHoliday: vi.fn().mockResolvedValue({ id: 'h-1' }),
+      updateHoliday: vi.fn().mockResolvedValue({ id: 'h-1' }),
+      deleteHoliday: vi.fn().mockResolvedValue({ success: true }),
+      copyHolidaysYear: vi.fn().mockResolvedValue({ copiedCount: 4, skippedCount: 0, items: [] }),
     };
     const controller = new SettingsController(service as unknown as SettingsService);
     return { controller, service };
@@ -134,9 +131,9 @@ describe('Settings Phase 2 Stage 1 — Controller RBAC (scope === ALL)', () => {
     expect(() =>
       controller.createHoliday({ date: '2026-12-25', name: 'Noel' }, readOnlyManagerUser),
     ).toThrow(ForbiddenException);
-    expect(() =>
-      controller.updateWorkCalendar({ weekendDays: [0] }, readOnlyManagerUser),
-    ).toThrow(ForbiddenException);
+    expect(() => controller.updateWorkCalendar({ weekendDays: [0] }, readOnlyManagerUser)).toThrow(
+      ForbiddenException,
+    );
 
     await controller.updateAttendanceRules({ rosterGenerationDay: 22 }, allAdminUser);
     await controller.createHoliday({ date: '2026-12-25', name: 'Noel' }, allAdminUser);
@@ -220,10 +217,10 @@ describe('Settings Phase 2 Stage 1 — DTO validation', () => {
 describe('Settings Phase 2 Stage 1 — Service business rules', () => {
   function createServiceHarness() {
     const holidays = new Map<string, Record<string, unknown>>();
-    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const audit = { record: vi.fn().mockResolvedValue(undefined) };
     const payslipSync = {
-      markAllDraftsDirty: jest.fn().mockResolvedValue(1),
-      markDraftsForMonths: jest.fn().mockResolvedValue(1),
+      markAllDraftsDirty: vi.fn().mockResolvedValue(1),
+      markDraftsForMonths: vi.fn().mockResolvedValue(1),
     };
     const companyRecord = {
       id: 'default',
@@ -237,14 +234,14 @@ describe('Settings Phase 2 Stage 1 — Service business rules', () => {
     };
     const prisma = {
       companySetting: {
-        upsert: jest.fn().mockImplementation(async () => ({ ...companyRecord })),
-        update: jest.fn().mockImplementation(async ({ data }) => {
+        upsert: vi.fn().mockImplementation(async () => ({ ...companyRecord })),
+        update: vi.fn().mockImplementation(async ({ data }) => {
           Object.assign(companyRecord, data);
           return { ...companyRecord };
         }),
       },
       companyHoliday: {
-        findMany: jest.fn().mockImplementation(async ({ where }) => {
+        findMany: vi.fn().mockImplementation(async ({ where }) => {
           return [...holidays.values()].filter((h) => {
             if (where?.year !== undefined && h.year !== where.year) return false;
             if (
@@ -256,7 +253,7 @@ describe('Settings Phase 2 Stage 1 — Service business rules', () => {
             return true;
           });
         }),
-        findUnique: jest.fn().mockImplementation(async ({ where }) => {
+        findUnique: vi.fn().mockImplementation(async ({ where }) => {
           if (where.id) return holidays.get(where.id) ?? null;
           if (where.date) {
             const iso = (where.date as Date).toISOString().slice(0, 10);
@@ -268,7 +265,7 @@ describe('Settings Phase 2 Stage 1 — Service business rules', () => {
           }
           return null;
         }),
-        create: jest.fn().mockImplementation(async ({ data }) => {
+        create: vi.fn().mockImplementation(async ({ data }) => {
           const id = `hol-${holidays.size + 1}`;
           const row = {
             id,
@@ -279,13 +276,13 @@ describe('Settings Phase 2 Stage 1 — Service business rules', () => {
           holidays.set(id, row);
           return row;
         }),
-        update: jest.fn().mockImplementation(async ({ where, data }) => {
+        update: vi.fn().mockImplementation(async ({ where, data }) => {
           const existing = holidays.get(where.id);
           const updated = { ...existing, ...data, updatedAt: new Date() };
           holidays.set(where.id, updated);
           return updated;
         }),
-        delete: jest.fn().mockImplementation(async ({ where }) => {
+        delete: vi.fn().mockImplementation(async ({ where }) => {
           const existing = holidays.get(where.id);
           holidays.delete(where.id);
           return existing;
@@ -323,10 +320,7 @@ describe('Settings Phase 2 Stage 1 — Service business rules', () => {
     );
 
     await expect(
-      service.createHoliday(
-        { date: '2026-09-02', name: 'Trùng ngày' },
-        { actorId: 'u-admin' },
-      ),
+      service.createHoliday({ date: '2026-09-02', name: 'Trùng ngày' }, { actorId: 'u-admin' }),
     ).rejects.toThrow(ConflictException);
 
     await expect(
@@ -337,11 +331,7 @@ describe('Settings Phase 2 Stage 1 — Service business rules', () => {
     ).rejects.toThrow(BadRequestException);
 
     // Moving date across months marks BOTH old and new month dirty
-    await service.updateHoliday(
-      created.id,
-      { date: '2026-10-02' },
-      { actorId: 'u-admin' },
-    );
+    await service.updateHoliday(created.id, { date: '2026-10-02' }, { actorId: 'u-admin' });
     expect(payslipSync.markDraftsForMonths).toHaveBeenCalledWith(
       ['2026-09', '2026-10'],
       'company-holiday:update',
@@ -396,8 +386,6 @@ describe('Settings Phase 2 Stage 1 — Service business rules', () => {
         action: 'UPDATE',
       }),
     );
-    expect(payslipSync.markAllDraftsDirty).toHaveBeenCalledWith(
-      'work-calendar:update',
-    );
+    expect(payslipSync.markAllDraftsDirty).toHaveBeenCalledWith('work-calendar:update');
   });
 });

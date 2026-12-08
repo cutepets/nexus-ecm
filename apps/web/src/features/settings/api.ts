@@ -1,7 +1,7 @@
-"use client";
+'use client';
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import {
   INTEGRATION_API_KEY_SCOPES,
   INTEGRATION_WEBHOOK_EVENTS,
@@ -99,14 +99,10 @@ import {
   type WorkCalendarResponse,
   type WorkRoundingStepMinutes,
   type WorkUnitMode,
-} from "@nexus/shared";
-import { api, resolveClientApiBaseUrl } from "@/lib/api-client";
+} from '@nexus/shared';
+import { api, resolveClientApiBaseUrl } from '@/lib/api-client';
 
-export {
-  INTEGRATION_API_KEY_SCOPES,
-  INTEGRATION_WEBHOOK_EVENTS,
-  WORK_ROUNDING_STEPS,
-};
+export { INTEGRATION_API_KEY_SCOPES, INTEGRATION_WEBHOOK_EVENTS, WORK_ROUNDING_STEPS };
 export type {
   ActiveSessionsListResponse,
   ActiveUserSessionDto,
@@ -210,7 +206,7 @@ export type UpdateCompanySetting = UpdateCompanySettingPayload;
 export type CompanyBranding = CompanyBrandingDto;
 
 export interface StorageSettings {
-  storageProvider: "MINIO" | "GOOGLE_DRIVE";
+  storageProvider: 'MINIO' | 'GOOGLE_DRIVE';
   googleDriveFolderId: string;
   googleDriveOAuthClientId: string;
   oauthClientSecretConfigured: boolean;
@@ -285,8 +281,8 @@ export interface StorageMigrationReport {
 
 export function useStorageSettings(enabled = true) {
   return useQuery({
-    queryKey: ["settings", "storage"],
-    queryFn: async () => (await api.get<StorageSettings>("/settings/storage")).data,
+    queryKey: ['settings', 'storage'],
+    queryFn: async () => (await api.get<StorageSettings>('/settings/storage')).data,
     enabled,
   });
 }
@@ -295,10 +291,10 @@ export function useUpdateStorageSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (settings: { auditRetentionDays: number }) =>
-      (await api.put<StorageSettings>("/settings/storage", settings)).data,
+      (await api.put<StorageSettings>('/settings/storage', settings)).data,
     onSuccess: (settings) => {
-      queryClient.setQueryData(["settings", "storage"], settings);
-      void queryClient.invalidateQueries({ queryKey: ["settings", "storage"] });
+      queryClient.setQueryData(['settings', 'storage'], settings);
+      void queryClient.invalidateQueries({ queryKey: ['settings', 'storage'] });
     },
   });
 }
@@ -307,41 +303,50 @@ export function useUpdateGoogleDriveOAuthSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (settings: { clientId: string; clientSecret?: string; folderId: string }) =>
-      (await api.put<StorageSettings>("/settings/storage/google-drive/oauth", settings)).data,
-    onSuccess: (settings) => queryClient.setQueryData(["settings", "storage"], settings),
+      (await api.put<StorageSettings>('/settings/storage/google-drive/oauth', settings)).data,
+    onSuccess: (settings) => queryClient.setQueryData(['settings', 'storage'], settings),
   });
 }
 
 export function useStartGoogleDriveOAuth() {
   return useMutation({
     mutationFn: async () =>
-      (await api.post<{ url: string; redirectUri: string }>("/settings/storage/google-drive/oauth/start")).data,
+      (
+        await api.post<{ url: string; redirectUri: string }>(
+          '/settings/storage/google-drive/oauth/start',
+        )
+      ).data,
   });
 }
 
 export function useTestGoogleDriveConnection() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async () => (await api.post<{ connected: boolean; folderName: string; clientEmail: string }>("/settings/storage/google-drive/test")).data,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["settings", "storage"] }),
+    mutationFn: async () =>
+      (
+        await api.post<{ connected: boolean; folderName: string; clientEmail: string }>(
+          '/settings/storage/google-drive/test',
+        )
+      ).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['settings', 'storage'] }),
   });
 }
 
 export function useSelectStorageProvider() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (provider: "MINIO" | "GOOGLE_DRIVE") =>
-      (await api.put<StorageSettings>("/settings/storage/provider", { provider })).data,
-    onSuccess: (settings) => queryClient.setQueryData(["settings", "storage"], settings),
+    mutationFn: async (provider: 'MINIO' | 'GOOGLE_DRIVE') =>
+      (await api.put<StorageSettings>('/settings/storage/provider', { provider })).data,
+    onSuccess: (settings) => queryClient.setQueryData(['settings', 'storage'], settings),
   });
 }
 
 export function useMigrateStorageCategory() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (category: "photos" | "documents") =>
-      (await api.post<StorageMigrationReport>("/settings/storage/migrate", { category })).data,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["settings", "storage"] }),
+    mutationFn: async (category: 'photos' | 'documents') =>
+      (await api.post<StorageMigrationReport>('/settings/storage/migrate', { category })).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['settings', 'storage'] }),
   });
 }
 
@@ -349,8 +354,12 @@ export function useCleanupOrphanStorage() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (currentPassword: string) =>
-      (await api.post<OrphanStorageCleanupReport>("/settings/storage/orphans/cleanup", { currentPassword })).data,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["settings", "storage"] }),
+      (
+        await api.post<OrphanStorageCleanupReport>('/settings/storage/orphans/cleanup', {
+          currentPassword,
+        })
+      ).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['settings', 'storage'] }),
   });
 }
 
@@ -358,13 +367,14 @@ export function useBulkDeleteOperationalData() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: OperationalDataDeleteInput) =>
-      (await api.post<OperationalDataDeleteReport>("/settings/maintenance/bulk-delete", input)).data,
+      (await api.post<OperationalDataDeleteReport>('/settings/maintenance/bulk-delete', input))
+        .data,
     onSuccess: async () => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["attendance"] }),
-        queryClient.invalidateQueries({ queryKey: ["calendar"] }),
-        queryClient.invalidateQueries({ queryKey: ["settings", "storage"] }),
-        queryClient.invalidateQueries({ queryKey: ["settings", "backup-summary"] }),
+        queryClient.invalidateQueries({ queryKey: ['attendance'] }),
+        queryClient.invalidateQueries({ queryKey: ['calendar'] }),
+        queryClient.invalidateQueries({ queryKey: ['settings', 'storage'] }),
+        queryClient.invalidateQueries({ queryKey: ['settings', 'backup-summary'] }),
       ]);
     },
   });
@@ -375,26 +385,21 @@ function resolveAssetUrl(raw?: string | null): string | null {
   if (/^(https?:|data:|blob:)/i.test(raw)) return raw;
   try {
     const base = `${resolveClientApiBaseUrl()}/`;
-    const origin =
-      typeof window !== "undefined" ? window.location.origin : "http://localhost";
-    const resolvedBase = base.startsWith("/")
-      ? new URL(base, origin).toString()
-      : base;
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
+    const resolvedBase = base.startsWith('/') ? new URL(base, origin).toString() : base;
     return new URL(raw, resolvedBase).toString();
   } catch {
     return raw;
   }
 }
 
-function resolveBrandingUrls<
-  T extends { logoUrl?: string | null; shareImageUrl?: string | null },
->(value: T): T {
+function resolveBrandingUrls<T extends { logoUrl?: string | null; shareImageUrl?: string | null }>(
+  value: T,
+): T {
   return {
     ...value,
     ...(value.logoUrl ? { logoUrl: resolveAssetUrl(value.logoUrl) } : {}),
-    ...(value.shareImageUrl
-      ? { shareImageUrl: resolveAssetUrl(value.shareImageUrl) }
-      : {}),
+    ...(value.shareImageUrl ? { shareImageUrl: resolveAssetUrl(value.shareImageUrl) } : {}),
   };
 }
 export interface Branch {
@@ -408,7 +413,7 @@ export interface Branch {
   isActive: boolean;
   displayOrder: number;
 }
-export type CreateBranch = Omit<Branch, "id" | "displayOrder"> & { displayOrder?: number };
+export type CreateBranch = Omit<Branch, 'id' | 'displayOrder'> & { displayOrder?: number };
 export interface BranchLocation {
   id: string;
   branchId: string;
@@ -421,11 +426,11 @@ export interface BranchLocation {
   allowRemote: boolean;
   isActive: boolean;
 }
-export type CreateBranchLocation = Omit<BranchLocation, "id" | "branchId">;
+export type CreateBranchLocation = Omit<BranchLocation, 'id' | 'branchId'>;
 export interface AttendancePolicy {
   requireGps: boolean;
   attendanceMovementSensitivity: number;
-  livenessMode: CompanySetting["livenessMode"];
+  livenessMode: CompanySetting['livenessMode'];
   faceMatchThreshold?: number;
   faceDuplicateThreshold: number;
   faceRecognitionEnabled: boolean;
@@ -437,8 +442,8 @@ export interface AttendancePolicy {
   retroactiveApprovalMaxDays?: number;
 }
 export interface PayrollSetting {
-  payrollMode: "MONTHLY" | "HOURLY" | "SHIFT" | "HYBRID";
-  workUnitMode: "DAILY" | "HOURLY";
+  payrollMode: 'MONTHLY' | 'HOURLY' | 'SHIFT' | 'HYBRID';
+  workUnitMode: 'DAILY' | 'HOURLY';
   payrollCutoffDay: number;
   timesheetStartDay: number;
   timesheetEndDay: number;
@@ -462,28 +467,25 @@ export interface WorkSchedule {
   secondEndTime?: string | null;
   displayOrder: number;
 }
-export type WorkScheduleInput = Omit<WorkSchedule, "id" | "displayOrder"> & { displayOrder?: number };
-export type EmploymentType =
-  | "VAN_PHONG"
-  | "CUA_HANG_POS"
-  | "CONG_TRUONG"
-  | "TU_XA"
-  | "CA_KIP";
+export type WorkScheduleInput = Omit<WorkSchedule, 'id' | 'displayOrder'> & {
+  displayOrder?: number;
+};
+export type EmploymentType = 'VAN_PHONG' | 'CUA_HANG_POS' | 'CONG_TRUONG' | 'TU_XA' | 'CA_KIP';
 
 export function useCompanySetting(enabled = true) {
   return useQuery({
-    queryKey: ["settings", "company"],
+    queryKey: ['settings', 'company'],
     queryFn: async () =>
-      resolveBrandingUrls((await api.get<CompanySetting>("/settings/company")).data),
+      resolveBrandingUrls((await api.get<CompanySetting>('/settings/company')).data),
     enabled,
   });
 }
 
 export function useCompanyBranding() {
   return useQuery({
-    queryKey: ["settings", "branding"],
+    queryKey: ['settings', 'branding'],
     queryFn: async () =>
-      resolveBrandingUrls((await api.get<CompanyBranding>("/settings/branding")).data),
+      resolveBrandingUrls((await api.get<CompanyBranding>('/settings/branding')).data),
     staleTime: 30 * 60 * 1000,
   });
 }
@@ -493,19 +495,18 @@ export function useUpdateCompanySetting() {
   return useMutation({
     mutationFn: async (setting: UpdateCompanySettingPayload) =>
       resolveBrandingUrls(
-        (await api.put<CompanySettingResponse>("/settings/company", setting))
-          .data,
+        (await api.put<CompanySettingResponse>('/settings/company', setting)).data,
       ),
     onSuccess: (setting) => {
-      queryClient.setQueryData(["settings", "company"], setting);
-      queryClient.setQueryData(["settings", "branding"], {
+      queryClient.setQueryData(['settings', 'company'], setting);
+      queryClient.setQueryData(['settings', 'branding'], {
         companyName: setting.companyName,
         logoUrl: setting.logoUrl,
         shareImageUrl: setting.shareImageUrl,
       });
       void Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["payroll", "payslips"] }),
-        queryClient.invalidateQueries({ queryKey: ["payroll", "cutoff"] }),
+        queryClient.invalidateQueries({ queryKey: ['payroll', 'payslips'] }),
+        queryClient.invalidateQueries({ queryKey: ['payroll', 'cutoff'] }),
         queryClient.invalidateQueries({
           queryKey: settingsPhase2Keys.timesheetCutoff,
         }),
@@ -516,8 +517,8 @@ export function useUpdateCompanySetting() {
 
 export function useBranches(enabled = true) {
   return useQuery({
-    queryKey: ["settings", "branches"],
-    queryFn: async () => (await api.get<Branch[]>("/settings/branches")).data,
+    queryKey: ['settings', 'branches'],
+    queryFn: async () => (await api.get<Branch[]>('/settings/branches')).data,
     enabled,
   });
 }
@@ -525,13 +526,13 @@ export function useCreateBranch() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (branch: CreateBranch) =>
-      (await api.post<Branch>("/settings/branches", branch)).data,
+      (await api.post<Branch>('/settings/branches', branch)).data,
     onSuccess: (branch) => {
-      queryClient.setQueryData<Branch[]>(
-        ["settings", "branches"],
-        (items = []) => [...items, branch],
-      );
-      queryClient.invalidateQueries({ queryKey: ["settings", "branches"] });
+      queryClient.setQueryData<Branch[]>(['settings', 'branches'], (items = []) => [
+        ...items,
+        branch,
+      ]);
+      queryClient.invalidateQueries({ queryKey: ['settings', 'branches'] });
     },
   });
 }
@@ -541,12 +542,10 @@ export function useUpdateBranch(id: string) {
     mutationFn: async (branch: Partial<CreateBranch>) =>
       (await api.put<Branch>(`/settings/branches/${id}`, branch)).data,
     onSuccess: (branch) => {
-      queryClient.setQueryData<Branch[]>(
-        ["settings", "branches"],
-        (items = []) =>
-          items.map((item) => (item.id === branch.id ? branch : item)),
+      queryClient.setQueryData<Branch[]>(['settings', 'branches'], (items = []) =>
+        items.map((item) => (item.id === branch.id ? branch : item)),
       );
-      queryClient.invalidateQueries({ queryKey: ["settings", "branches"] });
+      queryClient.invalidateQueries({ queryKey: ['settings', 'branches'] });
     },
   });
 }
@@ -556,12 +555,11 @@ export function useDeleteBranch() {
     mutationFn: async ({ id, currentPassword }: { id: string; currentPassword: string }) =>
       (await api.delete(`/settings/branches/${id}`, { data: { currentPassword } })).data,
     onSuccess: (_result, { id }) => {
-      queryClient.setQueryData<Branch[]>(
-        ["settings", "branches"],
-        (items = []) => items.filter((item) => item.id !== id),
+      queryClient.setQueryData<Branch[]>(['settings', 'branches'], (items = []) =>
+        items.filter((item) => item.id !== id),
       );
-      queryClient.invalidateQueries({ queryKey: ["settings", "branches"] });
-      queryClient.invalidateQueries({ queryKey: ["employees"] });
+      queryClient.invalidateQueries({ queryKey: ['settings', 'branches'] });
+      queryClient.invalidateQueries({ queryKey: ['employees'] });
     },
   });
 }
@@ -569,12 +567,12 @@ export function useReorderBranches() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (branchIds: string[]) =>
-      (await api.put<Branch[]>("/settings/branches/order", { branchIds })).data,
+      (await api.put<Branch[]>('/settings/branches/order', { branchIds })).data,
     onSuccess: (branches) => {
-      queryClient.setQueryData(["settings", "branches"], branches);
-      toast.success("Đã lưu thứ tự chi nhánh.");
+      queryClient.setQueryData(['settings', 'branches'], branches);
+      toast.success('Đã lưu thứ tự chi nhánh.');
     },
-    onError: () => toast.error("Không thể lưu thứ tự chi nhánh."),
+    onError: () => toast.error('Không thể lưu thứ tự chi nhánh.'),
   });
 }
 function useSettingMutation<T>(path: string, queryKey: string[]) {
@@ -587,55 +585,44 @@ function useSettingMutation<T>(path: string, queryKey: string[]) {
 
 export function useAttendancePolicy(enabled = true) {
   return useQuery({
-    queryKey: ["settings", "attendance-policy"],
-    queryFn: async () =>
-      (await api.get<AttendancePolicy>("/settings/attendance-policy")).data,
+    queryKey: ['settings', 'attendance-policy'],
+    queryFn: async () => (await api.get<AttendancePolicy>('/settings/attendance-policy')).data,
     enabled,
   });
 }
 export function useUpdateAttendancePolicy() {
-  return useSettingMutation<Partial<AttendancePolicy>>(
-    "/settings/attendance-policy",
-    ["settings", "attendance-policy"],
-  );
+  return useSettingMutation<Partial<AttendancePolicy>>('/settings/attendance-policy', [
+    'settings',
+    'attendance-policy',
+  ]);
 }
 export function useEmploymentTypes() {
   return useQuery({
-    queryKey: ["settings", "employment-types"],
+    queryKey: ['settings', 'employment-types'],
     queryFn: async () =>
-      (
-        await api.get<{ employmentTypes: EmploymentType[] }>(
-          "/settings/employment-types",
-        )
-      ).data,
+      (await api.get<{ employmentTypes: EmploymentType[] }>('/settings/employment-types')).data,
   });
 }
 export function useUpdateEmploymentTypes() {
-  return useSettingMutation<{ employmentTypes: EmploymentType[] }>(
-    "/settings/employment-types",
-    ["settings", "employment-types"],
-  );
+  return useSettingMutation<{ employmentTypes: EmploymentType[] }>('/settings/employment-types', [
+    'settings',
+    'employment-types',
+  ]);
 }
 export function usePayrollSetting(enabled = true) {
   return useQuery({
-    queryKey: ["settings", "payroll"],
-    queryFn: async () =>
-      (await api.get<PayrollSetting>("/settings/payroll")).data,
+    queryKey: ['settings', 'payroll'],
+    queryFn: async () => (await api.get<PayrollSetting>('/settings/payroll')).data,
     enabled,
   });
 }
 export function useUpdatePayrollSetting() {
-  return useSettingMutation<Partial<PayrollSetting>>("/settings/payroll", [
-    "settings",
-    "payroll",
-  ]);
+  return useSettingMutation<Partial<PayrollSetting>>('/settings/payroll', ['settings', 'payroll']);
 }
 export function useIntegrationSettings(enabled = true) {
   return useQuery({
-    queryKey: ["settings", "integration"],
-    queryFn: async () =>
-      (await api.get<IntegrationSettingsResponse>("/settings/integration"))
-        .data,
+    queryKey: ['settings', 'integration'],
+    queryFn: async () => (await api.get<IntegrationSettingsResponse>('/settings/integration')).data,
     enabled,
   });
 }
@@ -643,17 +630,12 @@ export function useUpdateIntegrationSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (payload: UpdateIntegrationSettingsPayload) =>
-      (
-        await api.put<IntegrationSettingsResponse>(
-          "/settings/integration",
-          payload,
-        )
-      ).data,
+      (await api.put<IntegrationSettingsResponse>('/settings/integration', payload)).data,
     onSuccess: (updated) => {
-      queryClient.setQueryData(["settings", "integration"], updated);
+      queryClient.setQueryData(['settings', 'integration'], updated);
       void Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["settings", "integration"] }),
-        queryClient.invalidateQueries({ queryKey: ["settings", "company"] }),
+        queryClient.invalidateQueries({ queryKey: ['settings', 'integration'] }),
+        queryClient.invalidateQueries({ queryKey: ['settings', 'company'] }),
       ]);
     },
   });
@@ -666,31 +648,20 @@ export function useUpdateIntegrationSetting() {
 }
 export function useIntegrationKpiFields(enabled = true) {
   return useQuery({
-    queryKey: ["integrations", "kpi-fields"],
+    queryKey: ['integrations', 'kpi-fields'],
     queryFn: async () =>
-      (
-        await api.get<IntegrationKpiFieldDto[]>(
-          "/integrations/api-keys/kpi-fields",
-        )
-      ).data,
+      (await api.get<IntegrationKpiFieldDto[]>('/integrations/api-keys/kpi-fields')).data,
     enabled,
   });
 }
 export function useCreateIntegrationKpiField() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (
-      field: CreateIntegrationKpiFieldPayload & { isActive?: boolean },
-    ) =>
-      (
-        await api.post<IntegrationKpiFieldDto>(
-          "/integrations/api-keys/kpi-fields",
-          field,
-        )
-      ).data,
+    mutationFn: async (field: CreateIntegrationKpiFieldPayload & { isActive?: boolean }) =>
+      (await api.post<IntegrationKpiFieldDto>('/integrations/api-keys/kpi-fields', field)).data,
     onSuccess: () =>
       queryClient.invalidateQueries({
-        queryKey: ["integrations", "kpi-fields"],
+        queryKey: ['integrations', 'kpi-fields'],
       }),
   });
 }
@@ -705,15 +676,14 @@ export function useDeleteIntegrationKpiField() {
       ).data,
     onSuccess: () =>
       queryClient.invalidateQueries({
-        queryKey: ["integrations", "kpi-fields"],
+        queryKey: ['integrations', 'kpi-fields'],
       }),
   });
 }
 export function useWorkSchedules(enabled = true) {
   return useQuery({
-    queryKey: ["settings", "work-schedules"],
-    queryFn: async () =>
-      (await api.get<WorkSchedule[]>("/attendance/schedules")).data,
+    queryKey: ['settings', 'work-schedules'],
+    queryFn: async () => (await api.get<WorkSchedule[]>('/attendance/schedules')).data,
     enabled,
   });
 }
@@ -721,10 +691,10 @@ export function useCreateWorkSchedule() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (schedule: WorkScheduleInput) =>
-      (await api.post<WorkSchedule>("/attendance/schedules", schedule)).data,
+      (await api.post<WorkSchedule>('/attendance/schedules', schedule)).data,
     onSuccess: () =>
       queryClient.invalidateQueries({
-        queryKey: ["settings", "work-schedules"],
+        queryKey: ['settings', 'work-schedules'],
       }),
   });
 }
@@ -732,22 +702,20 @@ export function useUpdateWorkSchedule() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, ...schedule }: WorkSchedule) =>
-      (await api.put<WorkSchedule>(`/attendance/schedules/${id}`, schedule))
-        .data,
+      (await api.put<WorkSchedule>(`/attendance/schedules/${id}`, schedule)).data,
     onSuccess: () =>
       queryClient.invalidateQueries({
-        queryKey: ["settings", "work-schedules"],
+        queryKey: ['settings', 'work-schedules'],
       }),
   });
 }
 export function useDeleteWorkSchedule() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) =>
-      (await api.delete(`/attendance/schedules/${id}`)).data,
+    mutationFn: async (id: string) => (await api.delete(`/attendance/schedules/${id}`)).data,
     onSuccess: () =>
       queryClient.invalidateQueries({
-        queryKey: ["settings", "work-schedules"],
+        queryKey: ['settings', 'work-schedules'],
       }),
   });
 }
@@ -755,12 +723,12 @@ export function useReorderWorkSchedules() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (scheduleIds: string[]) =>
-      (await api.put<WorkSchedule[]>("/attendance/schedules/order", { scheduleIds })).data,
+      (await api.put<WorkSchedule[]>('/attendance/schedules/order', { scheduleIds })).data,
     onSuccess: (schedules) => {
-      queryClient.setQueryData(["settings", "work-schedules"], schedules);
-      toast.success("Đã lưu thứ tự ca làm.");
+      queryClient.setQueryData(['settings', 'work-schedules'], schedules);
+      toast.success('Đã lưu thứ tự ca làm.');
     },
-    onError: () => toast.error("Không thể lưu thứ tự ca làm."),
+    onError: () => toast.error('Không thể lưu thứ tự ca làm.'),
   });
 }
 
@@ -778,17 +746,19 @@ export function extractSettingsError(
   options?: { conflictMessage?: string },
 ): string {
   const status = getSettingsErrorStatus(error);
-  const rawMessage = (
-    error as { response?: { data?: { message?: string | string[] } } }
-  )?.response?.data?.message;
+  const rawMessage = (error as { response?: { data?: { message?: string | string[] } } })?.response
+    ?.data?.message;
   const joined = Array.isArray(rawMessage)
-    ? rawMessage.filter(Boolean).join(", ")
-    : typeof rawMessage === "string"
+    ? rawMessage.filter(Boolean).join(', ')
+    : typeof rawMessage === 'string'
       ? rawMessage.trim()
-      : "";
+      : '';
 
   if (status === 409 && options?.conflictMessage) {
-    if (joined && /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(joined)) {
+    if (
+      joined &&
+      /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(joined)
+    ) {
       return joined;
     }
     return options.conflictMessage;
@@ -798,27 +768,22 @@ export function extractSettingsError(
 }
 
 export const settingsPhase2Keys = {
-  attendanceRules: ["settings", "attendance-rules"] as const,
-  workCalendar: ["settings", "work-calendar"] as const,
-  holidaysAll: ["settings", "holidays"] as const,
-  holidaysByYear: (year: number) => ["settings", "holidays", year] as const,
-  timesheetCutoff: ["settings", "timesheet-cutoff"] as const,
+  attendanceRules: ['settings', 'attendance-rules'] as const,
+  workCalendar: ['settings', 'work-calendar'] as const,
+  holidaysAll: ['settings', 'holidays'] as const,
+  holidaysByYear: (year: number) => ['settings', 'holidays', year] as const,
+  timesheetCutoff: ['settings', 'timesheet-cutoff'] as const,
 };
 
 export async function fetchAttendanceRules(): Promise<AttendanceRulesResponse> {
-  const { data } = await api.get<AttendanceRulesResponse>(
-    "/settings/attendance-rules",
-  );
+  const { data } = await api.get<AttendanceRulesResponse>('/settings/attendance-rules');
   return data;
 }
 
 export async function updateAttendanceRules(
   payload: UpdateAttendanceRulesPayload,
 ): Promise<AttendanceRulesResponse> {
-  const { data } = await api.put<AttendanceRulesResponse>(
-    "/settings/attendance-rules",
-    payload,
-  );
+  const { data } = await api.put<AttendanceRulesResponse>('/settings/attendance-rules', payload);
   return data;
 }
 
@@ -841,30 +806,25 @@ export function useUpdateAttendanceRules() {
           queryKey: settingsPhase2Keys.attendanceRules,
         }),
         queryClient.invalidateQueries({
-          queryKey: ["settings", "attendance-policy"],
+          queryKey: ['settings', 'attendance-policy'],
         }),
-        queryClient.invalidateQueries({ queryKey: ["settings", "payroll"] }),
-        queryClient.invalidateQueries({ queryKey: ["payroll", "settings"] }),
-        queryClient.invalidateQueries({ queryKey: ["payroll", "policies"] }),
+        queryClient.invalidateQueries({ queryKey: ['settings', 'payroll'] }),
+        queryClient.invalidateQueries({ queryKey: ['payroll', 'settings'] }),
+        queryClient.invalidateQueries({ queryKey: ['payroll', 'policies'] }),
       ]);
     },
   });
 }
 
 export async function fetchWorkCalendar(): Promise<WorkCalendarResponse> {
-  const { data } = await api.get<WorkCalendarResponse>(
-    "/settings/work-calendar",
-  );
+  const { data } = await api.get<WorkCalendarResponse>('/settings/work-calendar');
   return data;
 }
 
 export async function updateWorkCalendar(
   payload: UpdateWorkCalendarPayload,
 ): Promise<WorkCalendarResponse> {
-  const { data } = await api.put<WorkCalendarResponse>(
-    "/settings/work-calendar",
-    payload,
-  );
+  const { data } = await api.put<WorkCalendarResponse>('/settings/work-calendar', payload);
   return data;
 }
 
@@ -889,29 +849,23 @@ export function useUpdateWorkCalendar() {
         queryClient.invalidateQueries({
           queryKey: settingsPhase2Keys.holidaysAll,
         }),
-        queryClient.invalidateQueries({ queryKey: ["calendar"] }),
+        queryClient.invalidateQueries({ queryKey: ['calendar'] }),
       ]);
     },
   });
 }
 
-export async function fetchCompanyHolidays(
-  year?: number,
-): Promise<CompanyHolidayListResponse> {
-  const { data } = await api.get<CompanyHolidayListResponse>(
-    "/settings/holidays",
-    { params: year ? { year } : undefined },
-  );
+export async function fetchCompanyHolidays(year?: number): Promise<CompanyHolidayListResponse> {
+  const { data } = await api.get<CompanyHolidayListResponse>('/settings/holidays', {
+    params: year ? { year } : undefined,
+  });
   return data;
 }
 
 export async function createCompanyHoliday(
   payload: CreateCompanyHolidayPayload,
 ): Promise<CompanyHolidayDto> {
-  const { data } = await api.post<CompanyHolidayDto>(
-    "/settings/holidays",
-    payload,
-  );
+  const { data } = await api.post<CompanyHolidayDto>('/settings/holidays', payload);
   return data;
 }
 
@@ -919,29 +873,19 @@ export async function updateCompanyHoliday(
   id: string,
   payload: UpdateCompanyHolidayPayload,
 ): Promise<CompanyHolidayDto> {
-  const { data } = await api.put<CompanyHolidayDto>(
-    `/settings/holidays/${id}`,
-    payload,
-  );
+  const { data } = await api.put<CompanyHolidayDto>(`/settings/holidays/${id}`, payload);
   return data;
 }
 
-export async function deleteCompanyHoliday(
-  id: string,
-): Promise<{ success: boolean; id: string }> {
-  const { data } = await api.delete<{ success: boolean; id: string }>(
-    `/settings/holidays/${id}`,
-  );
+export async function deleteCompanyHoliday(id: string): Promise<{ success: boolean; id: string }> {
+  const { data } = await api.delete<{ success: boolean; id: string }>(`/settings/holidays/${id}`);
   return data;
 }
 
 export async function copyCompanyHolidayYear(
   payload: CopyHolidayYearPayload,
 ): Promise<CopyHolidayYearResponse> {
-  const { data } = await api.post<CopyHolidayYearResponse>(
-    "/settings/holidays/copy-year",
-    payload,
-  );
+  const { data } = await api.post<CopyHolidayYearResponse>('/settings/holidays/copy-year', payload);
   return data;
 }
 
@@ -962,7 +906,7 @@ export function useCreateCompanyHoliday() {
         queryClient.invalidateQueries({
           queryKey: settingsPhase2Keys.holidaysAll,
         }),
-        queryClient.invalidateQueries({ queryKey: ["calendar"] }),
+        queryClient.invalidateQueries({ queryKey: ['calendar'] }),
       ]),
   });
 }
@@ -970,19 +914,14 @@ export function useCreateCompanyHoliday() {
 export function useUpdateCompanyHoliday() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      id,
-      payload,
-    }: {
-      id: string;
-      payload: UpdateCompanyHolidayPayload;
-    }) => updateCompanyHoliday(id, payload),
+    mutationFn: ({ id, payload }: { id: string; payload: UpdateCompanyHolidayPayload }) =>
+      updateCompanyHoliday(id, payload),
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({
           queryKey: settingsPhase2Keys.holidaysAll,
         }),
-        queryClient.invalidateQueries({ queryKey: ["calendar"] }),
+        queryClient.invalidateQueries({ queryKey: ['calendar'] }),
       ]),
   });
 }
@@ -996,7 +935,7 @@ export function useDeleteCompanyHoliday() {
         queryClient.invalidateQueries({
           queryKey: settingsPhase2Keys.holidaysAll,
         }),
-        queryClient.invalidateQueries({ queryKey: ["calendar"] }),
+        queryClient.invalidateQueries({ queryKey: ['calendar'] }),
       ]),
   });
 }
@@ -1010,7 +949,7 @@ export function useCopyCompanyHolidayYear() {
         queryClient.invalidateQueries({
           queryKey: settingsPhase2Keys.holidaysAll,
         }),
-        queryClient.invalidateQueries({ queryKey: ["calendar"] }),
+        queryClient.invalidateQueries({ queryKey: ['calendar'] }),
       ]),
   });
 }
@@ -1020,9 +959,7 @@ export function useCopyCompanyHolidayYear() {
 // ============================================================================
 
 export async function fetchTimesheetCutoffSettings(): Promise<TimesheetCutoffSettingsResponse> {
-  const { data } = await api.get<TimesheetCutoffSettingsResponse>(
-    "/settings/timesheet-cutoff",
-  );
+  const { data } = await api.get<TimesheetCutoffSettingsResponse>('/settings/timesheet-cutoff');
   return data;
 }
 
@@ -1030,7 +967,7 @@ export async function updateTimesheetCutoffSettings(
   payload: UpdateTimesheetCutoffSettingsPayload,
 ): Promise<TimesheetCutoffSettingsResponse> {
   const { data } = await api.put<TimesheetCutoffSettingsResponse>(
-    "/settings/timesheet-cutoff",
+    '/settings/timesheet-cutoff',
     payload,
   );
   return data;
@@ -1041,8 +978,7 @@ export function useTimesheetCutoffSettings(enabled = true) {
     queryKey: settingsPhase2Keys.timesheetCutoff,
     queryFn: fetchTimesheetCutoffSettings,
     enabled,
-    retry: (failureCount, error) =>
-      getSettingsErrorStatus(error) !== 403 && failureCount < 1,
+    retry: (failureCount, error) => getSettingsErrorStatus(error) !== 403 && failureCount < 1,
   });
 }
 
@@ -1057,10 +993,10 @@ export function useUpdateTimesheetCutoffSettings() {
           queryKey: settingsPhase2Keys.timesheetCutoff,
         }),
         queryClient.invalidateQueries({
-          queryKey: ["settings", "attendance-policy"],
+          queryKey: ['settings', 'attendance-policy'],
         }),
         queryClient.invalidateQueries({
-          queryKey: ["attendance", "incidents"],
+          queryKey: ['attendance', 'incidents'],
         }),
       ]);
     },
@@ -1072,23 +1008,21 @@ export function useUpdateTimesheetCutoffSettings() {
 // ============================================================================
 
 export const securityPhase3Keys = {
-  sessionSettings: ["security", "session-settings"] as const,
-  sessionsAll: ["security", "sessions"] as const,
+  sessionSettings: ['security', 'session-settings'] as const,
+  sessionsAll: ['security', 'sessions'] as const,
   sessions: (params?: { search?: string; userId?: string; limit?: number }) =>
-    ["security", "sessions", params ?? {}] as const,
-  passwordPolicy: ["security", "password-policy"] as const,
-  passwordRequirements: ["auth", "password-requirements"] as const,
+    ['security', 'sessions', params ?? {}] as const,
+  passwordPolicy: ['security', 'password-policy'] as const,
+  passwordRequirements: ['auth', 'password-requirements'] as const,
 };
 
 export function useSessionSettings(enabled = true) {
   return useQuery({
     queryKey: securityPhase3Keys.sessionSettings,
     queryFn: async () =>
-      (await api.get<SessionPolicySettingsResponse>("/security/session-settings"))
-        .data,
+      (await api.get<SessionPolicySettingsResponse>('/security/session-settings')).data,
     enabled,
-    retry: (failureCount, error) =>
-      getSettingsErrorStatus(error) !== 403 && failureCount < 1,
+    retry: (failureCount, error) => getSettingsErrorStatus(error) !== 403 && failureCount < 1,
   });
 }
 
@@ -1096,12 +1030,7 @@ export function useUpdateSessionSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (payload: UpdateSessionPolicySettingsPayload) =>
-      (
-        await api.put<SessionPolicySettingsResponse>(
-          "/security/session-settings",
-          payload,
-        )
-      ).data,
+      (await api.put<SessionPolicySettingsResponse>('/security/session-settings', payload)).data,
     onSuccess: (updated) => {
       queryClient.setQueryData(securityPhase3Keys.sessionSettings, updated);
       void Promise.all([
@@ -1129,13 +1058,12 @@ export function useActiveSessions(
     queryKey: securityPhase3Keys.sessions(normalizedParams),
     queryFn: async () =>
       (
-        await api.get<ActiveSessionsListResponse>("/security/sessions", {
+        await api.get<ActiveSessionsListResponse>('/security/sessions', {
           params: normalizedParams,
         })
       ).data,
     enabled,
-    retry: (failureCount, error) =>
-      getSettingsErrorStatus(error) !== 403 && failureCount < 1,
+    retry: (failureCount, error) => getSettingsErrorStatus(error) !== 403 && failureCount < 1,
   });
 }
 
@@ -1164,12 +1092,7 @@ export function useRevokeAllSessions() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (payload: RevokeAllSessionsPayload) =>
-      (
-        await api.post<RevokeAllSessionsResponse>(
-          "/security/sessions/revoke-all",
-          payload,
-        )
-      ).data,
+      (await api.post<RevokeAllSessionsResponse>('/security/sessions/revoke-all', payload)).data,
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({
@@ -1185,12 +1108,9 @@ export function useRevokeAllSessions() {
 export function usePasswordPolicy(enabled = true) {
   return useQuery({
     queryKey: securityPhase3Keys.passwordPolicy,
-    queryFn: async () =>
-      (await api.get<PasswordPolicyResponse>("/security/password-policy"))
-        .data,
+    queryFn: async () => (await api.get<PasswordPolicyResponse>('/security/password-policy')).data,
     enabled,
-    retry: (failureCount, error) =>
-      getSettingsErrorStatus(error) !== 403 && failureCount < 1,
+    retry: (failureCount, error) => getSettingsErrorStatus(error) !== 403 && failureCount < 1,
   });
 }
 
@@ -1198,12 +1118,7 @@ export function useUpdatePasswordPolicy() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (payload: UpdatePasswordPolicyPayload) =>
-      (
-        await api.put<PasswordPolicyResponse>(
-          "/security/password-policy",
-          payload,
-        )
-      ).data,
+      (await api.put<PasswordPolicyResponse>('/security/password-policy', payload)).data,
     onSuccess: (updated) => {
       queryClient.setQueryData(securityPhase3Keys.passwordPolicy, updated);
       void Promise.all([
@@ -1222,11 +1137,7 @@ export function usePasswordRequirements(enabled = true) {
   return useQuery({
     queryKey: securityPhase3Keys.passwordRequirements,
     queryFn: async () =>
-      (
-        await api.get<PasswordRequirementsResponse>(
-          "/auth/password-requirements",
-        )
-      ).data,
+      (await api.get<PasswordRequirementsResponse>('/auth/password-requirements')).data,
     enabled,
     staleTime: 60_000,
   });
@@ -1237,18 +1148,16 @@ export function usePasswordRequirements(enabled = true) {
 // ============================================================================
 
 export const leaveTypesPhase3Keys = {
-  settings: ["settings", "leave-types"] as const,
-  leaveTypes: ["leave", "types"] as const,
+  settings: ['settings', 'leave-types'] as const,
+  leaveTypes: ['leave', 'types'] as const,
 };
 
 export function useLeaveTypesSettings(enabled = true) {
   return useQuery({
     queryKey: leaveTypesPhase3Keys.settings,
-    queryFn: async () =>
-      (await api.get<LeaveTypesSettingsResponse>("/settings/leave-types")).data,
+    queryFn: async () => (await api.get<LeaveTypesSettingsResponse>('/settings/leave-types')).data,
     enabled,
-    retry: (failureCount, error) =>
-      getSettingsErrorStatus(error) !== 403 && failureCount < 1,
+    retry: (failureCount, error) => getSettingsErrorStatus(error) !== 403 && failureCount < 1,
   });
 }
 
@@ -1256,8 +1165,7 @@ export function useCreateLeaveType() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (payload: CreateLeaveTypePayload) =>
-      (await api.post<LeaveTypeAdminDto>("/settings/leave-types", payload))
-        .data,
+      (await api.post<LeaveTypeAdminDto>('/settings/leave-types', payload)).data,
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({
@@ -1273,19 +1181,9 @@ export function useCreateLeaveType() {
 export function useUpdateLeaveType() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({
-      id,
-      payload,
-    }: {
-      id: string;
-      payload: UpdateLeaveTypePayload;
-    }) =>
-      (
-        await api.put<LeaveTypeAdminDto>(
-          `/settings/leave-types/${encodeURIComponent(id)}`,
-          payload,
-        )
-      ).data,
+    mutationFn: async ({ id, payload }: { id: string; payload: UpdateLeaveTypePayload }) =>
+      (await api.put<LeaveTypeAdminDto>(`/settings/leave-types/${encodeURIComponent(id)}`, payload))
+        .data,
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({
@@ -1294,7 +1192,7 @@ export function useUpdateLeaveType() {
         queryClient.invalidateQueries({
           queryKey: leaveTypesPhase3Keys.leaveTypes,
         }),
-        queryClient.invalidateQueries({ queryKey: ["payroll", "payslips"] }),
+        queryClient.invalidateQueries({ queryKey: ['payroll', 'payslips'] }),
       ]),
   });
 }
@@ -1302,15 +1200,8 @@ export function useUpdateLeaveType() {
 export function useToggleLeaveType() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({
-      id,
-      isActive,
-    }: {
-      id: string;
-      isActive?: boolean;
-    }) => {
-      const body: ToggleLeaveTypePayload =
-        typeof isActive === "boolean" ? { isActive } : {};
+    mutationFn: async ({ id, isActive }: { id: string; isActive?: boolean }) => {
+      const body: ToggleLeaveTypePayload = typeof isActive === 'boolean' ? { isActive } : {};
       return (
         await api.patch<LeaveTypeAdminDto>(
           `/settings/leave-types/${encodeURIComponent(id)}/toggle`,
@@ -1319,17 +1210,13 @@ export function useToggleLeaveType() {
       ).data;
     },
     onSuccess: (updated) => {
-      queryClient.setQueryData<LeaveTypesSettingsResponse>(
-        leaveTypesPhase3Keys.settings,
-        (prev) =>
-          prev
-            ? {
-                ...prev,
-                items: prev.items.map((item) =>
-                  item.id === updated.id ? updated : item,
-                ),
-              }
-            : prev,
+      queryClient.setQueryData<LeaveTypesSettingsResponse>(leaveTypesPhase3Keys.settings, (prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((item) => (item.id === updated.id ? updated : item)),
+            }
+          : prev,
       );
       return Promise.all([
         queryClient.invalidateQueries({
@@ -1348,23 +1235,16 @@ export function useReorderLeaveTypes() {
   return useMutation({
     mutationFn: async (orderedIds: string[]) => {
       const body: ReorderLeaveTypesPayload = { orderedIds };
-      return (
-        await api.put<ReorderLeaveTypesResponse>(
-          "/settings/leave-types/reorder",
-          body,
-        )
-      ).data;
+      return (await api.put<ReorderLeaveTypesResponse>('/settings/leave-types/reorder', body)).data;
     },
     onSuccess: (result) => {
-      queryClient.setQueryData<LeaveTypesSettingsResponse>(
-        leaveTypesPhase3Keys.settings,
-        (prev) =>
-          prev
-            ? {
-                ...prev,
-                items: result.items,
-              }
-            : prev,
+      queryClient.setQueryData<LeaveTypesSettingsResponse>(leaveTypesPhase3Keys.settings, (prev) =>
+        prev
+          ? {
+              ...prev,
+              items: result.items,
+            }
+          : prev,
       );
       return Promise.all([
         queryClient.invalidateQueries({
@@ -1382,11 +1262,8 @@ export function useDeleteLeaveType() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) =>
-      (
-        await api.delete<DeleteLeaveTypeResponse>(
-          `/settings/leave-types/${encodeURIComponent(id)}`,
-        )
-      ).data,
+      (await api.delete<DeleteLeaveTypeResponse>(`/settings/leave-types/${encodeURIComponent(id)}`))
+        .data,
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({
@@ -1403,23 +1280,17 @@ export function useUpdateProbationPolicy() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (payload: UpdateProbationPolicyPayload) =>
-      (
-        await api.put<ProbationPolicyResponse>(
-          "/settings/leave-types/probation-policy",
-          payload,
-        )
-      ).data,
+      (await api.put<ProbationPolicyResponse>('/settings/leave-types/probation-policy', payload))
+        .data,
     onSuccess: (updated) => {
-      queryClient.setQueryData<LeaveTypesSettingsResponse>(
-        leaveTypesPhase3Keys.settings,
-        (prev) =>
-          prev
-            ? {
-                ...prev,
-                defaultProbationDays: updated.defaultProbationDays,
-                updatedAt: updated.updatedAt,
-              }
-            : prev,
+      queryClient.setQueryData<LeaveTypesSettingsResponse>(leaveTypesPhase3Keys.settings, (prev) =>
+        prev
+          ? {
+              ...prev,
+              defaultProbationDays: updated.defaultProbationDays,
+              updatedAt: updated.updatedAt,
+            }
+          : prev,
       );
       return queryClient.invalidateQueries({
         queryKey: leaveTypesPhase3Keys.settings,
@@ -1433,21 +1304,16 @@ export function useUpdateProbationPolicy() {
 // ============================================================================
 
 export const notificationChannelsPhase3Keys = {
-  settings: ["settings", "notification-channels"] as const,
+  settings: ['settings', 'notification-channels'] as const,
 };
 
 export function useNotificationChannelsSettings(enabled = true) {
   return useQuery({
     queryKey: notificationChannelsPhase3Keys.settings,
     queryFn: async () =>
-      (
-        await api.get<NotificationChannelsSettingsResponse>(
-          "/settings/notification-channels",
-        )
-      ).data,
+      (await api.get<NotificationChannelsSettingsResponse>('/settings/notification-channels')).data,
     enabled,
-    retry: (failureCount, error) =>
-      getSettingsErrorStatus(error) !== 403 && failureCount < 1,
+    retry: (failureCount, error) => getSettingsErrorStatus(error) !== 403 && failureCount < 1,
   });
 }
 
@@ -1455,12 +1321,8 @@ export function useUpdateNotificationChannelsSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (payload: UpdateNotificationChannelSettingsPayload) =>
-      (
-        await api.put<NotificationChannelSettingsDto>(
-          "/settings/notification-channels",
-          payload,
-        )
-      ).data,
+      (await api.put<NotificationChannelSettingsDto>('/settings/notification-channels', payload))
+        .data,
     onSuccess: (updated) => {
       queryClient.setQueryData<NotificationChannelsSettingsResponse>(
         notificationChannelsPhase3Keys.settings,
@@ -1479,7 +1341,7 @@ export function useTestNotificationSmtp() {
     mutationFn: async (payload: TestNotificationSmtpPayload) =>
       (
         await api.post<TestNotificationSmtpResponse>(
-          "/settings/notification-channels/test-smtp",
+          '/settings/notification-channels/test-smtp',
           payload,
         )
       ).data,
@@ -1495,7 +1357,7 @@ export function usePreviewNotificationTemplate() {
     mutationFn: async (payload: PreviewNotificationTemplatePayload) =>
       (
         await api.post<PreviewNotificationTemplateResponse>(
-          "/settings/notification-templates/preview",
+          '/settings/notification-templates/preview',
           payload,
         )
       ).data,
@@ -1572,26 +1434,23 @@ export function useResetNotificationTemplate() {
 // ============================================================================
 
 export const backupPhase3Keys = {
-  summary: ["settings", "backup-summary"] as const,
+  summary: ['settings', 'backup-summary'] as const,
 };
 
 export function useBackupSummary(enabled = true) {
   return useQuery({
     queryKey: backupPhase3Keys.summary,
     queryFn: async () =>
-      (await api.get<ConfigBackupSummaryResponse>("/settings/backup-summary"))
-        .data,
+      (await api.get<ConfigBackupSummaryResponse>('/settings/backup-summary')).data,
     enabled,
-    retry: (failureCount, error) =>
-      getSettingsErrorStatus(error) !== 403 && failureCount < 1,
+    retry: (failureCount, error) => getSettingsErrorStatus(error) !== 403 && failureCount < 1,
   });
 }
 
 export function useExportSystemConfig() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async () =>
-      (await api.get<SystemConfigBundleDto>("/settings/export-config")).data,
+    mutationFn: async () => (await api.get<SystemConfigBundleDto>('/settings/export-config')).data,
     onSuccess: () =>
       queryClient.invalidateQueries({
         queryKey: backupPhase3Keys.summary,
@@ -1602,12 +1461,8 @@ export function useExportSystemConfig() {
 export function usePreviewImportConfig() {
   return useMutation({
     mutationFn: async (payload: ImportConfigPreviewPayload) =>
-      (
-        await api.post<ImportConfigPreviewResponse>(
-          "/settings/import-config/preview",
-          payload,
-        )
-      ).data,
+      (await api.post<ImportConfigPreviewResponse>('/settings/import-config/preview', payload))
+        .data,
   });
 }
 
@@ -1615,20 +1470,15 @@ export function useImportSystemConfig() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (payload: ImportConfigPayload) =>
-      (
-        await api.post<ImportConfigResultResponse>(
-          "/settings/import-config",
-          payload,
-        )
-      ).data,
+      (await api.post<ImportConfigResultResponse>('/settings/import-config', payload)).data,
     onSuccess: () =>
       Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["settings"] }),
-        queryClient.invalidateQueries({ queryKey: ["payroll"] }),
-        queryClient.invalidateQueries({ queryKey: ["security"] }),
-        queryClient.invalidateQueries({ queryKey: ["integrations"] }),
-        queryClient.invalidateQueries({ queryKey: ["leave"] }),
-        queryClient.invalidateQueries({ queryKey: ["calendar"] }),
+        queryClient.invalidateQueries({ queryKey: ['settings'] }),
+        queryClient.invalidateQueries({ queryKey: ['payroll'] }),
+        queryClient.invalidateQueries({ queryKey: ['security'] }),
+        queryClient.invalidateQueries({ queryKey: ['integrations'] }),
+        queryClient.invalidateQueries({ queryKey: ['leave'] }),
+        queryClient.invalidateQueries({ queryKey: ['calendar'] }),
       ]),
   });
 }
@@ -1638,14 +1488,13 @@ export function useImportSystemConfig() {
 // ============================================================================
 
 export const ipSecurityPhase3Keys = {
-  settings: ["security", "ip-settings"] as const,
+  settings: ['security', 'ip-settings'] as const,
 };
 
 export function useIpSecuritySettings(enabled = true) {
   return useQuery({
     queryKey: ipSecurityPhase3Keys.settings,
-    queryFn: async () =>
-      (await api.get<IpSecuritySettingsResponse>("/security/ip-settings")).data,
+    queryFn: async () => (await api.get<IpSecuritySettingsResponse>('/security/ip-settings')).data,
     enabled,
   });
 }
@@ -1654,24 +1503,19 @@ export function useUpdateIpSecuritySettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (payload: UpdateIpSecuritySettingsPayload) =>
-      (
-        await api.put<IpSecuritySettingsResponse>(
-          "/security/ip-settings",
-          payload,
-        )
-      ).data,
+      (await api.put<IpSecuritySettingsResponse>('/security/ip-settings', payload)).data,
     onSuccess: (updated) => {
       queryClient.setQueryData(ipSecurityPhase3Keys.settings, updated);
       void Promise.all([
         queryClient.invalidateQueries({
           queryKey: ipSecurityPhase3Keys.settings,
         }),
-        queryClient.invalidateQueries({ queryKey: ["security", "ip-blocks"] }),
+        queryClient.invalidateQueries({ queryKey: ['security', 'ip-blocks'] }),
         queryClient.invalidateQueries({
-          queryKey: ["security", "ip-allowlist"],
+          queryKey: ['security', 'ip-allowlist'],
         }),
         queryClient.invalidateQueries({
-          queryKey: ["security", "current-ip"],
+          queryKey: ['security', 'current-ip'],
         }),
       ]);
     },
@@ -1683,24 +1527,24 @@ export function useUpdateIpSecuritySettings() {
 // ============================================================================
 
 export interface IntegrationWebhookDeliveriesParams {
-  status?: IntegrationWebhookDeliveryFilterStatus | "";
+  status?: IntegrationWebhookDeliveryFilterStatus | '';
   subscriptionId?: string;
   limit?: number;
 }
 
 export const integrationPhase3Keys = {
-  settings: ["settings", "integration"] as const,
-  apiKeys: ["integrations", "api-keys"] as const,
-  kpiFields: ["integrations", "kpi-fields"] as const,
-  webhookCatalog: ["integrations", "webhook-catalog"] as const,
-  webhooks: ["integrations", "webhooks"] as const,
-  webhookDeliveriesAll: ["integrations", "webhook-deliveries"] as const,
+  settings: ['settings', 'integration'] as const,
+  apiKeys: ['integrations', 'api-keys'] as const,
+  kpiFields: ['integrations', 'kpi-fields'] as const,
+  webhookCatalog: ['integrations', 'webhook-catalog'] as const,
+  webhooks: ['integrations', 'webhooks'] as const,
+  webhookDeliveriesAll: ['integrations', 'webhook-deliveries'] as const,
   webhookDeliveries: (params: IntegrationWebhookDeliveriesParams = {}) =>
     [
-      "integrations",
-      "webhook-deliveries",
-      params.status || "",
-      params.subscriptionId || "",
+      'integrations',
+      'webhook-deliveries',
+      params.status || '',
+      params.subscriptionId || '',
       params.limit ?? 100,
     ] as const,
 };
@@ -1708,8 +1552,7 @@ export const integrationPhase3Keys = {
 export function useIntegrationApiKeys(enabled = true) {
   return useQuery({
     queryKey: integrationPhase3Keys.apiKeys,
-    queryFn: async () =>
-      (await api.get<IntegrationApiKeyDto[]>("/integrations/api-keys")).data,
+    queryFn: async () => (await api.get<IntegrationApiKeyDto[]>('/integrations/api-keys')).data,
     enabled,
   });
 }
@@ -1718,12 +1561,7 @@ export function useCreateIntegrationApiKey() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (payload: CreateIntegrationApiKeyPayload) =>
-      (
-        await api.post<CreatedIntegrationApiKeyResponse>(
-          "/integrations/api-keys",
-          payload,
-        )
-      ).data,
+      (await api.post<CreatedIntegrationApiKeyResponse>('/integrations/api-keys', payload)).data,
     onSuccess: () =>
       queryClient.invalidateQueries({
         queryKey: integrationPhase3Keys.apiKeys,
@@ -1751,11 +1589,8 @@ export function useIntegrationWebhookCatalog(enabled = true) {
   return useQuery({
     queryKey: integrationPhase3Keys.webhookCatalog,
     queryFn: async () =>
-      (
-        await api.get<IntegrationWebhookCatalogResponse>(
-          "/integrations/api-keys/webhooks/events",
-        )
-      ).data,
+      (await api.get<IntegrationWebhookCatalogResponse>('/integrations/api-keys/webhooks/events'))
+        .data,
     enabled,
     staleTime: 10 * 60 * 1000,
   });
@@ -1765,11 +1600,7 @@ export function useIntegrationWebhooks(enabled = true) {
   return useQuery({
     queryKey: integrationPhase3Keys.webhooks,
     queryFn: async () =>
-      (
-        await api.get<IntegrationWebhookSubscriptionDto[]>(
-          "/integrations/api-keys/webhooks",
-        )
-      ).data,
+      (await api.get<IntegrationWebhookSubscriptionDto[]>('/integrations/api-keys/webhooks')).data,
     enabled,
   });
 }
@@ -1780,7 +1611,7 @@ export function useCreateIntegrationWebhook() {
     mutationFn: async (payload: CreateIntegrationWebhookPayload) =>
       (
         await api.post<CreatedIntegrationWebhookResponse>(
-          "/integrations/api-keys/webhooks",
+          '/integrations/api-keys/webhooks',
           payload,
         )
       ).data,
@@ -1794,13 +1625,7 @@ export function useCreateIntegrationWebhook() {
 export function useUpdateIntegrationWebhook() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({
-      id,
-      payload,
-    }: {
-      id: string;
-      payload: UpdateIntegrationWebhookPayload;
-    }) =>
+    mutationFn: async ({ id, payload }: { id: string; payload: UpdateIntegrationWebhookPayload }) =>
       (
         await api.patch<IntegrationWebhookSubscriptionDto>(
           `/integrations/api-keys/webhooks/${encodeURIComponent(id)}`,
@@ -1822,15 +1647,13 @@ export function useUpdateIntegrationWebhook() {
 export function useDeleteIntegrationWebhook() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (
-      input: string | { id: string; force?: boolean },
-    ) => {
-      const id = typeof input === "string" ? input : input.id;
-      const force = typeof input === "string" ? false : Boolean(input.force);
+    mutationFn: async (input: string | { id: string; force?: boolean }) => {
+      const id = typeof input === 'string' ? input : input.id;
+      const force = typeof input === 'string' ? false : Boolean(input.force);
       return (
         await api.delete<DeleteIntegrationWebhookResponse>(
           `/integrations/api-keys/webhooks/${encodeURIComponent(id)}`,
-          { params: force ? { force: "true" } : undefined },
+          { params: force ? { force: 'true' } : undefined },
         )
       ).data;
     },
@@ -1860,13 +1683,11 @@ export function useIntegrationWebhookDeliveries(
     queryFn: async () =>
       (
         await api.get<IntegrationWebhookDeliveryDto[]>(
-          "/integrations/api-keys/webhooks/deliveries",
+          '/integrations/api-keys/webhooks/deliveries',
           {
             params: {
               ...(normalized.status ? { status: normalized.status } : {}),
-              ...(normalized.subscriptionId
-                ? { subscriptionId: normalized.subscriptionId }
-                : {}),
+              ...(normalized.subscriptionId ? { subscriptionId: normalized.subscriptionId } : {}),
               limit: normalized.limit ?? 100,
             },
           },

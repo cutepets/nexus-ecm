@@ -1,8 +1,5 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-} from '@nestjs/common';
+import { vi } from 'vitest';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import type { RequestUser } from '../../common/decorators/current-user.decorator';
 import { LeaveService } from '../leave/leave.service';
 import { AttendanceController } from './attendance.controller';
@@ -94,9 +91,30 @@ function makeEditHarness() {
   ];
 
   const leaveTypes = [
-    { id: 'lt-annual', name: 'Nghỉ phép năm', defaultQuota: 12, requiresDoc: false, isActive: true, sortOrder: 0 },
-    { id: 'lt-personal', name: 'Nghỉ việc riêng', defaultQuota: 3, requiresDoc: false, isActive: true, sortOrder: 1 },
-    { id: 'lt-inactive', name: 'Nghỉ cũ', defaultQuota: 5, requiresDoc: false, isActive: false, sortOrder: 2 },
+    {
+      id: 'lt-annual',
+      name: 'Nghỉ phép năm',
+      defaultQuota: 12,
+      requiresDoc: false,
+      isActive: true,
+      sortOrder: 0,
+    },
+    {
+      id: 'lt-personal',
+      name: 'Nghỉ việc riêng',
+      defaultQuota: 3,
+      requiresDoc: false,
+      isActive: true,
+      sortOrder: 1,
+    },
+    {
+      id: 'lt-inactive',
+      name: 'Nghỉ cũ',
+      defaultQuota: 5,
+      requiresDoc: false,
+      isActive: false,
+      sortOrder: 2,
+    },
   ];
 
   const leaveBalances: Array<{
@@ -350,8 +368,10 @@ function makeEditHarness() {
     const ws = schedules.find((s) => s.id === row.workScheduleId) ?? null;
     const b1 = branches.find((b) => b.id === row.branchId) ?? null;
     const b2 = branches.find((b) => b.id === row.secondBranchId) ?? null;
-    const l1 = branches.flatMap((b) => b.locations).find((l) => l.id === row.branchLocationId) ?? null;
-    const l2 = branches.flatMap((b) => b.locations).find((l) => l.id === row.secondBranchLocationId) ?? null;
+    const l1 =
+      branches.flatMap((b) => b.locations).find((l) => l.id === row.branchLocationId) ?? null;
+    const l2 =
+      branches.flatMap((b) => b.locations).find((l) => l.id === row.secondBranchLocationId) ?? null;
     const rev = users.find((u) => u.id === row.reviewedById) ?? null;
     const hist = correctionHistories.filter((h) => h.requestId === row.id);
     return {
@@ -396,7 +416,9 @@ function makeEditHarness() {
       return (where.OR as MutableRecord[]).some((cond) => {
         const pb = cond.primaryBranchId as { in?: string[] } | undefined;
         if (pb?.in && emp.primaryBranchId && pb.in.includes(emp.primaryBranchId)) return true;
-        const ba = cond.branchAssignments as { some?: { branchId?: { in?: string[] } } } | undefined;
+        const ba = cond.branchAssignments as
+          | { some?: { branchId?: { in?: string[] } } }
+          | undefined;
         if (ba?.some?.branchId?.in) {
           return emp.branchAssignments.some((a) => ba.some!.branchId!.in!.includes(a.branchId));
         }
@@ -409,25 +431,27 @@ function makeEditHarness() {
   let idSeq = 100;
   const prisma: MutableRecord = {
     companySetting: {
-      findUnique: jest.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }),
+      findUnique: vi.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }),
     },
     timesheetPeriod: {
-      findMany: jest.fn(async () => lockedPeriods),
+      findMany: vi.fn(async () => lockedPeriods),
     },
     branch: {
-      findFirst: jest.fn(async ({ where }: { where: MutableRecord }) => {
+      findFirst: vi.fn(async ({ where }: { where: MutableRecord }) => {
         return branches.find((b) => b.id === where.id && (!where.isActive || b.isActive)) ?? null;
       }),
-      findMany: jest.fn(async ({ where }: { where?: { id?: { in?: string[] }; isActive?: boolean } }) => {
-        return branches.filter((b) => {
-          if (where?.id?.in && !where.id.in.includes(b.id)) return false;
-          if (where?.isActive && !b.isActive) return false;
-          return true;
-        });
-      }),
+      findMany: vi.fn(
+        async ({ where }: { where?: { id?: { in?: string[] }; isActive?: boolean } }) => {
+          return branches.filter((b) => {
+            if (where?.id?.in && !where.id.in.includes(b.id)) return false;
+            if (where?.isActive && !b.isActive) return false;
+            return true;
+          });
+        },
+      ),
     },
     branchLocation: {
-      findFirst: jest.fn(async ({ where }: { where: MutableRecord }) => {
+      findFirst: vi.fn(async ({ where }: { where: MutableRecord }) => {
         for (const b of branches) {
           for (const loc of b.locations) {
             if (where.id && loc.id !== where.id) continue;
@@ -437,7 +461,7 @@ function makeEditHarness() {
         }
         return null;
       }),
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         for (const b of branches) {
           for (const loc of b.locations) {
             if (loc.id === where.id) return { ...loc, branch: { id: b.id, name: b.name } };
@@ -445,7 +469,7 @@ function makeEditHarness() {
         }
         return null;
       }),
-      findMany: jest.fn(async ({ where }: { where?: { id?: { in?: string[] } } }) => {
+      findMany: vi.fn(async ({ where }: { where?: { id?: { in?: string[] } } }) => {
         const all = branches.flatMap((b) =>
           b.locations.map((loc) => ({ ...loc, branch: { id: b.id, name: b.name } })),
         );
@@ -453,28 +477,28 @@ function makeEditHarness() {
       }),
     },
     workSchedule: {
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         return schedules.find((s) => s.id === where.id) ?? null;
       }),
-      findMany: jest.fn(async ({ where }: { where?: { id?: { in?: string[] } } }) => {
+      findMany: vi.fn(async ({ where }: { where?: { id?: { in?: string[] } } }) => {
         return where?.id?.in ? schedules.filter((s) => where.id!.in!.includes(s.id)) : schedules;
       }),
     },
     employee: {
-      findFirst: jest.fn(async ({ where }: { where: MutableRecord }) => {
+      findFirst: vi.fn(async ({ where }: { where: MutableRecord }) => {
         return employees.find((e) => matchEmployeeWhere(e, where)) ?? null;
       }),
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         return employees.find((e) => e.id === where.id) ?? null;
       }),
     },
     user: {
-      findMany: jest.fn(async ({ where }: { where?: { id?: { in?: string[] } } }) => {
+      findMany: vi.fn(async ({ where }: { where?: { id?: { in?: string[] } } }) => {
         return where?.id?.in ? users.filter((u) => where.id!.in!.includes(u.id)) : users;
       }),
     },
     attendanceSession: {
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({
           where,
         }: {
@@ -496,19 +520,19 @@ function makeEditHarness() {
           return null;
         },
       ),
-      findMany: jest.fn(async ({ where }: { where: { attendanceId: string } }) => {
+      findMany: vi.fn(async ({ where }: { where: { attendanceId: string } }) => {
         const row = attendanceRows.find((r) => r.id === where.attendanceId);
         const sessions = ((row?.sessions as Array<MutableRecord>) ?? []).slice();
         return sessions.sort((a, b) => Number(a.sequence) - Number(b.sequence));
       }),
-      create: jest.fn(async ({ data }: { data: MutableRecord }) => {
+      create: vi.fn(async ({ data }: { data: MutableRecord }) => {
         const row = attendanceRows.find((r) => r.id === data.attendanceId);
         if (!row) throw new Error('Attendance not found');
         const created: MutableRecord = { id: `sess-${++idSeq}`, ...data };
         row.sessions = [...((row.sessions as Array<MutableRecord>) ?? []), created];
         return created;
       }),
-      update: jest.fn(async ({ where, data }: { where: { id: string }; data: MutableRecord }) => {
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: MutableRecord }) => {
         for (const row of attendanceRows) {
           const sessions = (row.sessions as Array<MutableRecord>) ?? [];
           const idx = sessions.findIndex((s) => s.id === where.id);
@@ -521,23 +545,29 @@ function makeEditHarness() {
       }),
     },
     attendance: {
-      findUnique: jest.fn(async ({ where }: { where: { id?: string; employeeId_workDate?: { employeeId: string; workDate: Date } } }) => {
-        const found = where.id
-          ? attendanceRows.find((r) => r.id === where.id)
-          : attendanceRows.find(
-              (r) =>
-                r.employeeId === where.employeeId_workDate?.employeeId &&
-                (r.workDate as Date).toISOString().slice(0, 10) ===
-                  where.employeeId_workDate?.workDate.toISOString().slice(0, 10),
-            );
-        return found ? hydrateAttendanceRow(found) : null;
-      }),
-      findUniqueOrThrow: jest.fn(async ({ where }: { where: { id: string } }) => {
+      findUnique: vi.fn(
+        async ({
+          where,
+        }: {
+          where: { id?: string; employeeId_workDate?: { employeeId: string; workDate: Date } };
+        }) => {
+          const found = where.id
+            ? attendanceRows.find((r) => r.id === where.id)
+            : attendanceRows.find(
+                (r) =>
+                  r.employeeId === where.employeeId_workDate?.employeeId &&
+                  (r.workDate as Date).toISOString().slice(0, 10) ===
+                    where.employeeId_workDate?.workDate.toISOString().slice(0, 10),
+              );
+          return found ? hydrateAttendanceRow(found) : null;
+        },
+      ),
+      findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) => {
         const found = attendanceRows.find((r) => r.id === where.id);
         if (!found) throw new Error('Not found');
         return hydrateAttendanceRow(found);
       }),
-      create: jest.fn(async ({ data }: { data: MutableRecord }) => {
+      create: vi.fn(async ({ data }: { data: MutableRecord }) => {
         const created: MutableRecord = {
           id: `att-new-${++idSeq}`,
           checkInAt: null,
@@ -561,28 +591,28 @@ function makeEditHarness() {
         attendanceRows.push(created);
         return hydrateAttendanceRow(created);
       }),
-      update: jest.fn(async ({ where, data }: { where: { id: string }; data: MutableRecord }) => {
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: MutableRecord }) => {
         const idx = attendanceRows.findIndex((r) => r.id === where.id);
         if (idx < 0) throw new Error('Not found');
         attendanceRows[idx] = { ...attendanceRows[idx], ...data };
         return hydrateAttendanceRow(attendanceRows[idx]);
       }),
-      delete: jest.fn(async ({ where }: { where: { id: string } }) => {
+      delete: vi.fn(async ({ where }: { where: { id: string } }) => {
         const idx = attendanceRows.findIndex((r) => r.id === where.id);
         if (idx >= 0) attendanceRows.splice(idx, 1);
       }),
     },
     attendanceCorrectionRequest: {
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         const found = correctionRows.find((r) => r.id === where.id);
         return found ? hydrateCorrectionRow(found) : null;
       }),
-      findUniqueOrThrow: jest.fn(async ({ where }: { where: { id: string } }) => {
+      findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) => {
         const found = correctionRows.find((r) => r.id === where.id);
         if (!found) throw new Error('Not found');
         return hydrateCorrectionRow(found);
       }),
-      findFirst: jest.fn(async ({ where }: { where: MutableRecord }) => {
+      findFirst: vi.fn(async ({ where }: { where: MutableRecord }) => {
         const found = correctionRows.find((r) => {
           if (where.employeeId && r.employeeId !== where.employeeId) return false;
           if (where.requestType && r.requestType !== where.requestType) return false;
@@ -601,46 +631,68 @@ function makeEditHarness() {
         });
         return found ? hydrateCorrectionRow(found) : null;
       }),
-      update: jest.fn(async ({ where, data }: { where: { id: string }; data: MutableRecord }) => {
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: MutableRecord }) => {
         const idx = correctionRows.findIndex((r) => r.id === where.id);
         if (idx < 0) throw new Error('Not found');
         correctionRows[idx] = { ...correctionRows[idx], ...data, updatedAt: new Date() };
         return hydrateCorrectionRow(correctionRows[idx]);
       }),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     attendanceCorrectionHistory: {
-      create: jest.fn(async ({ data }: { data: MutableRecord }) => {
+      create: vi.fn(async ({ data }: { data: MutableRecord }) => {
         const row = { id: `ch-${++idSeq}`, createdAt: new Date(), ...data };
         correctionHistories.push(row);
         return row;
       }),
     },
     leaveType: {
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         return leaveTypes.find((t) => t.id === where.id) ?? null;
       }),
     },
     leaveBalance: {
-      upsert: jest.fn(async ({ where, create }: { where: { employeeId_leaveTypeId_year: { employeeId: string; leaveTypeId: string; year: number } }; create: { employeeId: string; leaveTypeId: string; year: number; allocated: number; used: number } }) => {
-        const k = where.employeeId_leaveTypeId_year;
-        const found = leaveBalances.find(
-          (b) => b.employeeId === k.employeeId && b.leaveTypeId === k.leaveTypeId && b.year === k.year,
-        );
-        if (found) return found;
-        leaveBalances.push(create);
-        return create;
-      }),
+      upsert: vi.fn(
+        async ({
+          where,
+          create,
+        }: {
+          where: {
+            employeeId_leaveTypeId_year: { employeeId: string; leaveTypeId: string; year: number };
+          };
+          create: {
+            employeeId: string;
+            leaveTypeId: string;
+            year: number;
+            allocated: number;
+            used: number;
+          };
+        }) => {
+          const k = where.employeeId_leaveTypeId_year;
+          const found = leaveBalances.find(
+            (b) =>
+              b.employeeId === k.employeeId && b.leaveTypeId === k.leaveTypeId && b.year === k.year,
+          );
+          if (found) return found;
+          leaveBalances.push(create);
+          return create;
+        },
+      ),
     },
     leaveRequest: {
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         const found = leaveRows.find((r) => r.id === where.id);
         return found ? hydrateLeaveRow(found) : null;
       }),
-      findFirst: jest.fn(async ({ where }: { where: MutableRecord }) => {
+      findFirst: vi.fn(async ({ where }: { where: MutableRecord }) => {
         const found = leaveRows.find((r) => {
           if (where.id && typeof where.id === 'string' && r.id !== where.id) return false;
-          if (where.id && typeof where.id === 'object' && (where.id as { not?: string }).not === r.id) return false;
+          if (
+            where.id &&
+            typeof where.id === 'object' &&
+            (where.id as { not?: string }).not === r.id
+          )
+            return false;
           if (where.employeeId && r.employeeId !== where.employeeId) return false;
           const st = where.status as { in?: string[] } | undefined;
           if (st?.in && !st.in.includes(String(r.status))) return false;
@@ -652,7 +704,7 @@ function makeEditHarness() {
         });
         return found ? hydrateLeaveRow(found) : null;
       }),
-      updateMany: jest.fn(async ({ where, data }: { where: MutableRecord; data: MutableRecord }) => {
+      updateMany: vi.fn(async ({ where, data }: { where: MutableRecord; data: MutableRecord }) => {
         let count = 0;
         for (let i = 0; i < leaveRows.length; i++) {
           const r = leaveRows[i];
@@ -666,60 +718,80 @@ function makeEditHarness() {
       }),
     },
     leaveRequestEvent: {
-      create: jest.fn(async ({ data }: { data: MutableRecord }) => {
+      create: vi.fn(async ({ data }: { data: MutableRecord }) => {
         const row = { id: `le-${++idSeq}`, createdAt: new Date(), ...data };
         leaveEvents.push(row);
         return row;
       }),
     },
     auditLog: {
-      create: jest.fn(async ({ data }: { data: MutableRecord }) => {
+      create: vi.fn(async ({ data }: { data: MutableRecord }) => {
         const row = { id: `audit-${++idSeq}`, createdAt: new Date(), ...data };
         auditLogs.push(row);
         return row;
       }),
-      findMany: jest.fn(async ({ where }: { where: { entity?: string; entityId?: string | { in?: string[] } } }) => {
-        return auditLogs
-          .filter((log) => {
-            if (where.entity && log.entity !== where.entity) return false;
-            if (typeof where.entityId === 'string' && log.entityId !== where.entityId) return false;
-            if (
-              where.entityId &&
-              typeof where.entityId === 'object' &&
-              where.entityId.in &&
-              !where.entityId.in.includes(String(log.entityId))
-            ) {
-              return false;
+      findMany: vi.fn(
+        async ({
+          where,
+        }: {
+          where: { entity?: string; entityId?: string | { in?: string[] } };
+        }) => {
+          return auditLogs
+            .filter((log) => {
+              if (where.entity && log.entity !== where.entity) return false;
+              if (typeof where.entityId === 'string' && log.entityId !== where.entityId)
+                return false;
+              if (
+                where.entityId &&
+                typeof where.entityId === 'object' &&
+                where.entityId.in &&
+                !where.entityId.in.includes(String(log.entityId))
+              ) {
+                return false;
+              }
+              return true;
+            })
+            .map((log) => {
+              const actor = users.find((u) => u.id === log.actorId) ?? null;
+              return {
+                ...log,
+                actor: actor
+                  ? { id: actor.id, fullName: actor.fullName, email: actor.email }
+                  : null,
+              };
+            });
+        },
+      ),
+      updateMany: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: { entity: string; entityId: string };
+          data: { entityId: string };
+        }) => {
+          let count = 0;
+          for (const log of auditLogs) {
+            if (log.entity === where.entity && log.entityId === where.entityId) {
+              log.entityId = data.entityId;
+              count += 1;
             }
-            return true;
-          })
-          .map((log) => {
-            const actor = users.find((u) => u.id === log.actorId) ?? null;
-            return { ...log, actor: actor ? { id: actor.id, fullName: actor.fullName, email: actor.email } : null };
-          });
-      }),
-      updateMany: jest.fn(async ({ where, data }: { where: { entity: string; entityId: string }; data: { entityId: string } }) => {
-        let count = 0;
-        for (const log of auditLogs) {
-          if (log.entity === where.entity && log.entityId === where.entityId) {
-            log.entityId = data.entityId;
-            count += 1;
           }
-        }
-        return { count };
-      }),
+          return { count };
+        },
+      ),
     },
-    $transaction: jest.fn(async (cb: (tx: MutableRecord) => Promise<unknown>) => cb(prisma)),
+    $transaction: vi.fn(async (cb: (tx: MutableRecord) => Promise<unknown>) => cb(prisma)),
   };
 
   const storage = {
-    presignedDownload: jest.fn(async (key: string) => `https://files.local/${key}`),
-    remove: jest.fn().mockResolvedValue(undefined),
+    presignedDownload: vi.fn(async (key: string) => `https://files.local/${key}`),
+    remove: vi.fn().mockResolvedValue(undefined),
   };
-  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const notify = {
-    notifyEmployee: jest.fn().mockResolvedValue(undefined),
-    notifyPermission: jest.fn().mockResolvedValue(undefined),
+    notifyEmployee: vi.fn().mockResolvedValue(undefined),
+    notifyPermission: vi.fn().mockResolvedValue(undefined),
   };
   const payslipSync = {
     payrollMonthsInRange: (start: Date, end: Date) => {
@@ -732,19 +804,19 @@ function makeEditHarness() {
       }
       return [...months];
     },
-    assertPayrollMonthEditableForEmployees: jest.fn(async (month: string) => {
+    assertPayrollMonthEditableForEmployees: vi.fn(async (month: string) => {
       if (lockedPayrollMonths.includes(month)) {
         throw new ConflictException(`Phiếu lương tháng ${month} đã chốt`);
       }
     }),
-    assertPayrollMonthsEditableForEmployees: jest.fn(async (months: string[]) => {
+    assertPayrollMonthsEditableForEmployees: vi.fn(async (months: string[]) => {
       const blocked = months.find((m) => lockedPayrollMonths.includes(m));
       if (blocked) {
         throw new ConflictException(`Phiếu lương tháng ${blocked} đã chốt`);
       }
     }),
-    ensureDraft: jest.fn().mockResolvedValue(undefined),
-    markNeedsRecalc: jest.fn().mockResolvedValue(undefined),
+    ensureDraft: vi.fn().mockResolvedValue(undefined),
+    markNeedsRecalc: vi.fn().mockResolvedValue(undefined),
   };
 
   const leaveService = new LeaveService(
@@ -755,10 +827,10 @@ function makeEditHarness() {
     payslipSync as never,
   );
   const workRoster = {
-    upsertDay: jest.fn().mockResolvedValue(undefined),
+    upsertDay: vi.fn().mockResolvedValue(undefined),
   };
   const scheduleResolver = {
-    resolve: jest.fn().mockResolvedValue(null),
+    resolve: vi.fn().mockResolvedValue(null),
   };
   const attendanceService = new AttendanceService(
     prisma as never,

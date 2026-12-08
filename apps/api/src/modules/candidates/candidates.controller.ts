@@ -3,7 +3,11 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, RequestUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 import { CandidatesService } from './candidates.service';
-import { CreateCandidateDto, PresignCandidatePhotoDto, UpdateCandidateDto } from './dto/candidate.dto';
+import {
+  CreateCandidateDto,
+  PresignCandidatePhotoDto,
+  UpdateCandidateDto,
+} from './dto/candidate.dto';
 
 @ApiTags('candidates')
 @ApiBearerAuth()
@@ -42,7 +46,11 @@ export class CandidatesController {
   @Patch(':id')
   @RequirePermissions('candidate:update')
   @ApiOperation({ summary: 'Update a candidate record' })
-  update(@Param('id') id: string, @Body() dto: UpdateCandidateDto, @CurrentUser() user: RequestUser) {
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateCandidateDto,
+    @CurrentUser() user: RequestUser,
+  ) {
     return this.candidates.update(id, dto, { actorId: user.id });
   }
 

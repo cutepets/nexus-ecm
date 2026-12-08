@@ -1,18 +1,18 @@
-"use client";
+'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Globe2, ImagePlus, Languages, X } from "lucide-react";
-import { toast } from "sonner";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import { COMPANY_TIMEZONE } from "@/lib/vn-time";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Globe2, ImagePlus, Languages, X } from 'lucide-react';
+import { toast } from 'sonner';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { COMPANY_TIMEZONE } from '@/lib/vn-time';
 import {
   type CompanySettingResponse,
   type UpdateCompanySettingPayload,
   useCompanySetting,
   useUpdateCompanySetting,
-} from "./api";
+} from './api';
 import {
   SettingsCard,
   SettingsField,
@@ -20,16 +20,16 @@ import {
   extractApiErrorMessage,
   formatTimeHHMM,
   type RegisterSettingsForm,
-} from "./ui";
+} from './ui';
 
 const COMMON_TIMEZONE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
-  { value: "Asia/Ho_Chi_Minh", label: "Asia/Ho_Chi_Minh (Việt Nam · UTC+7)" },
-  { value: "Asia/Bangkok", label: "Asia/Bangkok (Thái Lan · UTC+7)" },
-  { value: "Asia/Singapore", label: "Asia/Singapore (Singapore · UTC+8)" },
-  { value: "Asia/Shanghai", label: "Asia/Shanghai (Trung Quốc · UTC+8)" },
-  { value: "Asia/Tokyo", label: "Asia/Tokyo (Nhật Bản · UTC+9)" },
-  { value: "Asia/Seoul", label: "Asia/Seoul (Hàn Quốc · UTC+9)" },
-  { value: "UTC", label: "UTC (Giờ phối hợp quốc tế · UTC+0)" },
+  { value: 'Asia/Ho_Chi_Minh', label: 'Asia/Ho_Chi_Minh (Việt Nam · UTC+7)' },
+  { value: 'Asia/Bangkok', label: 'Asia/Bangkok (Thái Lan · UTC+7)' },
+  { value: 'Asia/Singapore', label: 'Asia/Singapore (Singapore · UTC+8)' },
+  { value: 'Asia/Shanghai', label: 'Asia/Shanghai (Trung Quốc · UTC+8)' },
+  { value: 'Asia/Tokyo', label: 'Asia/Tokyo (Nhật Bản · UTC+9)' },
+  { value: 'Asia/Seoul', label: 'Asia/Seoul (Hàn Quốc · UTC+9)' },
+  { value: 'UTC', label: 'UTC (Giờ phối hợp quốc tế · UTC+0)' },
 ];
 
 const TAX_CODE_PATTERN = /^[0-9A-Za-z\-\s]{1,32}$/;
@@ -43,8 +43,8 @@ interface CompanyFormState {
   phone: string;
   email: string;
   address: string;
-  locale: "vi-VN" | "en-US";
-  currency: "VND" | "USD";
+  locale: 'vi-VN' | 'en-US';
+  currency: 'VND' | 'USD';
   weekStartsOn: number;
   timezone: string;
   showCompanyTaxOnPayslip: boolean;
@@ -66,32 +66,32 @@ interface CompanyFieldErrors {
 }
 
 const INITIAL_COMPANY_FORM: CompanyFormState = {
-  companyName: "",
-  taxCode: "",
-  phone: "",
-  email: "",
-  address: "",
-  locale: "vi-VN",
-  currency: "VND",
+  companyName: '',
+  taxCode: '',
+  phone: '',
+  email: '',
+  address: '',
+  locale: 'vi-VN',
+  currency: 'VND',
   weekStartsOn: 1,
   timezone: COMPANY_TIMEZONE,
   showCompanyTaxOnPayslip: true,
-  payslipFooterNote: "",
+  payslipFooterNote: '',
 };
 
 function toCompanyFormState(company: CompanySettingResponse): CompanyFormState {
   return {
-    companyName: company.companyName ?? "",
-    taxCode: company.taxCode ?? "",
-    phone: company.phone ?? "",
-    email: company.email ?? "",
-    address: company.address ?? "",
-    locale: company.locale ?? "vi-VN",
-    currency: company.currency ?? "VND",
+    companyName: company.companyName ?? '',
+    taxCode: company.taxCode ?? '',
+    phone: company.phone ?? '',
+    email: company.email ?? '',
+    address: company.address ?? '',
+    locale: company.locale ?? 'vi-VN',
+    currency: company.currency ?? 'VND',
     weekStartsOn: company.weekStartsOn ?? 1,
     timezone: company.timezone?.trim() || COMPANY_TIMEZONE,
     showCompanyTaxOnPayslip: company.showCompanyTaxOnPayslip ?? true,
-    payslipFooterNote: company.payslipFooterNote ?? "",
+    payslipFooterNote: company.payslipFooterNote ?? '',
   };
 }
 
@@ -121,14 +121,14 @@ function validateCompanyForm(form: CompanyFormState): CompanyFieldErrors {
   const errors: CompanyFieldErrors = {};
 
   if (!form.companyName.trim()) {
-    errors.companyName = "Vui lòng nhập tên công ty.";
+    errors.companyName = 'Vui lòng nhập tên công ty.';
   }
 
   const taxCode = form.taxCode.trim();
   if (taxCode) {
     if (taxCode.length > 32 || !TAX_CODE_PATTERN.test(taxCode)) {
       errors.taxCode =
-        "Mã số thuế chỉ gồm chữ, số, dấu gạch ngang hoặc khoảng trắng (tối đa 32 ký tự).";
+        'Mã số thuế chỉ gồm chữ, số, dấu gạch ngang hoặc khoảng trắng (tối đa 32 ký tự).';
     }
   }
 
@@ -136,23 +136,23 @@ function validateCompanyForm(form: CompanyFormState): CompanyFieldErrors {
   if (phone) {
     if (phone.length < 6 || phone.length > 32 || !PHONE_PATTERN.test(phone)) {
       errors.phone =
-        "Số điện thoại gồm 6–32 ký tự hợp lệ (chữ số, +, -, khoảng trắng, dấu ngoặc hoặc chấm).";
+        'Số điện thoại gồm 6–32 ký tự hợp lệ (chữ số, +, -, khoảng trắng, dấu ngoặc hoặc chấm).';
     }
   }
 
   const email = form.email.trim();
   if (email) {
     if (email.length > 120 || !EMAIL_PATTERN.test(email)) {
-      errors.email = "Email liên hệ chưa đúng định dạng (tối đa 120 ký tự).";
+      errors.email = 'Email liên hệ chưa đúng định dạng (tối đa 120 ký tự).';
     }
   }
 
   if (form.address.trim().length > 300) {
-    errors.address = "Địa chỉ trụ sở tối đa 300 ký tự.";
+    errors.address = 'Địa chỉ trụ sở tối đa 300 ký tự.';
   }
 
   if (!form.timezone.trim()) {
-    errors.timezone = "Vui lòng chọn múi giờ hợp lệ.";
+    errors.timezone = 'Vui lòng chọn múi giờ hợp lệ.';
   }
 
   if (form.payslipFooterNote.trim().length > MAX_FOOTER_NOTE_LENGTH) {
@@ -171,23 +171,16 @@ export function CompanySettingsSection({
   canUpdate: boolean;
   registerForm: RegisterSettingsForm;
 }) {
-  const {
-    data: company,
-    isLoading,
-    isError,
-  } = useCompanySetting(canRead);
+  const { data: company, isLoading, isError } = useCompanySetting(canRead);
   const updateCompany = useUpdateCompanySetting();
 
   const [form, setForm] = useState<CompanyFormState>(INITIAL_COMPANY_FORM);
-  const [savedForm, setSavedForm] =
-    useState<CompanyFormState>(INITIAL_COMPANY_FORM);
+  const [savedForm, setSavedForm] = useState<CompanyFormState>(INITIAL_COMPANY_FORM);
   const [fieldErrors, setFieldErrors] = useState<CompanyFieldErrors>({});
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
-  const [logoError, setLogoError] = useState("");
-  const [shareImagePreview, setShareImagePreview] = useState<string | null>(
-    null,
-  );
-  const [shareImageError, setShareImageError] = useState("");
+  const [logoError, setLogoError] = useState('');
+  const [shareImagePreview, setShareImagePreview] = useState<string | null>(null);
+  const [shareImageError, setShareImageError] = useState('');
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
   useEffect(() => {
@@ -216,10 +209,7 @@ export function CompanySettingsSection({
     ];
   }, [form.timezone, savedForm.timezone]);
 
-  const isDirty = useMemo(
-    () => !companyFormEquals(form, savedForm),
-    [form, savedForm],
-  );
+  const isDirty = useMemo(() => !companyFormEquals(form, savedForm), [form, savedForm]);
 
   const formRef = useRef(form);
   formRef.current = form;
@@ -227,9 +217,7 @@ export function CompanySettingsSection({
   savedFormRef.current = savedForm;
 
   const clearFieldError = (field: keyof CompanyFieldErrors) => {
-    setFieldErrors((prev) =>
-      prev[field] ? { ...prev, [field]: undefined } : prev,
-    );
+    setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
   };
 
   const handleSave = useCallback(() => {
@@ -244,11 +232,8 @@ export function CompanySettingsSection({
     }
 
     const resolvedTimezone =
-      current.timezone.trim() ||
-      savedFormRef.current.timezone.trim() ||
-      COMPANY_TIMEZONE;
-    const timezoneChanged =
-      resolvedTimezone !== savedFormRef.current.timezone.trim();
+      current.timezone.trim() || savedFormRef.current.timezone.trim() || COMPANY_TIMEZONE;
+    const timezoneChanged = resolvedTimezone !== savedFormRef.current.timezone.trim();
 
     const payload: UpdateCompanySettingPayload = {
       companyName: current.companyName.trim(),
@@ -279,14 +264,12 @@ export function CompanySettingsSection({
         setSavedAt(formatTimeHHMM(new Date()));
         toast.success(
           timezoneChanged
-            ? "Đã lưu cài đặt công ty. Các phiếu lương nháp đã được đánh dấu tính lại."
-            : "Đã lưu cài đặt công ty.",
+            ? 'Đã lưu cài đặt công ty. Các phiếu lương nháp đã được đánh dấu tính lại.'
+            : 'Đã lưu cài đặt công ty.',
         );
       },
       onError: (error) => {
-        toast.error(
-          extractApiErrorMessage(error, "Không thể lưu cài đặt công ty."),
-        );
+        toast.error(extractApiErrorMessage(error, 'Không thể lưu cài đặt công ty.'));
       },
     });
   }, [canUpdate, isError, isLoading, updateCompany]);
@@ -296,8 +279,8 @@ export function CompanySettingsSection({
     setFieldErrors({});
     setLogoPreview(company?.logoUrl ?? null);
     setShareImagePreview(company?.shareImageUrl ?? null);
-    setLogoError("");
-    setShareImageError("");
+    setLogoError('');
+    setShareImageError('');
   }, [company?.logoUrl, company?.shareImageUrl, savedForm]);
 
   useEffect(() => {
@@ -322,12 +305,12 @@ export function CompanySettingsSection({
 
   const selectLogo = (file?: File) => {
     if (!canUpdate || !file) return;
-    if (!file.type.startsWith("image/")) {
-      setLogoError("Chỉ hỗ trợ ảnh PNG, JPG hoặc WEBP.");
+    if (!file.type.startsWith('image/')) {
+      setLogoError('Chỉ hỗ trợ ảnh PNG, JPG hoặc WEBP.');
       return;
     }
     if (file.size > 2 * 1024 * 1024) {
-      setLogoError("Logo tối đa 2 MB.");
+      setLogoError('Logo tối đa 2 MB.');
       return;
     }
     const reader = new FileReader();
@@ -335,54 +318,46 @@ export function CompanySettingsSection({
       const logo = String(reader.result);
       setLogoPreview(logo);
       setForm((prev) => ({ ...prev, logo, removeLogo: false }));
-      setLogoError("");
+      setLogoError('');
     };
-    reader.onerror = () =>
-      setLogoError("Không thể đọc tệp logo. Vui lòng thử lại.");
+    reader.onerror = () => setLogoError('Không thể đọc tệp logo. Vui lòng thử lại.');
     reader.readAsDataURL(file);
   };
 
   const selectShareImage = (file?: File) => {
     if (!canUpdate || !file) return;
-    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
-      setShareImageError("Chỉ hỗ trợ ảnh PNG, JPG hoặc WEBP.");
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setShareImageError('Chỉ hỗ trợ ảnh PNG, JPG hoặc WEBP.');
       return;
     }
     if (file.size > 2 * 1024 * 1024) {
-      setShareImageError("Ảnh xem trước tối đa 2 MB.");
+      setShareImageError('Ảnh xem trước tối đa 2 MB.');
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
       const image = new window.Image();
       image.onload = () => {
-        const scale = Math.min(
-          1,
-          1200 / image.naturalWidth,
-          630 / image.naturalHeight,
-        );
-        const canvas = document.createElement("canvas");
+        const scale = Math.min(1, 1200 / image.naturalWidth, 630 / image.naturalHeight);
+        const canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
         canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-        const context = canvas.getContext("2d");
+        const context = canvas.getContext('2d');
         if (!context) {
-          setShareImageError("Không thể xử lý ảnh. Vui lòng thử lại.");
+          setShareImageError('Không thể xử lý ảnh. Vui lòng thử lại.');
           return;
         }
         context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        const shareImage = canvas.toDataURL("image/jpeg", 0.88);
+        const shareImage = canvas.toDataURL('image/jpeg', 0.88);
         setShareImagePreview(shareImage);
         setForm((prev) => ({ ...prev, shareImage, removeShareImage: false }));
-        setShareImageError("");
+        setShareImageError('');
       };
       image.onerror = () =>
-        setShareImageError(
-          "Không đọc được ảnh. Vui lòng thử tệp PNG, JPG hoặc WEBP khác.",
-        );
+        setShareImageError('Không đọc được ảnh. Vui lòng thử tệp PNG, JPG hoặc WEBP khác.');
       image.src = String(reader.result);
     };
-    reader.onerror = () =>
-      setShareImageError("Không thể đọc ảnh. Vui lòng thử lại.");
+    reader.onerror = () => setShareImageError('Không thể đọc ảnh. Vui lòng thử lại.');
     reader.readAsDataURL(file);
   };
 
@@ -402,10 +377,7 @@ export function CompanySettingsSection({
       }}
       className="space-y-4"
     >
-      <fieldset
-        disabled={!canUpdate || isLoading}
-        className="min-w-0 space-y-4"
-      >
+      <fieldset disabled={!canUpdate || isLoading} className="min-w-0 space-y-4">
         {/* Card 1: Nhận diện & Tên công ty */}
         <SettingsCard
           title="Nhận diện & Tên công ty"
@@ -423,12 +395,10 @@ export function CompanySettingsSection({
                   />
                 ) : (
                   <span className="flex size-24 items-center justify-center rounded-2xl bg-ink text-3xl font-semibold text-white">
-                    {form.companyName.trim().charAt(0).toUpperCase() || "C"}
+                    {form.companyName.trim().charAt(0).toUpperCase() || 'C'}
                   </span>
                 )}
-                <p className="text-xs text-ink-subtle">
-                  PNG, JPG, WEBP · Tối đa 2MB
-                </p>
+                <p className="text-xs text-ink-subtle">PNG, JPG, WEBP · Tối đa 2MB</p>
                 {canUpdate ? (
                   <div className="flex items-center justify-center gap-2">
                     <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-ink hover:bg-canvas">
@@ -438,9 +408,7 @@ export function CompanySettingsSection({
                         accept="image/png,image/jpeg,image/webp"
                         className="sr-only"
                         disabled={!canUpdate}
-                        onChange={(event) =>
-                          selectLogo(event.target.files?.[0])
-                        }
+                        onChange={(event) => selectLogo(event.target.files?.[0])}
                       />
                     </label>
                     {logoPreview ? (
@@ -463,9 +431,7 @@ export function CompanySettingsSection({
                     ) : null}
                   </div>
                 ) : null}
-                {logoError ? (
-                  <p className="text-xs text-red-600">{logoError}</p>
-                ) : null}
+                {logoError ? <p className="text-xs text-red-600">{logoError}</p> : null}
               </div>
 
               <div className="flex flex-col items-center justify-between gap-3 rounded-2xl border border-dashed border-border bg-canvas/60 p-4 text-center">
@@ -481,9 +447,7 @@ export function CompanySettingsSection({
                     Chưa cài ảnh xem trước
                   </div>
                 )}
-                <p className="text-xs text-ink-subtle">
-                  Tỉ lệ 120:63 · Tối đa 2MB
-                </p>
+                <p className="text-xs text-ink-subtle">Tỉ lệ 120:63 · Tối đa 2MB</p>
                 {canUpdate ? (
                   <div className="flex items-center justify-center gap-2">
                     <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-ink hover:bg-canvas">
@@ -493,9 +457,7 @@ export function CompanySettingsSection({
                         accept="image/png,image/jpeg,image/webp"
                         className="sr-only"
                         disabled={!canUpdate}
-                        onChange={(event) =>
-                          selectShareImage(event.target.files?.[0])
-                        }
+                        onChange={(event) => selectShareImage(event.target.files?.[0])}
                       />
                     </label>
                     {shareImagePreview ? (
@@ -518,9 +480,7 @@ export function CompanySettingsSection({
                     ) : null}
                   </div>
                 ) : null}
-                {shareImageError ? (
-                  <p className="text-xs text-red-600">{shareImageError}</p>
-                ) : null}
+                {shareImageError ? <p className="text-xs text-red-600">{shareImageError}</p> : null}
               </div>
             </div>
 
@@ -528,7 +488,7 @@ export function CompanySettingsSection({
               <Input
                 value={form.companyName}
                 onChange={(event) => {
-                  clearFieldError("companyName");
+                  clearFieldError('companyName');
                   setForm((prev) => ({
                     ...prev,
                     companyName: event.target.value,
@@ -539,9 +499,7 @@ export function CompanySettingsSection({
                 required
               />
               {fieldErrors.companyName ? (
-                <span className="block text-xs text-red-600">
-                  {fieldErrors.companyName}
-                </span>
+                <span className="block text-xs text-red-600">{fieldErrors.companyName}</span>
               ) : null}
             </SettingsField>
           </div>
@@ -557,7 +515,7 @@ export function CompanySettingsSection({
               <Input
                 value={form.taxCode}
                 onChange={(event) => {
-                  clearFieldError("taxCode");
+                  clearFieldError('taxCode');
                   setForm((prev) => ({
                     ...prev,
                     taxCode: event.target.value,
@@ -567,9 +525,7 @@ export function CompanySettingsSection({
                 maxLength={32}
               />
               {fieldErrors.taxCode ? (
-                <span className="block text-xs text-red-600">
-                  {fieldErrors.taxCode}
-                </span>
+                <span className="block text-xs text-red-600">{fieldErrors.taxCode}</span>
               ) : null}
             </SettingsField>
 
@@ -578,7 +534,7 @@ export function CompanySettingsSection({
                 type="tel"
                 value={form.phone}
                 onChange={(event) => {
-                  clearFieldError("phone");
+                  clearFieldError('phone');
                   setForm((prev) => ({
                     ...prev,
                     phone: event.target.value,
@@ -588,9 +544,7 @@ export function CompanySettingsSection({
                 maxLength={32}
               />
               {fieldErrors.phone ? (
-                <span className="block text-xs text-red-600">
-                  {fieldErrors.phone}
-                </span>
+                <span className="block text-xs text-red-600">{fieldErrors.phone}</span>
               ) : null}
             </SettingsField>
 
@@ -599,7 +553,7 @@ export function CompanySettingsSection({
                 type="email"
                 value={form.email}
                 onChange={(event) => {
-                  clearFieldError("email");
+                  clearFieldError('email');
                   setForm((prev) => ({
                     ...prev,
                     email: event.target.value,
@@ -609,9 +563,7 @@ export function CompanySettingsSection({
                 maxLength={120}
               />
               {fieldErrors.email ? (
-                <span className="block text-xs text-red-600">
-                  {fieldErrors.email}
-                </span>
+                <span className="block text-xs text-red-600">{fieldErrors.email}</span>
               ) : null}
             </SettingsField>
 
@@ -619,7 +571,7 @@ export function CompanySettingsSection({
               <Input
                 value={form.address}
                 onChange={(event) => {
-                  clearFieldError("address");
+                  clearFieldError('address');
                   setForm((prev) => ({
                     ...prev,
                     address: event.target.value,
@@ -629,9 +581,7 @@ export function CompanySettingsSection({
                 maxLength={300}
               />
               {fieldErrors.address ? (
-                <span className="block text-xs text-red-600">
-                  {fieldErrors.address}
-                </span>
+                <span className="block text-xs text-red-600">{fieldErrors.address}</span>
               ) : null}
             </SettingsField>
           </div>
@@ -655,7 +605,7 @@ export function CompanySettingsSection({
                   onChange={(event) =>
                     setForm((prev) => ({
                       ...prev,
-                      locale: event.target.value as CompanyFormState["locale"],
+                      locale: event.target.value as CompanyFormState['locale'],
                     }))
                   }
                 >
@@ -671,7 +621,7 @@ export function CompanySettingsSection({
                 onChange={(event) =>
                   setForm((prev) => ({
                     ...prev,
-                    currency: event.target.value as CompanyFormState["currency"],
+                    currency: event.target.value as CompanyFormState['currency'],
                   }))
                 }
               >
@@ -708,7 +658,7 @@ export function CompanySettingsSection({
                   className="pl-9"
                   value={form.timezone}
                   onChange={(event) => {
-                    clearFieldError("timezone");
+                    clearFieldError('timezone');
                     setForm((prev) => ({
                       ...prev,
                       timezone: event.target.value,
@@ -723,9 +673,7 @@ export function CompanySettingsSection({
                 </Select>
               </div>
               {fieldErrors.timezone ? (
-                <span className="block text-xs text-red-600">
-                  {fieldErrors.timezone}
-                </span>
+                <span className="block text-xs text-red-600">{fieldErrors.timezone}</span>
               ) : null}
             </SettingsField>
           </div>
@@ -768,7 +716,7 @@ export function CompanySettingsSection({
                 maxLength={MAX_FOOTER_NOTE_LENGTH}
                 value={form.payslipFooterNote}
                 onChange={(event) => {
-                  clearFieldError("payslipFooterNote");
+                  clearFieldError('payslipFooterNote');
                   setForm((prev) => ({
                     ...prev,
                     payslipFooterNote: event.target.value,
@@ -777,9 +725,7 @@ export function CompanySettingsSection({
                 placeholder="VD: Mọi thắc mắc về phiếu lương vui lòng liên hệ phòng Nhân sự trong vòng 3 ngày làm việc."
               />
               {fieldErrors.payslipFooterNote ? (
-                <p className="text-xs text-red-600">
-                  {fieldErrors.payslipFooterNote}
-                </p>
+                <p className="text-xs text-red-600">{fieldErrors.payslipFooterNote}</p>
               ) : null}
             </div>
           </div>
@@ -789,5 +735,5 @@ export function CompanySettingsSection({
   );
 }
 
-export { HolidaysSettingsSection } from "./holidays-settings";
-export { LeaveTypesSettingsSection } from "./leave-types-settings";
+export { HolidaysSettingsSection } from './holidays-settings';
+export { LeaveTypesSettingsSection } from './leave-types-settings';

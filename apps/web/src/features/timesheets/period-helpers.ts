@@ -1,5 +1,5 @@
-import { formatVnDate } from "@/lib/vn-time";
-import type { TimesheetPeriod } from "./api";
+import { formatVnDate } from '@/lib/vn-time';
+import type { TimesheetPeriod } from './api';
 
 export function isoDateKey(value: string): string {
   return value.slice(0, 10);
@@ -27,14 +27,14 @@ export function calendarMonthDateRange(yearMonth: string): CalendarMonthRange | 
   if (!match) return null;
   const year = Number(match[1]);
   const month = Number(match[2]);
-  const mm = String(month).padStart(2, "0");
+  const mm = String(month).padStart(2, '0');
   const dayCount = daysInCalendarMonth(year, month);
   return {
     year,
     month,
     yearMonth: `${year}-${mm}`,
     startDate: `${year}-${mm}-01`,
-    endDate: `${year}-${mm}-${String(dayCount).padStart(2, "0")}`,
+    endDate: `${year}-${mm}-${String(dayCount).padStart(2, '0')}`,
     dayCount,
   };
 }
@@ -66,16 +66,16 @@ export function parseCalendarMonthPeriod(
   return {
     year: startYear,
     month: startMonth,
-    yearMonth: `${startYear}-${String(startMonth).padStart(2, "0")}`,
+    yearMonth: `${startYear}-${String(startMonth).padStart(2, '0')}`,
   };
 }
 
 export function formatCalendarMonthTitle(year: number, month: number): string {
-  return `Tháng ${String(month).padStart(2, "0")} năm ${year}`;
+  return `Tháng ${String(month).padStart(2, '0')} năm ${year}`;
 }
 
 export function formatPeriodDateRange(
-  period: Pick<TimesheetPeriod, "startDate" | "endDate">,
+  period: Pick<TimesheetPeriod, 'startDate' | 'endDate'>,
 ): string {
   return `${formatVnDate(period.startDate)} – ${formatVnDate(period.endDate)}`;
 }
@@ -88,7 +88,7 @@ export interface DescribedTimesheetPeriod {
 }
 
 export function describeTimesheetPeriod(
-  period: Pick<TimesheetPeriod, "startDate" | "endDate">,
+  period: Pick<TimesheetPeriod, 'startDate' | 'endDate'>,
 ): DescribedTimesheetPeriod {
   const calendar = parseCalendarMonthPeriod(period.startDate, period.endDate);
   const dateRange = formatPeriodDateRange(period);
@@ -113,16 +113,16 @@ export function findOverlappingLockedPeriods(
   from?: string,
   to?: string,
 ): TimesheetPeriod[] {
-  const cleanFrom = from?.trim() ?? "";
-  const cleanTo = to?.trim() ?? "";
+  const cleanFrom = from?.trim() ?? '';
+  const cleanTo = to?.trim() ?? '';
   if (!cleanFrom && !cleanTo) return [];
 
-  const rangeStart = cleanFrom || "0000-01-01";
-  const rangeEnd = cleanTo || "9999-12-31";
+  const rangeStart = cleanFrom || '0000-01-01';
+  const rangeEnd = cleanTo || '9999-12-31';
   if (rangeStart > rangeEnd) return [];
 
   return periods.filter((period) => {
-    if (period.status !== "LOCKED") return false;
+    if (period.status !== 'LOCKED') return false;
     const pStart = isoDateKey(period.startDate);
     const pEnd = isoDateKey(period.endDate);
     return rangeStart <= pEnd && rangeEnd >= pStart;

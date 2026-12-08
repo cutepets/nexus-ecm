@@ -1,13 +1,14 @@
+import { vi } from 'vitest';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { CalendarService } from './calendar.service';
 
 describe('CalendarService', () => {
   it('renders approved leave events with Vietnamese leave type names and detail', async () => {
     const prisma = {
-      task: { findMany: jest.fn().mockResolvedValue([]) },
-      milestone: { findMany: jest.fn().mockResolvedValue([]) },
+      task: { findMany: vi.fn().mockResolvedValue([]) },
+      milestone: { findMany: vi.fn().mockResolvedValue([]) },
       leaveRequest: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           {
             id: 'lr-1',
             startDate: new Date('2026-12-10T00:00:00.000Z'),
@@ -42,7 +43,7 @@ describe('CalendarService', () => {
   it('renders Vietnamese holidays from company_holidays with bonus percent and task deadlines', async () => {
     const prisma = {
       task: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           {
             id: 't-1',
             title: 'Chốt báo cáo tháng',
@@ -52,10 +53,10 @@ describe('CalendarService', () => {
           },
         ]),
       },
-      milestone: { findMany: jest.fn().mockResolvedValue([]) },
-      leaveRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      milestone: { findMany: vi.fn().mockResolvedValue([]) },
+      leaveRequest: { findMany: vi.fn().mockResolvedValue([]) },
       companyHoliday: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           {
             date: new Date('2026-09-02T00:00:00.000Z'),
             name: 'Ngày Quốc khánh',

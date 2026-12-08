@@ -13,8 +13,7 @@ export const SALARY_ADVANCE_WARNING_CODES = [
   'ADVANCE_EXCEEDS_PERCENT_LIMIT',
   'NO_ESTIMATED_SALARY',
 ] as const;
-export type SalaryAdvanceWarningCode =
-  (typeof SALARY_ADVANCE_WARNING_CODES)[number];
+export type SalaryAdvanceWarningCode = (typeof SALARY_ADVANCE_WARNING_CODES)[number];
 
 export interface SalaryAdvanceWarning {
   code: SalaryAdvanceWarningCode;

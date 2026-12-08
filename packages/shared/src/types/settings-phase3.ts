@@ -362,10 +362,7 @@ export interface EmploymentPolicyBackupBranchDto {
   socialInsuranceDefaultEnabled: boolean;
   socialInsuranceEmployeeRate: number;
   socialInsuranceEmployerRate: number;
-  socialInsuranceBaseMode:
-    | 'COMPENSATION_SI_SALARY'
-    | 'BASE_SALARY'
-    | 'FIXED_AMOUNT';
+  socialInsuranceBaseMode: 'COMPENSATION_SI_SALARY' | 'BASE_SALARY' | 'FIXED_AMOUNT';
   socialInsuranceFixedBase: number;
   socialInsuranceApplyProbation: boolean;
   socialInsuranceMinMonthlyHours: number | null;
@@ -679,8 +676,7 @@ export const INTEGRATION_API_KEY_SCOPE_KEYS = [
   'kpi-events:write',
 ] as const;
 
-export type IntegrationApiKeyScope =
-  (typeof INTEGRATION_API_KEY_SCOPE_KEYS)[number];
+export type IntegrationApiKeyScope = (typeof INTEGRATION_API_KEY_SCOPE_KEYS)[number];
 
 export interface IntegrationApiKeyScopeOptionDto {
   key: IntegrationApiKeyScope;
@@ -688,34 +684,32 @@ export interface IntegrationApiKeyScopeOptionDto {
   description: string;
 }
 
-export const INTEGRATION_API_KEY_SCOPES: ReadonlyArray<IntegrationApiKeyScopeOptionDto> =
-  [
-    {
-      key: 'employees:read',
-      label: 'Đọc danh sách nhân viên',
-      description: 'Cho phép đọc hồ sơ cơ bản nhân viên đang hoạt động qua API tích hợp.',
-    },
-    {
-      key: 'branches:read',
-      label: 'Đọc danh sách chi nhánh',
-      description: 'Cho phép đọc danh sách chi nhánh và mã chi nhánh đang hoạt động.',
-    },
-    {
-      key: 'attendance:read',
-      label: 'Đọc dữ liệu chấm công',
-      description: 'Cho phép đồng bộ bản ghi chấm công theo khoảng ngày và chi nhánh.',
-    },
-    {
-      key: 'kpi-events:write',
-      label: 'Gửi sự kiện KPI / POS',
-      description: 'Cho phép hệ thống POS đẩy sự kiện doanh số và chỉ số KPI vào hệ thống.',
-    },
-  ];
+export const INTEGRATION_API_KEY_SCOPES: ReadonlyArray<IntegrationApiKeyScopeOptionDto> = [
+  {
+    key: 'employees:read',
+    label: 'Đọc danh sách nhân viên',
+    description: 'Cho phép đọc hồ sơ cơ bản nhân viên đang hoạt động qua API tích hợp.',
+  },
+  {
+    key: 'branches:read',
+    label: 'Đọc danh sách chi nhánh',
+    description: 'Cho phép đọc danh sách chi nhánh và mã chi nhánh đang hoạt động.',
+  },
+  {
+    key: 'attendance:read',
+    label: 'Đọc dữ liệu chấm công',
+    description: 'Cho phép đồng bộ bản ghi chấm công theo khoảng ngày và chi nhánh.',
+  },
+  {
+    key: 'kpi-events:write',
+    label: 'Gửi sự kiện KPI / POS',
+    description: 'Cho phép hệ thống POS đẩy sự kiện doanh số và chỉ số KPI vào hệ thống.',
+  },
+];
 
 export const INTEGRATION_WEBHOOK_EVENT_KEYS = ['kpi.event.accepted'] as const;
 
-export type IntegrationWebhookEventKey =
-  (typeof INTEGRATION_WEBHOOK_EVENT_KEYS)[number];
+export type IntegrationWebhookEventKey = (typeof INTEGRATION_WEBHOOK_EVENT_KEYS)[number];
 
 export interface IntegrationWebhookEventOptionDto {
   key: IntegrationWebhookEventKey | string;
@@ -723,15 +717,13 @@ export interface IntegrationWebhookEventOptionDto {
   description: string;
 }
 
-export const INTEGRATION_WEBHOOK_EVENTS: ReadonlyArray<IntegrationWebhookEventOptionDto> =
-  [
-    {
-      key: 'kpi.event.accepted',
-      label: 'Sự kiện KPI / POS được tiếp nhận',
-      description:
-        'Kích hoạt mỗi khi hệ thống tiếp nhận thành công một sự kiện POS/KPI hợp lệ.',
-    },
-  ];
+export const INTEGRATION_WEBHOOK_EVENTS: ReadonlyArray<IntegrationWebhookEventOptionDto> = [
+  {
+    key: 'kpi.event.accepted',
+    label: 'Sự kiện KPI / POS được tiếp nhận',
+    description: 'Kích hoạt mỗi khi hệ thống tiếp nhận thành công một sự kiện POS/KPI hợp lệ.',
+  },
+];
 
 export interface IntegrationSettingsResponse {
   integrationApiEnabled: boolean;
@@ -853,14 +845,9 @@ export interface DeleteIntegrationWebhookResponse {
   deactivated: boolean;
 }
 
-export type IntegrationWebhookDeliveryStatus =
-  | 'PENDING'
-  | 'DELIVERED'
-  | 'DEAD_LETTER';
+export type IntegrationWebhookDeliveryStatus = 'PENDING' | 'DELIVERED' | 'DEAD_LETTER';
 
-export type IntegrationWebhookDeliveryFilterStatus =
-  | IntegrationWebhookDeliveryStatus
-  | 'FAILED';
+export type IntegrationWebhookDeliveryFilterStatus = IntegrationWebhookDeliveryStatus | 'FAILED';
 
 export interface IntegrationWebhookDeliveryDto {
   id: string;
@@ -882,10 +869,7 @@ export interface IntegrationWebhookDeliveryDto {
   };
 }
 
-export type ReplayWebhookDeliveryResponse = Omit<
-  IntegrationWebhookDeliveryDto,
-  'subscription'
->;
+export type ReplayWebhookDeliveryResponse = Omit<IntegrationWebhookDeliveryDto, 'subscription'>;
 
 export interface IntegrationWebhookCatalogResponse {
   availableEvents: IntegrationWebhookEventOptionDto[];

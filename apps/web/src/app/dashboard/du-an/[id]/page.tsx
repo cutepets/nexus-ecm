@@ -17,7 +17,11 @@ import { TaskBoard } from '@/features/tasks/task-board';
 import { TaskCreateDialog } from '@/features/tasks/task-create-dialog';
 
 function initials(name: string) {
-  return name.split(' ').slice(0, 2).map((w) => w[0]?.toUpperCase()).join('');
+  return name
+    .split(' ')
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase())
+    .join('');
 }
 
 export default function ProjectDetailPage() {
@@ -40,7 +44,12 @@ export default function ProjectDetailPage() {
         <KpiCard label="Tiến độ" value={`${project.progress}%`} icon={TrendingUp} accent="purple" />
         <KpiCard label="Công việc" value={project._count.tasks} icon={ListTodo} accent="cyan" />
         <KpiCard label="Thành viên" value={project.members.length} icon={Users} accent="mint" />
-        <KpiCard label="Ngân sách" value={formatCurrency(Number(project.budgetPlanned))} icon={Wallet} accent="pink" />
+        <KpiCard
+          label="Ngân sách"
+          value={formatCurrency(Number(project.budgetPlanned))}
+          icon={Wallet}
+          accent="pink"
+        />
       </div>
 
       <Tabs defaultValue="board">
@@ -69,7 +78,9 @@ export default function ProjectDetailPage() {
                   {project.members.map((m) => (
                     <li key={m.employeeId} className="flex items-center gap-3">
                       <Avatar className="size-8">
-                        <AvatarFallback className="text-xs">{initials(m.employee.fullName)}</AvatarFallback>
+                        <AvatarFallback className="text-xs">
+                          {initials(m.employee.fullName)}
+                        </AvatarFallback>
                       </Avatar>
                       <div>
                         <div className="text-sm font-medium">{m.employee.fullName}</div>
@@ -90,7 +101,9 @@ export default function ProjectDetailPage() {
                   {project.milestones.map((ms) => (
                     <li key={ms.id} className="flex items-center gap-2">
                       <button
-                        onClick={() => toggleMs.mutate({ id: ms.id, title: ms.title, completed: !ms.completed })}
+                        onClick={() =>
+                          toggleMs.mutate({ id: ms.id, title: ms.title, completed: !ms.completed })
+                        }
                         className="text-ink-muted hover:text-ink"
                       >
                         {ms.completed ? (
@@ -99,11 +112,17 @@ export default function ProjectDetailPage() {
                           <Circle className="size-4" />
                         )}
                       </button>
-                      <span className={ms.completed ? 'text-sm line-through text-ink-subtle' : 'text-sm'}>
+                      <span
+                        className={
+                          ms.completed ? 'text-sm line-through text-ink-subtle' : 'text-sm'
+                        }
+                      >
                         {ms.title}
                       </span>
                       {ms.dueDate && (
-                        <span className="ml-auto text-xs text-ink-subtle">{formatDate(ms.dueDate)}</span>
+                        <span className="ml-auto text-xs text-ink-subtle">
+                          {formatDate(ms.dueDate)}
+                        </span>
                       )}
                     </li>
                   ))}

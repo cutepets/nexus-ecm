@@ -111,11 +111,7 @@ export class NotificationService {
     }
   }
 
-  private async dispatchEmailSafely(
-    userId: string,
-    subject: string,
-    text: string,
-  ): Promise<void> {
+  private async dispatchEmailSafely(userId: string, subject: string, text: string): Promise<void> {
     try {
       if (!this.channels) return;
       const user = await this.prisma.user?.findUnique?.({
@@ -129,9 +125,7 @@ export class NotificationService {
         text,
       });
     } catch (err) {
-      this.logger.warn(
-        `Email notification failed for user ${userId}: ${(err as Error).message}`,
-      );
+      this.logger.warn(`Email notification failed for user ${userId}: ${(err as Error).message}`);
     }
   }
 
@@ -154,10 +148,8 @@ export class NotificationService {
         this.resolveTemplate(input.eventKey),
       ]);
 
-      const allowInApp =
-        channelSettings.inAppEnabled && (template ? template.inAppEnabled : true);
-      const allowEmail =
-        channelSettings.emailEnabled && Boolean(template?.emailEnabled);
+      const allowInApp = channelSettings.inAppEnabled && (template ? template.inAppEnabled : true);
+      const allowEmail = channelSettings.emailEnabled && Boolean(template?.emailEnabled);
 
       let resolvedTitle = input.title;
       let resolvedBody = input.body;
@@ -204,9 +196,7 @@ export class NotificationService {
         void this.dispatchEmailSafely(userId, resolvedTitle, resolvedBody ?? '');
       }
     } catch (err) {
-      this.logger.warn(
-        `Notification failed for user ${userId}: ${(err as Error).message}`,
-      );
+      this.logger.warn(`Notification failed for user ${userId}: ${(err as Error).message}`);
     }
   }
 
@@ -247,9 +237,7 @@ export class NotificationService {
       select: { id: true },
     });
     await Promise.all(
-      users
-        .filter(({ id }) => id !== excludeUserId)
-        .map(({ id }) => this.notifyUser(id, input)),
+      users.filter(({ id }) => id !== excludeUserId).map(({ id }) => this.notifyUser(id, input)),
     );
   }
 }

@@ -1,8 +1,8 @@
-"use client";
+'use client';
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import type { ColumnDef } from "@tanstack/react-table";
+import { useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import type { ColumnDef } from '@tanstack/react-table';
 import {
   ClipboardCheck,
   Filter,
@@ -12,33 +12,33 @@ import {
   User,
   Users,
   X,
-} from "lucide-react";
-import type { UpdateWorkApprovalRequestResponse } from "@nexus/shared";
-import { DataTable } from "@/components/shared/data-table";
-import { StatusBadge } from "@/components/shared/status-badge";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
-import { useAuthStore } from "@/stores/auth-store";
-import { cn } from "@/lib/utils";
-import { formatVnDate } from "@/lib/vn-time";
-import { useEmployees } from "@/features/employees/api";
+} from 'lucide-react';
+import type { UpdateWorkApprovalRequestResponse } from '@nexus/shared';
+import { DataTable } from '@/components/shared/data-table';
+import { StatusBadge } from '@/components/shared/status-badge';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { useAuthStore } from '@/stores/auth-store';
+import { cn } from '@/lib/utils';
+import { formatVnDate } from '@/lib/vn-time';
+import { useEmployees } from '@/features/employees/api';
 import {
   useAttendanceBranchOptions,
   useAttendanceCorrectionDetail,
   useWorkApprovalDetail,
-} from "@/features/attendance/api";
+} from '@/features/attendance/api';
 import {
   ApprovalRequestDialog,
   LeaveRequestDialog,
-} from "@/features/approvals/approval-request-dialog";
-import { CorrectionRequestDialog } from "@/features/approvals/correction-request-dialog";
+} from '@/features/approvals/approval-request-dialog';
+import { CorrectionRequestDialog } from '@/features/approvals/correction-request-dialog';
 import {
   WorkApprovalRequestDialog,
   type WorkApprovalAttendanceType,
   type WorkApprovalDefaultType,
-} from "@/features/approvals/work-approval-request-dialog";
+} from '@/features/approvals/work-approval-request-dialog';
 import {
   UNIFIED_CATEGORY_OPTIONS,
   mapUnifiedWorkApprovalItem,
@@ -49,38 +49,35 @@ import {
   type UnifiedApprovalRaw,
   type UnifiedApprovalStatus,
   type UnifiedApprovalViewMode,
-} from "@/features/approvals/unified-approvals-adapter";
+} from '@/features/approvals/unified-approvals-adapter';
 
 export interface UnifiedApprovalsViewProps {
   createOpen: boolean;
   onCreateOpenChange: (open: boolean) => void;
 }
 
-type StatusFilterValue =
-  | ""
-  | "PENDING,NEEDS_MORE_INFO"
-  | UnifiedApprovalStatus;
+type StatusFilterValue = '' | 'PENDING,NEEDS_MORE_INFO' | UnifiedApprovalStatus;
 
-const ACTIONABLE_DEFAULT_STATUS: StatusFilterValue = "PENDING,NEEDS_MORE_INFO";
+const ACTIONABLE_DEFAULT_STATUS: StatusFilterValue = 'PENDING,NEEDS_MORE_INFO';
 
 const STATUS_CHIPS: Array<{
-  key: "ALL" | UnifiedApprovalStatus;
-  value: "" | UnifiedApprovalStatus;
+  key: 'ALL' | UnifiedApprovalStatus;
+  value: '' | UnifiedApprovalStatus;
   label: string;
 }> = [
-  { key: "ALL", value: "", label: "Tất cả" },
-  { key: "PENDING", value: "PENDING", label: "Chờ duyệt" },
-  { key: "NEEDS_MORE_INFO", value: "NEEDS_MORE_INFO", label: "Cần bổ sung" },
-  { key: "APPROVED", value: "APPROVED", label: "Đã duyệt" },
-  { key: "REJECTED", value: "REJECTED", label: "Từ chối" },
-  { key: "WITHDRAWN", value: "WITHDRAWN", label: "Đã rút" },
+  { key: 'ALL', value: '', label: 'Tất cả' },
+  { key: 'PENDING', value: 'PENDING', label: 'Chờ duyệt' },
+  { key: 'NEEDS_MORE_INFO', value: 'NEEDS_MORE_INFO', label: 'Cần bổ sung' },
+  { key: 'APPROVED', value: 'APPROVED', label: 'Đã duyệt' },
+  { key: 'REJECTED', value: 'REJECTED', label: 'Từ chối' },
+  { key: 'WITHDRAWN', value: 'WITHDRAWN', label: 'Đã rút' },
 ];
 
 const VALID_ATTENDANCE_CREATE_TYPES = new Set<WorkApprovalAttendanceType>([
-  "MISSED_PUNCH",
-  "WRONG_SCHEDULE",
-  "LATE_ARRIVAL",
-  "OVERTIME",
+  'MISSED_PUNCH',
+  'WRONG_SCHEDULE',
+  'LATE_ARRIVAL',
+  'OVERTIME',
 ]);
 
 function isIsoDate(value: string | null): value is string {
@@ -92,22 +89,15 @@ function resolveDeepLinkCreateType(
   canCreateAttendance: boolean,
   canCreateLeave: boolean,
 ): WorkApprovalDefaultType {
-  const fallback: WorkApprovalDefaultType = canCreateAttendance
-    ? "MISSED_PUNCH"
-    : "LEAVE";
+  const fallback: WorkApprovalDefaultType = canCreateAttendance ? 'MISSED_PUNCH' : 'LEAVE';
   if (!rawType) return fallback;
   const normalized = rawType.trim();
-  if (
-    (normalized === "LEAVE" || normalized.startsWith("LEAVE:")) &&
-    canCreateLeave
-  ) {
+  if ((normalized === 'LEAVE' || normalized.startsWith('LEAVE:')) && canCreateLeave) {
     return normalized as WorkApprovalDefaultType;
   }
-  if (!canCreateAttendance) return canCreateLeave ? "LEAVE" : fallback;
-  if (normalized === "SCHEDULE_CHANGE") return "WRONG_SCHEDULE";
-  if (
-    VALID_ATTENDANCE_CREATE_TYPES.has(normalized as WorkApprovalAttendanceType)
-  ) {
+  if (!canCreateAttendance) return canCreateLeave ? 'LEAVE' : fallback;
+  if (normalized === 'SCHEDULE_CHANGE') return 'WRONG_SCHEDULE';
+  if (VALID_ATTENDANCE_CREATE_TYPES.has(normalized as WorkApprovalAttendanceType)) {
     return normalized as WorkApprovalAttendanceType;
   }
   return fallback;
@@ -137,120 +127,108 @@ export function UnifiedApprovalsView({
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const requestedCorrectionId = searchParams.get("correctionId") ?? "";
-  const requestedAttendanceId = searchParams.get("attendanceId") ?? "";
-  const requestedLeaveId = searchParams.get("leaveId") ?? "";
-  const requestedCreate = searchParams.get("create") === "1";
-  const requestedDateParam = searchParams.get("date");
-  const requestedTypeParam = searchParams.get("type");
-  const requestedDate = isIsoDate(requestedDateParam)
-    ? requestedDateParam
-    : undefined;
+  const requestedCorrectionId = searchParams.get('correctionId') ?? '';
+  const requestedAttendanceId = searchParams.get('attendanceId') ?? '';
+  const requestedLeaveId = searchParams.get('leaveId') ?? '';
+  const requestedCreate = searchParams.get('create') === '1';
+  const requestedDateParam = searchParams.get('date');
+  const requestedTypeParam = searchParams.get('type');
+  const requestedDate = isIsoDate(requestedDateParam) ? requestedDateParam : undefined;
   const activeDeepLinkKey = requestedCorrectionId
     ? `correction:${requestedCorrectionId}`
     : requestedAttendanceId
       ? `attendance:${requestedAttendanceId}`
       : requestedLeaveId
         ? `leave:${requestedLeaveId}`
-        : "";
+        : '';
 
   const user = useAuthStore((state) => state.user);
   const hasPermission = useAuthStore((state) => state.hasPermission);
 
-  const canApproveLeave = hasPermission("leave:approve");
-  const canReadLeave = hasPermission("leave:read");
-  const canCreateLeave = hasPermission("leave:create");
-  const canReviewAttendance = hasPermission("attendance:review");
-  const canReadAttendance = hasPermission("attendance:read");
-  const canCreateAttendance = hasPermission("attendance:create");
-  const canUpdateAttendance = hasPermission("attendance:update");
-  const canReadEmployees = hasPermission("employee:read");
+  const canApproveLeave = hasPermission('leave:approve');
+  const canReadLeave = hasPermission('leave:read');
+  const canCreateLeave = hasPermission('leave:create');
+  const canReviewAttendance = hasPermission('attendance:review');
+  const canReadAttendance = hasPermission('attendance:read');
+  const canCreateAttendance = hasPermission('attendance:create');
+  const canUpdateAttendance = hasPermission('attendance:update');
+  const canReadEmployees = hasPermission('employee:read');
 
   const hasLeaveAccess = canReadLeave || canApproveLeave;
   const hasAttendanceAccess = canReadAttendance || canReviewAttendance;
   const canQueryApprovals = hasLeaveAccess || hasAttendanceAccess;
 
   const isAdmin = Boolean(
-    user?.isSuperAdmin ||
-      user?.roles.includes("admin") ||
-      user?.roles.includes("ADMIN"),
+    user?.isSuperAdmin || user?.roles.includes('admin') || user?.roles.includes('ADMIN'),
   );
   const canApproveAny = canApproveLeave || canReviewAttendance;
-  const attendanceReadScope = user?.permissionScopes?.["attendance:read"];
-  const leaveReadScope = user?.permissionScopes?.["leave:read"];
+  const attendanceReadScope = user?.permissionScopes?.['attendance:read'];
+  const leaveReadScope = user?.permissionScopes?.['leave:read'];
 
   const hasWideReadScope = Boolean(
     isAdmin ||
       canApproveAny ||
       canUpdateAttendance ||
-      (attendanceReadScope && attendanceReadScope !== "SELF") ||
-      (leaveReadScope && leaveReadScope !== "SELF"),
+      (attendanceReadScope && attendanceReadScope !== 'SELF') ||
+      (leaveReadScope && leaveReadScope !== 'SELF'),
   );
   const canFilterEmployees = Boolean(canReadEmployees && hasWideReadScope);
 
   const defaultViewMode: UnifiedApprovalViewMode = !hasWideReadScope
-    ? "mine"
+    ? 'mine'
     : canApproveAny
-      ? "actionable"
-      : "all";
-  const [manualViewMode, setManualViewMode] =
-    useState<UnifiedApprovalViewMode | null>(null);
+      ? 'actionable'
+      : 'all';
+  const [manualViewMode, setManualViewMode] = useState<UnifiedApprovalViewMode | null>(null);
   const activeViewMode: UnifiedApprovalViewMode = !hasWideReadScope
-    ? "mine"
+    ? 'mine'
     : (manualViewMode ?? defaultViewMode);
 
-  const [manualStatus, setManualStatus] = useState<StatusFilterValue | null>(
-    null,
-  );
+  const [manualStatus, setManualStatus] = useState<StatusFilterValue | null>(null);
   const effectiveStatus: StatusFilterValue =
     manualStatus !== null
       ? manualStatus
-      : activeViewMode === "actionable"
+      : activeViewMode === 'actionable'
         ? ACTIONABLE_DEFAULT_STATUS
-        : "";
+        : '';
 
   const [filters, setFilters] = useState({
-    category: "" as "" | UnifiedApprovalCategory,
+    category: '' as '' | UnifiedApprovalCategory,
     employeeIds: [] as string[],
-    branchId: "",
-    from: "",
-    to: "",
-    search: "",
+    branchId: '',
+    from: '',
+    to: '',
+    search: '',
   });
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
-  const [employeeSearch, setEmployeeSearch] = useState("");
+  const [employeeSearch, setEmployeeSearch] = useState('');
   const [employeeFilterOpen, setEmployeeFilterOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  const [selectedRaw, setSelectedRaw] = useState<UnifiedApprovalRaw | null>(
-    null,
+  const [selectedRaw, setSelectedRaw] = useState<UnifiedApprovalRaw | null>(null);
+  const [dismissedDeepLinkKey, setDismissedDeepLinkKey] = useState('');
+  const [createDefaultDate, setCreateDefaultDate] = useState<string | undefined>(undefined);
+  const [createDefaultType, setCreateDefaultType] = useState<WorkApprovalDefaultType>(
+    canCreateAttendance ? 'MISSED_PUNCH' : 'LEAVE',
   );
-  const [dismissedDeepLinkKey, setDismissedDeepLinkKey] = useState("");
-  const [createDefaultDate, setCreateDefaultDate] = useState<
-    string | undefined
-  >(undefined);
-  const [createDefaultType, setCreateDefaultType] =
-    useState<WorkApprovalDefaultType>(
-      canCreateAttendance ? "MISSED_PUNCH" : "LEAVE",
-    );
 
   // Restrict category options to permitted domains so leave:*-only users never trigger 403
   const availableCategoryOptions = useMemo(() => {
     return UNIFIED_CATEGORY_OPTIONS.filter((option) => {
       if (!option.value) return true;
-      if (option.value === "LEAVE") return hasLeaveAccess;
+      if (option.value === 'LEAVE') return hasLeaveAccess;
       return hasAttendanceAccess;
     });
   }, [hasAttendanceAccess, hasLeaveAccess]);
 
-  const effectiveCategory: "" | UnifiedApprovalCategory = useMemo(() => {
-    if (!filters.category) return "";
+  const effectiveCategory: '' | UnifiedApprovalCategory = useMemo(() => {
+    if (!filters.category) return '';
     const stillAllowed = availableCategoryOptions.some(
       (option) => option.value === filters.category,
     );
-    return stillAllowed ? filters.category : "";
+    return stillAllowed ? filters.category : '';
   }, [availableCategoryOptions, filters.category]);
 
   useEffect(() => {
@@ -262,7 +240,7 @@ export function UnifiedApprovalsView({
 
   useEffect(() => {
     if (!activeDeepLinkKey) {
-      setDismissedDeepLinkKey("");
+      setDismissedDeepLinkKey('');
     }
   }, [activeDeepLinkKey]);
 
@@ -270,26 +248,22 @@ export function UnifiedApprovalsView({
     if (!employeeFilterOpen) return;
     const onOutsidePointerDown = (event: PointerEvent) => {
       const target = event.target;
-      if (
-        target instanceof Element &&
-        target.closest("[data-approvals-employee-filter]")
-      ) {
+      if (target instanceof Element && target.closest('[data-approvals-employee-filter]')) {
         return;
       }
       setEmployeeFilterOpen(false);
-      setEmployeeSearch("");
+      setEmployeeSearch('');
     };
-    document.addEventListener("pointerdown", onOutsidePointerDown);
-    return () =>
-      document.removeEventListener("pointerdown", onOutsidePointerDown);
+    document.addEventListener('pointerdown', onOutsidePointerDown);
+    return () => document.removeEventListener('pointerdown', onOutsidePointerDown);
   }, [employeeFilterOpen]);
 
   const { data: branches } = useAttendanceBranchOptions(canReadAttendance);
   const { data: employees } = useEmployees(
     {
       pageSize: 100,
-      sortBy: "fullName",
-      sortOrder: "asc",
+      sortBy: 'fullName',
+      sortOrder: 'asc',
     },
     canFilterEmployees,
   );
@@ -320,10 +294,7 @@ export function UnifiedApprovalsView({
     view: activeViewMode,
     status: effectiveStatus || undefined,
     category: effectiveCategory || undefined,
-    employeeIds:
-      canFilterEmployees && activeViewMode !== "mine"
-        ? filters.employeeIds
-        : undefined,
+    employeeIds: canFilterEmployees && activeViewMode !== 'mine' ? filters.employeeIds : undefined,
     branchId: filters.branchId || undefined,
     from: filters.from || undefined,
     to: filters.to || undefined,
@@ -358,10 +329,7 @@ export function UnifiedApprovalsView({
   const matchedCorrectionInList = useMemo(
     () =>
       requestedCorrectionId
-        ? items.find(
-            (item) =>
-              item.source === "CORRECTION" && item.id === requestedCorrectionId,
-          )
+        ? items.find((item) => item.source === 'CORRECTION' && item.id === requestedCorrectionId)
         : undefined,
     [items, requestedCorrectionId],
   );
@@ -370,9 +338,8 @@ export function UnifiedApprovalsView({
       requestedAttendanceId
         ? items.find(
             (item) =>
-              item.source === "ATTENDANCE" &&
-              (item.id === requestedAttendanceId ||
-                item.attendanceId === requestedAttendanceId),
+              item.source === 'ATTENDANCE' &&
+              (item.id === requestedAttendanceId || item.attendanceId === requestedAttendanceId),
           )
         : undefined,
     [items, requestedAttendanceId],
@@ -380,32 +347,22 @@ export function UnifiedApprovalsView({
   const matchedLeaveInList = useMemo(
     () =>
       requestedLeaveId
-        ? items.find(
-            (item) => item.source === "LEAVE" && item.id === requestedLeaveId,
-          )
+        ? items.find((item) => item.source === 'LEAVE' && item.id === requestedLeaveId)
         : undefined,
     [items, requestedLeaveId],
   );
 
   const fallbackCorrectionQuery = useAttendanceCorrectionDetail(
     requestedCorrectionId,
-    Boolean(
-      requestedCorrectionId &&
-        !matchedCorrectionInList &&
-        hasAttendanceAccess,
-    ),
+    Boolean(requestedCorrectionId && !matchedCorrectionInList && hasAttendanceAccess),
   );
   const fallbackAttendanceQuery = useWorkApprovalDetail(
-    "attendance",
+    'attendance',
     requestedAttendanceId,
-    Boolean(
-      requestedAttendanceId &&
-        !matchedAttendanceInList &&
-        hasAttendanceAccess,
-    ),
+    Boolean(requestedAttendanceId && !matchedAttendanceInList && hasAttendanceAccess),
   );
   const fallbackLeaveQuery = useWorkApprovalDetail(
-    "leave",
+    'leave',
     requestedLeaveId,
     Boolean(requestedLeaveId && !matchedLeaveInList && hasLeaveAccess),
   );
@@ -413,20 +370,14 @@ export function UnifiedApprovalsView({
   const fallbackAttendanceMapped = useMemo(
     () =>
       fallbackAttendanceQuery.data
-        ? mapUnifiedWorkApprovalItem(
-            fallbackAttendanceQuery.data,
-            employeeBranchMap,
-          )
+        ? mapUnifiedWorkApprovalItem(fallbackAttendanceQuery.data, employeeBranchMap)
         : null,
     [employeeBranchMap, fallbackAttendanceQuery.data],
   );
   const fallbackLeaveMapped = useMemo(
     () =>
       fallbackLeaveQuery.data
-        ? mapUnifiedWorkApprovalItem(
-            fallbackLeaveQuery.data,
-            employeeBranchMap,
-          )
+        ? mapUnifiedWorkApprovalItem(fallbackLeaveQuery.data, employeeBranchMap)
         : null,
     [employeeBranchMap, fallbackLeaveQuery.data],
   );
@@ -441,42 +392,34 @@ export function UnifiedApprovalsView({
       if (item.branchId && item.branchName && !byId.has(item.branchId)) {
         byId.set(item.branchId, item.branchName);
       }
-      if (
-        item.secondBranchId &&
-        item.secondBranchName &&
-        !byId.has(item.secondBranchId)
-      ) {
+      if (item.secondBranchId && item.secondBranchName && !byId.has(item.secondBranchId)) {
         byId.set(item.secondBranchId, item.secondBranchName);
       }
     }
     return Array.from(byId.entries())
       .map(([id, name]) => ({ id, name }))
-      .sort((a, b) => a.name.localeCompare(b.name, "vi-VN"));
+      .sort((a, b) => a.name.localeCompare(b.name, 'vi-VN'));
   }, [branches, items]);
 
   const matchingEmployees = useMemo(
     () =>
       employees?.items.filter((employee) =>
         `${employee.fullName} ${employee.employeeNo}`
-          .toLocaleLowerCase("vi-VN")
-          .includes(employeeSearch.trim().toLocaleLowerCase("vi-VN")),
+          .toLocaleLowerCase('vi-VN')
+          .includes(employeeSearch.trim().toLocaleLowerCase('vi-VN')),
       ),
     [employeeSearch, employees?.items],
   );
 
   const isNonDefaultStatus =
-    activeViewMode === "actionable"
+    activeViewMode === 'actionable'
       ? effectiveStatus !== ACTIONABLE_DEFAULT_STATUS
-      : effectiveStatus !== "";
+      : effectiveStatus !== '';
 
   const activeFilterCount =
     (effectiveCategory ? 1 : 0) +
     (isNonDefaultStatus ? 1 : 0) +
-    (canFilterEmployees &&
-    activeViewMode !== "mine" &&
-    filters.employeeIds.length > 0
-      ? 1
-      : 0) +
+    (canFilterEmployees && activeViewMode !== 'mine' && filters.employeeIds.length > 0 ? 1 : 0) +
     (filters.branchId ? 1 : 0) +
     (filters.from ? 1 : 0) +
     (filters.to ? 1 : 0) +
@@ -486,16 +429,16 @@ export function UnifiedApprovalsView({
 
   const resetFilters = () => {
     setFilters({
-      category: "",
+      category: '',
       employeeIds: [],
-      branchId: "",
-      from: "",
-      to: "",
-      search: "",
+      branchId: '',
+      from: '',
+      to: '',
+      search: '',
     });
     setManualStatus(null);
-    setDebouncedSearch("");
-    setEmployeeSearch("");
+    setDebouncedSearch('');
+    setEmployeeSearch('');
     setEmployeeFilterOpen(false);
     setPage(1);
   };
@@ -510,7 +453,7 @@ export function UnifiedApprovalsView({
         setSelectedRaw(matchedCorrectionInList.raw);
       } else if (fallbackCorrectionQuery.data) {
         setSelectedRaw({
-          kind: "CORRECTION",
+          kind: 'CORRECTION',
           request: fallbackCorrectionQuery.data,
         });
       }
@@ -551,11 +494,7 @@ export function UnifiedApprovalsView({
     if (!canCreateAttendance && !canCreateLeave) return;
     setCreateDefaultDate(requestedDate);
     setCreateDefaultType(
-      resolveDeepLinkCreateType(
-        requestedTypeParam,
-        canCreateAttendance,
-        canCreateLeave,
-      ),
+      resolveDeepLinkCreateType(requestedTypeParam, canCreateAttendance, canCreateLeave),
     );
     onCreateOpenChange(true);
   }, [
@@ -572,26 +511,25 @@ export function UnifiedApprovalsView({
     if (!selectedRaw) return null;
     const match = items.find(
       (item) =>
-        item.raw.kind === selectedRaw.kind &&
-        item.raw.request.id === selectedRaw.request.id,
+        item.raw.kind === selectedRaw.kind && item.raw.request.id === selectedRaw.request.id,
     );
     if (match) return match.raw;
     if (
-      selectedRaw.kind === "CORRECTION" &&
+      selectedRaw.kind === 'CORRECTION' &&
       fallbackCorrectionQuery.data &&
       fallbackCorrectionQuery.data.id === selectedRaw.request.id
     ) {
-      return { kind: "CORRECTION", request: fallbackCorrectionQuery.data };
+      return { kind: 'CORRECTION', request: fallbackCorrectionQuery.data };
     }
     if (
-      selectedRaw.kind === "ATTENDANCE" &&
+      selectedRaw.kind === 'ATTENDANCE' &&
       fallbackAttendanceMapped &&
       fallbackAttendanceMapped.raw.request.id === selectedRaw.request.id
     ) {
       return fallbackAttendanceMapped.raw;
     }
     if (
-      selectedRaw.kind === "LEAVE" &&
+      selectedRaw.kind === 'LEAVE' &&
       fallbackLeaveMapped &&
       fallbackLeaveMapped.raw.request.id === selectedRaw.request.id
     ) {
@@ -610,15 +548,14 @@ export function UnifiedApprovalsView({
     const mapped = mapUnifiedWorkApprovalItem(updated, employeeBranchMap);
     setSelectedRaw(mapped.raw);
     if (
-      updated.source === "ATTENDANCE" &&
+      updated.source === 'ATTENDANCE' &&
       updated.previousId &&
       updated.previousId !== updated.id &&
       requestedAttendanceId === updated.previousId
     ) {
-      router.replace(
-        `/dashboard/phe-duyet?attendanceId=${encodeURIComponent(updated.id)}`,
-        { scroll: false },
-      );
+      router.replace(`/dashboard/phe-duyet?attendanceId=${encodeURIComponent(updated.id)}`, {
+        scroll: false,
+      });
     }
   };
 
@@ -627,7 +564,7 @@ export function UnifiedApprovalsView({
     setSelectedRaw(null);
     if (activeDeepLinkKey) {
       setDismissedDeepLinkKey(activeDeepLinkKey);
-      router.replace("/dashboard/phe-duyet", { scroll: false });
+      router.replace('/dashboard/phe-duyet', { scroll: false });
     }
   };
 
@@ -635,16 +572,16 @@ export function UnifiedApprovalsView({
     onCreateOpenChange(nextOpen);
     if (!nextOpen) {
       setCreateDefaultDate(undefined);
-      setCreateDefaultType(canCreateAttendance ? "MISSED_PUNCH" : "LEAVE");
+      setCreateDefaultType(canCreateAttendance ? 'MISSED_PUNCH' : 'LEAVE');
       if (requestedCreate || requestedDateParam || requestedTypeParam) {
-        router.replace("/dashboard/phe-duyet", { scroll: false });
+        router.replace('/dashboard/phe-duyet', { scroll: false });
       }
     }
   };
 
   const handleViewModeChange = (nextView: UnifiedApprovalViewMode) => {
     setManualViewMode(nextView);
-    setManualStatus(nextView === "actionable" ? ACTIONABLE_DEFAULT_STATUS : "");
+    setManualStatus(nextView === 'actionable' ? ACTIONABLE_DEFAULT_STATUS : '');
     setPage(1);
   };
 
@@ -656,16 +593,14 @@ export function UnifiedApprovalsView({
   const columns = useMemo<ColumnDef<UnifiedApprovalItem>[]>(
     () => [
       {
-        id: "appliedDate",
-        header: "Ngày áp dụng",
+        id: 'appliedDate',
+        header: 'Ngày áp dụng',
         size: 135,
         cell: ({ row }) => {
           const range = formatAppliedDateRange(row.original);
           return (
             <div>
-              <div className="whitespace-nowrap font-medium tabular-nums">
-                {range.primary}
-              </div>
+              <div className="whitespace-nowrap font-medium tabular-nums">{range.primary}</div>
               {range.secondary ? (
                 <div className="text-xs text-ink-muted">{range.secondary}</div>
               ) : null}
@@ -674,23 +609,21 @@ export function UnifiedApprovalsView({
         },
       },
       {
-        id: "employee",
-        header: "Nhân viên",
+        id: 'employee',
+        header: 'Nhân viên',
         size: 175,
         cell: ({ row }) => (
           <div>
             <div className="font-medium">{row.original.employee.fullName}</div>
             {row.original.employee.employeeNo ? (
-              <div className="text-xs text-ink-subtle">
-                {row.original.employee.employeeNo}
-              </div>
+              <div className="text-xs text-ink-subtle">{row.original.employee.employeeNo}</div>
             ) : null}
           </div>
         ),
       },
       {
-        id: "type",
-        header: "Loại phiếu",
+        id: 'type',
+        header: 'Loại phiếu',
         size: 140,
         cell: ({ row }) => (
           <Badge tone={row.original.typeTone} className="whitespace-nowrap">
@@ -699,22 +632,18 @@ export function UnifiedApprovalsView({
         ),
       },
       {
-        id: "summary",
-        header: "Tóm tắt chi tiết",
+        id: 'summary',
+        header: 'Tóm tắt chi tiết',
         size: 245,
         cell: ({ row }) => {
           const item = row.original;
           return (
             <div className="space-y-0.5 text-sm">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-medium text-ink">
-                  {item.detailPrimary}
-                </span>
+                <span className="font-medium text-ink">{item.detailPrimary}</span>
                 {item.isCoverBranch ? <Badge tone="cyan">Làm hộ</Badge> : null}
               </div>
-              {item.detailSecondary ||
-              item.evidenceCount > 0 ||
-              item.hasDocument ? (
+              {item.detailSecondary || item.evidenceCount > 0 || item.hasDocument ? (
                 <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">
                   {item.detailSecondary ? (
                     <span className="tabular-nums">{item.detailSecondary}</span>
@@ -744,27 +673,24 @@ export function UnifiedApprovalsView({
         },
       },
       {
-        id: "reason",
-        header: "Lý do",
+        id: 'reason',
+        header: 'Lý do',
         size: 210,
         cell: ({ row }) => (
-          <p
-            className="max-w-[14rem] truncate text-sm text-ink-muted"
-            title={row.original.reason}
-          >
-            {row.original.reason || "—"}
+          <p className="max-w-[14rem] truncate text-sm text-ink-muted" title={row.original.reason}>
+            {row.original.reason || '—'}
           </p>
         ),
       },
       {
-        id: "status",
-        header: "Trạng thái",
+        id: 'status',
+        header: 'Trạng thái',
         size: 120,
         cell: ({ row }) => <StatusBadge status={row.original.status} />,
       },
       {
-        id: "actions",
-        header: "Thao tác",
+        id: 'actions',
+        header: 'Thao tác',
         size: 95,
         cell: ({ row }) => (
           <Button
@@ -797,7 +723,7 @@ export function UnifiedApprovalsView({
         className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-canvas"
         onClick={() => {
           setFilters((prev) => ({ ...prev, employeeIds: [] }));
-          setEmployeeSearch("");
+          setEmployeeSearch('');
           setEmployeeFilterOpen(false);
         }}
       >
@@ -819,33 +745,30 @@ export function UnifiedApprovalsView({
                   ? prev.employeeIds.filter((id) => id !== employee.id)
                   : [...prev.employeeIds, employee.id],
               }));
-              setEmployeeSearch("");
+              setEmployeeSearch('');
             }}
           >
             <span className="mr-2 inline-flex size-4 items-center justify-center rounded border border-border text-xs">
-              {isSelected ? "✓" : ""}
+              {isSelected ? '✓' : ''}
             </span>
             {employee.fullName} · {employee.employeeNo}
           </button>
         );
       })}
       {matchingEmployees?.length === 0 ? (
-        <p className="px-3 py-2 text-sm text-ink-muted">
-          Không tìm thấy nhân viên
-        </p>
+        <p className="px-3 py-2 text-sm text-ink-muted">Không tìm thấy nhân viên</p>
       ) : null}
     </div>
   );
 
-  const actionablePendingCount =
-    countsByStatus.PENDING + countsByStatus.NEEDS_MORE_INFO;
+  const actionablePendingCount = countsByStatus.PENDING + countsByStatus.NEEDS_MORE_INFO;
 
   const emptyTitle =
-    activeViewMode === "actionable"
-      ? "Không có phiếu cần duyệt"
-      : activeViewMode === "mine"
-        ? "Bạn chưa có phiếu nào"
-        : "Chưa có phiếu duyệt nào";
+    activeViewMode === 'actionable'
+      ? 'Không có phiếu cần duyệt'
+      : activeViewMode === 'mine'
+        ? 'Bạn chưa có phiếu nào'
+        : 'Chưa có phiếu duyệt nào';
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -859,18 +782,18 @@ export function UnifiedApprovalsView({
             <button
               type="button"
               role="tab"
-              aria-selected={activeViewMode === "actionable"}
-              onClick={() => handleViewModeChange("actionable")}
+              aria-selected={activeViewMode === 'actionable'}
+              onClick={() => handleViewModeChange('actionable')}
               className={cn(
-                "inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors",
-                activeViewMode === "actionable"
-                  ? "bg-ink text-white shadow-sm"
-                  : "text-ink-muted hover:bg-canvas hover:text-ink",
+                'inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors',
+                activeViewMode === 'actionable'
+                  ? 'bg-ink text-white shadow-sm'
+                  : 'text-ink-muted hover:bg-canvas hover:text-ink',
               )}
             >
               <ClipboardCheck className="size-4 shrink-0" aria-hidden="true" />
               <span>Cần duyệt</span>
-              {activeViewMode === "actionable" ? (
+              {activeViewMode === 'actionable' ? (
                 <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-xs tabular-nums text-white">
                   {actionablePendingCount}
                 </span>
@@ -880,18 +803,18 @@ export function UnifiedApprovalsView({
             <button
               type="button"
               role="tab"
-              aria-selected={activeViewMode === "mine"}
-              onClick={() => handleViewModeChange("mine")}
+              aria-selected={activeViewMode === 'mine'}
+              onClick={() => handleViewModeChange('mine')}
               className={cn(
-                "inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors",
-                activeViewMode === "mine"
-                  ? "bg-ink text-white shadow-sm"
-                  : "text-ink-muted hover:bg-canvas hover:text-ink",
+                'inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors',
+                activeViewMode === 'mine'
+                  ? 'bg-ink text-white shadow-sm'
+                  : 'text-ink-muted hover:bg-canvas hover:text-ink',
               )}
             >
               <User className="size-4 shrink-0" aria-hidden="true" />
               <span>Của tôi</span>
-              {activeViewMode === "mine" ? (
+              {activeViewMode === 'mine' ? (
                 <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-xs tabular-nums text-white">
                   {countsByStatus.ALL}
                 </span>
@@ -901,18 +824,18 @@ export function UnifiedApprovalsView({
             <button
               type="button"
               role="tab"
-              aria-selected={activeViewMode === "all"}
-              onClick={() => handleViewModeChange("all")}
+              aria-selected={activeViewMode === 'all'}
+              onClick={() => handleViewModeChange('all')}
               className={cn(
-                "inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors",
-                activeViewMode === "all"
-                  ? "bg-ink text-white shadow-sm"
-                  : "text-ink-muted hover:bg-canvas hover:text-ink",
+                'inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors',
+                activeViewMode === 'all'
+                  ? 'bg-ink text-white shadow-sm'
+                  : 'text-ink-muted hover:bg-canvas hover:text-ink',
               )}
             >
               <Users className="size-4 shrink-0" aria-hidden="true" />
               <span>Tất cả</span>
-              {activeViewMode === "all" ? (
+              {activeViewMode === 'all' ? (
                 <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-xs tabular-nums text-white">
                   {countsByStatus.ALL}
                 </span>
@@ -932,8 +855,7 @@ export function UnifiedApprovalsView({
             const isSelected =
               effectiveStatus === chip.value ||
               (effectiveStatus === ACTIONABLE_DEFAULT_STATUS &&
-                (chip.value === "PENDING" ||
-                  chip.value === "NEEDS_MORE_INFO"));
+                (chip.value === 'PENDING' || chip.value === 'NEEDS_MORE_INFO'));
             return (
               <button
                 key={chip.key}
@@ -941,21 +863,21 @@ export function UnifiedApprovalsView({
                 aria-pressed={isSelected}
                 onClick={() => handleStatusChange(chip.value)}
                 className={cn(
-                  "inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+                  'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
                   isSelected
-                    ? "border-ink bg-ink text-white"
-                    : "border-border bg-card text-ink-muted hover:bg-canvas hover:text-ink",
+                    ? 'border-ink bg-ink text-white'
+                    : 'border-border bg-card text-ink-muted hover:bg-canvas hover:text-ink',
                 )}
               >
                 <span>{chip.label}</span>
                 <span
                   className={cn(
-                    "rounded-full px-1.5 py-0.5 text-[11px] leading-none tabular-nums",
+                    'rounded-full px-1.5 py-0.5 text-[11px] leading-none tabular-nums',
                     isSelected
-                      ? "bg-white/20 text-white"
-                      : chip.key === "PENDING" && count > 0
-                        ? "bg-amber-100 text-amber-800"
-                        : "bg-canvas text-ink-muted",
+                      ? 'bg-white/20 text-white'
+                      : chip.key === 'PENDING' && count > 0
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-canvas text-ink-muted',
                   )}
                 >
                   {count}
@@ -1023,7 +945,7 @@ export function UnifiedApprovalsView({
                     }
                   >
                     {availableCategoryOptions.map((option) => (
-                      <option key={option.value || "all"} value={option.value}>
+                      <option key={option.value || 'all'} value={option.value}>
                         {option.label}
                       </option>
                     ))}
@@ -1035,44 +957,26 @@ export function UnifiedApprovalsView({
                     aria-label="Trạng thái"
                     value={effectiveStatus}
                     onChange={(event) =>
-                      handleStatusChange(
-                        event.target.value as StatusFilterValue,
-                      )
+                      handleStatusChange(event.target.value as StatusFilterValue)
                     }
                   >
-                    <option value="">
-                      Tất cả trạng thái ({countsByStatus.ALL})
-                    </option>
+                    <option value="">Tất cả trạng thái ({countsByStatus.ALL})</option>
                     <option value={ACTIONABLE_DEFAULT_STATUS}>
                       Chờ xử lý ({actionablePendingCount})
                     </option>
-                    <option value="PENDING">
-                      Chờ duyệt ({countsByStatus.PENDING})
-                    </option>
+                    <option value="PENDING">Chờ duyệt ({countsByStatus.PENDING})</option>
                     <option value="NEEDS_MORE_INFO">
                       Cần bổ sung ({countsByStatus.NEEDS_MORE_INFO})
                     </option>
-                    <option value="APPROVED">
-                      Đã duyệt ({countsByStatus.APPROVED})
-                    </option>
-                    <option value="REJECTED">
-                      Từ chối ({countsByStatus.REJECTED})
-                    </option>
-                    <option value="WITHDRAWN">
-                      Đã rút ({countsByStatus.WITHDRAWN})
-                    </option>
+                    <option value="APPROVED">Đã duyệt ({countsByStatus.APPROVED})</option>
+                    <option value="REJECTED">Từ chối ({countsByStatus.REJECTED})</option>
+                    <option value="WITHDRAWN">Đã rút ({countsByStatus.WITHDRAWN})</option>
                   </Select>
                 </div>
 
-                {canFilterEmployees && activeViewMode !== "mine" ? (
-                  <div
-                    data-approvals-employee-filter
-                    className="relative min-w-44"
-                  >
-                    <label
-                      htmlFor="approvals-employee-filter"
-                      className="sr-only"
-                    >
+                {canFilterEmployees && activeViewMode !== 'mine' ? (
+                  <div data-approvals-employee-filter className="relative min-w-44">
+                    <label htmlFor="approvals-employee-filter" className="sr-only">
                       Nhân viên
                     </label>
                     <Input
@@ -1086,11 +990,11 @@ export function UnifiedApprovalsView({
                           ? employeeSearch
                           : filters.employeeIds.length
                             ? `${filters.employeeIds.length} nhân viên`
-                            : ""
+                            : ''
                       }
                       placeholder="Tất cả nhân viên"
                       onFocus={() => {
-                        setEmployeeSearch("");
+                        setEmployeeSearch('');
                         setEmployeeFilterOpen(true);
                       }}
                       onChange={(event) => {
@@ -1098,7 +1002,7 @@ export function UnifiedApprovalsView({
                         setEmployeeFilterOpen(true);
                       }}
                       onKeyDown={(event) => {
-                        if (event.key === "Escape") {
+                        if (event.key === 'Escape') {
                           setEmployeeFilterOpen(false);
                         }
                       }}
@@ -1158,12 +1062,7 @@ export function UnifiedApprovalsView({
                 </div>
 
                 {hasActiveFilters ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    className="h-11"
-                    onClick={resetFilters}
-                  >
+                  <Button type="button" variant="secondary" className="h-11" onClick={resetFilters}>
                     <X className="size-4" /> Đặt lại
                   </Button>
                 ) : null}
@@ -1219,10 +1118,7 @@ export function UnifiedApprovalsView({
                       }
                     >
                       {availableCategoryOptions.map((option) => (
-                        <option
-                          key={option.value || "all"}
-                          value={option.value}
-                        >
+                        <option key={option.value || 'all'} value={option.value}>
                           {option.label}
                         </option>
                       ))}
@@ -1232,43 +1128,25 @@ export function UnifiedApprovalsView({
                       aria-label="Trạng thái"
                       value={effectiveStatus}
                       onChange={(event) =>
-                        handleStatusChange(
-                          event.target.value as StatusFilterValue,
-                        )
+                        handleStatusChange(event.target.value as StatusFilterValue)
                       }
                     >
-                      <option value="">
-                        Tất cả trạng thái ({countsByStatus.ALL})
-                      </option>
+                      <option value="">Tất cả trạng thái ({countsByStatus.ALL})</option>
                       <option value={ACTIONABLE_DEFAULT_STATUS}>
                         Chờ xử lý ({actionablePendingCount})
                       </option>
-                      <option value="PENDING">
-                        Chờ duyệt ({countsByStatus.PENDING})
-                      </option>
+                      <option value="PENDING">Chờ duyệt ({countsByStatus.PENDING})</option>
                       <option value="NEEDS_MORE_INFO">
                         Cần bổ sung ({countsByStatus.NEEDS_MORE_INFO})
                       </option>
-                      <option value="APPROVED">
-                        Đã duyệt ({countsByStatus.APPROVED})
-                      </option>
-                      <option value="REJECTED">
-                        Từ chối ({countsByStatus.REJECTED})
-                      </option>
-                      <option value="WITHDRAWN">
-                        Đã rút ({countsByStatus.WITHDRAWN})
-                      </option>
+                      <option value="APPROVED">Đã duyệt ({countsByStatus.APPROVED})</option>
+                      <option value="REJECTED">Từ chối ({countsByStatus.REJECTED})</option>
+                      <option value="WITHDRAWN">Đã rút ({countsByStatus.WITHDRAWN})</option>
                     </Select>
 
-                    {canFilterEmployees && activeViewMode !== "mine" ? (
-                      <div
-                        data-approvals-employee-filter
-                        className="relative"
-                      >
-                        <label
-                          htmlFor="approvals-employee-filter-mobile"
-                          className="sr-only"
-                        >
+                    {canFilterEmployees && activeViewMode !== 'mine' ? (
+                      <div data-approvals-employee-filter className="relative">
+                        <label htmlFor="approvals-employee-filter-mobile" className="sr-only">
                           Nhân viên
                         </label>
                         <Input
@@ -1282,11 +1160,11 @@ export function UnifiedApprovalsView({
                               ? employeeSearch
                               : filters.employeeIds.length
                                 ? `${filters.employeeIds.length} nhân viên`
-                                : ""
+                                : ''
                           }
                           placeholder="Tất cả nhân viên"
                           onFocus={() => {
-                            setEmployeeSearch("");
+                            setEmployeeSearch('');
                             setEmployeeFilterOpen(true);
                           }}
                           onChange={(event) => {
@@ -1294,7 +1172,7 @@ export function UnifiedApprovalsView({
                             setEmployeeFilterOpen(true);
                           }}
                           onKeyDown={(event) => {
-                            if (event.key === "Escape") {
+                            if (event.key === 'Escape') {
                               setEmployeeFilterOpen(false);
                             }
                           }}
@@ -1366,14 +1244,14 @@ export function UnifiedApprovalsView({
         />
       </section>
 
-      {activeSelectedRaw?.kind === "LEAVE" ? (
+      {activeSelectedRaw?.kind === 'LEAVE' ? (
         <LeaveRequestDialog
           open
           onOpenChange={handleCloseDetail}
           request={activeSelectedRaw.request}
           onUpdated={handleRequestUpdated}
         />
-      ) : activeSelectedRaw?.kind === "CORRECTION" ? (
+      ) : activeSelectedRaw?.kind === 'CORRECTION' ? (
         <CorrectionRequestDialog
           open
           onOpenChange={handleCloseDetail}
@@ -1384,9 +1262,7 @@ export function UnifiedApprovalsView({
         <ApprovalRequestDialog
           open={Boolean(activeSelectedRaw)}
           onOpenChange={handleCloseDetail}
-          value={
-            activeSelectedRaw?.kind === "ATTENDANCE" ? activeSelectedRaw : null
-          }
+          value={activeSelectedRaw?.kind === 'ATTENDANCE' ? activeSelectedRaw : null}
           onUpdated={handleRequestUpdated}
         />
       )}

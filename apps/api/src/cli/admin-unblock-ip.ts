@@ -23,9 +23,7 @@ export type CliCommand =
   | { mode: 'disable-allowlist' }
   | { mode: 'allow'; ipOrCidr: string };
 
-export type ParseResult =
-  | { ok: true; command: CliCommand }
-  | { ok: false; error: string };
+export type ParseResult = { ok: true; command: CliCommand } | { ok: false; error: string };
 
 export interface BlockedIpEntry {
   ipAddress: string;
@@ -242,10 +240,7 @@ export function loadProjectEnv(
   }
 }
 
-export function sanitizeErrorMessage(
-  error: unknown,
-  env: NodeJS.ProcessEnv = process.env,
-): string {
+export function sanitizeErrorMessage(error: unknown, env: NodeJS.ProcessEnv = process.env): string {
   const raw = error instanceof Error ? error.message : String(error);
   let sanitized = raw.replace(/\bpostgres(?:ql)?:\/\/[^\s"'`]+/gi, '[REDACTED_DATABASE_URL]');
   const dbUrl = env.DATABASE_URL?.trim();

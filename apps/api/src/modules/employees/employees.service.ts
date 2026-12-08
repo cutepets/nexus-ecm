@@ -1,13 +1,32 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { Prisma } from '@nexus/database';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { StorageCleanupService } from '../../core/storage/storage-cleanup.service';
 import { AuditService, AuditContext } from '../../core/audit/audit.service';
-import { CreateEmployeeDto, UpdateEmployeeDto, EmployeeQueryDto, TerminateEmployeeDto } from './dto/employee.dto';
+import {
+  CreateEmployeeDto,
+  UpdateEmployeeDto,
+  EmployeeQueryDto,
+  TerminateEmployeeDto,
+} from './dto/employee.dto';
 import { CreateJobHistoryDto, CreateSalaryHistoryDto } from './dto/history.dto';
-import { CreateDocumentDto, PresignCreateEmployeeUploadDto, PresignUploadDto } from './dto/document.dto';
+import {
+  CreateDocumentDto,
+  PresignCreateEmployeeUploadDto,
+  PresignUploadDto,
+} from './dto/document.dto';
 import { CreateEmployeeAssetDto } from './dto/asset.dto';
 import { normalizeVietnamesePhone } from '../../common/utils/login-identifier';
 import { RoleAssignmentService } from '../rbac/role-assignment.service';
@@ -51,10 +70,24 @@ const LIST_SELECT = {
   },
   workScheduleAssignments: {
     where: { effectiveTo: null },
-    select: { id: true, workSchedule: { select: { id: true, name: true, startTime: true, endTime: true } } },
+    select: {
+      id: true,
+      workSchedule: { select: { id: true, name: true, startTime: true, endTime: true } },
+    },
     orderBy: [{ priority: 'desc' }, { effectiveFrom: 'desc' }],
   },
-  user: { select: { username: true, email: true, isActive: true, lastLoginAt: true, avatarCropUrl: true, avatarPortraitUrl: true, avatarUrl: true, roles: { select: { role: { select: { id: true, code: true, name: true } } } } } },
+  user: {
+    select: {
+      username: true,
+      email: true,
+      isActive: true,
+      lastLoginAt: true,
+      avatarCropUrl: true,
+      avatarPortraitUrl: true,
+      avatarUrl: true,
+      roles: { select: { role: { select: { id: true, code: true, name: true } } } },
+    },
+  },
   faceProfiles: {
     where: { sampleImageUrl: { not: null } },
     orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
@@ -100,7 +133,9 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
 
   private buildFallbackInitialPassword(policy: PasswordPolicyConfig): string {
     const minLength = Math.max(
-      Number.isFinite(policy.minLength) ? Math.trunc(policy.minLength) : DEFAULT_PASSWORD_POLICY.minLength,
+      Number.isFinite(policy.minLength)
+        ? Math.trunc(policy.minLength)
+        : DEFAULT_PASSWORD_POLICY.minLength,
       8,
     );
     const hasComplexity = Boolean(
@@ -157,7 +192,10 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     void this.promoteCompletedProbation();
-    this.probationTimer = setInterval(() => void this.promoteCompletedProbation(), 24 * 60 * 60_000);
+    this.probationTimer = setInterval(
+      () => void this.promoteCompletedProbation(),
+      24 * 60 * 60_000,
+    );
   }
 
   onModuleDestroy() {
@@ -169,9 +207,13 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     this.probationPromotionRunning = true;
     try {
       const dateParts = new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+        timeZone: 'Asia/Ho_Chi_Minh',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
       }).formatToParts(new Date());
-      const part = (type: Intl.DateTimeFormatPartTypes) => Number(dateParts.find((value) => value.type === type)?.value);
+      const part = (type: Intl.DateTimeFormatPartTypes) =>
+        Number(dateParts.find((value) => value.type === type)?.value);
       const today = new Date(Date.UTC(part('year'), part('month') - 1, part('day')));
       const probationEmployees = await this.prisma.employee.findMany({
         where: { workStatus: 'PROBATION', deletedAt: null },
@@ -179,12 +221,20 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       });
       const promotedEmployeeIds: string[] = [];
       for (const employee of probationEmployees) {
-        const joinDate = new Date(Date.UTC(employee.joinDate.getUTCFullYear(), employee.joinDate.getUTCMonth(), employee.joinDate.getUTCDate()));
+        const joinDate = new Date(
+          Date.UTC(
+            employee.joinDate.getUTCFullYear(),
+            employee.joinDate.getUTCMonth(),
+            employee.joinDate.getUTCDate(),
+          ),
+        );
         const daysWorked = Math.floor((today.getTime() - joinDate.getTime()) / 86_400_000);
         if (daysWorked < Math.max(0, employee.probationDays)) continue;
         const effectiveDate = new Date(joinDate);
         effectiveDate.setUTCDate(effectiveDate.getUTCDate() + Math.max(0, employee.probationDays));
-        const officialDate = employee.officialDate ? this.dateOnly(employee.officialDate) : effectiveDate;
+        const officialDate = employee.officialDate
+          ? this.dateOnly(employee.officialDate)
+          : effectiveDate;
         const wasPromoted = await this.prisma.$transaction(async (tx) => {
           const result = await tx.employee.updateMany({
             where: { id: employee.id, workStatus: 'PROBATION', deletedAt: null },
@@ -211,10 +261,14 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           promotedEmployeeIds,
           'employees:promote-completed-probation',
         );
-        this.logger.log(`Automatically promoted ${promotedEmployeeIds.length} employees after probation.`);
+        this.logger.log(
+          `Automatically promoted ${promotedEmployeeIds.length} employees after probation.`,
+        );
       }
     } catch (error) {
-      this.logger.error(`Probation status automation failed: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.error(
+        `Probation status automation failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
     } finally {
       this.probationPromotionRunning = false;
     }
@@ -233,7 +287,14 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           branchAssignments: { where: { effectiveTo: null }, select: { branchId: true } },
         },
       });
-      allowedBranchIds = [...new Set([employee?.primaryBranchId, ...(employee?.branchAssignments.map(({ branchId }) => branchId) ?? [])].filter((id): id is string => Boolean(id)))];
+      allowedBranchIds = [
+        ...new Set(
+          [
+            employee?.primaryBranchId,
+            ...(employee?.branchAssignments.map(({ branchId }) => branchId) ?? []),
+          ].filter((id): id is string => Boolean(id)),
+        ),
+      ];
     }
     if (allowedBranchIds && !allowedBranchIds.length) return [];
     return this.prisma.branch.findMany({
@@ -243,7 +304,9 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private async resolveDisplayPhotoUrl(candidates: Array<string | null | undefined>): Promise<string | null> {
+  private async resolveDisplayPhotoUrl(
+    candidates: Array<string | null | undefined>,
+  ): Promise<string | null> {
     for (const key of candidates) {
       if (!key) continue;
       if (/^https?:\/\//i.test(key)) return key;
@@ -262,7 +325,9 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     const sortBy = SORTABLE.has(query.sortBy ?? '') ? query.sortBy! : 'createdAt';
     const sortOrder = query.sortOrder === 'asc' ? 'asc' : 'desc';
     const today = query.upcomingExit
-      ? new Date(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date())}T00:00:00.000Z`)
+      ? new Date(
+          `${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date())}T00:00:00.000Z`,
+        )
       : undefined;
     const select: Prisma.EmployeeSelect = includeCompensation
       ? {
@@ -278,7 +343,9 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     const where: Prisma.EmployeeWhereInput = {
       deletedAt: null,
       ...(query.departmentId ? { departmentId: query.departmentId } : {}),
-      ...(!query.upcomingExit && query.workStatus?.length ? { workStatus: { in: query.workStatus } } : {}),
+      ...(!query.upcomingExit && query.workStatus?.length
+        ? { workStatus: { in: query.workStatus } }
+        : {}),
       ...(query.search
         ? {
             OR: [
@@ -292,18 +359,20 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         : {}),
     };
     const filters: Prisma.EmployeeWhereInput[] = [];
-    if (today) filters.push({
-      OR: [
-        ...(query.workStatus?.length ? [{ workStatus: { in: query.workStatus } }] : []),
-        { exitDate: { gte: today } },
-      ],
-    });
-    if (query.branchId) filters.push({
-      OR: [
-        { primaryBranchId: query.branchId },
-        { branchAssignments: { some: { branchId: query.branchId, effectiveTo: null } } },
-      ],
-    });
+    if (today)
+      filters.push({
+        OR: [
+          ...(query.workStatus?.length ? [{ workStatus: { in: query.workStatus } }] : []),
+          { exitDate: { gte: today } },
+        ],
+      });
+    if (query.branchId)
+      filters.push({
+        OR: [
+          { primaryBranchId: query.branchId },
+          { branchAssignments: { some: { branchId: query.branchId, effectiveTo: null } } },
+        ],
+      });
     const scopeWhere = this.employeeReadScopeWhere(access);
     if (scopeWhere) filters.push(scopeWhere);
     if (filters.length) where.AND = filters;
@@ -319,25 +388,37 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       this.prisma.employee.count({ where }),
     ]);
 
-    const itemsWithPhotoUrls = await Promise.all(items.map(async (employee) => {
-      const { faceProfiles, ...rest } = employee as typeof employee & {
-        faceProfiles?: Array<{ sampleImageUrl: string | null }>;
-        user?: { avatarCropUrl?: string | null; avatarPortraitUrl?: string | null; avatarUrl?: string | null } | null;
-      };
-      const photoUrl = await this.resolveDisplayPhotoUrl([
-        employee.photoUrl,
-        rest.user?.avatarCropUrl,
-        rest.user?.avatarPortraitUrl,
-        rest.user?.avatarUrl,
-        faceProfiles?.[0]?.sampleImageUrl,
-      ]);
-      return {
-        ...rest,
-        photoUrl,
-      };
-    }));
+    const itemsWithPhotoUrls = await Promise.all(
+      items.map(async (employee) => {
+        const { faceProfiles, ...rest } = employee as typeof employee & {
+          faceProfiles?: Array<{ sampleImageUrl: string | null }>;
+          user?: {
+            avatarCropUrl?: string | null;
+            avatarPortraitUrl?: string | null;
+            avatarUrl?: string | null;
+          } | null;
+        };
+        const photoUrl = await this.resolveDisplayPhotoUrl([
+          employee.photoUrl,
+          rest.user?.avatarCropUrl,
+          rest.user?.avatarPortraitUrl,
+          rest.user?.avatarUrl,
+          faceProfiles?.[0]?.sampleImageUrl,
+        ]);
+        return {
+          ...rest,
+          photoUrl,
+        };
+      }),
+    );
 
-    return { items: itemsWithPhotoUrls, total, page, pageSize, totalPages: Math.ceil(total / pageSize) };
+    return {
+      items: itemsWithPhotoUrls,
+      total,
+      page,
+      pageSize,
+      totalPages: Math.ceil(total / pageSize),
+    };
   }
 
   async getById(id: string, includeCompensation = false, access?: EmployeeReadScope) {
@@ -368,10 +449,25 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         },
         workScheduleAssignments: {
           where: { effectiveTo: null },
-          include: { workSchedule: { select: { id: true, name: true, startTime: true, endTime: true } } },
+          include: {
+            workSchedule: { select: { id: true, name: true, startTime: true, endTime: true } },
+          },
           orderBy: [{ priority: 'desc' }, { effectiveFrom: 'desc' }],
         },
-        user: { select: { id: true, username: true, email: true, phone: true, isActive: true, lastLoginAt: true, avatarCropUrl: true, avatarPortraitUrl: true, avatarUrl: true, roles: { select: { role: { select: { id: true, code: true, name: true } } } } } },
+        user: {
+          select: {
+            id: true,
+            username: true,
+            email: true,
+            phone: true,
+            isActive: true,
+            lastLoginAt: true,
+            avatarCropUrl: true,
+            avatarPortraitUrl: true,
+            avatarUrl: true,
+            roles: { select: { role: { select: { id: true, code: true, name: true } } } },
+          },
+        },
         faceProfiles: {
           where: { sampleImageUrl: { not: null } },
           orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
@@ -382,9 +478,18 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     });
     if (!employee) throw new NotFoundException('Không tìm thấy nhân viên');
 
-    const historyCreatorIds = [...new Set(employee.employmentHistory.map((entry) => entry.createdById).filter((value): value is string => !!value))];
+    const historyCreatorIds = [
+      ...new Set(
+        employee.employmentHistory
+          .map((entry) => entry.createdById)
+          .filter((value): value is string => !!value),
+      ),
+    ];
     const historyCreators = historyCreatorIds.length
-      ? await this.prisma.user.findMany({ where: { id: { in: historyCreatorIds } }, select: { id: true, fullName: true, username: true } })
+      ? await this.prisma.user.findMany({
+          where: { id: { in: historyCreatorIds } },
+          select: { id: true, fullName: true, username: true },
+        })
       : [];
     const historyCreatorById = new Map(historyCreators.map((creator) => [creator.id, creator]));
 
@@ -398,17 +503,24 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       employeeFaceProfiles?.[0]?.sampleImageUrl,
     ]);
     const documents = await Promise.all(
-      employee.documents.map(async (d) => ({ ...d, fileUrl: await this.storage.presignedDownload(d.fileUrl) })),
+      employee.documents.map(async (d) => ({
+        ...d,
+        fileUrl: await this.storage.presignedDownload(d.fileUrl),
+      })),
     );
 
-    const employmentHistory = await Promise.all(employee.employmentHistory.map(async (entry) => ({
-      ...entry,
-      createdBy: entry.createdById ? historyCreatorById.get(entry.createdById) ?? null : null,
-      documents: await Promise.all(entry.documents.map(async (document) => ({
-        ...document,
-        fileUrl: await this.storage.presignedDownload(document.fileUrl),
-      }))),
-    })));
+    const employmentHistory = await Promise.all(
+      employee.employmentHistory.map(async (entry) => ({
+        ...entry,
+        createdBy: entry.createdById ? (historyCreatorById.get(entry.createdById) ?? null) : null,
+        documents: await Promise.all(
+          entry.documents.map(async (document) => ({
+            ...document,
+            fileUrl: await this.storage.presignedDownload(document.fileUrl),
+          })),
+        ),
+      })),
+    );
     const result = { ...employeeRest, photoUrl, documents, employmentHistory };
     if (includeCompensation) return result;
 
@@ -424,16 +536,18 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     return {
       ...safeProfile,
       salaryHistory: [],
-      employmentHistory: employmentHistory.map((entry) => ({
-        ...entry,
-        changes: Array.isArray(entry.changes)
-          ? entry.changes.filter((change: unknown) => {
-              if (!change || typeof change !== 'object' || Array.isArray(change)) return true;
-              const field = 'field' in change ? change.field : undefined;
-              return field !== 'basicSalary' && field !== 'spaBonusPercent';
-            })
-          : entry.changes,
-      })).filter((entry) => !Array.isArray(entry.changes) || entry.changes.length > 0),
+      employmentHistory: employmentHistory
+        .map((entry) => ({
+          ...entry,
+          changes: Array.isArray(entry.changes)
+            ? entry.changes.filter((change: unknown) => {
+                if (!change || typeof change !== 'object' || Array.isArray(change)) return true;
+                const field = 'field' in change ? change.field : undefined;
+                return field !== 'basicSalary' && field !== 'spaBonusPercent';
+              })
+            : entry.changes,
+        }))
+        .filter((entry) => !Array.isArray(entry.changes) || entry.changes.length > 0),
     };
   }
 
@@ -464,7 +578,12 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async create(dto: CreateEmployeeDto, ctx: AuditContext, canManageCompensation = false, canManageAssignments = false) {
+  async create(
+    dto: CreateEmployeeDto,
+    ctx: AuditContext,
+    canManageCompensation = false,
+    canManageAssignments = false,
+  ) {
     this.ensureMayManageCompensation(dto, canManageCompensation);
     this.ensureMayManageAssignments(dto, canManageAssignments);
     this.assertIdentityCardKeys(dto);
@@ -491,8 +610,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         assertValidPassword(dto.password, passwordPolicy);
       }
       const usedFallbackPassword = dto.password === undefined;
-      const initialPassword =
-        dto.password ?? this.buildFallbackInitialPassword(passwordPolicy);
+      const initialPassword = dto.password ?? this.buildFallbackInitialPassword(passwordPolicy);
       const userId = await this.createLoginAccount(
         tx,
         dto.username,
@@ -513,9 +631,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           : await this.resolveDefaultProbationDays(tx);
       const resolvedEmploymentType = dto.employmentType ?? 'FULL_TIME';
       const normalizeSpaPercent = (val?: number) =>
-        val !== undefined && val > 0 && val < 1
-          ? Math.round(val * 10000) / 100
-          : val;
+        val !== undefined && val > 0 && val < 1 ? Math.round(val * 10000) / 100 : val;
       const normalizedSpaPercent = normalizeSpaPercent(dto.spaBonusPercent);
       const normalizedSpaRate = normalizeSpaPercent(dto.spaBonusRate);
       const resolvedSummarySalary =
@@ -525,17 +641,27 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       const resolvedSummarySpa = normalizedSpaPercent ?? normalizedSpaRate;
       const employee = await tx.employee.create({
         data: {
-          employeeNo, userId, fullName: dto.fullName, email: dto.email, phone: dto.phone,
+          employeeNo,
+          userId,
+          fullName: dto.fullName,
+          email: dto.email,
+          phone: dto.phone,
           jobTitle: dto.jobTitle ?? 'Nhân viên',
-          address: dto.address, gender: dto.gender,
+          address: dto.address,
+          gender: dto.gender,
           dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : null,
-          identityCode: dto.identityCode, emergencyContactName: dto.emergencyContactName,
-          emergencyContactPhone: dto.emergencyContactPhone, taxCode: dto.taxCode,
-          salaryBankName: dto.salaryBankName, salaryBankAccount: dto.salaryBankAccount,
+          identityCode: dto.identityCode,
+          emergencyContactName: dto.emergencyContactName,
+          emergencyContactPhone: dto.emergencyContactPhone,
+          taxCode: dto.taxCode,
+          salaryBankName: dto.salaryBankName,
+          salaryBankAccount: dto.salaryBankAccount,
           basicSalary: resolvedSummarySalary,
           spaBonusPercent: resolvedSummarySpa,
-          employmentType: resolvedEmploymentType, primaryBranchId: dto.primaryBranchId,
-          departmentId: dto.departmentId, positionId: dto.positionId,
+          employmentType: resolvedEmploymentType,
+          primaryBranchId: dto.primaryBranchId,
+          departmentId: dto.departmentId,
+          positionId: dto.positionId,
           workStatus,
           probationDays: resolvedProbationDays,
           joinDate,
@@ -546,16 +672,48 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
             dto.identityCardFrontUrl || dto.identityCardBackUrl
               ? {
                   create: [
-                    ...(dto.identityCardFrontUrl ? [{ docType: 'OTHER' as const, fileUrl: dto.identityCardFrontUrl, fileName: 'can-cuoc-mat-truoc' }] : []),
-                    ...(dto.identityCardBackUrl ? [{ docType: 'OTHER' as const, fileUrl: dto.identityCardBackUrl, fileName: 'can-cuoc-mat-sau' }] : []),
+                    ...(dto.identityCardFrontUrl
+                      ? [
+                          {
+                            docType: 'OTHER' as const,
+                            fileUrl: dto.identityCardFrontUrl,
+                            fileName: 'can-cuoc-mat-truoc',
+                          },
+                        ]
+                      : []),
+                    ...(dto.identityCardBackUrl
+                      ? [
+                          {
+                            docType: 'OTHER' as const,
+                            fileUrl: dto.identityCardBackUrl,
+                            fileName: 'can-cuoc-mat-sau',
+                          },
+                        ]
+                      : []),
                   ],
                 }
               : undefined,
-          jobHistory: dto.positionId || dto.departmentId ? { create: { positionId: dto.positionId, departmentId: dto.departmentId, startDate: new Date(dto.joinDate), note: 'Initial placement' } } : undefined,
+          jobHistory:
+            dto.positionId || dto.departmentId
+              ? {
+                  create: {
+                    positionId: dto.positionId,
+                    departmentId: dto.departmentId,
+                    startDate: new Date(dto.joinDate),
+                    note: 'Initial placement',
+                  },
+                }
+              : undefined,
         },
         select: LIST_SELECT,
       });
-      const fixedShiftHours = await this.reconcileAssignments(tx, employee.id, dto.branchIds, dto.workScheduleId, new Date(dto.joinDate));
+      const fixedShiftHours = await this.reconcileAssignments(
+        tx,
+        employee.id,
+        dto.branchIds,
+        dto.workScheduleId,
+        new Date(dto.joinDate),
+      );
       await this.roleAssignments.syncEmployee(tx, {
         userId,
         departmentId: dto.departmentId ?? null,
@@ -645,11 +803,13 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         branchIds: dto.branchIds ?? [],
         workScheduleIds: dto.workScheduleId ? [dto.workScheduleId] : [],
       };
-      const initialChanges = await Promise.all(Object.entries(initialValues).map(async ([field, value]) => ({
-        field,
-        before: null,
-        after: await this.employmentValue(tx, field, value),
-      })));
+      const initialChanges = await Promise.all(
+        Object.entries(initialValues).map(async ([field, value]) => ({
+          field,
+          before: null,
+          after: await this.employmentValue(tx, field, value),
+        })),
+      );
       await tx.employmentHistory.create({
         data: {
           employeeId: employee.id,
@@ -663,7 +823,13 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       return employee;
     });
 
-    await this.audit.record({ action: 'CREATE', entity: 'Employee', entityId: employee.id, after: employee, ctx });
+    await this.audit.record({
+      action: 'CREATE',
+      entity: 'Employee',
+      entityId: employee.id,
+      after: employee,
+      ctx,
+    });
     return employee;
   }
 
@@ -676,24 +842,29 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     canManageScheduleAssignment = canManageAssignments,
   ) {
     this.ensureMayManageCompensation(dto, canManageCompensation);
-    this.ensureMayManageAssignments(
-      dto,
-      canManageAssignments,
-      canManageScheduleAssignment,
-    );
+    this.ensureMayManageAssignments(dto, canManageAssignments, canManageScheduleAssignment);
     const before = await this.prisma.employee.findFirst({ where: { id, deletedAt: null } });
     if (!before) throw new NotFoundException('Không tìm thấy nhân viên');
 
     if (dto.employeeNo && dto.employeeNo !== before.employeeNo) {
-      const clash = await this.prisma.employee.findUnique({ where: { employeeNo: dto.employeeNo } });
+      const clash = await this.prisma.employee.findUnique({
+        where: { employeeNo: dto.employeeNo },
+      });
       if (clash) throw new BadRequestException('Employee number already exists');
     }
 
     const {
-      password, username, branchIds, workScheduleId,
-      effectiveDate, changeReason, decisionNumber, historyDocuments,
+      password,
+      username,
+      branchIds,
+      workScheduleId,
+      effectiveDate,
+      changeReason,
+      decisionNumber,
+      historyDocuments,
       officialDate: officialDateInput,
-      identityCardFrontUrl: _identityCardFrontUrl, identityCardBackUrl: _identityCardBackUrl,
+      identityCardFrontUrl: _identityCardFrontUrl,
+      identityCardBackUrl: _identityCardBackUrl,
       ...employeeData
     } = dto;
     const changeDate = this.dateOnly(effectiveDate ? new Date(effectiveDate) : new Date());
@@ -710,18 +881,34 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     let purgedFaceSampleKeys: string[] = [];
     const employee = await this.prisma.$transaction(async (tx) => {
       const [previousBranches, previousSchedules] = await Promise.all([
-        tx.employeeBranchAssignment.findMany({ where: { employeeId: id, effectiveTo: null }, select: { branchId: true } }),
-        tx.employeeWorkScheduleAssignment.findMany({ where: { employeeId: id, effectiveTo: null }, select: { workScheduleId: true } }),
+        tx.employeeBranchAssignment.findMany({
+          where: { employeeId: id, effectiveTo: null },
+          select: { branchId: true },
+        }),
+        tx.employeeWorkScheduleAssignment.findMany({
+          where: { employeeId: id, effectiveTo: null },
+          select: { workScheduleId: true },
+        }),
       ]);
-      if (username !== undefined || dto.fullName !== undefined || dto.email !== undefined || dto.phone !== undefined || password !== undefined) {
-        if (!before.userId) throw new BadRequestException('Employee account is missing; reconcile the account before editing login details');
+      if (
+        username !== undefined ||
+        dto.fullName !== undefined ||
+        dto.email !== undefined ||
+        dto.phone !== undefined ||
+        password !== undefined
+      ) {
+        if (!before.userId)
+          throw new BadRequestException(
+            'Employee account is missing; reconcile the account before editing login details',
+          );
         const userData: Prisma.UserUpdateInput = {};
         if (username !== undefined) userData.username = this.normalizeUsername(username);
         if (dto.fullName !== undefined) userData.fullName = dto.fullName.trim();
         if (dto.email !== undefined) userData.email = dto.email.trim().toLowerCase();
         if (dto.phone !== undefined) {
           const normalizedPhone = dto.phone ? normalizeVietnamesePhone(dto.phone) : null;
-          if (dto.phone && !normalizedPhone) throw new BadRequestException('Số điện thoại đăng nhập phải là số Việt Nam hợp lệ');
+          if (dto.phone && !normalizedPhone)
+            throw new BadRequestException('Số điện thoại đăng nhập phải là số Việt Nam hợp lệ');
           userData.phone = normalizedPhone;
         }
         if (password !== undefined) {
@@ -767,33 +954,90 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       if (before.userId) {
         await this.roleAssignments.syncEmployee(tx, {
           userId: before.userId,
-          departmentId: employeeData.departmentId !== undefined ? employeeData.departmentId : before.departmentId,
-          positionId: employeeData.positionId !== undefined ? employeeData.positionId : before.positionId,
+          departmentId:
+            employeeData.departmentId !== undefined
+              ? employeeData.departmentId
+              : before.departmentId,
+          positionId:
+            employeeData.positionId !== undefined ? employeeData.positionId : before.positionId,
         });
       }
 
       const trackedValues: Record<string, { before: unknown; after: unknown }> = {
-        basicSalary: { before: before.basicSalary === null ? null : Number(before.basicSalary).toFixed(2), after: employeeData.basicSalary !== undefined ? (employeeData.basicSalary === null ? null : Number(employeeData.basicSalary).toFixed(2)) : before.basicSalary === null ? null : Number(before.basicSalary).toFixed(2) },
-        spaBonusPercent: { before: before.spaBonusPercent === null ? null : Number(before.spaBonusPercent).toFixed(2), after: employeeData.spaBonusPercent !== undefined ? (employeeData.spaBonusPercent === null ? null : Number(employeeData.spaBonusPercent).toFixed(2)) : before.spaBonusPercent === null ? null : Number(before.spaBonusPercent).toFixed(2) },
-        employmentType: { before: before.employmentType, after: employeeData.employmentType ?? before.employmentType },
-        probationDays: { before: before.probationDays, after: employeeData.probationDays ?? before.probationDays },
+        basicSalary: {
+          before: before.basicSalary === null ? null : Number(before.basicSalary).toFixed(2),
+          after:
+            employeeData.basicSalary !== undefined
+              ? employeeData.basicSalary === null
+                ? null
+                : Number(employeeData.basicSalary).toFixed(2)
+              : before.basicSalary === null
+                ? null
+                : Number(before.basicSalary).toFixed(2),
+        },
+        spaBonusPercent: {
+          before:
+            before.spaBonusPercent === null ? null : Number(before.spaBonusPercent).toFixed(2),
+          after:
+            employeeData.spaBonusPercent !== undefined
+              ? employeeData.spaBonusPercent === null
+                ? null
+                : Number(employeeData.spaBonusPercent).toFixed(2)
+              : before.spaBonusPercent === null
+                ? null
+                : Number(before.spaBonusPercent).toFixed(2),
+        },
+        employmentType: {
+          before: before.employmentType,
+          after: employeeData.employmentType ?? before.employmentType,
+        },
+        probationDays: {
+          before: before.probationDays,
+          after: employeeData.probationDays ?? before.probationDays,
+        },
         jobTitle: { before: before.jobTitle, after: employeeData.jobTitle ?? before.jobTitle },
-        positionId: { before: before.positionId, after: employeeData.positionId ?? before.positionId },
-        departmentId: { before: before.departmentId, after: employeeData.departmentId ?? before.departmentId },
-        primaryBranchId: { before: before.primaryBranchId, after: employeeData.primaryBranchId ?? before.primaryBranchId },
-        workStatus: { before: before.workStatus, after: employeeData.workStatus ?? before.workStatus },
-        branchIds: { before: previousBranches.map((item) => item.branchId).sort(), after: branchIds?.slice().sort() ?? previousBranches.map((item) => item.branchId).sort() },
-        workScheduleIds: { before: previousSchedules.map((item) => item.workScheduleId).sort(), after: workScheduleId !== undefined ? (workScheduleId ? [workScheduleId] : []) : previousSchedules.map((item) => item.workScheduleId).sort() },
+        positionId: {
+          before: before.positionId,
+          after: employeeData.positionId ?? before.positionId,
+        },
+        departmentId: {
+          before: before.departmentId,
+          after: employeeData.departmentId ?? before.departmentId,
+        },
+        primaryBranchId: {
+          before: before.primaryBranchId,
+          after: employeeData.primaryBranchId ?? before.primaryBranchId,
+        },
+        workStatus: {
+          before: before.workStatus,
+          after: employeeData.workStatus ?? before.workStatus,
+        },
+        branchIds: {
+          before: previousBranches.map((item) => item.branchId).sort(),
+          after: branchIds?.slice().sort() ?? previousBranches.map((item) => item.branchId).sort(),
+        },
+        workScheduleIds: {
+          before: previousSchedules.map((item) => item.workScheduleId).sort(),
+          after:
+            workScheduleId !== undefined
+              ? workScheduleId
+                ? [workScheduleId]
+                : []
+              : previousSchedules.map((item) => item.workScheduleId).sort(),
+        },
       };
-      const changes = await Promise.all(Object.entries(trackedValues)
-        .filter(([, value]) => JSON.stringify(value.before) !== JSON.stringify(value.after))
-        .map(async ([field, value]) => ({
-          field,
-          before: await this.employmentValue(tx, field, value.before),
-          after: await this.employmentValue(tx, field, value.after),
-        })));
+      const changes = await Promise.all(
+        Object.entries(trackedValues)
+          .filter(([, value]) => JSON.stringify(value.before) !== JSON.stringify(value.after))
+          .map(async ([field, value]) => ({
+            field,
+            before: await this.employmentValue(tx, field, value.before),
+            after: await this.employmentValue(tx, field, value.after),
+          })),
+      );
       if (changes.length) {
-        if (!changeReason?.trim()) throw new BadRequestException('Nhập lý do thay đổi để lưu vào quá trình làm việc');
+        if (!changeReason?.trim())
+          throw new BadRequestException('Nhập lý do thay đổi để lưu vào quá trình làm việc');
         const history = await tx.employmentHistory.create({
           data: {
             employeeId: id,
@@ -816,7 +1060,11 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
             })),
           });
         }
-        if (changes.some((change) => ['positionId', 'departmentId', 'jobTitle'].includes(change.field))) {
+        if (
+          changes.some((change) =>
+            ['positionId', 'departmentId', 'jobTitle'].includes(change.field),
+          )
+        ) {
           const previousEnd = new Date(changeDate);
           previousEnd.setUTCDate(previousEnd.getUTCDate() - 1);
           await tx.jobHistory.updateMany({
@@ -826,14 +1074,21 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           await tx.jobHistory.create({
             data: {
               employeeId: id,
-              positionId: employeeData.positionId !== undefined ? employeeData.positionId : before.positionId,
-              departmentId: employeeData.departmentId !== undefined ? employeeData.departmentId : before.departmentId,
+              positionId:
+                employeeData.positionId !== undefined ? employeeData.positionId : before.positionId,
+              departmentId:
+                employeeData.departmentId !== undefined
+                  ? employeeData.departmentId
+                  : before.departmentId,
               startDate: changeDate,
               note: changeReason.trim(),
             },
           });
         }
-        if (trackedValues.basicSalary.before !== trackedValues.basicSalary.after && trackedValues.basicSalary.after !== null) {
+        if (
+          trackedValues.basicSalary.before !== trackedValues.basicSalary.after &&
+          trackedValues.basicSalary.after !== null
+        ) {
           await tx.salaryHistory.create({
             data: {
               employeeId: id,
@@ -874,16 +1129,31 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
 
     if (purgedFaceSampleKeys.length) {
       if (this.storageCleanup) {
-        await this.storageCleanup.enqueueMany(purgedFaceSampleKeys, 'EMPLOYEE_OFFBOARDED_FACE_PURGE');
+        await this.storageCleanup.enqueueMany(
+          purgedFaceSampleKeys,
+          'EMPLOYEE_OFFBOARDED_FACE_PURGE',
+        );
       } else if (typeof this.storage?.remove === 'function') {
         await Promise.all(purgedFaceSampleKeys.map((key) => this.storage.remove(key)));
       }
     }
 
-    if (this.storageCleanup && employeeData.photoUrl !== undefined && before.photoUrl && before.photoUrl !== employee.photoUrl) {
+    if (
+      this.storageCleanup &&
+      employeeData.photoUrl !== undefined &&
+      before.photoUrl &&
+      before.photoUrl !== employee.photoUrl
+    ) {
       await this.storageCleanup.enqueue(before.photoUrl, 'EMPLOYEE_PHOTO_REPLACED', ctx.actorId);
     }
-    await this.audit.record({ action: 'UPDATE', entity: 'Employee', entityId: id, before: this.auditSnapshot(before), after: employee, ctx });
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'Employee',
+      entityId: id,
+      before: this.auditSnapshot(before),
+      after: employee,
+      ctx,
+    });
     const payrollRelevantChanged =
       dto.employmentType !== undefined ||
       dto.joinDate !== undefined ||
@@ -917,36 +1187,79 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
   }
 
   private employmentChangeType(fields: string[]) {
-    if (fields.some((field) => ['basicSalary', 'spaBonusPercent'].includes(field))) return 'COMPENSATION';
-    if (fields.some((field) => ['positionId', 'departmentId', 'jobTitle'].includes(field))) return 'POSITION';
+    if (fields.some((field) => ['basicSalary', 'spaBonusPercent'].includes(field)))
+      return 'COMPENSATION';
+    if (fields.some((field) => ['positionId', 'departmentId', 'jobTitle'].includes(field)))
+      return 'POSITION';
     if (fields.some((field) => ['primaryBranchId', 'branchIds'].includes(field))) return 'BRANCH';
     if (fields.includes('workScheduleIds')) return 'SCHEDULE';
     if (fields.includes('workStatus')) return 'WORK_STATUS';
     return 'EMPLOYMENT_TERMS';
   }
 
-  private async employmentValue(tx: Prisma.TransactionClient, field: string, value: unknown): Promise<string | null> {
+  private async employmentValue(
+    tx: Prisma.TransactionClient,
+    field: string,
+    value: unknown,
+  ): Promise<string | null> {
     if (value === null || value === undefined || value === '') return null;
     if (field === 'basicSalary') return `${Number(value).toLocaleString('vi-VN')}đ`;
     if (field === 'spaBonusPercent') return `${value}%`;
     if (field === 'probationDays') return `${value} ngày`;
-    const lookup = async (ids: string[], kind: 'branch' | 'schedule' | 'position' | 'department') => {
+    const lookup = async (
+      ids: string[],
+      kind: 'branch' | 'schedule' | 'position' | 'department',
+    ) => {
       if (!ids.length) return [];
-      if (kind === 'branch') return (await tx.branch.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((item) => item.name);
-      if (kind === 'schedule') return (await tx.workSchedule.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((item) => item.name);
-      if (kind === 'position') return (await tx.position.findMany({ where: { id: { in: ids } }, select: { id: true, title: true } })).map((item) => item.title);
-      return (await tx.department.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((item) => item.name);
+      if (kind === 'branch')
+        return (
+          await tx.branch.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })
+        ).map((item) => item.name);
+      if (kind === 'schedule')
+        return (
+          await tx.workSchedule.findMany({
+            where: { id: { in: ids } },
+            select: { id: true, name: true },
+          })
+        ).map((item) => item.name);
+      if (kind === 'position')
+        return (
+          await tx.position.findMany({
+            where: { id: { in: ids } },
+            select: { id: true, title: true },
+          })
+        ).map((item) => item.title);
+      return (
+        await tx.department.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, name: true },
+        })
+      ).map((item) => item.name);
     };
     if (field === 'primaryBranchId' || field === 'positionId' || field === 'departmentId') {
-      const kind = field === 'primaryBranchId' ? 'branch' : field === 'positionId' ? 'position' : 'department';
+      const kind =
+        field === 'primaryBranchId' ? 'branch' : field === 'positionId' ? 'position' : 'department';
       return (await lookup([String(value)], kind))[0] ?? String(value);
     }
     if (field === 'branchIds' || field === 'workScheduleIds') {
       const names = await lookup(value as string[], field === 'branchIds' ? 'branch' : 'schedule');
       return names.length ? names.join(', ') : null;
     }
-    if (field === 'employmentType') return value === 'FULL_TIME' ? 'Toàn thời gian' : 'Bán thời gian';
-    if (field === 'workStatus') return ({ PROBATION: 'Thử việc', PERMANENT: 'Chính thức', CONTRACT: 'Hợp đồng', ON_LEAVE: 'Tạm nghỉ', INACTIVE: 'Thôi việc', ABANDONED: 'Bỏ việc' } as Record<string, string>)[String(value)] ?? String(value);
+    if (field === 'employmentType')
+      return value === 'FULL_TIME' ? 'Toàn thời gian' : 'Bán thời gian';
+    if (field === 'workStatus')
+      return (
+        (
+          {
+            PROBATION: 'Thử việc',
+            PERMANENT: 'Chính thức',
+            CONTRACT: 'Hợp đồng',
+            ON_LEAVE: 'Tạm nghỉ',
+            INACTIVE: 'Thôi việc',
+            ABANDONED: 'Bỏ việc',
+          } as Record<string, string>
+        )[String(value)] ?? String(value)
+      );
     return String(value);
   }
 
@@ -1014,7 +1327,13 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       }
       return employee;
     });
-    await this.audit.record({ action: 'DELETE', entity: 'Employee', entityId: id, before: result, ctx });
+    await this.audit.record({
+      action: 'DELETE',
+      entity: 'Employee',
+      entityId: id,
+      before: result,
+      ctx,
+    });
     return { success: true };
   }
 
@@ -1060,22 +1379,29 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
 
       await this.ensureNotLastActiveSuperAdmin(tx, employee.userId);
 
-      const [documents, faceProfiles, attendances, corrections, leaveRequests, assets] = await Promise.all([
-        tx.employeeDocument.findMany({ where: { employeeId: id }, select: { fileUrl: true } }),
-        tx.faceProfile.findMany({ where: { employeeId: id }, select: { sampleImageUrl: true } }),
-        tx.attendance.findMany({
-          where: { employeeId: id },
-          select: {
-            checkInPhotoUrl: true,
-            checkOutPhotoUrl: true,
-            approvalEvidencePhotoUrls: true,
-            sessions: { select: { checkInPhotoUrl: true, checkOutPhotoUrl: true } },
-          },
-        }),
-        tx.attendanceCorrectionRequest.findMany({ where: { employeeId: id }, select: { evidencePhotoUrl: true, evidencePhotoUrls: true } }),
-        tx.leaveRequest.findMany({ where: { employeeId: id }, select: { documentUrl: true, evidencePhotoUrls: true } }),
-        tx.employeeAsset.findMany({ where: { employeeId: id }, select: { imageUrl: true } }),
-      ]);
+      const [documents, faceProfiles, attendances, corrections, leaveRequests, assets] =
+        await Promise.all([
+          tx.employeeDocument.findMany({ where: { employeeId: id }, select: { fileUrl: true } }),
+          tx.faceProfile.findMany({ where: { employeeId: id }, select: { sampleImageUrl: true } }),
+          tx.attendance.findMany({
+            where: { employeeId: id },
+            select: {
+              checkInPhotoUrl: true,
+              checkOutPhotoUrl: true,
+              approvalEvidencePhotoUrls: true,
+              sessions: { select: { checkInPhotoUrl: true, checkOutPhotoUrl: true } },
+            },
+          }),
+          tx.attendanceCorrectionRequest.findMany({
+            where: { employeeId: id },
+            select: { evidencePhotoUrl: true, evidencePhotoUrls: true },
+          }),
+          tx.leaveRequest.findMany({
+            where: { employeeId: id },
+            select: { documentUrl: true, evidencePhotoUrls: true },
+          }),
+          tx.employeeAsset.findMany({ where: { employeeId: id }, select: { imageUrl: true } }),
+        ]);
 
       const fileKeys = [
         employee.photoUrl,
@@ -1089,13 +1415,22 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           attendance.checkInPhotoUrl,
           attendance.checkOutPhotoUrl,
           ...attendance.approvalEvidencePhotoUrls,
-          ...attendance.sessions.flatMap((session) => [session.checkInPhotoUrl, session.checkOutPhotoUrl]),
+          ...attendance.sessions.flatMap((session) => [
+            session.checkInPhotoUrl,
+            session.checkOutPhotoUrl,
+          ]),
         ]),
-        ...corrections.flatMap((request) => [request.evidencePhotoUrl, ...request.evidencePhotoUrls]),
+        ...corrections.flatMap((request) => [
+          request.evidencePhotoUrl,
+          ...request.evidencePhotoUrls,
+        ]),
         ...leaveRequests.flatMap((request) => [request.documentUrl, ...request.evidencePhotoUrls]),
       ].filter(
         (key): key is string =>
-          typeof key === 'string' && key.length > 0 && !key.startsWith('data:') && !key.startsWith('http'),
+          typeof key === 'string' &&
+          key.length > 0 &&
+          !key.startsWith('data:') &&
+          !key.startsWith('http'),
       );
 
       // Project manager references are scalar owner IDs, not foreign keys.
@@ -1105,10 +1440,22 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         tx.integrationKpiEvent.deleteMany({ where: { employeeId: id } }),
         tx.folder.updateMany({ where: { ownerId: employee.userId }, data: { ownerId: null } }),
         tx.document.updateMany({ where: { ownerId: employee.userId }, data: { ownerId: null } }),
-        tx.documentVersion.updateMany({ where: { uploadedById: employee.userId }, data: { uploadedById: null } }),
-        tx.conversation.updateMany({ where: { createdById: employee.userId }, data: { createdById: null } }),
-        tx.integrationApiKey.updateMany({ where: { createdById: employee.userId }, data: { createdById: null } }),
-        tx.integrationWebhookSubscription.updateMany({ where: { createdById: employee.userId }, data: { createdById: null } }),
+        tx.documentVersion.updateMany({
+          where: { uploadedById: employee.userId },
+          data: { uploadedById: null },
+        }),
+        tx.conversation.updateMany({
+          where: { createdById: employee.userId },
+          data: { createdById: null },
+        }),
+        tx.integrationApiKey.updateMany({
+          where: { createdById: employee.userId },
+          data: { createdById: null },
+        }),
+        tx.integrationWebhookSubscription.updateMany({
+          where: { createdById: employee.userId },
+          data: { createdById: null },
+        }),
       ]);
 
       // Employee-owned history and relation rows use cascade rules in Prisma.
@@ -1128,7 +1475,11 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       action: 'DELETE',
       entity: 'Employee',
       entityId: id,
-      before: { employeeNo: result.employee.employeeNo, fullName: result.employee.fullName, permanent: true },
+      before: {
+        employeeNo: result.employee.employeeNo,
+        fullName: result.employee.fullName,
+        permanent: true,
+      },
       after: { permanentlyDeleted: true },
       ctx,
     });
@@ -1183,7 +1534,11 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           reason: dto.terminationReason.trim(),
           decisionNumber: dto.decisionNumber?.trim() || null,
           changes: [
-            { field: 'workStatus', before: await this.employmentValue(tx, 'workStatus', before.workStatus), after: 'Thôi việc' },
+            {
+              field: 'workStatus',
+              before: await this.employmentValue(tx, 'workStatus', before.workStatus),
+              after: 'Thôi việc',
+            },
           ],
           createdById: ctx.actorId,
         },
@@ -1200,7 +1555,10 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         });
       }
       await tx.employeeBranchAssignment.updateMany({
-        where: { employeeId: id, OR: [{ effectiveTo: null }, { effectiveTo: { gt: terminationDate } }] },
+        where: {
+          employeeId: id,
+          OR: [{ effectiveTo: null }, { effectiveTo: { gt: terminationDate } }],
+        },
         data: { effectiveTo: lastActiveDate },
       });
       await tx.employeeWorkScheduleAssignment.deleteMany({
@@ -1214,24 +1572,42 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         },
         data: { effectiveTo: lastActiveDate },
       });
-      await tx.employeeDailySchedule.deleteMany({ where: { employeeId: id, workDate: { gte: terminationDate } } });
-      await tx.employeeScheduleOverride.deleteMany({ where: { employeeId: id, workDate: { gte: terminationDate } } });
+      await tx.employeeDailySchedule.deleteMany({
+        where: { employeeId: id, workDate: { gte: terminationDate } },
+      });
+      await tx.employeeScheduleOverride.deleteMany({
+        where: { employeeId: id, workDate: { gte: terminationDate } },
+      });
       if (before.userId) {
         await this.ensureNotLastActiveSuperAdmin(tx, before.userId);
         await tx.user.update({ where: { id: before.userId }, data: { isActive: false } });
-        await tx.refreshToken.updateMany({ where: { userId: before.userId, revokedAt: null }, data: { revokedAt: new Date() } });
+        await tx.refreshToken.updateMany({
+          where: { userId: before.userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
       }
     });
     if (purgedFaceSampleKeys.length) {
       if (this.storageCleanup) {
-        await this.storageCleanup.enqueueMany(purgedFaceSampleKeys, 'EMPLOYEE_TERMINATED_FACE_PURGE');
+        await this.storageCleanup.enqueueMany(
+          purgedFaceSampleKeys,
+          'EMPLOYEE_TERMINATED_FACE_PURGE',
+        );
       } else if (typeof this.storage?.remove === 'function') {
         await Promise.all(purgedFaceSampleKeys.map((key) => this.storage.remove(key)));
       }
     }
     await this.audit.record({
-      action: 'UPDATE', entity: 'Employee', entityId: id, before,
-      after: { terminated: true, terminationDate: dto.terminationDate, terminationReason: dto.terminationReason.trim() }, ctx,
+      action: 'UPDATE',
+      entity: 'Employee',
+      entityId: id,
+      before,
+      after: {
+        terminated: true,
+        terminationDate: dto.terminationDate,
+        terminationReason: dto.terminationReason.trim(),
+      },
+      ctx,
     });
     return { success: true };
   }
@@ -1242,7 +1618,13 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     if (!employee.deletedAt) throw new BadRequestException('Employee is not deleted');
 
     await this.prisma.employee.update({ where: { id }, data: { deletedAt: null } });
-    await this.audit.record({ action: 'UPDATE', entity: 'Employee', entityId: id, after: { restored: true }, ctx });
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'Employee',
+      entityId: id,
+      after: { restored: true },
+      ctx,
+    });
     return { success: true };
   }
 
@@ -1260,7 +1642,13 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         note: dto.note,
       },
     });
-    await this.audit.record({ action: 'CREATE', entity: 'JobHistory', entityId: entry.id, after: entry, ctx });
+    await this.audit.record({
+      action: 'CREATE',
+      entity: 'JobHistory',
+      entityId: entry.id,
+      after: entry,
+      ctx,
+    });
     return entry;
   }
 
@@ -1269,7 +1657,10 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
   async addSalaryHistory(employeeId: string, dto: CreateSalaryHistoryDto, ctx: AuditContext) {
     await this.ensureExists(employeeId);
     const entry = await this.prisma.$transaction(async (tx) => {
-      const before = await tx.employee.findUniqueOrThrow({ where: { id: employeeId }, select: { basicSalary: true } });
+      const before = await tx.employee.findUniqueOrThrow({
+        where: { id: employeeId },
+        select: { basicSalary: true },
+      });
       const amount = new Prisma.Decimal(dto.amount);
       const effectiveDate = this.dateOnly(new Date(dto.effectiveDate));
       const salaryEntry = await tx.salaryHistory.create({
@@ -1288,17 +1679,29 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           effectiveDate,
           changeType: 'COMPENSATION',
           reason: dto.reason,
-          changes: [{
-            field: 'basicSalary',
-            before: await this.employmentValue(tx, 'basicSalary', before.basicSalary?.toString() ?? null),
-            after: await this.employmentValue(tx, 'basicSalary', amount.toString()),
-          }],
+          changes: [
+            {
+              field: 'basicSalary',
+              before: await this.employmentValue(
+                tx,
+                'basicSalary',
+                before.basicSalary?.toString() ?? null,
+              ),
+              after: await this.employmentValue(tx, 'basicSalary', amount.toString()),
+            },
+          ],
           createdById: ctx.actorId,
         },
       });
       return salaryEntry;
     });
-    await this.audit.record({ action: 'CREATE', entity: 'SalaryHistory', entityId: entry.id, after: entry, ctx });
+    await this.audit.record({
+      action: 'CREATE',
+      entity: 'SalaryHistory',
+      entityId: entry.id,
+      after: entry,
+      ctx,
+    });
     return entry;
   }
 
@@ -1309,18 +1712,36 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       select: { id: true },
     });
     if (!employee) throw new NotFoundException('Không tìm thấy nhân viên');
-    const rows = await this.prisma.employeeAsset.findMany({ where: { employeeId }, orderBy: { issuedAt: 'desc' } });
-    const actorIds = [...new Set(rows.flatMap((row) => [row.issuedByUserId, row.returnedByUserId]).filter((value): value is string => !!value))];
+    const rows = await this.prisma.employeeAsset.findMany({
+      where: { employeeId },
+      orderBy: { issuedAt: 'desc' },
+    });
+    const actorIds = [
+      ...new Set(
+        rows
+          .flatMap((row) => [row.issuedByUserId, row.returnedByUserId])
+          .filter((value): value is string => !!value),
+      ),
+    ];
     const actors = actorIds.length
-      ? await this.prisma.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, fullName: true, username: true } })
+      ? await this.prisma.user.findMany({
+          where: { id: { in: actorIds } },
+          select: { id: true, fullName: true, username: true },
+        })
       : [];
     const actorById = new Map(actors.map((actor) => [actor.id, actor]));
-    return Promise.all(rows.map(async (row) => ({
-      ...row,
-      issuedByUser: row.issuedByUserId ? actorById.get(row.issuedByUserId) ?? null : null,
-      returnedByUser: row.returnedByUserId ? actorById.get(row.returnedByUserId) ?? null : null,
-      imageUrl: row.imageUrl ? (/^https?:\/\//i.test(row.imageUrl) ? row.imageUrl : await this.storage.presignedDownload(row.imageUrl)) : null,
-    })));
+    return Promise.all(
+      rows.map(async (row) => ({
+        ...row,
+        issuedByUser: row.issuedByUserId ? (actorById.get(row.issuedByUserId) ?? null) : null,
+        returnedByUser: row.returnedByUserId ? (actorById.get(row.returnedByUserId) ?? null) : null,
+        imageUrl: row.imageUrl
+          ? /^https?:\/\//i.test(row.imageUrl)
+            ? row.imageUrl
+            : await this.storage.presignedDownload(row.imageUrl)
+          : null,
+      })),
+    );
   }
 
   async createAsset(employeeId: string, dto: CreateEmployeeAssetDto, ctx: AuditContext) {
@@ -1332,47 +1753,105 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     const row = await this.prisma.employeeAsset.create({
       data: { employeeId, ...assetData, imageUrl, issuedByUserId: ctx.actorId },
     });
-    await this.audit.record({ action: 'CREATE', entity: 'EmployeeAsset', entityId: row.id, after: row, ctx });
-    return { ...row, imageUrl: row.imageUrl ? (/^https?:\/\//i.test(row.imageUrl) ? row.imageUrl : await this.storage.presignedDownload(row.imageUrl)) : null };
+    await this.audit.record({
+      action: 'CREATE',
+      entity: 'EmployeeAsset',
+      entityId: row.id,
+      after: row,
+      ctx,
+    });
+    return {
+      ...row,
+      imageUrl: row.imageUrl
+        ? /^https?:\/\//i.test(row.imageUrl)
+          ? row.imageUrl
+          : await this.storage.presignedDownload(row.imageUrl)
+        : null,
+    };
   }
 
   async returnAsset(employeeId: string, assetId: string, ctx: AuditContext) {
-    const existing = await this.prisma.employeeAsset.findFirst({ where: { id: assetId, employeeId } });
+    const existing = await this.prisma.employeeAsset.findFirst({
+      where: { id: assetId, employeeId },
+    });
     if (!existing) throw new NotFoundException('Không tìm thấy tài sản đã cấp.');
     if (existing.returnedAt) throw new BadRequestException('Tài sản này đã được ghi nhận trả.');
     const row = await this.prisma.employeeAsset.update({
-      where: { id: assetId }, data: { returnedAt: new Date(), returnedByUserId: ctx.actorId },
+      where: { id: assetId },
+      data: { returnedAt: new Date(), returnedByUserId: ctx.actorId },
     });
-    await this.audit.record({ action: 'UPDATE', entity: 'EmployeeAsset', entityId: row.id, before: existing, after: row, ctx });
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'EmployeeAsset',
+      entityId: row.id,
+      before: existing,
+      after: row,
+      ctx,
+    });
     return row;
   }
 
-  async updateAsset(employeeId: string, assetId: string, dto: CreateEmployeeAssetDto, ctx: AuditContext) {
-    const existing = await this.prisma.employeeAsset.findFirst({ where: { id: assetId, employeeId } });
+  async updateAsset(
+    employeeId: string,
+    assetId: string,
+    dto: CreateEmployeeAssetDto,
+    ctx: AuditContext,
+  ) {
+    const existing = await this.prisma.employeeAsset.findFirst({
+      where: { id: assetId, employeeId },
+    });
     if (!existing) throw new NotFoundException('Không tìm thấy tài sản đã cấp.');
     const { imageData, ...assetData } = dto;
     const imageUrl = imageData
       ? await this.storage.putBase64Image(`employees/${employeeId}/assets`, imageData)
-      : assetData.imageUrl ?? existing.imageUrl;
+      : (assetData.imageUrl ?? existing.imageUrl);
     const row = await this.prisma.employeeAsset.update({
-      where: { id: assetId }, data: { ...assetData, imageUrl },
+      where: { id: assetId },
+      data: { ...assetData, imageUrl },
     });
     if (imageData && existing.imageUrl && !/^https?:\/\//i.test(existing.imageUrl)) {
-      if (this.storageCleanup) await this.storageCleanup.enqueue(existing.imageUrl, 'EMPLOYEE_ASSET_REPLACED', ctx.actorId);
+      if (this.storageCleanup)
+        await this.storageCleanup.enqueue(
+          existing.imageUrl,
+          'EMPLOYEE_ASSET_REPLACED',
+          ctx.actorId,
+        );
       else await this.storage.remove(existing.imageUrl);
     }
-    await this.audit.record({ action: 'UPDATE', entity: 'EmployeeAsset', entityId: row.id, before: existing, after: row, ctx });
-    return { ...row, imageUrl: row.imageUrl ? (/^https?:\/\//i.test(row.imageUrl) ? row.imageUrl : await this.storage.presignedDownload(row.imageUrl)) : null };
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'EmployeeAsset',
+      entityId: row.id,
+      before: existing,
+      after: row,
+      ctx,
+    });
+    return {
+      ...row,
+      imageUrl: row.imageUrl
+        ? /^https?:\/\//i.test(row.imageUrl)
+          ? row.imageUrl
+          : await this.storage.presignedDownload(row.imageUrl)
+        : null,
+    };
   }
 
   async removeAsset(employeeId: string, assetId: string, ctx: AuditContext) {
-    const existing = await this.prisma.employeeAsset.findFirst({ where: { id: assetId, employeeId } });
+    const existing = await this.prisma.employeeAsset.findFirst({
+      where: { id: assetId, employeeId },
+    });
     if (!existing) throw new NotFoundException('Không tìm thấy tài sản đã cấp.');
     if (existing.imageUrl && !/^https?:\/\//i.test(existing.imageUrl)) {
       await this.storage.remove(existing.imageUrl);
     }
     await this.prisma.employeeAsset.delete({ where: { id: assetId } });
-    await this.audit.record({ action: 'DELETE', entity: 'EmployeeAsset', entityId: assetId, before: existing, ctx });
+    await this.audit.record({
+      action: 'DELETE',
+      entity: 'EmployeeAsset',
+      entityId: assetId,
+      before: existing,
+      ctx,
+    });
     return { success: true };
   }
 
@@ -1401,7 +1880,13 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         fileName: dto.fileName,
       },
     });
-    await this.audit.record({ action: 'CREATE', entity: 'EmployeeDocument', entityId: doc.id, after: doc, ctx });
+    await this.audit.record({
+      action: 'CREATE',
+      entity: 'EmployeeDocument',
+      entityId: doc.id,
+      after: doc,
+      ctx,
+    });
     return { ...doc, fileUrl: await this.storage.presignedDownload(doc.fileUrl) };
   }
 
@@ -1411,7 +1896,13 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
 
     await this.storage.remove(doc.fileUrl);
     await this.prisma.employeeDocument.delete({ where: { id: docId } });
-    await this.audit.record({ action: 'DELETE', entity: 'EmployeeDocument', entityId: docId, before: doc, ctx });
+    await this.audit.record({
+      action: 'DELETE',
+      entity: 'EmployeeDocument',
+      entityId: docId,
+      before: doc,
+      ctx,
+    });
     return { success: true };
   }
 
@@ -1428,7 +1919,9 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     mustChangePassword: boolean,
   ): Promise<string> {
     const normalizedEmail = email.trim().toLowerCase();
-    const normalizedUsername = this.normalizeUsername(username ?? this.usernameFromEmail(normalizedEmail));
+    const normalizedUsername = this.normalizeUsername(
+      username ?? this.usernameFromEmail(normalizedEmail),
+    );
     const normalizedPhone = phone ? normalizeVietnamesePhone(phone) : null;
     if (phone && !normalizedPhone) {
       throw new BadRequestException('Số điện thoại đăng nhập phải là số Việt Nam hợp lệ');
@@ -1442,8 +1935,10 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         : null,
     ]);
     if (emailTaken) throw new BadRequestException('Email đã được sử dụng bởi tài khoản khác');
-    if (usernameTaken) throw new BadRequestException('Tên đăng nhập đã được sử dụng bởi tài khoản khác');
-    if (phoneTaken) throw new BadRequestException('Số điện thoại đã được sử dụng bởi tài khoản khác');
+    if (usernameTaken)
+      throw new BadRequestException('Tên đăng nhập đã được sử dụng bởi tài khoản khác');
+    if (phoneTaken)
+      throw new BadRequestException('Số điện thoại đã được sử dụng bởi tài khoản khác');
 
     const user = await db.user.create({
       data: {
@@ -1472,7 +1967,9 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
   private normalizeUsername(value: string) {
     const username = value.trim().toLowerCase();
     if (!/^[a-z0-9][a-z0-9._-]{1,30}[a-z0-9]$/.test(username)) {
-      throw new BadRequestException('Tên đăng nhập phải gồm 3-32 ký tự chữ thường, số, dấu chấm, gạch dưới hoặc gạch ngang');
+      throw new BadRequestException(
+        'Tên đăng nhập phải gồm 3-32 ký tự chữ thường, số, dấu chấm, gạch dưới hoặc gạch ngang',
+      );
     }
     return username;
   }
@@ -1527,7 +2024,9 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       dto.socialInsuranceApplies !== undefined ||
       dto.socialInsuranceSalary !== undefined
     ) {
-      throw new ForbiddenException('Cần quyền payroll:update để thay đổi thông tin thuế hoặc tài khoản nhận lương');
+      throw new ForbiddenException(
+        'Cần quyền payroll:update để thay đổi thông tin thuế hoặc tài khoản nhận lương',
+      );
     }
   }
 
@@ -1544,14 +2043,24 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async assertPrimaryBranch(db: PrismaService | Prisma.TransactionClient, branchId: string | undefined) {
+  private async assertPrimaryBranch(
+    db: PrismaService | Prisma.TransactionClient,
+    branchId: string | undefined,
+  ) {
     if (branchId === undefined || !branchId) return;
-    const branch = await db.branch.findFirst({ where: { id: branchId, isActive: true }, select: { id: true } });
+    const branch = await db.branch.findFirst({
+      where: { id: branchId, isActive: true },
+      select: { id: true },
+    });
     if (!branch) throw new BadRequestException('Chi nhánh làm việc chính không hợp lệ');
   }
 
-  private assertIdentityCardKeys(dto: Pick<CreateEmployeeDto, 'identityCardFrontUrl' | 'identityCardBackUrl'>) {
-    const keys = [dto.identityCardFrontUrl, dto.identityCardBackUrl].filter((key): key is string => Boolean(key));
+  private assertIdentityCardKeys(
+    dto: Pick<CreateEmployeeDto, 'identityCardFrontUrl' | 'identityCardBackUrl'>,
+  ) {
+    const keys = [dto.identityCardFrontUrl, dto.identityCardBackUrl].filter((key): key is string =>
+      Boolean(key),
+    );
     if (keys.some((key) => !key.startsWith('employees/pending/identity-'))) {
       throw new BadRequestException('Ảnh căn cước không hợp lệ');
     }
@@ -1573,18 +2082,31 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       const uniqueIds = [...new Set(branchIds)];
       if (uniqueIds.length) {
         const active = await tx.branch.count({ where: { id: { in: uniqueIds }, isActive: true } });
-        if (active !== uniqueIds.length) throw new BadRequestException('Một hoặc nhiều chi nhánh không tồn tại hoặc đã ngừng hoạt động');
+        if (active !== uniqueIds.length)
+          throw new BadRequestException(
+            'Một hoặc nhiều chi nhánh không tồn tại hoặc đã ngừng hoạt động',
+          );
       }
       const activeAssignments = await tx.employeeBranchAssignment.findMany({
-        where: { employeeId, effectiveTo: null }, select: { id: true, branchId: true },
+        where: { employeeId, effectiveTo: null },
+        select: { id: true, branchId: true },
       });
       await tx.employeeBranchAssignment.updateMany({
-        where: { id: { in: activeAssignments.filter((item) => !uniqueIds.includes(item.branchId)).map((item) => item.id) } },
+        where: {
+          id: {
+            in: activeAssignments
+              .filter((item) => !uniqueIds.includes(item.branchId))
+              .map((item) => item.id),
+          },
+        },
         data: { effectiveTo: previousEnd },
       });
       const existing = new Set(activeAssignments.map((item) => item.branchId));
       const additions = uniqueIds.filter((id) => !existing.has(id));
-      if (additions.length) await tx.employeeBranchAssignment.createMany({ data: additions.map((branchId) => ({ employeeId, branchId, effectiveFrom: start })) });
+      if (additions.length)
+        await tx.employeeBranchAssignment.createMany({
+          data: additions.map((branchId) => ({ employeeId, branchId, effectiveFrom: start })),
+        });
     }
 
     let assignedShiftHours: number | null = null;
@@ -1604,14 +2126,26 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         assignedShiftHours = computeWorkScheduleHours(schedule);
       }
       const activeSchedules = await tx.employeeWorkScheduleAssignment.findMany({
-        where: { employeeId, effectiveTo: null }, select: { id: true, workScheduleId: true },
+        where: { employeeId, effectiveTo: null },
+        select: { id: true, workScheduleId: true },
       });
       await tx.employeeWorkScheduleAssignment.updateMany({
-        where: { id: { in: activeSchedules.filter((item) => item.workScheduleId !== workScheduleId).map((item) => item.id) } },
+        where: {
+          id: {
+            in: activeSchedules
+              .filter((item) => item.workScheduleId !== workScheduleId)
+              .map((item) => item.id),
+          },
+        },
         data: { effectiveTo: previousEnd },
       });
-      if (workScheduleId && !activeSchedules.some((item) => item.workScheduleId === workScheduleId)) {
-        await tx.employeeWorkScheduleAssignment.create({ data: { employeeId, workScheduleId, effectiveFrom: start } });
+      if (
+        workScheduleId &&
+        !activeSchedules.some((item) => item.workScheduleId === workScheduleId)
+      ) {
+        await tx.employeeWorkScheduleAssignment.create({
+          data: { employeeId, workScheduleId, effectiveFrom: start },
+        });
       }
       if (assignedShiftHours && typeof tx.employeeCompensation?.updateMany === 'function') {
         await tx.employeeCompensation.updateMany({
@@ -1631,14 +2165,20 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     const trimmed = value.trim();
     const isoDay = /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : null;
     const parsed = isoDay ? new Date(`${isoDay}T00:00:00.000Z`) : new Date(trimmed);
-    if (Number.isNaN(parsed.getTime()) || (isoDay && parsed.toISOString().slice(0, 10) !== isoDay)) {
+    if (
+      Number.isNaN(parsed.getTime()) ||
+      (isoDay && parsed.toISOString().slice(0, 10) !== isoDay)
+    ) {
       throw new BadRequestException(`${fieldName} không phải ngày hợp lệ`);
     }
     return this.dateOnly(parsed);
   }
 
   private async ensureExists(id: string) {
-    const exists = await this.prisma.employee.findFirst({ where: { id, deletedAt: null }, select: { id: true } });
+    const exists = await this.prisma.employee.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true },
+    });
     if (!exists) throw new NotFoundException('Không tìm thấy nhân viên');
   }
 
@@ -1648,9 +2188,21 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
   ) {
     const id = employee.id;
     const [
-      attendance, leaveRequests, jobHistory, salaryHistory, employmentHistory, documents, faceProfiles,
-      corrections, timesheets, integrationKpi, projectMemberships,
-      taskAssignments, taskComments, leaveApprovals, auditLogs,
+      attendance,
+      leaveRequests,
+      jobHistory,
+      salaryHistory,
+      employmentHistory,
+      documents,
+      faceProfiles,
+      corrections,
+      timesheets,
+      integrationKpi,
+      projectMemberships,
+      taskAssignments,
+      taskComments,
+      leaveApprovals,
+      auditLogs,
     ] = await Promise.all([
       db.attendance.count({ where: { employeeId: id } }),
       db.leaveRequest.count({ where: { employeeId: id } }),
@@ -1670,15 +2222,29 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         where: {
           OR: [
             { entity: 'Employee', entityId: id },
-            ...(employee.userId ? [{ actorId: employee.userId }, { entity: 'User', entityId: employee.userId }] : []),
+            ...(employee.userId
+              ? [{ actorId: employee.userId }, { entity: 'User', entityId: employee.userId }]
+              : []),
           ],
         },
       }),
     ]);
     const history = {
-      attendance, leaveRequests, jobHistory, salaryHistory, employmentHistory, documents, faceProfiles,
-      corrections, timesheets, integrationKpi, projectMemberships,
-      taskAssignments, taskComments, leaveApprovals, auditLogs,
+      attendance,
+      leaveRequests,
+      jobHistory,
+      salaryHistory,
+      employmentHistory,
+      documents,
+      faceProfiles,
+      corrections,
+      timesheets,
+      integrationKpi,
+      projectMemberships,
+      taskAssignments,
+      taskComments,
+      leaveApprovals,
+      auditLogs,
     };
     const total = Object.values(history).reduce((sum, count) => sum + count, 0);
     return { employeeId: id, fullName: employee.fullName, canDelete: total === 0, total, history };
@@ -1693,7 +2259,8 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     const activeAdmins = await db.user.count({
       where: { isActive: true, deletedAt: null, roles: { some: { role: { code: 'admin' } } } },
     });
-    if (activeAdmins <= 1) throw new BadRequestException('Không thể vô hiệu hóa chủ cửa hàng đang hoạt động cuối cùng');
+    if (activeAdmins <= 1)
+      throw new BadRequestException('Không thể vô hiệu hóa chủ cửa hàng đang hoạt động cuối cùng');
   }
 
   /** Generate the next sequential employee number, e.g. NV0001. */

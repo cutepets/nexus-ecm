@@ -24,7 +24,13 @@ describe('embedding.util', () => {
 
   it('finds the minimum distance to candidates', () => {
     const probe = [0, 0];
-    expect(minDistance(probe, [[3, 4], [1, 0], [0, 0.5]])).toBeCloseTo(0.5, 5);
+    expect(
+      minDistance(probe, [
+        [3, 4],
+        [1, 0],
+        [0, 0.5],
+      ]),
+    ).toBeCloseTo(0.5, 5);
   });
 
   it('maps distance to a 0..1 confidence', () => {

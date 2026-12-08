@@ -64,10 +64,7 @@ function getLoginErrorMessage(error: unknown, countdownSeconds?: number | null):
   if (code === 'ACCOUNT_DISABLED' || text?.includes('Tài khoản đã bị vô hiệu hóa')) {
     return 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.';
   }
-  if (
-    code === 'ACCOUNT_TEMPORARILY_LOCKED' ||
-    text?.includes('Tài khoản tạm thời bị khóa')
-  ) {
+  if (code === 'ACCOUNT_TEMPORARILY_LOCKED' || text?.includes('Tài khoản tạm thời bị khóa')) {
     if (countdownSeconds === 0) {
       return 'Đã hết thời gian tạm khóa. Bạn có thể đăng nhập lại ngay.';
     }
@@ -80,7 +77,11 @@ function getLoginErrorMessage(error: unknown, countdownSeconds?: number | null):
   if (code === 'IP_BLOCKED' || text?.includes('Địa chỉ IP này đang bị chặn')) {
     return 'Địa chỉ IP này đang bị chặn. Vui lòng liên hệ quản trị viên.';
   }
-  if (code === 'IP_NOT_ALLOWED' || text?.includes('không nằm trong danh sách') || text?.includes('chưa được phép truy cập')) {
+  if (
+    code === 'IP_NOT_ALLOWED' ||
+    text?.includes('không nằm trong danh sách') ||
+    text?.includes('chưa được phép truy cập')
+  ) {
     return 'Địa chỉ IP này chưa được phép truy cập. Vui lòng liên hệ quản trị viên.';
   }
   if (code === 'VIETNAM_ONLY' || text?.includes('chỉ cho phép truy cập từ Việt Nam')) {
@@ -124,7 +125,9 @@ export default function LoginPage() {
     : null;
 
   useEffect(() => {
-    setIsEmbeddedBrowser(/Zalo|FBAN|FBAV|Instagram|Messenger|Line\/|TikTok|;\s?wv\)/i.test(navigator.userAgent));
+    setIsEmbeddedBrowser(
+      /Zalo|FBAN|FBAV|Instagram|Messenger|Line\/|TikTok|;\s?wv\)/i.test(navigator.userAgent),
+    );
   }, []);
 
   useEffect(() => {
@@ -163,21 +166,32 @@ export default function LoginPage() {
           {branding?.logoUrl ? (
             // The company logo is served from storage and may use a tenant-specific URL.
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={branding.logoUrl} alt={branding.companyName} className="mx-auto mb-4 size-20 rounded-2xl object-contain" />
+            <img
+              src={branding.logoUrl}
+              alt={branding.companyName}
+              className="mx-auto mb-4 size-20 rounded-2xl object-contain"
+            />
           ) : (
             <div className="mx-auto mb-4 flex size-20 items-center justify-center rounded-2xl bg-ink text-2xl font-bold text-white">
               {(branding?.companyName || 'Nexus ECM').trim().charAt(0).toUpperCase()}
             </div>
           )}
-          <h1 className="text-2xl font-bold tracking-tight">{branding?.companyName || 'Nexus ECM'}</h1>
+          <h1 className="text-2xl font-bold tracking-tight">
+            {branding?.companyName || 'Nexus ECM'}
+          </h1>
           <p className="mt-1 text-sm text-ink-muted">Phần mềm quản lý nhân sự &amp; chấm công</p>
           <p className="mt-1 text-sm text-ink-muted">Đăng nhập vào tài khoản của bạn</p>
         </div>
 
         {isEmbeddedBrowser ? (
-          <div role="alert" className="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <div
+            role="alert"
+            className="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+          >
             <p className="font-semibold">Trình duyệt bạn đang dùng không đạt chuẩn.</p>
-            <p className="mt-1">Vui lòng sao chép liên kết này và mở bằng Chrome, Cốc Cốc hoặc Safari để đăng nhập.</p>
+            <p className="mt-1">
+              Vui lòng sao chép liên kết này và mở bằng Chrome, Cốc Cốc hoặc Safari để đăng nhập.
+            </p>
             <p className="mt-1">Khi chấm công, hãy cấp đủ quyền sử dụng camera và vị trí.</p>
           </div>
         ) : null}

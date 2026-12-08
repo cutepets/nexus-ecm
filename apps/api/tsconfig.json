@@ -22,7 +22,8 @@
     "incremental": false,
     "outDir": "./dist",
     "rootDir": "./src",
-    "baseUrl": "./src"
+    "baseUrl": "./src",
+    "types": ["vitest/globals", "node", "express", "passport-jwt", "pdfkit"]
   },
   "include": ["src/**/*.ts"],
   "exclude": ["node_modules", "dist", "test"]

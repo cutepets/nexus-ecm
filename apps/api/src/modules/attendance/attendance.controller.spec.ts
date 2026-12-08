@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { ForbiddenException } from '@nestjs/common';
 import type { RequestUser } from '../../common/decorators/current-user.decorator';
 import { AttendanceController } from './attendance.controller';
@@ -8,7 +9,7 @@ import { WorkRosterService } from './work-roster.service';
 describe('AttendanceController.summary', () => {
   function createController(summaryResult: unknown = { present: 3 }) {
     const attendance = {
-      summary: jest.fn().mockResolvedValue(summaryResult),
+      summary: vi.fn().mockResolvedValue(summaryResult),
     };
     const schedules = {};
     const rosters = {};
@@ -57,34 +58,32 @@ describe('AttendanceController.list & AttendanceService.list branch visibility',
   it('resolves manager primaryBranchId + branchAssignments and queries employees by primaryBranchId, assignments, dailySchedules, and check-in locations', async () => {
     const prisma = {
       branchLocation: {
-        findMany: jest
-          .fn()
-          .mockResolvedValue([{ id: 'loc-nk', branch: { name: 'Nguyễn Khang' } }]),
+        findMany: vi.fn().mockResolvedValue([{ id: 'loc-nk', branch: { name: 'Nguyễn Khang' } }]),
       },
       attendance: {
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
       attendanceCorrectionRequest: {
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
       employeeWorkScheduleAssignment: {
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
       employeeDailySchedule: {
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
       employeeScheduleOverride: {
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
       companySetting: {
-        findUnique: jest.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }),
+        findUnique: vi.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }),
       },
       employmentTypePolicy: {
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
     };
     const workRoster = {
-      list: jest.fn().mockResolvedValue({ entries: [] }),
+      list: vi.fn().mockResolvedValue({ entries: [] }),
     };
     const service = new AttendanceService(
       prisma as never,
@@ -158,11 +157,11 @@ describe('AttendanceController.list & AttendanceService.list branch visibility',
 
   it('allows managers without attendance:update to see audit photos in list/getDetail and adjust shifts, while blocking direct punch session edits', async () => {
     const attendance = {
-      list: jest.fn().mockResolvedValue([]),
-      getDetail: jest.fn().mockResolvedValue({ id: 'att-1' }),
-      updateAdjustment: jest.fn().mockResolvedValue({ id: 'att-1' }),
-      assertAttendanceInBranches: jest.fn().mockResolvedValue(undefined),
-      updateSession: jest.fn(),
+      list: vi.fn().mockResolvedValue([]),
+      getDetail: vi.fn().mockResolvedValue({ id: 'att-1' }),
+      updateAdjustment: vi.fn().mockResolvedValue({ id: 'att-1' }),
+      assertAttendanceInBranches: vi.fn().mockResolvedValue(undefined),
+      updateSession: vi.fn(),
     };
     const controller = new AttendanceController(
       attendance as unknown as AttendanceService,
@@ -193,21 +192,10 @@ describe('AttendanceController.list & AttendanceService.list branch visibility',
     );
 
     await controller.getDetail('att-1', managerUser);
-    expect(attendance.getDetail).toHaveBeenCalledWith(
-      'att-1',
-      null,
-      true,
-      ['branch-nk'],
-    );
+    expect(attendance.getDetail).toHaveBeenCalledWith('att-1', null, true, ['branch-nk']);
 
-    await controller.updateAdjustment(
-      'att-1',
-      { workScheduleId: 'sched-1' },
-      managerUser,
-    );
-    expect(attendance.assertAttendanceInBranches).toHaveBeenCalledWith('att-1', [
-      'branch-nk',
-    ]);
+    await controller.updateAdjustment('att-1', { workScheduleId: 'sched-1' }, managerUser);
+    expect(attendance.assertAttendanceInBranches).toHaveBeenCalledWith('att-1', ['branch-nk']);
     expect(attendance.updateAdjustment).toHaveBeenCalledWith(
       'att-1',
       { workScheduleId: 'sched-1' },
@@ -223,5 +211,66 @@ describe('AttendanceController.list & AttendanceService.list branch visibility',
       ),
     ).rejects.toThrow(ForbiddenException);
     expect(attendance.updateSession).not.toHaveBeenCalled();
+  });
+
+  it('passes branch-scoped manager quota policy to WorkRosterService.generate even when manager has attendance-policy:update ALL, while keeping admin unlimited', async () => {
+    const rosters = {
+      generate: vi.fn().mockResolvedValue({ generated: 3 }),
+      list: vi.fn().mockResolvedValue({ month: '2026-12-01', branches: [], entries: [] }),
+    };
+    const controller = new AttendanceController(
+      {} as unknown as AttendanceService,
+      {} as unknown as SchedulesService,
+      rosters as unknown as WorkRosterService,
+    );
+
+    const managerUser: RequestUser = {
+      id: 'user-mgr',
+      email: 'mgr@nexus.local',
+      roles: ['manager'],
+      employeeId: 'emp-mgr',
+      primaryBranchId: 'branch-kt',
+      permissions: ['attendance:read', 'attendance-policy:update'],
+      permissionScopes: {
+        'attendance:read': 'BRANCH',
+        'attendance-policy:update': 'ALL',
+      },
+    };
+
+    await controller.generateRoster({ month: '2026-12', branchId: 'branch-kt' }, managerUser);
+    expect(rosters.generate).toHaveBeenCalledWith(
+      '2026-12',
+      { actorId: 'user-mgr' },
+      {
+        enforceScheduleWindow: true,
+        isAdmin: false,
+        managedBranchIds: ['branch-kt'],
+        requestedBranchId: 'branch-kt',
+      },
+    );
+
+    const adminUser: RequestUser = {
+      id: 'user-admin',
+      email: 'admin@nexus.local',
+      roles: ['admin'],
+      permissions: ['attendance-policy:update', 'attendance:update'],
+      permissionScopes: {
+        'attendance-policy:update': 'ALL',
+        'attendance:update': 'ALL',
+      },
+      isSuperAdmin: true,
+    };
+
+    await controller.generateRoster({ month: '2026-12' }, adminUser);
+    expect(rosters.generate).toHaveBeenCalledWith(
+      '2026-12',
+      { actorId: 'user-admin' },
+      {
+        enforceScheduleWindow: true,
+        isAdmin: true,
+        managedBranchIds: undefined,
+        requestedBranchId: undefined,
+      },
+    );
   });
 });

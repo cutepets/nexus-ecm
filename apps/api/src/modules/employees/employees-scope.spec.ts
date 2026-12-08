@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { NotFoundException } from '@nestjs/common';
 import type { RequestUser } from '../../common/decorators/current-user.decorator';
 import { PrismaService } from '../../core/prisma/prisma.service';
@@ -9,35 +10,32 @@ describe('Employees read scope enforcement (excel/export & :id/assets)', () => {
   function makeHarness() {
     const prisma = {
       employee: {
-        findMany: jest.fn().mockResolvedValue([]),
-        findFirst: jest.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
+        findFirst: vi.fn(),
       },
       employeeAsset: {
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
       user: {
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
     };
     const storage = {
-      presignedDownload: jest.fn(async (key: string) => `https://files.local/${key}`),
+      presignedDownload: vi.fn(async (key: string) => `https://files.local/${key}`),
     };
     const employees = new EmployeesService(
       prisma as unknown as PrismaService,
       storage as never,
-      { record: jest.fn() } as never,
+      { record: vi.fn() } as never,
       {} as never,
     );
-    const excel = new EmployeesExcelService(
-      prisma as unknown as PrismaService,
-      employees,
-    );
+    const excel = new EmployeesExcelService(prisma as unknown as PrismaService, employees);
     const controller = new EmployeesController(employees, excel);
     return { prisma, employees, excel, controller };
   }
 
   describe('GET /employees/excel/export (EmployeesExcelService.export)', () => {
-    jest.setTimeout(15000);
+    vi.setConfig({ testTimeout: 15000 });
 
     it('exports all employees without scope restriction when employee:read is ALL', async () => {
       const { prisma, excel } = makeHarness();
@@ -196,9 +194,7 @@ describe('Employees read scope enforcement (excel/export & :id/assets)', () => {
         permissionScopes: { 'employee:read': 'SELF' },
       };
 
-      await expect(controller.listAssets('emp-other', selfUser)).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(controller.listAssets('emp-other', selfUser)).rejects.toThrow(NotFoundException);
       expect(prisma.employeeAsset.findMany).not.toHaveBeenCalled();
     });
   });
@@ -206,12 +202,10 @@ describe('Employees read scope enforcement (excel/export & :id/assets)', () => {
   describe('Manager employment update restrictions (EmployeesController.update & terminate)', () => {
     it('allows manager with employee-history:update = ALL to update workScheduleId, employmentType, set ON_LEAVE, and terminate any employee', async () => {
       const { controller, employees } = makeHarness();
-      const updateSpy = jest
+      const updateSpy = vi
         .spyOn(employees, 'update')
         .mockResolvedValue({ id: 'emp-any', workStatus: 'ON_LEAVE' } as never);
-      const terminateSpy = jest
-        .spyOn(employees, 'terminate')
-        .mockResolvedValue({ success: true });
+      const terminateSpy = vi.spyOn(employees, 'terminate').mockResolvedValue({ success: true });
 
       const managerUser: RequestUser = {
         id: 'u-mgr',
@@ -225,7 +219,11 @@ describe('Employees read scope enforcement (excel/export & :id/assets)', () => {
       await expect(
         controller.update(
           'emp-any',
-          { workScheduleId: 'sched-2', effectiveDate: '2026-12-08', changeReason: 'Đổi ca làm mặc định' },
+          {
+            workScheduleId: 'sched-2',
+            effectiveDate: '2026-12-08',
+            changeReason: 'Đổi ca làm mặc định',
+          },
           managerUser,
         ),
       ).resolves.toMatchObject({ id: 'emp-any' });
@@ -241,7 +239,11 @@ describe('Employees read scope enforcement (excel/export & :id/assets)', () => {
       await expect(
         controller.update(
           'emp-any',
-          { employmentType: 'PART_TIME', effectiveDate: '2026-12-08', changeReason: 'Đổi loại hình làm việc' },
+          {
+            employmentType: 'PART_TIME',
+            effectiveDate: '2026-12-08',
+            changeReason: 'Đổi loại hình làm việc',
+          },
           managerUser,
         ),
       ).resolves.toMatchObject({ id: 'emp-any' });
@@ -286,7 +288,7 @@ describe('Employees read scope enforcement (excel/export & :id/assets)', () => {
 
     it('rejects promotion, branch transfer, salary, probationDays, or non-ON_LEAVE workStatus from manager even with employee:manage:update', async () => {
       const { controller, employees } = makeHarness();
-      const updateSpy = jest.spyOn(employees, 'update');
+      const updateSpy = vi.spyOn(employees, 'update');
 
       const managerWithManagePerm: RequestUser = {
         id: 'u-mgr',
@@ -313,7 +315,11 @@ describe('Employees read scope enforcement (excel/export & :id/assets)', () => {
       await expect(
         controller.update(
           'emp-any',
-          { primaryBranchId: 'branch-2', branchIds: ['branch-2'], changeReason: 'Chuyển chi nhánh' },
+          {
+            primaryBranchId: 'branch-2',
+            branchIds: ['branch-2'],
+            changeReason: 'Chuyển chi nhánh',
+          },
           managerWithManagePerm,
         ),
       ).rejects.toThrow(

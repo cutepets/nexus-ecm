@@ -40,9 +40,12 @@ export function useChatSocket(handlers: Handlers) {
   }, [token]);
 
   return {
-    joinConversation: (conversationId: string) => socketRef.current?.emit('conversation:join', { conversationId }),
-    sendMessage: (conversationId: string, body: string) => socketRef.current?.emit('message:send', { conversationId, body }),
+    joinConversation: (conversationId: string) =>
+      socketRef.current?.emit('conversation:join', { conversationId }),
+    sendMessage: (conversationId: string, body: string) =>
+      socketRef.current?.emit('message:send', { conversationId, body }),
     sendTyping: (conversationId: string) => socketRef.current?.emit('typing', { conversationId }),
-    markRead: (conversationId: string) => socketRef.current?.emit('message:read', { conversationId }),
+    markRead: (conversationId: string) =>
+      socketRef.current?.emit('message:read', { conversationId }),
   };
 }

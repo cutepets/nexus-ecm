@@ -26,7 +26,13 @@ export function Tabs({
   );
 }
 
-export function TabsList({ className, children }: { className?: string; children: React.ReactNode }) {
+export function TabsList({
+  className,
+  children,
+}: {
+  className?: string;
+  children: React.ReactNode;
+}) {
   return (
     <div className={cn('inline-flex gap-1 rounded-xl border border-border bg-card p-1', className)}>
       {children}
@@ -34,7 +40,15 @@ export function TabsList({ className, children }: { className?: string; children
   );
 }
 
-export function TabsTrigger({ value, className, children }: { value: string; className?: string; children: React.ReactNode }) {
+export function TabsTrigger({
+  value,
+  className,
+  children,
+}: {
+  value: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
   const ctx = React.useContext(TabsContext)!;
   const active = ctx.value === value;
   return (
@@ -51,7 +65,15 @@ export function TabsTrigger({ value, className, children }: { value: string; cla
   );
 }
 
-export function TabsContent({ value, className, children }: { value: string; className?: string; children: React.ReactNode }) {
+export function TabsContent({
+  value,
+  className,
+  children,
+}: {
+  value: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
   const ctx = React.useContext(TabsContext)!;
   if (ctx.value !== value) return null;
   return <div className={cn('mt-4', className)}>{children}</div>;

@@ -85,11 +85,7 @@ export const PAYSLIP_HISTORY_ACTION_LABELS: Record<PayslipHistoryAction, string>
   SALARY_ADVANCE_SYNC: 'Đồng bộ ứng lương',
 };
 
-export const PAYSLIP_LINE_ITEM_TYPES = [
-  'OTHER_BONUS',
-  'OTHER_PENALTY',
-  'SALARY_ADVANCE',
-] as const;
+export const PAYSLIP_LINE_ITEM_TYPES = ['OTHER_BONUS', 'OTHER_PENALTY', 'SALARY_ADVANCE'] as const;
 export type PayslipLineItemType = (typeof PAYSLIP_LINE_ITEM_TYPES)[number];
 
 export const PAYSLIP_LINE_ITEM_TYPE_LABELS: Record<PayslipLineItemType, string> = {
@@ -947,12 +943,7 @@ export interface PreLockWarningsResponse {
 // Payroll Stage 2b — Auto-Confirm, Reminders, Disputes, Batch Pay, CSV & Fund Report
 // =============================================================================
 
-export const PAYSLIP_DISPUTE_STATUSES = [
-  'OPEN',
-  'IN_PROGRESS',
-  'RESOLVED',
-  'CLOSED',
-] as const;
+export const PAYSLIP_DISPUTE_STATUSES = ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'] as const;
 export type PayslipDisputeStatus = (typeof PAYSLIP_DISPUTE_STATUSES)[number];
 
 export const PAYSLIP_DISPUTE_STATUS_LABELS: Record<PayslipDisputeStatus, string> = {
@@ -963,8 +954,7 @@ export const PAYSLIP_DISPUTE_STATUS_LABELS: Record<PayslipDisputeStatus, string>
 };
 
 export const PAYSLIP_DISPUTE_SENDER_ROLES = ['EMPLOYEE', 'MANAGER'] as const;
-export type PayslipDisputeSenderRole =
-  (typeof PAYSLIP_DISPUTE_SENDER_ROLES)[number];
+export type PayslipDisputeSenderRole = (typeof PAYSLIP_DISPUTE_SENDER_ROLES)[number];
 
 export interface PayslipEmployeeBankInfo {
   bankName: string | null;

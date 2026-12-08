@@ -1,9 +1,9 @@
-"use client";
+'use client';
 
-import { Suspense, useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
+import type { ColumnDef } from '@tanstack/react-table';
 import {
   Calculator,
   CalendarDays,
@@ -15,34 +15,26 @@ import {
   ShieldAlert,
   Trash2,
   Unlock,
-} from "lucide-react";
-import { toast } from "sonner";
-import { PageHeader } from "@/components/shared/page-header";
-import { DataTable } from "@/components/shared/data-table";
-import { EmptyState } from "@/components/shared/empty-state";
-import { StatusBadge } from "@/components/shared/status-badge";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Select } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import { useAuthStore } from "@/stores/auth-store";
-import { api } from "@/lib/api-client";
-import { cn, formatCurrency, formatHours } from "@/lib/utils";
-import { formatVnDate, formatVnDateTime, vnTodayIso } from "@/lib/vn-time";
-import { useEmployees } from "@/features/employees/api";
-import type {
-  AttendanceDetail,
-  AttendanceRecord,
-} from "@/features/attendance/api";
-import { AttendanceDayDialog } from "@/features/attendance/attendance-day-dialog";
-import { HistoryAttendanceView } from "@/features/attendance/history-attendance-view";
-import { MonthSelectPicker } from "@/features/reward-penalty/month-select-picker";
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { PageHeader } from '@/components/shared/page-header';
+import { DataTable } from '@/components/shared/data-table';
+import { EmptyState } from '@/components/shared/empty-state';
+import { StatusBadge } from '@/components/shared/status-badge';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Select } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { useAuthStore } from '@/stores/auth-store';
+import { api } from '@/lib/api-client';
+import { cn, formatCurrency, formatHours } from '@/lib/utils';
+import { formatVnDate, formatVnDateTime, vnTodayIso } from '@/lib/vn-time';
+import { useEmployees } from '@/features/employees/api';
+import type { AttendanceDetail, AttendanceRecord } from '@/features/attendance/api';
+import { AttendanceDayDialog } from '@/features/attendance/attendance-day-dialog';
+import { HistoryAttendanceView } from '@/features/attendance/history-attendance-view';
+import { MonthSelectPicker } from '@/features/reward-penalty/month-select-picker';
 import {
   isForbiddenError,
   type TimesheetEntry,
@@ -55,14 +47,14 @@ import {
   useSubmitTimesheetReview,
   useTimesheetEntries,
   useTimesheetPeriods,
-} from "@/features/timesheets/api";
+} from '@/features/timesheets/api';
 import {
   calendarMonthDateRange,
   describeTimesheetPeriod,
-} from "@/features/timesheets/period-helpers";
-import { TimesheetEntryDetailDialog } from "@/features/timesheets/timesheet-entry-detail-dialog";
+} from '@/features/timesheets/period-helpers';
+import { TimesheetEntryDetailDialog } from '@/features/timesheets/timesheet-entry-detail-dialog';
 
-type TimesheetViewMode = "daily" | "period";
+type TimesheetViewMode = 'daily' | 'period';
 
 function toNumber(value: string | number | null | undefined): number {
   const parsed = Number(value ?? 0);
@@ -70,7 +62,7 @@ function toNumber(value: string | number | null | undefined): number {
 }
 
 function formatUnits(value: string | number): string {
-  return new Intl.NumberFormat("vi-VN", {
+  return new Intl.NumberFormat('vi-VN', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(toNumber(value));
@@ -87,85 +79,75 @@ function periodOptionLabel(period: TimesheetPeriod): string {
 
 const ENTRY_COLUMNS: ColumnDef<TimesheetEntry>[] = [
   {
-    id: "workDate",
-    header: "Ngày",
+    id: 'workDate',
+    header: 'Ngày',
     size: 100,
     cell: ({ row }) => formatVnDate(row.original.workDate),
   },
   {
-    id: "employee",
-    header: "Nhân viên",
+    id: 'employee',
+    header: 'Nhân viên',
     size: 180,
     cell: ({ row }) => (
       <div>
         <div className="font-medium">{row.original.employee.fullName}</div>
-        <div className="text-xs text-ink-subtle">
-          {row.original.employee.employeeNo}
-        </div>
+        <div className="text-xs text-ink-subtle">{row.original.employee.employeeNo}</div>
       </div>
     ),
   },
   {
-    id: "scheduledMinutes",
-    header: "Ca chuẩn",
+    id: 'scheduledMinutes',
+    header: 'Ca chuẩn',
     size: 85,
-    cell: ({ row }) => formatHours(row.original.scheduledMinutes, { unit: "minutes" }),
+    cell: ({ row }) => formatHours(row.original.scheduledMinutes, { unit: 'minutes' }),
   },
   {
-    id: "workedMinutes",
-    header: "Giờ công",
+    id: 'workedMinutes',
+    header: 'Giờ công',
     size: 85,
-    cell: ({ row }) => formatHours(row.original.roundedWorkMinutes, { unit: "minutes" }),
+    cell: ({ row }) => formatHours(row.original.roundedWorkMinutes, { unit: 'minutes' }),
   },
   {
-    id: "workUnits",
-    header: "Công",
+    id: 'workUnits',
+    header: 'Công',
     size: 75,
     cell: ({ row }) => (
-      <span className="font-semibold tabular-nums">
-        {formatUnits(row.original.workUnits)}
-      </span>
+      <span className="font-semibold tabular-nums">{formatUnits(row.original.workUnits)}</span>
     ),
   },
   {
-    id: "late",
-    header: "Muộn / Sớm",
+    id: 'late',
+    header: 'Muộn / Sớm',
     size: 115,
     cell: ({ row }) => (
       <div className="grid gap-0.5 text-sm">
-        <span>
-          {row.original.lateMinutes > 0 ? `Muộn ${row.original.lateMinutes}p` : "—"}
-        </span>
+        <span>{row.original.lateMinutes > 0 ? `Muộn ${row.original.lateMinutes}p` : '—'}</span>
         {row.original.earlyLeaveMinutes > 0 ? (
-          <span className="text-xs text-ink-muted">
-            Sớm {row.original.earlyLeaveMinutes}p
-          </span>
+          <span className="text-xs text-ink-muted">Sớm {row.original.earlyLeaveMinutes}p</span>
         ) : null}
       </div>
     ),
   },
   {
-    id: "overtime",
-    header: "Tăng ca (OT)",
+    id: 'overtime',
+    header: 'Tăng ca (OT)',
     size: 110,
     cell: ({ row }) => (
       <div className="grid gap-0.5 text-sm">
         <span>
           {row.original.overtimeApprovedMinutes > 0
             ? `${row.original.overtimeApprovedMinutes}p duyệt`
-            : "—"}
+            : '—'}
         </span>
         {row.original.overtimeMinutes > 0 ? (
-          <span className="text-xs text-ink-muted">
-            Thực tế {row.original.overtimeMinutes}p
-          </span>
+          <span className="text-xs text-ink-muted">Thực tế {row.original.overtimeMinutes}p</span>
         ) : null}
       </div>
     ),
   },
   {
-    id: "missingPunch",
-    header: "Quên chấm",
+    id: 'missingPunch',
+    header: 'Quên chấm',
     size: 95,
     cell: ({ row }) =>
       row.original.missingPunch ? (
@@ -175,18 +157,14 @@ const ENTRY_COLUMNS: ColumnDef<TimesheetEntry>[] = [
       ),
   },
   {
-    id: "penalties",
-    header: "Phạt",
+    id: 'penalties',
+    header: 'Phạt',
     size: 120,
     cell: ({ row }) => {
-      const total =
-        toNumber(row.original.latePenalty) +
-        toNumber(row.original.missingPunchPenalty);
+      const total = toNumber(row.original.latePenalty) + toNumber(row.original.missingPunchPenalty);
       return (
-        <span
-          className={total > 0 ? "font-medium text-rose-700" : "text-ink-subtle"}
-        >
-          {total > 0 ? formatCurrency(total) : "0đ"}
+        <span className={total > 0 ? 'font-medium text-rose-700' : 'text-ink-subtle'}>
+          {total > 0 ? formatCurrency(total) : '0đ'}
         </span>
       );
     },
@@ -199,95 +177,78 @@ function TimesheetsPageContent() {
   const queryClient = useQueryClient();
   const hasPermission = useAuthStore((s) => s.hasPermission);
 
-  const canReadTimesheet = hasPermission("timesheet:read");
-  const canCreateTimesheet = hasPermission("timesheet:create");
-  const canUpdateTimesheet = hasPermission("timesheet:update");
-  const canDeleteTimesheet = hasPermission("timesheet:delete");
-  const canReadAttendance = hasPermission("attendance:read");
-  const canCreateAttendance = hasPermission("attendance:create");
-  const canCreateLeave = hasPermission("leave:create");
-  const canUpdateAttendance = hasPermission("attendance:update");
-  const canReviewAttendance = hasPermission("attendance:review");
-  const canManagePolicy = hasPermission("attendance-policy:update");
-  const canAdjustShiftOrReview =
-    canUpdateAttendance || canReviewAttendance || canManagePolicy;
-  const canReadEmployees = hasPermission("employee:read");
+  const canReadTimesheet = hasPermission('timesheet:read');
+  const canCreateTimesheet = hasPermission('timesheet:create');
+  const canUpdateTimesheet = hasPermission('timesheet:update');
+  const canDeleteTimesheet = hasPermission('timesheet:delete');
+  const canReadAttendance = hasPermission('attendance:read');
+  const canCreateAttendance = hasPermission('attendance:create');
+  const canCreateLeave = hasPermission('leave:create');
+  const canUpdateAttendance = hasPermission('attendance:update');
+  const canReviewAttendance = hasPermission('attendance:review');
+  const canManagePolicy = hasPermission('attendance-policy:update');
+  const canAdjustShiftOrReview = canUpdateAttendance || canReviewAttendance || canManagePolicy;
+  const canReadEmployees = hasPermission('employee:read');
   const canOpenApprovals =
     canReadAttendance ||
     canReviewAttendance ||
     canUpdateAttendance ||
-    hasPermission("leave:approve") ||
-    hasPermission("leave:read") ||
+    hasPermission('leave:approve') ||
+    hasPermission('leave:read') ||
     canCreateLeave ||
     canCreateAttendance;
 
   const canViewDaily =
-    canUpdateAttendance ||
-    canReviewAttendance ||
-    (canReadTimesheet && canReadAttendance);
+    canUpdateAttendance || canReviewAttendance || (canReadTimesheet && canReadAttendance);
   const canViewPeriod = canReadTimesheet;
 
-  const viewParam = searchParams.get("view");
+  const viewParam = searchParams.get('view');
   const hasDailyDeepLink = Boolean(
-    searchParams.get("attendanceId") || searchParams.get("review") === "1",
+    searchParams.get('attendanceId') || searchParams.get('review') === '1',
   );
   const shouldRedirectToApprovals = Boolean(
-    viewParam === "corrections" ||
-      searchParams.get("correctionId") ||
-      searchParams.get("create") === "1",
+    viewParam === 'corrections' ||
+      searchParams.get('correctionId') ||
+      searchParams.get('create') === '1',
   );
 
   useEffect(() => {
     if (!shouldRedirectToApprovals) return;
     const nextParams = new URLSearchParams();
-    for (const key of [
-      "correctionId",
-      "attendanceId",
-      "leaveId",
-      "create",
-      "date",
-      "type",
-    ]) {
+    for (const key of ['correctionId', 'attendanceId', 'leaveId', 'create', 'date', 'type']) {
       const value = searchParams.get(key);
       if (value) nextParams.set(key, value);
     }
     const queryString = nextParams.toString();
-    router.replace(
-      queryString
-        ? `/dashboard/phe-duyet?${queryString}`
-        : "/dashboard/phe-duyet",
-    );
+    router.replace(queryString ? `/dashboard/phe-duyet?${queryString}` : '/dashboard/phe-duyet');
   }, [router, searchParams, shouldRedirectToApprovals]);
 
   const activeView: TimesheetViewMode = (() => {
-    if ((viewParam === "daily" || hasDailyDeepLink) && canViewDaily) {
-      return "daily";
+    if ((viewParam === 'daily' || hasDailyDeepLink) && canViewDaily) {
+      return 'daily';
     }
-    if (viewParam === "period" && canViewPeriod) {
-      return "period";
+    if (viewParam === 'period' && canViewPeriod) {
+      return 'period';
     }
-    if (canViewDaily) return "daily";
-    return "period";
+    if (canViewDaily) return 'daily';
+    return 'period';
   })();
 
   const switchView = (nextView: TimesheetViewMode) => {
-    if (nextView === "daily" && !canViewDaily) return;
-    if (nextView === "period" && !canViewPeriod) return;
+    if (nextView === 'daily' && !canViewDaily) return;
+    if (nextView === 'period' && !canViewPeriod) return;
     if (nextView === activeView && viewParam === nextView) return;
     router.replace(`/dashboard/bang-cong?view=${nextView}`, { scroll: false });
   };
 
-  const periodsQuery = useTimesheetPeriods(
-    canReadTimesheet && !shouldRedirectToApprovals,
-  );
+  const periodsQuery = useTimesheetPeriods(canReadTimesheet && !shouldRedirectToApprovals);
   const periods = useMemo(() => periodsQuery.data ?? [], [periodsQuery.data]);
-  const [selectedPeriodId, setSelectedPeriodId] = useState("");
-  const [employeeId, setEmployeeId] = useState("");
-  const [selectedEntry, setSelectedEntry] = useState<TimesheetEntry | null>(
+  const [selectedPeriodId, setSelectedPeriodId] = useState('');
+  const [employeeId, setEmployeeId] = useState('');
+  const [selectedEntry, setSelectedEntry] = useState<TimesheetEntry | null>(null);
+  const [editingAttendanceRecord, setEditingAttendanceRecord] = useState<AttendanceRecord | null>(
     null,
   );
-  const [editingAttendanceRecord, setEditingAttendanceRecord] =
-    useState<AttendanceRecord | null>(null);
   const [openingAttendanceEditor, setOpeningAttendanceEditor] = useState(false);
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -296,16 +257,13 @@ function TimesheetsPageContent() {
 
   const currentYearMonth = useMemo(() => vnTodayIso().slice(0, 7), []);
   const [createMonth, setCreateMonth] = useState(currentYearMonth);
-  const [reopenReason, setReopenReason] = useState("");
+  const [reopenReason, setReopenReason] = useState('');
 
-  const createRange = useMemo(
-    () => calendarMonthDateRange(createMonth),
-    [createMonth],
-  );
+  const createRange = useMemo(() => calendarMonthDateRange(createMonth), [createMonth]);
 
   useEffect(() => {
     if (!periods.length) {
-      setSelectedPeriodId("");
+      setSelectedPeriodId('');
       return;
     }
     if (!periods.some((period) => period.id === selectedPeriodId)) {
@@ -327,15 +285,12 @@ function TimesheetsPageContent() {
     employeeId || undefined,
     !shouldRedirectToApprovals &&
       canReadTimesheet &&
-      activeView === "period" &&
+      activeView === 'period' &&
       Boolean(selectedPeriodId),
   );
   const employeesQuery = useEmployees(
-    { pageSize: 100, sortBy: "fullName", sortOrder: "asc" },
-    !shouldRedirectToApprovals &&
-      canReadTimesheet &&
-      canReadEmployees &&
-      activeView === "period",
+    { pageSize: 100, sortBy: 'fullName', sortOrder: 'asc' },
+    !shouldRedirectToApprovals && canReadTimesheet && canReadEmployees && activeView === 'period',
   );
 
   const createPeriod = useCreateTimesheetPeriod();
@@ -354,8 +309,7 @@ function TimesheetsPageContent() {
         acc.lateMinutes += entry.lateMinutes;
         acc.missingCount += entry.missingPunch ? 1 : 0;
         acc.otApproved += entry.overtimeApprovedMinutes;
-        acc.penalties +=
-          toNumber(entry.latePenalty) + toNumber(entry.missingPunchPenalty);
+        acc.penalties += toNumber(entry.latePenalty) + toNumber(entry.missingPunchPenalty);
         return acc;
       },
       {
@@ -382,22 +336,19 @@ function TimesheetsPageContent() {
 
       if (!resolvedId) {
         const workDay = target.workDate.slice(0, 10);
-        const { data: dayRecords } = await api.get<AttendanceRecord[]>(
-          "/attendance",
-          {
-            params: {
-              employeeId: target.employeeId,
-              from: workDay,
-              to: workDay,
-            },
+        const { data: dayRecords } = await api.get<AttendanceRecord[]>('/attendance', {
+          params: {
+            employeeId: target.employeeId,
+            from: workDay,
+            to: workDay,
           },
-        );
+        });
         const matched = dayRecords.find(
           (item) =>
             item.workDate.slice(0, 10) === workDay &&
             !item.isScheduledPlaceholder &&
             Boolean(item.id) &&
-            !item.id.startsWith("scheduled:"),
+            !item.id.startsWith('scheduled:'),
         );
         if (matched) {
           resolvedId = matched.id;
@@ -406,7 +357,7 @@ function TimesheetsPageContent() {
       }
 
       if (!resolvedId) {
-        toast.error("Chưa có bản ghi chấm công cho ngày này để chỉnh sửa.");
+        toast.error('Chưa có bản ghi chấm công cho ngày này để chỉnh sửa.');
         return;
       }
 
@@ -416,14 +367,14 @@ function TimesheetsPageContent() {
         .catch(() => fallbackRecord);
 
       if (!record) {
-        toast.error("Không thể tải chi tiết bản ghi chấm công.");
+        toast.error('Không thể tải chi tiết bản ghi chấm công.');
         return;
       }
 
       setSelectedEntry(null);
       setEditingAttendanceRecord(record);
     } catch {
-      toast.error("Không thể mở bản ghi chấm công để chỉnh sửa.");
+      toast.error('Không thể mở bản ghi chấm công để chỉnh sửa.');
     } finally {
       setOpeningAttendanceEditor(false);
     }
@@ -462,7 +413,7 @@ function TimesheetsPageContent() {
       <PageHeader
         title="Bảng công"
         action={
-          activeView === "period" && canCreateTimesheet ? (
+          activeView === 'period' && canCreateTimesheet ? (
             <Button
               type="button"
               className="min-h-11"
@@ -487,13 +438,13 @@ function TimesheetsPageContent() {
             <button
               type="button"
               role="tab"
-              aria-selected={activeView === "daily"}
-              onClick={() => switchView("daily")}
+              aria-selected={activeView === 'daily'}
+              onClick={() => switchView('daily')}
               className={cn(
-                "inline-flex min-h-9 items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors",
-                activeView === "daily"
-                  ? "bg-ink text-white shadow-sm"
-                  : "text-ink-muted hover:bg-canvas hover:text-ink",
+                'inline-flex min-h-9 items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors',
+                activeView === 'daily'
+                  ? 'bg-ink text-white shadow-sm'
+                  : 'text-ink-muted hover:bg-canvas hover:text-ink',
               )}
             >
               <CalendarDays className="size-4 shrink-0" aria-hidden="true" />
@@ -504,13 +455,13 @@ function TimesheetsPageContent() {
             <button
               type="button"
               role="tab"
-              aria-selected={activeView === "period"}
-              onClick={() => switchView("period")}
+              aria-selected={activeView === 'period'}
+              onClick={() => switchView('period')}
               className={cn(
-                "inline-flex min-h-9 items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors",
-                activeView === "period"
-                  ? "bg-ink text-white shadow-sm"
-                  : "text-ink-muted hover:bg-canvas hover:text-ink",
+                'inline-flex min-h-9 items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors',
+                activeView === 'period'
+                  ? 'bg-ink text-white shadow-sm'
+                  : 'text-ink-muted hover:bg-canvas hover:text-ink',
               )}
             >
               <CalendarRange className="size-4 shrink-0" aria-hidden="true" />
@@ -520,7 +471,7 @@ function TimesheetsPageContent() {
         </div>
       </div>
 
-      {activeView === "daily" ? (
+      {activeView === 'daily' ? (
         <HistoryAttendanceView
           embedded
           clearDeepLinkHref="/dashboard/bang-cong?view=daily"
@@ -566,9 +517,7 @@ function TimesheetsPageContent() {
                     <span className="whitespace-nowrap font-medium tabular-nums text-ink-muted">
                       {activePeriodInfo.dateRange}
                     </span>
-                    {activePeriodInfo.isLegacy ? (
-                      <Badge tone="amber">kỳ cũ</Badge>
-                    ) : null}
+                    {activePeriodInfo.isLegacy ? <Badge tone="amber">kỳ cũ</Badge> : null}
                   </div>
                 ) : null}
 
@@ -594,22 +543,18 @@ function TimesheetsPageContent() {
               {activePeriod ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge status={activePeriod.status} />
-                  {canUpdateTimesheet && activePeriod.status !== "LOCKED" ? (
+                  {canUpdateTimesheet && activePeriod.status !== 'LOCKED' ? (
                     <Button
                       type="button"
                       className="min-h-11"
                       disabled={busy}
                       onClick={() => recalculate.mutate(activePeriod.id)}
                     >
-                      <RefreshCw
-                        className={recalculate.isPending ? "animate-spin" : ""}
-                      />
-                      {recalculate.isPending
-                        ? "Đang tính lại…"
-                        : "Tính lại bảng công"}
+                      <RefreshCw className={recalculate.isPending ? 'animate-spin' : ''} />
+                      {recalculate.isPending ? 'Đang tính lại…' : 'Tính lại bảng công'}
                     </Button>
                   ) : null}
-                  {canUpdateTimesheet && activePeriod.status === "DRAFT" ? (
+                  {canUpdateTimesheet && activePeriod.status === 'DRAFT' ? (
                     <Button
                       type="button"
                       variant="secondary"
@@ -620,7 +565,7 @@ function TimesheetsPageContent() {
                       <CheckCircle2 /> Gửi duyệt
                     </Button>
                   ) : null}
-                  {canUpdateTimesheet && activePeriod.status === "REVIEW" ? (
+                  {canUpdateTimesheet && activePeriod.status === 'REVIEW' ? (
                     <Button
                       type="button"
                       variant="secondary"
@@ -631,21 +576,21 @@ function TimesheetsPageContent() {
                       <Lock /> Chốt kỳ
                     </Button>
                   ) : null}
-                  {canUpdateTimesheet && activePeriod.status === "LOCKED" ? (
+                  {canUpdateTimesheet && activePeriod.status === 'LOCKED' ? (
                     <Button
                       type="button"
                       variant="secondary"
                       className="min-h-11"
                       disabled={busy}
                       onClick={() => {
-                        setReopenReason("");
+                        setReopenReason('');
                         setReopenOpen(true);
                       }}
                     >
                       <Unlock /> Mở lại
                     </Button>
                   ) : null}
-                  {canDeleteTimesheet && activePeriod.status === "DRAFT" ? (
+                  {canDeleteTimesheet && activePeriod.status === 'DRAFT' ? (
                     <Button
                       type="button"
                       variant="danger"
@@ -674,26 +619,20 @@ function TimesheetsPageContent() {
                 <div className="rounded-xl bg-canvas/60 p-3">
                   <dt className="text-xs text-ink-muted">Tổng giờ công</dt>
                   <dd className="mt-1 text-lg font-bold tabular-nums">
-                    {formatHours(summary.roundedMinutes, { unit: "minutes" })}
+                    {formatHours(summary.roundedMinutes, { unit: 'minutes' })}
                   </dd>
                 </div>
                 <div className="rounded-xl bg-canvas/60 p-3">
                   <dt className="text-xs text-ink-muted">Đi muộn</dt>
-                  <dd className="mt-1 text-lg font-bold tabular-nums">
-                    {summary.lateMinutes}p
-                  </dd>
+                  <dd className="mt-1 text-lg font-bold tabular-nums">{summary.lateMinutes}p</dd>
                 </div>
                 <div className="rounded-xl bg-canvas/60 p-3">
                   <dt className="text-xs text-ink-muted">Thiếu chấm</dt>
-                  <dd className="mt-1 text-lg font-bold tabular-nums">
-                    {summary.missingCount}
-                  </dd>
+                  <dd className="mt-1 text-lg font-bold tabular-nums">{summary.missingCount}</dd>
                 </div>
                 <div className="rounded-xl bg-canvas/60 p-3">
                   <dt className="text-xs text-ink-muted">OT đã duyệt</dt>
-                  <dd className="mt-1 text-lg font-bold tabular-nums">
-                    {summary.otApproved}p
-                  </dd>
+                  <dd className="mt-1 text-lg font-bold tabular-nums">{summary.otApproved}p</dd>
                 </div>
                 <div className="rounded-xl bg-canvas/60 p-3">
                   <dt className="text-xs text-ink-muted">Tổng phạt</dt>
@@ -704,7 +643,7 @@ function TimesheetsPageContent() {
               </dl>
             ) : null}
 
-            {activePeriod?.status === "LOCKED" ? (
+            {activePeriod?.status === 'LOCKED' ? (
               <div
                 role="status"
                 className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-950"
@@ -720,9 +659,7 @@ function TimesheetsPageContent() {
             ) : activePeriod?.reopenedAt ? (
               <p className="mt-3 text-xs text-ink-muted">
                 Mở lại lúc {formatVnDateTime(activePeriod.reopenedAt)}
-                {activePeriod.reopenReason
-                  ? ` · ${activePeriod.reopenReason}`
-                  : ""}
+                {activePeriod.reopenReason ? ` · ${activePeriod.reopenReason}` : ''}
               </p>
             ) : null}
           </section>
@@ -785,7 +722,7 @@ function TimesheetsPageContent() {
             canManageAttendance={canUpdateAttendance}
             onUpdated={() => {
               void queryClient.invalidateQueries({
-                queryKey: ["timesheets", "entry-detail"],
+                queryKey: ['timesheets', 'entry-detail'],
               });
             }}
           />
@@ -816,9 +753,7 @@ function TimesheetsPageContent() {
                 }}
               >
                 <div className="space-y-2">
-                  <span className="block text-sm font-medium text-ink">
-                    Chọn tháng dương lịch
-                  </span>
+                  <span className="block text-sm font-medium text-ink">Chọn tháng dương lịch</span>
                   <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
                     <MonthSelectPicker
                       aria-label="Chọn tháng kỳ bảng công"
@@ -831,7 +766,7 @@ function TimesheetsPageContent() {
                     {createRange ? (
                       <div className="flex min-h-11 flex-1 items-center justify-between gap-2 rounded-xl border border-border bg-canvas/70 px-3 py-2 text-sm">
                         <span className="whitespace-nowrap font-medium tabular-nums text-ink">
-                          {formatVnDate(createRange.startDate)} –{" "}
+                          {formatVnDate(createRange.startDate)} –{' '}
                           {formatVnDate(createRange.endDate)}
                         </span>
                         <span className="whitespace-nowrap text-xs text-ink-muted">
@@ -841,24 +776,16 @@ function TimesheetsPageContent() {
                     ) : null}
                   </div>
                   <p className="text-xs text-ink-muted">
-                    Kỳ công được tính trọn tháng dương lịch từ ngày 01 đến ngày
-                    cuối tháng.
+                    Kỳ công được tính trọn tháng dương lịch từ ngày 01 đến ngày cuối tháng.
                   </p>
                 </div>
 
                 <div className="flex justify-end gap-2 pt-1">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => setCreateOpen(false)}
-                  >
+                  <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)}>
                     Hủy
                   </Button>
-                  <Button
-                    type="submit"
-                    disabled={createPeriod.isPending || !createRange}
-                  >
-                    {createPeriod.isPending ? "Đang tạo…" : "Tạo"}
+                  <Button type="submit" disabled={createPeriod.isPending || !createRange}>
+                    {createPeriod.isPending ? 'Đang tạo…' : 'Tạo'}
                   </Button>
                 </div>
               </form>
@@ -884,19 +811,13 @@ function TimesheetsPageContent() {
                   />
                 </label>
                 <div className="flex justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => setReopenOpen(false)}
-                  >
+                  <Button type="button" variant="secondary" onClick={() => setReopenOpen(false)}>
                     Hủy
                   </Button>
                   <Button
                     type="button"
                     disabled={
-                      reopenPeriod.isPending ||
-                      !activePeriod ||
-                      reopenReason.trim().length < 5
+                      reopenPeriod.isPending || !activePeriod || reopenReason.trim().length < 5
                     }
                     onClick={() => {
                       if (!activePeriod) return;
@@ -909,7 +830,7 @@ function TimesheetsPageContent() {
                       );
                     }}
                   >
-                    {reopenPeriod.isPending ? "Đang mở lại…" : "Xác nhận"}
+                    {reopenPeriod.isPending ? 'Đang mở lại…' : 'Xác nhận'}
                   </Button>
                 </div>
               </div>
@@ -927,14 +848,10 @@ function TimesheetsPageContent() {
                   ? activePeriodInfo.isLegacy
                     ? `${activePeriodInfo.dateRange} (kỳ cũ)`
                     : `${activePeriodInfo.title} (${activePeriodInfo.dateRange})`
-                  : ""}
+                  : ''}
               </p>
               <div className="mt-6 flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => setDeleteOpen(false)}
-                >
+                <Button type="button" variant="secondary" onClick={() => setDeleteOpen(false)}>
                   Hủy
                 </Button>
                 <Button
@@ -948,7 +865,7 @@ function TimesheetsPageContent() {
                     });
                   }}
                 >
-                  {deletePeriod.isPending ? "Đang xóa…" : "Xóa"}
+                  {deletePeriod.isPending ? 'Đang xóa…' : 'Xóa'}
                 </Button>
               </div>
             </DialogContent>

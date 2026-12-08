@@ -5,16 +5,8 @@ import { Bell, Save, Trash2, Upload, Volume2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  MAX_CUSTOM_SOUND_BYTES,
-  previewNotificationSound,
-} from '@/features/notifications/sound';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { MAX_CUSTOM_SOUND_BYTES, previewNotificationSound } from '@/features/notifications/sound';
 import { cn } from '@/lib/utils';
 import {
   NOTIFICATION_TONE_OPTIONS,
@@ -91,23 +83,15 @@ export function NotificationSoundDialog({
   );
   const volume = useNotificationPreferences((state) => state.volume);
   const tone = useNotificationPreferences((state) => state.tone);
-  const customSoundDataUrl = useNotificationPreferences(
-    (state) => state.customSoundDataUrl,
-  );
-  const customSoundName = useNotificationPreferences(
-    (state) => state.customSoundName,
-  );
-  const setSoundEnabled = useNotificationPreferences(
-    (state) => state.setSoundEnabled,
-  );
+  const customSoundDataUrl = useNotificationPreferences((state) => state.customSoundDataUrl);
+  const customSoundName = useNotificationPreferences((state) => state.customSoundName);
+  const setSoundEnabled = useNotificationPreferences((state) => state.setSoundEnabled);
   const setBrowserNotificationsEnabled = useNotificationPreferences(
     (state) => state.setBrowserNotificationsEnabled,
   );
   const setVolume = useNotificationPreferences((state) => state.setVolume);
   const setTone = useNotificationPreferences((state) => state.setTone);
-  const setCustomSound = useNotificationPreferences(
-    (state) => state.setCustomSound,
-  );
+  const setCustomSound = useNotificationPreferences((state) => state.setCustomSound);
 
   const [draft, setDraft] = useState<DraftPreferences>({
     soundEnabled,
@@ -227,14 +211,8 @@ export function NotificationSoundDialog({
   };
 
   const handleSave = () => {
-    if (
-      draft.soundEnabled &&
-      draft.tone === 'CUSTOM' &&
-      !draft.customSoundDataUrl
-    ) {
-      setUploadError(
-        'Vui lòng chọn tệp âm thanh riêng hoặc đổi sang kiểu âm khác.',
-      );
+    if (draft.soundEnabled && draft.tone === 'CUSTOM' && !draft.customSoundDataUrl) {
+      setUploadError('Vui lòng chọn tệp âm thanh riêng hoặc đổi sang kiểu âm khác.');
       return;
     }
 
@@ -247,9 +225,7 @@ export function NotificationSoundDialog({
       toast.success('Đã lưu cài đặt âm thông báo.');
       onOpenChange(false);
     } catch {
-      setUploadError(
-        'Không thể lưu tệp âm thanh vào trình duyệt. Hãy chọn tệp nhỏ hơn.',
-      );
+      setUploadError('Không thể lưu tệp âm thanh vào trình duyệt. Hãy chọn tệp nhỏ hơn.');
     }
   };
 
@@ -277,8 +253,7 @@ export function NotificationSoundDialog({
             <Badge tone="cyan">Thiết bị này</Badge>
           </div>
           <DialogDescription>
-            Cài đặt cá nhân lưu cục bộ trên trình duyệt này, mọi vai trò đều có
-            thể tự điều chỉnh.
+            Cài đặt cá nhân lưu cục bộ trên trình duyệt này, mọi vai trò đều có thể tự điều chỉnh.
           </DialogDescription>
         </div>
 
@@ -286,9 +261,7 @@ export function NotificationSoundDialog({
           <div className="space-y-2.5">
             <div className="flex items-start justify-between gap-3 rounded-xl border border-border/80 bg-canvas/50 px-3.5 py-3">
               <div className="min-w-0">
-                <span className="text-sm font-medium text-ink">
-                  Bật âm thông báo
-                </span>
+                <span className="text-sm font-medium text-ink">Bật âm thông báo</span>
                 <p className="mt-0.5 text-xs text-ink-muted">
                   Phát âm thanh mỗi khi có thông báo mới trên trình duyệt.
                 </p>
@@ -305,9 +278,7 @@ export function NotificationSoundDialog({
             <div className="flex items-start justify-between gap-3 rounded-xl border border-border/80 bg-canvas/50 px-3.5 py-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-medium text-ink">
-                    Thông báo trình duyệt
-                  </span>
+                  <span className="text-sm font-medium text-ink">Thông báo trình duyệt</span>
                   <Badge tone={browserBadge.tone}>
                     <Bell className="size-3" />
                     {browserBadge.label}
@@ -348,9 +319,7 @@ export function NotificationSoundDialog({
           </div>
 
           <div className="space-y-1.5">
-            <span className="block text-sm font-medium text-ink">
-              Kiểu âm báo
-            </span>
+            <span className="block text-sm font-medium text-ink">Kiểu âm báo</span>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {NOTIFICATION_TONE_OPTIONS.map((opt) => {
                 const active = draft.tone === opt.value;
@@ -390,12 +359,9 @@ export function NotificationSoundDialog({
             <div className="space-y-2 rounded-xl border border-dashed border-border bg-canvas/50 px-3.5 py-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-medium text-ink">
-                    Tệp âm thanh riêng (tối đa 2,5 MB)
-                  </p>
+                  <p className="text-xs font-medium text-ink">Tệp âm thanh riêng (tối đa 2,5 MB)</p>
                   <p className="truncate text-xs text-ink-muted">
-                    {draft.customSoundName ||
-                      'Chưa chọn tệp (.mp3, .wav, .ogg)'}
+                    {draft.customSoundName || 'Chưa chọn tệp (.mp3, .wav, .ogg)'}
                   </p>
                 </div>
                 <input
@@ -403,9 +369,7 @@ export function NotificationSoundDialog({
                   type="file"
                   accept="audio/*"
                   className="hidden"
-                  onChange={(event) =>
-                    handleSelectCustomFile(event.target.files?.[0])
-                  }
+                  onChange={(event) => handleSelectCustomFile(event.target.files?.[0])}
                 />
                 <div className="flex items-center gap-1.5">
                   {draft.customSoundDataUrl ? (
@@ -430,9 +394,7 @@ export function NotificationSoundDialog({
                   </Button>
                 </div>
               </div>
-              {uploadError ? (
-                <p className="text-xs text-red-600">{uploadError}</p>
-              ) : null}
+              {uploadError ? <p className="text-xs text-red-600">{uploadError}</p> : null}
             </div>
           ) : uploadError ? (
             <p className="text-xs text-red-600">{uploadError}</p>
@@ -476,11 +438,7 @@ export function NotificationSoundDialog({
         </div>
 
         <div className="mt-5 flex justify-end gap-2 border-t border-border pt-4">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => onOpenChange(false)}
-          >
+          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
             Đóng
           </Button>
           <Button type="button" onClick={handleSave}>

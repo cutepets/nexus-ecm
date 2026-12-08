@@ -1,4 +1,4 @@
-export type TimeSegmentKey = "hours" | "minutes" | "seconds";
+export type TimeSegmentKey = 'hours' | 'minutes' | 'seconds';
 
 export interface TimeSegments {
   hours: string;
@@ -25,52 +25,46 @@ const AUTO_ADVANCE_FIRST_DIGIT: Record<TimeSegmentKey, number> = {
 };
 
 export function clampTimeSegment(raw: string, segment: TimeSegmentKey): string {
-  const digits = raw.replace(/\D/g, "").slice(0, 2);
-  if (!digits) return "";
+  const digits = raw.replace(/\D/g, '').slice(0, 2);
+  if (!digits) return '';
   const max = SEGMENT_MAX[segment];
   const clamped = Math.min(max, Math.max(0, Number(digits)));
-  return String(clamped).padStart(2, "0");
+  return String(clamped).padStart(2, '0');
 }
 
-export function parseTimeSegments(
-  value: string,
-  showSeconds = true,
-): TimeSegments {
+export function parseTimeSegments(value: string, showSeconds = true): TimeSegments {
   if (!value || !value.trim()) {
-    return { hours: "", minutes: "", seconds: "" };
+    return { hours: '', minutes: '', seconds: '' };
   }
   const trimmed = value.trim();
-  if (trimmed.includes(":")) {
-    const parts = trimmed.split(":");
-    const hours = (parts[0] ?? "").replace(/\D/g, "").slice(0, 2);
-    const minutes = (parts[1] ?? "").replace(/\D/g, "").slice(0, 2);
-    let seconds = "";
+  if (trimmed.includes(':')) {
+    const parts = trimmed.split(':');
+    const hours = (parts[0] ?? '').replace(/\D/g, '').slice(0, 2);
+    const minutes = (parts[1] ?? '').replace(/\D/g, '').slice(0, 2);
+    let seconds = '';
     if (showSeconds) {
       if (parts.length >= 3) {
-        seconds = (parts[2] ?? "").replace(/\D/g, "").slice(0, 2);
+        seconds = (parts[2] ?? '').replace(/\D/g, '').slice(0, 2);
       } else if (hours && minutes) {
-        seconds = "00";
+        seconds = '00';
       }
     }
     return { hours, minutes, seconds };
   }
-  const digits = trimmed.replace(/\D/g, "").slice(0, showSeconds ? 6 : 4);
+  const digits = trimmed.replace(/\D/g, '').slice(0, showSeconds ? 6 : 4);
   return {
     hours: digits.slice(0, 2),
     minutes: digits.slice(2, 4),
-    seconds: showSeconds ? digits.slice(4, 6) : "",
+    seconds: showSeconds ? digits.slice(4, 6) : '',
   };
 }
 
-export function serializeTimeSegments(
-  segments: TimeSegments,
-  showSeconds = true,
-): string {
+export function serializeTimeSegments(segments: TimeSegments, showSeconds = true): string {
   if (showSeconds) {
-    if (!segments.hours && !segments.minutes && !segments.seconds) return "";
+    if (!segments.hours && !segments.minutes && !segments.seconds) return '';
     return `${segments.hours}:${segments.minutes}:${segments.seconds}`;
   }
-  if (!segments.hours && !segments.minutes) return "";
+  if (!segments.hours && !segments.minutes) return '';
   return `${segments.hours}:${segments.minutes}`;
 }
 
@@ -81,13 +75,13 @@ export function applyTimeSegmentChange(
   options: { isDeletion?: boolean; showSeconds?: boolean } = {},
 ): SegmentChangeResult {
   const { isDeletion = false, showSeconds = true } = options;
-  const digits = rawInput.replace(/\D/g, "").slice(0, 2);
+  const digits = rawInput.replace(/\D/g, '').slice(0, 2);
 
   let nextSegmentValue = digits;
   let advance = false;
 
   if (!digits) {
-    nextSegmentValue = "";
+    nextSegmentValue = '';
   } else if (isDeletion) {
     nextSegmentValue = digits;
   } else if (digits.length === 1) {
@@ -128,11 +122,11 @@ export function stepTimeSegment(
     const currentNum = Math.min(max, Math.max(0, Number(raw)));
     nextNum = (currentNum + delta + (max + 1)) % (max + 1);
   }
-  const nextValue = String(nextNum).padStart(2, "0");
+  const nextValue = String(nextNum).padStart(2, '0');
   const segments: TimeSegments = {
-    hours: current.hours || "00",
-    minutes: current.minutes || "00",
-    seconds: showSeconds ? current.seconds || "00" : "",
+    hours: current.hours || '00',
+    minutes: current.minutes || '00',
+    seconds: showSeconds ? current.seconds || '00' : '',
     [segment]: nextValue,
   };
   return {
@@ -171,15 +165,13 @@ export function normalizeTimeSegments(
     ? Boolean(current.hours || current.minutes || current.seconds)
     : Boolean(current.hours || current.minutes);
   if (!hasAny) {
-    const empty = { hours: "", minutes: "", seconds: "" };
-    return { segments: empty, value: "" };
+    const empty = { hours: '', minutes: '', seconds: '' };
+    return { segments: empty, value: '' };
   }
   const segments: TimeSegments = {
-    hours: clampTimeSegment(current.hours || "00", "hours"),
-    minutes: clampTimeSegment(current.minutes || "00", "minutes"),
-    seconds: showSeconds
-      ? clampTimeSegment(current.seconds || "00", "seconds")
-      : "",
+    hours: clampTimeSegment(current.hours || '00', 'hours'),
+    minutes: clampTimeSegment(current.minutes || '00', 'minutes'),
+    seconds: showSeconds ? clampTimeSegment(current.seconds || '00', 'seconds') : '',
   };
   return {
     segments,
@@ -230,15 +222,14 @@ export function processTimeSegmentInput(
 
   const currentSegments = parseTimeSegments(currentValue, showSeconds);
   const prevSegVal = currentSegments[segment];
-  const rawDigits = rawTargetValue.replace(/\D/g, "");
+  const rawDigits = rawTargetValue.replace(/\D/g, '');
   const isDeletion =
-    Boolean(inputType?.startsWith("delete")) ||
-    rawDigits.length < prevSegVal.length;
+    Boolean(inputType?.startsWith('delete')) || rawDigits.length < prevSegVal.length;
 
   if (isDeletion) {
     const clearedSegments: TimeSegments = {
       ...currentSegments,
-      [segment]: "",
+      [segment]: '',
     };
     return {
       segments: clearedSegments,
@@ -248,8 +239,7 @@ export function processTimeSegmentInput(
     };
   }
 
-  const insertedDigits =
-    typeof insertedData === "string" ? insertedData.replace(/\D/g, "") : "";
+  const insertedDigits = typeof insertedData === 'string' ? insertedData.replace(/\D/g, '') : '';
 
   if (insertedDigits.length === 1) {
     const digit = insertedDigits;
@@ -275,23 +265,17 @@ export function processTimeSegmentInput(
   }
 
   if (insertedDigits.length >= 2) {
-    const res = applyTimeSegmentChange(
-      currentSegments,
-      segment,
-      insertedDigits,
-      {
-        isDeletion: false,
-        showSeconds,
-      },
-    );
+    const res = applyTimeSegmentChange(currentSegments, segment, insertedDigits, {
+      isDeletion: false,
+      showSeconds,
+    });
     return {
       ...res,
       pendingDigit: null,
     };
   }
 
-  const fallbackRaw =
-    rawDigits.length > 2 ? rawDigits.slice(-2) : rawTargetValue;
+  const fallbackRaw = rawDigits.length > 2 ? rawDigits.slice(-2) : rawTargetValue;
   const res = applyTimeSegmentChange(currentSegments, segment, fallbackRaw, {
     isDeletion: false,
     showSeconds,
@@ -314,15 +298,13 @@ export function applyTimePaste(
   const trimmed = pastedText.trim();
   if (!trimmed) return null;
 
-  if (trimmed.includes(":")) {
-    const parts = trimmed.split(":").map((part) => part.replace(/\D/g, ""));
+  if (trimmed.includes(':')) {
+    const parts = trimmed.split(':').map((part) => part.replace(/\D/g, ''));
     if (!parts.some(Boolean)) return null;
     const segments: TimeSegments = {
-      hours: clampTimeSegment(parts[0] || "00", "hours"),
-      minutes: clampTimeSegment(parts[1] || "00", "minutes"),
-      seconds: showSeconds
-        ? clampTimeSegment(parts[2] || "00", "seconds")
-        : "",
+      hours: clampTimeSegment(parts[0] || '00', 'hours'),
+      minutes: clampTimeSegment(parts[1] || '00', 'minutes'),
+      seconds: showSeconds ? clampTimeSegment(parts[2] || '00', 'seconds') : '',
     };
     return {
       segments,
@@ -330,7 +312,7 @@ export function applyTimePaste(
     };
   }
 
-  const digits = trimmed.replace(/\D/g, "");
+  const digits = trimmed.replace(/\D/g, '');
   if (!digits) return null;
 
   if (digits.length <= 2) {
@@ -345,12 +327,12 @@ export function applyTimePaste(
   }
 
   const h = digits.slice(0, 2);
-  const m = digits.slice(2, 4) || "00";
-  const s = digits.slice(4, 6) || "00";
+  const m = digits.slice(2, 4) || '00';
+  const s = digits.slice(4, 6) || '00';
   const segments: TimeSegments = {
-    hours: clampTimeSegment(h, "hours"),
-    minutes: clampTimeSegment(m, "minutes"),
-    seconds: showSeconds ? clampTimeSegment(s, "seconds") : "",
+    hours: clampTimeSegment(h, 'hours'),
+    minutes: clampTimeSegment(m, 'minutes'),
+    seconds: showSeconds ? clampTimeSegment(s, 'seconds') : '',
   };
   return {
     segments,

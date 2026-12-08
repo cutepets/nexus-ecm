@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { SearchService } from './search.service';
 
@@ -5,24 +6,20 @@ describe('SearchService', () => {
   it('returns Vietnamese dashboard routes for employees, projects, tasks, and documents', async () => {
     const prisma = {
       employee: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: 'emp-1', fullName: 'Nguyễn Văn An', employeeNo: 'NV001' },
-        ]),
+        findMany: vi
+          .fn()
+          .mockResolvedValue([{ id: 'emp-1', fullName: 'Nguyễn Văn An', employeeNo: 'NV001' }]),
       },
       project: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: 'proj-1', name: 'Dự án Alpha', code: 'PRJ-01' },
-        ]),
+        findMany: vi
+          .fn()
+          .mockResolvedValue([{ id: 'proj-1', name: 'Dự án Alpha', code: 'PRJ-01' }]),
       },
       task: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: 'task-1', title: 'Kiểm tra thiết kế' },
-        ]),
+        findMany: vi.fn().mockResolvedValue([{ id: 'task-1', title: 'Kiểm tra thiết kế' }]),
       },
       document: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: 'doc-1', title: 'Quy trình vận hành' },
-        ]),
+        findMany: vi.fn().mockResolvedValue([{ id: 'doc-1', title: 'Quy trình vận hành' }]),
       },
     };
 
@@ -61,10 +58,10 @@ describe('SearchService', () => {
 
   it('returns an empty array when query is shorter than 2 characters', async () => {
     const prisma = {
-      employee: { findMany: jest.fn() },
-      project: { findMany: jest.fn() },
-      task: { findMany: jest.fn() },
-      document: { findMany: jest.fn() },
+      employee: { findMany: vi.fn() },
+      project: { findMany: vi.fn() },
+      task: { findMany: vi.fn() },
+      document: { findMany: vi.fn() },
     };
 
     const service = new SearchService(prisma as unknown as PrismaService);

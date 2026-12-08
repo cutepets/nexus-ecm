@@ -58,7 +58,13 @@ export class CandidatesService {
       },
       include: CANDIDATE_INCLUDE,
     });
-    await this.audit.record({ action: 'CREATE', entity: 'Candidate', entityId: candidate.id, after: { fields: Object.keys(dto) }, ctx });
+    await this.audit.record({
+      action: 'CREATE',
+      entity: 'Candidate',
+      entityId: candidate.id,
+      after: { fields: Object.keys(dto) },
+      ctx,
+    });
     return this.withPhotoUrl(candidate);
   }
 
@@ -75,26 +81,41 @@ export class CandidatesService {
         phone: dto.phone?.trim(),
         address: dto.address !== undefined ? this.nullableText(dto.address) : undefined,
         photoKey: dto.photoKey !== undefined ? dto.photoKey || null : undefined,
-        desiredShift: dto.desiredShift !== undefined ? this.nullableText(dto.desiredShift) : undefined,
-        desiredStartDate: dto.desiredStartDate !== undefined
-          ? dto.desiredStartDate ? new Date(dto.desiredStartDate) : null
-          : undefined,
+        desiredShift:
+          dto.desiredShift !== undefined ? this.nullableText(dto.desiredShift) : undefined,
+        desiredStartDate:
+          dto.desiredStartDate !== undefined
+            ? dto.desiredStartDate
+              ? new Date(dto.desiredStartDate)
+              : null
+            : undefined,
         status: dto.status,
         source: dto.source !== undefined ? this.nullableText(dto.source) : undefined,
         notes: dto.notes !== undefined ? this.nullableText(dto.notes) : undefined,
-        desiredBranches: dto.desiredBranchIds !== undefined
-          ? { deleteMany: {}, create: dto.desiredBranchIds.map((branchId) => ({ branchId })) }
-          : undefined,
+        desiredBranches:
+          dto.desiredBranchIds !== undefined
+            ? { deleteMany: {}, create: dto.desiredBranchIds.map((branchId) => ({ branchId })) }
+            : undefined,
       },
       include: CANDIDATE_INCLUDE,
     });
-    if (before.photoKey && before.photoKey !== candidate.photoKey) await this.storage.remove(before.photoKey);
-    await this.audit.record({ action: 'UPDATE', entity: 'Candidate', entityId: id, after: { fields: Object.keys(dto) }, ctx });
+    if (before.photoKey && before.photoKey !== candidate.photoKey)
+      await this.storage.remove(before.photoKey);
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'Candidate',
+      entityId: id,
+      after: { fields: Object.keys(dto) },
+      ctx,
+    });
     return this.withPhotoUrl(candidate);
   }
 
   async remove(id: string, ctx: AuditContext) {
-    const candidate = await this.prisma.candidate.findUnique({ where: { id }, select: { id: true, photoKey: true } });
+    const candidate = await this.prisma.candidate.findUnique({
+      where: { id },
+      select: { id: true, photoKey: true },
+    });
     if (!candidate) throw new NotFoundException('Candidate not found');
     await this.prisma.candidate.delete({ where: { id } });
     if (candidate.photoKey) await this.storage.remove(candidate.photoKey);
@@ -108,7 +129,9 @@ export class CandidatesService {
       ...('desiredBranches' in candidate && Array.isArray(candidate.desiredBranches)
         ? { desiredBranches: candidate.desiredBranches.map((preference) => preference.branch) }
         : {}),
-      photoUrl: candidate.photoKey ? await this.storage.presignedDownload(candidate.photoKey) : null,
+      photoUrl: candidate.photoKey
+        ? await this.storage.presignedDownload(candidate.photoKey)
+        : null,
     };
   }
 
@@ -125,7 +148,10 @@ export class CandidatesService {
   private async ensureActiveBranches(ids: string[]) {
     const uniqueIds = [...new Set(ids)];
     if (!uniqueIds.length) return;
-    const count = await this.prisma.branch.count({ where: { id: { in: uniqueIds }, isActive: true } });
-    if (count !== uniqueIds.length) throw new BadRequestException('One or more selected branches are unavailable');
+    const count = await this.prisma.branch.count({
+      where: { id: { in: uniqueIds }, isActive: true },
+    });
+    if (count !== uniqueIds.length)
+      throw new BadRequestException('One or more selected branches are unavailable');
   }
 }

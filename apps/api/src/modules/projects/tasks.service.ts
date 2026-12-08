@@ -68,14 +68,18 @@ export class TasksService {
 
   async getById(id: string, access?: EmployeeReadScope) {
     const scopeWhere = this.taskReadScopeWhere(access);
-    const task = await this.prisma.task.findFirst({ where: { id, ...(scopeWhere ? { AND: [scopeWhere] } : {}) }, include: DETAIL_INCLUDE });
+    const task = await this.prisma.task.findFirst({
+      where: { id, ...(scopeWhere ? { AND: [scopeWhere] } : {}) },
+      include: DETAIL_INCLUDE,
+    });
     if (!task) throw new NotFoundException('Task not found');
     return task;
   }
 
   private taskReadScopeWhere(access?: EmployeeReadScope): Prisma.TaskWhereInput | null {
     if (!access || access.scope === 'ALL') return null;
-    if (access.scope === 'SELF') return { assignees: { some: { employeeId: access.employeeId ?? '__none__' } } };
+    if (access.scope === 'SELF')
+      return { assignees: { some: { employeeId: access.employeeId ?? '__none__' } } };
     if (access.scope === 'NONE' || !access.branchIds.length) return { id: '__none__' };
     return {
       assignees: {
@@ -111,7 +115,13 @@ export class TasksService {
       include: LIST_INCLUDE,
     });
     if (task.projectId) await this.projects.recalcProgress(task.projectId);
-    await this.audit.record({ action: 'CREATE', entity: 'Task', entityId: task.id, after: task, ctx });
+    await this.audit.record({
+      action: 'CREATE',
+      entity: 'Task',
+      entityId: task.id,
+      after: task,
+      ctx,
+    });
     return task;
   }
 
@@ -137,7 +147,14 @@ export class TasksService {
       include: LIST_INCLUDE,
     });
     if (task.projectId) await this.projects.recalcProgress(task.projectId);
-    await this.audit.record({ action: 'UPDATE', entity: 'Task', entityId: id, before, after: task, ctx });
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'Task',
+      entityId: id,
+      before,
+      after: task,
+      ctx,
+    });
     return task;
   }
 
@@ -200,7 +217,8 @@ export class TasksService {
   async addComment(taskId: string, dto: CommentDto, actorUserId: string) {
     await this.ensureTask(taskId);
     const authorId = (await this.resolveActorEmployeeId(actorUserId)) ?? dto.authorId;
-    if (!authorId) throw new BadRequestException('No employee linked to the current user; provide authorId');
+    if (!authorId)
+      throw new BadRequestException('No employee linked to the current user; provide authorId');
     return this.prisma.taskComment.create({
       data: { taskId, authorId, body: dto.body },
       include: { author: { select: { id: true, fullName: true } } },
@@ -244,7 +262,10 @@ export class TasksService {
   }
 
   private async resolveActorEmployeeId(userId: string): Promise<string | undefined> {
-    const employee = await this.prisma.employee.findFirst({ where: { userId }, select: { id: true } });
+    const employee = await this.prisma.employee.findFirst({
+      where: { userId },
+      select: { id: true },
+    });
     return employee?.id;
   }
 }

@@ -105,7 +105,10 @@ export class CommentDto {
   @MinLength(1)
   body!: string;
 
-  @ApiProperty({ required: false, description: 'Author employee id; defaults to the caller’s employee' })
+  @ApiProperty({
+    required: false,
+    description: 'Author employee id; defaults to the caller’s employee',
+  })
   @IsOptional()
   @IsString()
   authorId?: string;

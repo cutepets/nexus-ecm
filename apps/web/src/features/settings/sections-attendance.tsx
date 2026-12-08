@@ -1,7 +1,17 @@
-"use client";
+'use client';
 
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, CalendarClock, Globe2, GripVertical, Info, Pencil, Plus, X } from "lucide-react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  CalendarClock,
+  Globe2,
+  GripVertical,
+  Info,
+  Pencil,
+  Plus,
+  X,
+} from 'lucide-react';
 import {
   DndContext,
   PointerSensor,
@@ -9,23 +19,23 @@ import {
   useSensor,
   useSensors,
   type DragEndEvent,
-} from "@dnd-kit/core";
+} from '@dnd-kit/core';
 import {
   SortableContext,
   arrayMove,
   useSortable,
   verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
-import { toast } from "sonner";
-import { ATTENDANCE_POLICY_PERMISSIONS } from "@nexus/shared";
-import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
-import { TimeInput } from "@/components/ui/time-input";
-import { useAuthStore } from "@/stores/auth-store";
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { toast } from 'sonner';
+import { ATTENDANCE_POLICY_PERMISSIONS } from '@nexus/shared';
+import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { TimeInput } from '@/components/ui/time-input';
+import { useAuthStore } from '@/stores/auth-store';
 import {
   type AttendancePolicy,
   type CutoffMonthTarget,
@@ -42,8 +52,8 @@ import {
   useUpdateTimesheetCutoffSettings,
   useUpdateWorkSchedule,
   useWorkSchedules,
-} from "./api";
-import { hasScopeAll } from "./permissions";
+} from './api';
+import { hasScopeAll } from './permissions';
 import {
   SettingsCard,
   SettingsField,
@@ -51,7 +61,7 @@ import {
   extractApiErrorMessage,
   formatTimeHHMM,
   type RegisterSettingsForm,
-} from "./ui";
+} from './ui';
 
 // ============================================================================
 // 1. CA LÀM (`schedules`)
@@ -70,19 +80,17 @@ export function SchedulesSettingsSection({ canRead }: { canRead: boolean }) {
   const reorder = useReorderWorkSchedules();
 
   const [form, setForm] = useState({
-    name: "",
-    startTime: "08:00",
-    endTime: "17:00",
-    secondStartTime: "",
-    secondEndTime: "",
+    name: '',
+    startTime: '08:00',
+    endTime: '17:00',
+    secondStartTime: '',
+    secondEndTime: '',
   });
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<WorkSchedule | null>(null);
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-  );
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
   const reorderSchedules = (event: DragEndEvent) => {
     if (!canUpdate) return;
@@ -91,9 +99,7 @@ export function SchedulesSettingsSection({ canRead }: { canRead: boolean }) {
     const from = schedules.findIndex((schedule) => schedule.id === active.id);
     const to = schedules.findIndex((schedule) => schedule.id === over.id);
     if (from < 0 || to < 0) return;
-    reorder.mutate(
-      arrayMove(schedules, from, to).map((schedule) => schedule.id),
-    );
+    reorder.mutate(arrayMove(schedules, from, to).map((schedule) => schedule.id));
   };
 
   const submitCreate = (event: FormEvent<HTMLFormElement>) => {
@@ -109,19 +115,17 @@ export function SchedulesSettingsSection({ canRead }: { canRead: boolean }) {
       {
         onSuccess: () => {
           setForm({
-            name: "",
-            startTime: "08:00",
-            endTime: "17:00",
-            secondStartTime: "",
-            secondEndTime: "",
+            name: '',
+            startTime: '08:00',
+            endTime: '17:00',
+            secondStartTime: '',
+            secondEndTime: '',
           });
           setCreateOpen(false);
-          toast.success("Đã thêm ca làm.");
+          toast.success('Đã thêm ca làm.');
         },
         onError: (error) => {
-          toast.error(
-            extractApiErrorMessage(error, "Không thể thêm ca làm."),
-          );
+          toast.error(extractApiErrorMessage(error, 'Không thể thêm ca làm.'));
         },
       },
     );
@@ -174,9 +178,7 @@ export function SchedulesSettingsSection({ canRead }: { canRead: boolean }) {
                 showSeconds={false}
                 aria-label="Bắt đầu khung 2"
                 value={form.secondStartTime}
-                onChange={(secondStartTime) =>
-                  setForm({ ...form, secondStartTime })
-                }
+                onChange={(secondStartTime) => setForm({ ...form, secondStartTime })}
               />
             </SettingsField>
             <SettingsField label="Kết thúc khung 2 (nếu ca gãy)">
@@ -184,9 +186,7 @@ export function SchedulesSettingsSection({ canRead }: { canRead: boolean }) {
                 showSeconds={false}
                 aria-label="Kết thúc khung 2"
                 value={form.secondEndTime}
-                onChange={(secondEndTime) =>
-                  setForm({ ...form, secondEndTime })
-                }
+                onChange={(secondEndTime) => setForm({ ...form, secondEndTime })}
               />
             </SettingsField>
             <div className="flex justify-end gap-2 sm:col-span-2">
@@ -199,7 +199,7 @@ export function SchedulesSettingsSection({ canRead }: { canRead: boolean }) {
                 Hủy
               </Button>
               <Button type="submit" disabled={create.isPending}>
-                {create.isPending ? "Đang lưu…" : "Thêm"}
+                {create.isPending ? 'Đang lưu…' : 'Thêm'}
               </Button>
             </div>
           </form>
@@ -233,15 +233,10 @@ export function SchedulesSettingsSection({ canRead }: { canRead: boolean }) {
                       update.mutate(value, {
                         onSuccess: () => {
                           setEditing(null);
-                          toast.success("Đã cập nhật ca làm.");
+                          toast.success('Đã cập nhật ca làm.');
                         },
                         onError: (error) =>
-                          toast.error(
-                            extractApiErrorMessage(
-                              error,
-                              "Không thể cập nhật ca làm.",
-                            ),
-                          ),
+                          toast.error(extractApiErrorMessage(error, 'Không thể cập nhật ca làm.')),
                       })
                     }
                     onCancel={() => setEditing(null)}
@@ -258,9 +253,7 @@ export function SchedulesSettingsSection({ canRead }: { canRead: boolean }) {
                     onMove={(offset) => {
                       if (!canUpdate) return;
                       reorder.mutate(
-                        arrayMove(schedules, index, index + offset).map(
-                          (item) => item.id,
-                        ),
+                        arrayMove(schedules, index, index + offset).map((item) => item.id),
                       );
                     }}
                     onEdit={() => setEditing(schedule.id)}
@@ -276,7 +269,7 @@ export function SchedulesSettingsSection({ canRead }: { canRead: boolean }) {
       <ConfirmDeleteDialog
         open={Boolean(deleting)}
         title="Xóa ca làm"
-        description={`Xóa ca “${deleting?.name ?? ""}”?`}
+        description={`Xóa ca “${deleting?.name ?? ''}”?`}
         pending={remove.isPending}
         onOpenChange={(open) => {
           if (!open) setDeleting(null);
@@ -286,12 +279,9 @@ export function SchedulesSettingsSection({ canRead }: { canRead: boolean }) {
           remove.mutate(deleting.id, {
             onSuccess: () => {
               setDeleting(null);
-              toast.success("Đã xóa ca làm.");
+              toast.success('Đã xóa ca làm.');
             },
-            onError: (error) =>
-              toast.error(
-                extractApiErrorMessage(error, "Không thể xóa ca làm."),
-              ),
+            onError: (error) => toast.error(extractApiErrorMessage(error, 'Không thể xóa ca làm.')),
           });
         }}
       />
@@ -320,21 +310,17 @@ function SortableScheduleCard({
   onEdit: () => void;
   onDelete: () => void;
 }) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: schedule.id, disabled });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: schedule.id,
+    disabled,
+  });
 
   return (
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-3 py-2.5 text-sm ${
-        isDragging ? "relative z-10 opacity-70 shadow-card-hover" : ""
+        isDragging ? 'relative z-10 opacity-70 shadow-card-hover' : ''
       }`}
     >
       <div className="flex min-w-0 items-center gap-2">
@@ -355,7 +341,7 @@ function SortableScheduleCard({
             {schedule.startTime} – {schedule.endTime}
             {schedule.secondStartTime && schedule.secondEndTime
               ? ` · ${schedule.secondStartTime} – ${schedule.secondEndTime}`
-              : ""}
+              : ''}
           </span>
         </div>
       </div>
@@ -460,7 +446,7 @@ function ScheduleEditor({
       <TimeInput
         showSeconds={false}
         aria-label="Bắt đầu khung 2"
-        value={form.secondStartTime ?? ""}
+        value={form.secondStartTime ?? ''}
         onChange={(secondStartTime) =>
           setForm({ ...form, secondStartTime: secondStartTime || null })
         }
@@ -468,10 +454,8 @@ function ScheduleEditor({
       <TimeInput
         showSeconds={false}
         aria-label="Kết thúc khung 2"
-        value={form.secondEndTime ?? ""}
-        onChange={(secondEndTime) =>
-          setForm({ ...form, secondEndTime: secondEndTime || null })
-        }
+        value={form.secondEndTime ?? ''}
+        onChange={(secondEndTime) => setForm({ ...form, secondEndTime: secondEndTime || null })}
       />
       <div className="flex gap-2 sm:col-span-4">
         <Button type="submit" size="sm" disabled={pending}>
@@ -490,7 +474,7 @@ function ScheduleEditor({
 // ============================================================================
 
 interface VerifyFormState {
-  livenessMode: AttendancePolicy["livenessMode"];
+  livenessMode: AttendancePolicy['livenessMode'];
   attendanceMovementSensitivity: number;
   faceRecognitionEnabled: boolean;
   attendancePhotoEnhancementEnabled: boolean;
@@ -499,7 +483,7 @@ interface VerifyFormState {
 }
 
 const DEFAULT_VERIFY_FORM: VerifyFormState = {
-  livenessMode: "RANDOM",
+  livenessMode: 'RANDOM',
   attendanceMovementSensitivity: 2,
   faceRecognitionEnabled: true,
   attendancePhotoEnhancementEnabled: false,
@@ -520,8 +504,7 @@ export function AttendanceVerifySettingsSection({
   const update = useUpdateAttendancePolicy();
 
   const [form, setForm] = useState<VerifyFormState>(DEFAULT_VERIFY_FORM);
-  const [savedForm, setSavedForm] =
-    useState<VerifyFormState>(DEFAULT_VERIFY_FORM);
+  const [savedForm, setSavedForm] = useState<VerifyFormState>(DEFAULT_VERIFY_FORM);
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
   useEffect(() => {
@@ -541,11 +524,9 @@ export function AttendanceVerifySettingsSection({
   const isDirty = useMemo(
     () =>
       form.livenessMode !== savedForm.livenessMode ||
-      form.attendanceMovementSensitivity !==
-        savedForm.attendanceMovementSensitivity ||
+      form.attendanceMovementSensitivity !== savedForm.attendanceMovementSensitivity ||
       form.faceRecognitionEnabled !== savedForm.faceRecognitionEnabled ||
-      form.attendancePhotoEnhancementEnabled !==
-        savedForm.attendancePhotoEnhancementEnabled ||
+      form.attendancePhotoEnhancementEnabled !== savedForm.attendancePhotoEnhancementEnabled ||
       Math.round(form.faceMatchThreshold * 100) !==
         Math.round(savedForm.faceMatchThreshold * 100) ||
       Math.round(form.faceDuplicateThreshold * 100) !==
@@ -561,20 +542,19 @@ export function AttendanceVerifySettingsSection({
     const current = formRef.current;
     const matchPercent = Math.round(current.faceMatchThreshold * 100);
     if (matchPercent < 40 || matchPercent > 70) {
-      toast.error("Ngưỡng nhận diện khi chấm công phải từ 40% đến 70%.");
+      toast.error('Ngưỡng nhận diện khi chấm công phải từ 40% đến 70%.');
       return;
     }
     const thresholdPercent = Math.round(current.faceDuplicateThreshold * 100);
     if (thresholdPercent < 30 || thresholdPercent > 65) {
-      toast.error("Ngưỡng chống trùng khi đăng ký phải từ 30% đến 65%.");
+      toast.error('Ngưỡng chống trùng khi đăng ký phải từ 30% đến 65%.');
       return;
     }
     const payload = {
       livenessMode: current.livenessMode,
       attendanceMovementSensitivity: current.attendanceMovementSensitivity,
       faceRecognitionEnabled: current.faceRecognitionEnabled,
-      attendancePhotoEnhancementEnabled:
-        current.attendancePhotoEnhancementEnabled,
+      attendancePhotoEnhancementEnabled: current.attendancePhotoEnhancementEnabled,
       faceMatchThreshold: Number((matchPercent / 100).toFixed(2)),
       faceDuplicateThreshold: Number((thresholdPercent / 100).toFixed(2)),
     };
@@ -583,12 +563,10 @@ export function AttendanceVerifySettingsSection({
         setSavedForm(payload);
         setForm(payload);
         setSavedAt(formatTimeHHMM(new Date()));
-        toast.success("Đã lưu cấu hình xác thực chấm công.");
+        toast.success('Đã lưu cấu hình xác thực chấm công.');
       },
       onError: (error) => {
-        toast.error(
-          extractApiErrorMessage(error, "Không thể lưu cấu hình xác thực."),
-        );
+        toast.error(extractApiErrorMessage(error, 'Không thể lưu cấu hình xác thực.'));
       },
     });
   }, [canUpdate, isLoading, update]);
@@ -643,8 +621,8 @@ export function AttendanceVerifySettingsSection({
               label="Nhận diện khuôn mặt khi chấm công"
               description={
                 form.faceRecognitionEnabled
-                  ? "Bật nhận diện tự động khi nhân viên chấm công."
-                  : "Tắt nhận diện; chụp ảnh và chuyển quản lý kiểm tra thủ công."
+                  ? 'Bật nhận diện tự động khi nhân viên chấm công.'
+                  : 'Tắt nhận diện; chụp ảnh và chuyển quản lý kiểm tra thủ công.'
               }
               checked={form.faceRecognitionEnabled}
               disabled={!canUpdate || isLoading}
@@ -674,8 +652,7 @@ export function AttendanceVerifySettingsSection({
                 onChange={(event) =>
                   setForm((prev) => ({
                     ...prev,
-                    livenessMode: event.target
-                      .value as AttendancePolicy["livenessMode"],
+                    livenessMode: event.target.value as AttendancePolicy['livenessMode'],
                   }))
                 }
               >
@@ -764,7 +741,7 @@ export function AttendanceVerifySettingsSection({
 // 3. QUY TẮC CÔNG (`attendance-rules`)
 // ============================================================================
 
-export { AttendanceRulesSettingsSection } from "./attendance-rules-settings";
+export { AttendanceRulesSettingsSection } from './attendance-rules-settings';
 
 // ============================================================================
 // 4. CHỐT CÔNG (`timesheet-cutoff`)
@@ -774,8 +751,8 @@ const TIMESHEET_CUTOFF_TARGET_OPTIONS: ReadonlyArray<{
   value: CutoffMonthTarget;
   label: string;
 }> = [
-  { value: "NEXT_MONTH", label: "Tháng kế tiếp" },
-  { value: "SAME_MONTH", label: "Cùng tháng" },
+  { value: 'NEXT_MONTH', label: 'Tháng kế tiếp' },
+  { value: 'SAME_MONTH', label: 'Cùng tháng' },
 ];
 
 interface TimesheetCutoffFormState {
@@ -789,18 +766,16 @@ interface TimesheetCutoffFormState {
 }
 
 const DEFAULT_TIMESHEET_CUTOFF_FORM: TimesheetCutoffFormState = {
-  cutoffDay: "2",
-  cutoffTarget: "NEXT_MONTH",
+  cutoffDay: '2',
+  cutoffTarget: 'NEXT_MONTH',
   remindEnabled: true,
-  remindDaysBefore: "2",
+  remindDaysBefore: '2',
   overdueRemindEnabled: true,
-  attendanceIncidentThreshold: "3",
-  retroactiveApprovalMaxDays: "0",
+  attendanceIncidentThreshold: '3',
+  retroactiveApprovalMaxDays: '0',
 };
 
-function toTimesheetCutoffForm(
-  data: TimesheetCutoffSettingsResponse,
-): TimesheetCutoffFormState {
+function toTimesheetCutoffForm(data: TimesheetCutoffSettingsResponse): TimesheetCutoffFormState {
   return {
     cutoffDay: String(data.cutoffDay),
     cutoffTarget: data.cutoffTarget,
@@ -812,10 +787,7 @@ function toTimesheetCutoffForm(
   };
 }
 
-function isTimesheetCutoffEqual(
-  a: TimesheetCutoffFormState,
-  b: TimesheetCutoffFormState,
-): boolean {
+function isTimesheetCutoffEqual(a: TimesheetCutoffFormState, b: TimesheetCutoffFormState): boolean {
   return (
     a.cutoffDay === b.cutoffDay &&
     a.cutoffTarget === b.cutoffTarget &&
@@ -829,20 +801,13 @@ function isTimesheetCutoffEqual(
 
 function validateAndParseTimesheetCutoff(
   form: TimesheetCutoffFormState,
-):
-  | { ok: true; payload: UpdateTimesheetCutoffSettingsPayload }
-  | { ok: false; error: string } {
+): { ok: true; payload: UpdateTimesheetCutoffSettingsPayload } | { ok: false; error: string } {
   const cutoffDayRaw = form.cutoffDay.trim();
   const cutoffDay = Number(cutoffDayRaw);
-  if (
-    !cutoffDayRaw ||
-    !Number.isInteger(cutoffDay) ||
-    cutoffDay < 1 ||
-    cutoffDay > 28
-  ) {
+  if (!cutoffDayRaw || !Number.isInteger(cutoffDay) || cutoffDay < 1 || cutoffDay > 28) {
     return {
       ok: false,
-      error: "Ngày chốt công hàng tháng phải là số nguyên từ 1 đến 28.",
+      error: 'Ngày chốt công hàng tháng phải là số nguyên từ 1 đến 28.',
     };
   }
 
@@ -850,15 +815,10 @@ function validateAndParseTimesheetCutoff(
   let parsedRemindDays: number | undefined;
   if (form.remindEnabled) {
     const remindDays = Number(remindDaysRaw);
-    if (
-      !remindDaysRaw ||
-      !Number.isInteger(remindDays) ||
-      remindDays < 0 ||
-      remindDays > 14
-    ) {
+    if (!remindDaysRaw || !Number.isInteger(remindDays) || remindDays < 0 || remindDays > 14) {
       return {
         ok: false,
-        error: "Số ngày nhắc trước hạn phải là số nguyên từ 0 đến 14 ngày.",
+        error: 'Số ngày nhắc trước hạn phải là số nguyên từ 0 đến 14 ngày.',
       };
     }
     parsedRemindDays = remindDays;
@@ -867,7 +827,7 @@ function validateAndParseTimesheetCutoff(
     if (!Number.isInteger(remindDays) || remindDays < 0 || remindDays > 14) {
       return {
         ok: false,
-        error: "Số ngày nhắc trước hạn phải là số nguyên từ 0 đến 14 ngày.",
+        error: 'Số ngày nhắc trước hạn phải là số nguyên từ 0 đến 14 ngày.',
       };
     }
     parsedRemindDays = remindDays;
@@ -883,7 +843,7 @@ function validateAndParseTimesheetCutoff(
   ) {
     return {
       ok: false,
-      error: "Ngưỡng sự cố chấm công phải là số nguyên từ 1 đến 20 lần.",
+      error: 'Ngưỡng sự cố chấm công phải là số nguyên từ 1 đến 20 lần.',
     };
   }
 
@@ -897,8 +857,7 @@ function validateAndParseTimesheetCutoff(
   ) {
     return {
       ok: false,
-      error:
-        "Hạn gửi đơn chỉnh công quá khứ phải là số nguyên từ 0 đến 365 ngày.",
+      error: 'Hạn gửi đơn chỉnh công quá khứ phải là số nguyên từ 0 đến 365 ngày.',
     };
   }
 
@@ -908,9 +867,7 @@ function validateAndParseTimesheetCutoff(
       cutoffDay,
       cutoffTarget: form.cutoffTarget,
       remindEnabled: form.remindEnabled,
-      ...(parsedRemindDays !== undefined
-        ? { remindDaysBefore: parsedRemindDays }
-        : {}),
+      ...(parsedRemindDays !== undefined ? { remindDaysBefore: parsedRemindDays } : {}),
       overdueRemindEnabled: form.overdueRemindEnabled,
       attendanceIncidentThreshold,
       retroactiveApprovalMaxDays,
@@ -930,13 +887,11 @@ export function TimesheetCutoffSettingsSection({
   const cutoffQuery = useTimesheetCutoffSettings(canRead);
   const updateCutoff = useUpdateTimesheetCutoffSettings();
 
-  const [form, setForm] = useState<TimesheetCutoffFormState>(
-    DEFAULT_TIMESHEET_CUTOFF_FORM,
-  );
+  const [form, setForm] = useState<TimesheetCutoffFormState>(DEFAULT_TIMESHEET_CUTOFF_FORM);
   const [savedForm, setSavedForm] = useState<TimesheetCutoffFormState>(
     DEFAULT_TIMESHEET_CUTOFF_FORM,
   );
-  const [validationError, setValidationError] = useState("");
+  const [validationError, setValidationError] = useState('');
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
   useEffect(() => {
@@ -944,14 +899,11 @@ export function TimesheetCutoffSettingsSection({
     const next = toTimesheetCutoffForm(cutoffQuery.data);
     setForm(next);
     setSavedForm(next);
-    setValidationError("");
+    setValidationError('');
     setSavedAt(formatTimeHHMM(cutoffQuery.data.updatedAt));
   }, [cutoffQuery.data]);
 
-  const isDirty = useMemo(
-    () => !isTimesheetCutoffEqual(form, savedForm),
-    [form, savedForm],
-  );
+  const isDirty = useMemo(() => !isTimesheetCutoffEqual(form, savedForm), [form, savedForm]);
 
   const formRef = useRef(form);
   formRef.current = form;
@@ -965,20 +917,17 @@ export function TimesheetCutoffSettingsSection({
       return;
     }
 
-    setValidationError("");
+    setValidationError('');
     updateCutoff.mutate(check.payload, {
       onSuccess: (updated) => {
         const next = toTimesheetCutoffForm(updated);
         setForm(next);
         setSavedForm(next);
         setSavedAt(formatTimeHHMM(new Date()));
-        toast.success("Đã lưu cài đặt chốt công.");
+        toast.success('Đã lưu cài đặt chốt công.');
       },
       onError: (error) => {
-        const msg = extractApiErrorMessage(
-          error,
-          "Không thể lưu cài đặt chốt công.",
-        );
+        const msg = extractApiErrorMessage(error, 'Không thể lưu cài đặt chốt công.');
         setValidationError(msg);
         toast.error(msg);
       },
@@ -987,7 +936,7 @@ export function TimesheetCutoffSettingsSection({
 
   const handleReset = useCallback(() => {
     setForm(savedForm);
-    setValidationError("");
+    setValidationError('');
   }, [savedForm]);
 
   const isForbidden = getSettingsErrorStatus(cutoffQuery.error) === 403;
@@ -1017,8 +966,7 @@ export function TimesheetCutoffSettingsSection({
   if (isForbidden || isError) {
     return (
       <div className="rounded-card border border-red-200 bg-red-50/70 p-4 text-sm text-red-700">
-        Không thể tải cài đặt chốt công. Hãy kiểm tra quyền truy cập của tài
-        khoản.
+        Không thể tải cài đặt chốt công. Hãy kiểm tra quyền truy cập của tài khoản.
       </div>
     );
   }
@@ -1026,31 +974,29 @@ export function TimesheetCutoffSettingsSection({
   const disabled = !canUpdate || cutoffQuery.isLoading;
   const parsedDay = Number(form.cutoffDay.trim());
   const isDayValid =
-    form.cutoffDay.trim() !== "" &&
+    form.cutoffDay.trim() !== '' &&
     Number.isInteger(parsedDay) &&
     parsedDay >= 1 &&
     parsedDay <= 28;
   const previewDate = isDayValid
-    ? `${String(parsedDay).padStart(2, "0")}/${form.cutoffTarget === "NEXT_MONTH" ? "12" : "11"}`
+    ? `${String(parsedDay).padStart(2, '0')}/${form.cutoffTarget === 'NEXT_MONTH' ? '12' : '11'}`
     : null;
-  const effectiveTimezone = cutoffQuery.data?.timezone || "Asia/Ho_Chi_Minh";
-  const parsedIncidentThreshold = Number(
-    form.attendanceIncidentThreshold.trim(),
-  );
+  const effectiveTimezone = cutoffQuery.data?.timezone || 'Asia/Ho_Chi_Minh';
+  const parsedIncidentThreshold = Number(form.attendanceIncidentThreshold.trim());
   const isIncidentThresholdValid =
-    form.attendanceIncidentThreshold.trim() !== "" &&
+    form.attendanceIncidentThreshold.trim() !== '' &&
     Number.isInteger(parsedIncidentThreshold) &&
     parsedIncidentThreshold >= 1 &&
     parsedIncidentThreshold <= 20;
   const parsedRetroactiveDays = Number(form.retroactiveApprovalMaxDays.trim());
   const isRetroactiveDaysValid =
-    form.retroactiveApprovalMaxDays.trim() !== "" &&
+    form.retroactiveApprovalMaxDays.trim() !== '' &&
     Number.isInteger(parsedRetroactiveDays) &&
     parsedRetroactiveDays >= 0 &&
     parsedRetroactiveDays <= 365;
 
   const updateField = (patch: Partial<TimesheetCutoffFormState>) => {
-    setValidationError("");
+    setValidationError('');
     setForm((prev) => ({ ...prev, ...patch }));
   };
 
@@ -1090,9 +1036,7 @@ export function TimesheetCutoffSettingsSection({
                   step={1}
                   required
                   value={form.cutoffDay}
-                  onChange={(event) =>
-                    updateField({ cutoffDay: event.target.value })
-                  }
+                  onChange={(event) => updateField({ cutoffDay: event.target.value })}
                 />
               </SettingsField>
 
@@ -1126,15 +1070,13 @@ export function TimesheetCutoffSettingsSection({
                 <span>
                   {previewDate ? (
                     <>
-                      Ví dụ: Kỳ công tháng 11 có hạn chốt vào ngày{" "}
+                      Ví dụ: Kỳ công tháng 11 có hạn chốt vào ngày{' '}
                       <strong className="text-ink">{previewDate}</strong> (
-                      {form.cutoffTarget === "NEXT_MONTH"
-                        ? "Tháng kế tiếp"
-                        : "Cùng tháng"}
+                      {form.cutoffTarget === 'NEXT_MONTH' ? 'Tháng kế tiếp' : 'Cùng tháng'}
                       ).
                     </>
                   ) : (
-                    "Nhập ngày chốt công hợp lệ từ 1 đến 28 để xem ví dụ minh họa."
+                    'Nhập ngày chốt công hợp lệ từ 1 đến 28 để xem ví dụ minh họa.'
                   )}
                 </span>
               </div>
@@ -1157,17 +1099,15 @@ export function TimesheetCutoffSettingsSection({
               description="Gửi thông báo nhắc HR và quản lý trước khi đến ngày chốt công."
               checked={form.remindEnabled}
               disabled={disabled}
-              onCheckedChange={(checked) =>
-                updateField({ remindEnabled: checked })
-              }
+              onCheckedChange={(checked) => updateField({ remindEnabled: checked })}
             />
 
             <SettingsField
               label="Số ngày nhắc trước"
               hint={
                 form.remindEnabled
-                  ? "Số nguyên từ 0 đến 14 ngày (0 = nhắc đúng ngày chốt)."
-                  : "Bật Nhắc trước hạn chốt để điều chỉnh số ngày nhắc."
+                  ? 'Số nguyên từ 0 đến 14 ngày (0 = nhắc đúng ngày chốt).'
+                  : 'Bật Nhắc trước hạn chốt để điều chỉnh số ngày nhắc.'
               }
             >
               <Input
@@ -1178,9 +1118,7 @@ export function TimesheetCutoffSettingsSection({
                 disabled={disabled || !form.remindEnabled}
                 className="sm:max-w-xs"
                 value={form.remindDaysBefore}
-                onChange={(event) =>
-                  updateField({ remindDaysBefore: event.target.value })
-                }
+                onChange={(event) => updateField({ remindDaysBefore: event.target.value })}
               />
             </SettingsField>
 
@@ -1189,16 +1127,13 @@ export function TimesheetCutoffSettingsSection({
               description="Gửi thông báo nhắc nếu đã qua ngày chốt mà kỳ công vẫn chưa được chốt."
               checked={form.overdueRemindEnabled}
               disabled={disabled}
-              onCheckedChange={(checked) =>
-                updateField({ overdueRemindEnabled: checked })
-              }
+              onCheckedChange={(checked) => updateField({ overdueRemindEnabled: checked })}
             />
 
             <div className="flex items-start gap-2.5 rounded-xl border border-cyan-200 bg-accent-cyan/15 px-3.5 py-2.5 text-xs text-cyan-950 sm:text-sm">
               <Info className="mt-0.5 size-4 shrink-0 text-cyan-700" aria-hidden="true" />
               <span>
-                Quá hạn chỉ gửi thông báo nhắc HR và quản lý, hệ thống không tự
-                động khóa kỳ công.
+                Quá hạn chỉ gửi thông báo nhắc HR và quản lý, hệ thống không tự động khóa kỳ công.
               </span>
             </div>
           </div>
@@ -1251,25 +1186,20 @@ export function TimesheetCutoffSettingsSection({
             </div>
 
             <div className="flex items-start gap-2.5 rounded-xl border border-border/80 bg-canvas/60 px-3.5 py-2.5 text-xs text-ink-muted sm:text-sm">
-              <Info
-                className="mt-0.5 size-4 shrink-0 text-purple-600"
-                aria-hidden="true"
-              />
+              <Info className="mt-0.5 size-4 shrink-0 text-purple-600" aria-hidden="true" />
               <span>
                 {isIncidentThresholdValid ? (
                   <>
-                    Gợi ý mở đơn Xin duyệt công sau{" "}
-                    <strong className="text-ink">
-                      {parsedIncidentThreshold} lần
-                    </strong>{" "}
-                    lỗi liên tiếp.{" "}
+                    Gợi ý mở đơn Xin duyệt công sau{' '}
+                    <strong className="text-ink">{parsedIncidentThreshold} lần</strong> lỗi liên
+                    tiếp.{' '}
                   </>
                 ) : null}
                 {isRetroactiveDaysValid
                   ? parsedRetroactiveDays === 0
-                    ? "Không giới hạn số ngày quá khứ khi gửi đơn (miễn kỳ công chưa khóa)."
+                    ? 'Không giới hạn số ngày quá khứ khi gửi đơn (miễn kỳ công chưa khóa).'
                     : `Nhân viên chỉ được tự gửi đơn cho ngày quá khứ trong vòng ${parsedRetroactiveDays} ngày gần nhất; đơn ngày tương lai và quản trị nộp hộ không bị chặn.`
-                  : "Nhập giá trị hợp lệ từ 0 đến 365 ngày để xem quy tắc áp dụng."}
+                  : 'Nhập giá trị hợp lệ từ 0 đến 365 ngày để xem quy tắc áp dụng.'}
               </span>
             </div>
           </div>

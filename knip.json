@@ -1,0 +1,35 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignore": [
+    "**/_archive/**",
+    "**/generated/**",
+    "**/prisma/migrations/**",
+    "**/test-results/**",
+    "**/playwright-report/**"
+  ],
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/**/*.{ts,js,mjs}", "tests/e2e/**/*.spec.ts"]
+    },
+    "apps/api": {
+      "entry": ["src/main.ts", "src/**/*.module.ts", "src/**/*.controller.ts", "src/cli/**/*.ts"],
+      "project": ["src/**/*.ts"]
+    },
+    "apps/web": {
+      "entry": [
+        "src/app/**/{page,layout,loading,error,not-found,route,template,default,global-error}.{ts,tsx}",
+        "src/middleware.ts",
+        "next.config.{js,mjs,ts}"
+      ],
+      "project": ["src/**/*.{ts,tsx}"]
+    },
+    "apps/worker": {
+      "entry": ["src/main.ts", "src/index.ts"],
+      "project": ["src/**/*.ts"]
+    },
+    "packages/*": {
+      "entry": ["src/index.ts", "prisma/seed.ts"],
+      "project": ["src/**/*.{ts,tsx}"]
+    }
+  }
+}

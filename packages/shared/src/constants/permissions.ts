@@ -100,7 +100,8 @@ export const DEPARTMENT_PERMISSIONS = {
   DELETE: 'department:delete',
 } as const;
 
-export type DepartmentPermission = (typeof DEPARTMENT_PERMISSIONS)[keyof typeof DEPARTMENT_PERMISSIONS];
+export type DepartmentPermission =
+  (typeof DEPARTMENT_PERMISSIONS)[keyof typeof DEPARTMENT_PERMISSIONS];
 
 export const POSITION_PERMISSIONS = {
   CREATE: 'position:create',

@@ -1,7 +1,15 @@
 'use client';
 
 import type { RefObject } from 'react';
-import { AlertTriangle, CheckCircle2, Glasses, Loader2, RefreshCw, SwitchCamera, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Glasses,
+  Loader2,
+  RefreshCw,
+  SwitchCamera,
+  X,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 export type EnrollmentViewPhase = 'idle' | 'capturing' | 'ask_glasses' | 'done' | 'error';
@@ -98,31 +106,53 @@ export function FaceEnrollmentCameraView({
             </div>
           </div>
         ) : !isAskGlasses && !isDone ? (
-          <p className="mx-auto max-w-2xl text-base font-medium text-white md:text-lg">{statusMessage}</p>
+          <p className="mx-auto max-w-2xl text-base font-medium text-white md:text-lg">
+            {statusMessage}
+          </p>
         ) : null}
 
         {phase === 'capturing' ? (
-          <p className="text-xs text-white/70">{count}/{targetFrames} mẫu</p>
+          <p className="text-xs text-white/70">
+            {count}/{targetFrames} mẫu
+          </p>
         ) : null}
 
         <div className="flex flex-wrap justify-center gap-3">
           {phase === 'idle' && !hasCameraError ? (
             <Button onClick={onStart} disabled={!ready}>
-              {ready ? 'Bắt đầu' : <><Loader2 className="animate-spin" /> Đang mở camera…</>}
+              {ready ? (
+                'Bắt đầu'
+              ) : (
+                <>
+                  <Loader2 className="animate-spin" /> Đang mở camera…
+                </>
+              )}
             </Button>
           ) : null}
           {phase === 'capturing' ? (
-            <Button disabled><Loader2 className="animate-spin" /> Đang chụp…</Button>
+            <Button disabled>
+              <Loader2 className="animate-spin" /> Đang chụp…
+            </Button>
           ) : null}
           {phase === 'idle' && ready && !hasCameraError ? (
-            <Button type="button" variant="secondary" size="icon" onClick={onSwitchCamera} aria-label="Đổi camera">
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              onClick={onSwitchCamera}
+              aria-label="Đổi camera"
+            >
               <SwitchCamera />
             </Button>
           ) : null}
           {phase === 'error' || hasCameraError ? (
             <>
-              <Button onClick={onRetry} variant="secondary"><RefreshCw /> Thử lại</Button>
-              <Button onClick={onExit} variant="secondary">Thoát</Button>
+              <Button onClick={onRetry} variant="secondary">
+                <RefreshCw /> Thử lại
+              </Button>
+              <Button onClick={onExit} variant="secondary">
+                Thoát
+              </Button>
             </>
           ) : null}
           {isAskGlasses ? (

@@ -97,14 +97,9 @@ export function minDistance(probe: number[], candidates: number[][]): number {
  * Smooths single-frame camera/landmark jitter during multi-frame enrollment
  * while remaining identical to `minDistance` when `probes.length === 1`.
  */
-export function meanMinDistance(
-  probes: number[][],
-  candidates: number[][],
-): number {
+export function meanMinDistance(probes: number[][], candidates: number[][]): number {
   if (!probes.length || !candidates.length) return Number.POSITIVE_INFINITY;
-  const compatibleCandidates = candidates.filter(
-    (c) => c.length === probes[0]?.length,
-  );
+  const compatibleCandidates = candidates.filter((c) => c.length === probes[0]?.length);
   if (!compatibleCandidates.length) return Number.POSITIVE_INFINITY;
   let total = 0;
   for (const probe of probes) {

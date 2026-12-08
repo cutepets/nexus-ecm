@@ -5,7 +5,11 @@ import { NotificationsService } from './notifications.service';
 import { SearchService } from './search.service';
 import { CalendarService } from './calendar.service';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
-import { CurrentUser, permissionScope, RequestUser } from '../../common/decorators/current-user.decorator';
+import {
+  CurrentUser,
+  permissionScope,
+  RequestUser,
+} from '../../common/decorators/current-user.decorator';
 
 @ApiTags('dashboard')
 @ApiBearerAuth()
@@ -60,7 +64,9 @@ export class DashboardController {
     @Query('offset') offset?: string,
   ) {
     if (permissionScope(user, 'audit:read') !== 'ALL') {
-      throw new ForbiddenException('Cần quyền audit:read phạm vi toàn công ty để xem lịch sử thao tác');
+      throw new ForbiddenException(
+        'Cần quyền audit:read phạm vi toàn công ty để xem lịch sử thao tác',
+      );
     }
     const parsedLimit = limit !== undefined && limit !== '' ? Number(limit) : undefined;
     const parsedOffset = offset !== undefined && offset !== '' ? Number(offset) : undefined;

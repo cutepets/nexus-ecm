@@ -22,7 +22,12 @@ export interface TaskListItem {
 export interface TaskDetail extends Omit<TaskListItem, '_count'> {
   description?: string | null;
   checklist: { id: string; label: string; done: boolean }[];
-  comments: { id: string; body: string; createdAt: string; author: { id: string; fullName: string } }[];
+  comments: {
+    id: string;
+    body: string;
+    createdAt: string;
+    author: { id: string; fullName: string };
+  }[];
   attachments: { id: string; fileName: string; fileUrl: string }[];
 }
 
@@ -32,7 +37,9 @@ const keys = {
   detail: (id: string) => ['tasks', 'detail', id] as const,
 };
 
-export function useTasks(filters: { projectId?: string; status?: string; assigneeId?: string } = {}) {
+export function useTasks(
+  filters: { projectId?: string; status?: string; assigneeId?: string } = {},
+) {
   return useQuery({
     queryKey: keys.list(filters),
     queryFn: async () => (await api.get<TaskListItem[]>('/tasks', { params: filters })).data,
@@ -92,7 +99,8 @@ export function useDeleteTask() {
 export function useAddChecklist(taskId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (label: string) => (await api.post(`/tasks/${taskId}/checklist`, { label })).data,
+    mutationFn: async (label: string) =>
+      (await api.post(`/tasks/${taskId}/checklist`, { label })).data,
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.detail(taskId) }),
   });
 }
@@ -100,7 +108,8 @@ export function useAddChecklist(taskId: string) {
 export function useToggleChecklist(taskId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (itemId: string) => (await api.patch(`/tasks/checklist/${itemId}/toggle`)).data,
+    mutationFn: async (itemId: string) =>
+      (await api.patch(`/tasks/checklist/${itemId}/toggle`)).data,
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.detail(taskId) }),
   });
 }
@@ -116,7 +125,8 @@ export function useAddComment(taskId: string) {
 }
 
 function errMsg(e: unknown, fallback: string) {
-  const msg = (e as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message;
+  const msg = (e as { response?: { data?: { message?: string | string[] } } })?.response?.data
+    ?.message;
   if (Array.isArray(msg)) return msg.join(', ');
   return msg ?? fallback;
 }

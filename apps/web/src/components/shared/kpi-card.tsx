@@ -44,7 +44,12 @@ export function KpiCard({
           {label}
         </div>
         {Icon && (
-          <span className={cn('flex size-9 items-center justify-center rounded-xl', ACCENT_ICON[accent])}>
+          <span
+            className={cn(
+              'flex size-9 items-center justify-center rounded-xl',
+              ACCENT_ICON[accent],
+            )}
+          >
             <Icon className="size-4" />
           </span>
         )}
@@ -63,9 +68,12 @@ export function KpiCard({
             delta >= 0 ? 'text-emerald-600' : 'text-red-600',
           )}
         >
-          {delta >= 0 ? <ArrowUpRight className="size-3.5" /> : <ArrowDownRight className="size-3.5" />}
-          {Math.abs(delta)}%
-          <span className="text-ink-subtle">so với tháng trước</span>
+          {delta >= 0 ? (
+            <ArrowUpRight className="size-3.5" />
+          ) : (
+            <ArrowDownRight className="size-3.5" />
+          )}
+          {Math.abs(delta)}%<span className="text-ink-subtle">so với tháng trước</span>
         </div>
       )}
     </div>

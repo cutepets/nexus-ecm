@@ -1,11 +1,11 @@
-"use client";
+'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
-import { cn } from "@/lib/utils";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { cn } from '@/lib/utils';
 import {
   WORK_ROUNDING_STEPS,
   type AttendanceRuleBranchDto,
@@ -20,16 +20,16 @@ import {
   extractSettingsError,
   useAttendanceRules,
   useUpdateAttendanceRules,
-} from "./api";
+} from './api';
 import {
   SettingsCard,
   SettingsField,
   SettingsSwitchRow,
   formatTimeHHMM,
   type RegisterSettingsForm,
-} from "./ui";
+} from './ui';
 
-type BranchKey = "fullTime" | "partTime";
+type BranchKey = 'fullTime' | 'partTime';
 
 interface BranchFormState {
   workUnitMode: WorkUnitMode;
@@ -80,40 +80,40 @@ function toRulesForm(data: AttendanceRulesResponse): AttendanceRulesFormState {
 }
 
 const DEFAULT_FULL_TIME_BRANCH: BranchFormState = {
-  workUnitMode: "DAILY",
-  standardHoursPerDay: "5",
-  minBillableMinutesPerShift: "0",
-  graceMode: "PER_SHIFT",
-  graceExcessRule: "EXCESS_ONLY",
-  lateGraceMinutesPerShift: "0",
-  earlyLeaveGraceMinutesPerShift: "0",
-  monthlyGracePoolMinutes: "0",
+  workUnitMode: 'DAILY',
+  standardHoursPerDay: '5',
+  minBillableMinutesPerShift: '0',
+  graceMode: 'PER_SHIFT',
+  graceExcessRule: 'EXCESS_ONLY',
+  lateGraceMinutesPerShift: '0',
+  earlyLeaveGraceMinutesPerShift: '0',
+  monthlyGracePoolMinutes: '0',
   monthlyGraceIncludesEarlyLeave: true,
   workRoundingStepMinutes: 0,
-  workRoundingMode: "NEAREST",
-  overtimeTriggerMinutes: "15",
+  workRoundingMode: 'NEAREST',
+  overtimeTriggerMinutes: '15',
 };
 
 const DEFAULT_PART_TIME_BRANCH: BranchFormState = {
-  workUnitMode: "HOURLY",
-  standardHoursPerDay: "4",
-  minBillableMinutesPerShift: "0",
-  graceMode: "PER_SHIFT",
-  graceExcessRule: "EXCESS_ONLY",
-  lateGraceMinutesPerShift: "0",
-  earlyLeaveGraceMinutesPerShift: "0",
-  monthlyGracePoolMinutes: "0",
+  workUnitMode: 'HOURLY',
+  standardHoursPerDay: '4',
+  minBillableMinutesPerShift: '0',
+  graceMode: 'PER_SHIFT',
+  graceExcessRule: 'EXCESS_ONLY',
+  lateGraceMinutesPerShift: '0',
+  earlyLeaveGraceMinutesPerShift: '0',
+  monthlyGracePoolMinutes: '0',
   monthlyGraceIncludesEarlyLeave: true,
   workRoundingStepMinutes: 0,
-  workRoundingMode: "NEAREST",
-  overtimeTriggerMinutes: "15",
+  workRoundingMode: 'NEAREST',
+  overtimeTriggerMinutes: '15',
 };
 
 const DEFAULT_RULES_FORM: AttendanceRulesFormState = {
   fullTime: DEFAULT_FULL_TIME_BRANCH,
   partTime: DEFAULT_PART_TIME_BRANCH,
   rosterAutoGenerateEnabled: true,
-  rosterGenerationDay: "20",
+  rosterGenerationDay: '20',
 };
 
 function isBranchEqual(a: BranchFormState, b: BranchFormState): boolean {
@@ -185,9 +185,7 @@ function validateAndParseBranch(
     };
   }
 
-  const earlyLeaveGraceMinutesPerShift = Number(
-    branch.earlyLeaveGraceMinutesPerShift,
-  );
+  const earlyLeaveGraceMinutesPerShift = Number(branch.earlyLeaveGraceMinutesPerShift);
   if (
     !Number.isInteger(earlyLeaveGraceMinutesPerShift) ||
     earlyLeaveGraceMinutesPerShift < 0 ||
@@ -242,11 +240,10 @@ export function AttendanceRulesSettingsSection({
   const rulesQuery = useAttendanceRules(canRead);
   const updateRules = useUpdateAttendanceRules();
 
-  const [activeBranch, setActiveBranch] = useState<BranchKey>("fullTime");
+  const [activeBranch, setActiveBranch] = useState<BranchKey>('fullTime');
   const [form, setForm] = useState<AttendanceRulesFormState>(DEFAULT_RULES_FORM);
-  const [savedForm, setSavedForm] =
-    useState<AttendanceRulesFormState>(DEFAULT_RULES_FORM);
-  const [validationError, setValidationError] = useState("");
+  const [savedForm, setSavedForm] = useState<AttendanceRulesFormState>(DEFAULT_RULES_FORM);
+  const [validationError, setValidationError] = useState('');
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
   useEffect(() => {
@@ -254,7 +251,7 @@ export function AttendanceRulesSettingsSection({
     const next = toRulesForm(rulesQuery.data);
     setForm(next);
     setSavedForm(next);
-    setValidationError("");
+    setValidationError('');
   }, [rulesQuery.data]);
 
   const fullTimeDirty = useMemo(
@@ -278,18 +275,18 @@ export function AttendanceRulesSettingsSection({
     if (!canUpdate || rulesQuery.isLoading || updateRules.isPending) return;
     const current = formRef.current;
 
-    const fullTimeCheck = validateAndParseBranch(current.fullTime, "Full-time");
+    const fullTimeCheck = validateAndParseBranch(current.fullTime, 'Full-time');
     if (!fullTimeCheck.ok) {
       setValidationError(fullTimeCheck.error);
-      setActiveBranch("fullTime");
+      setActiveBranch('fullTime');
       toast.error(fullTimeCheck.error);
       return;
     }
 
-    const partTimeCheck = validateAndParseBranch(current.partTime, "Part-time");
+    const partTimeCheck = validateAndParseBranch(current.partTime, 'Part-time');
     if (!partTimeCheck.ok) {
       setValidationError(partTimeCheck.error);
-      setActiveBranch("partTime");
+      setActiveBranch('partTime');
       toast.error(partTimeCheck.error);
       return;
     }
@@ -300,13 +297,13 @@ export function AttendanceRulesSettingsSection({
       rosterGenerationDay < 1 ||
       rosterGenerationDay > 28
     ) {
-      const msg = "Ngày sinh lịch trong tháng phải là số nguyên từ 1 đến 28.";
+      const msg = 'Ngày sinh lịch trong tháng phải là số nguyên từ 1 đến 28.';
       setValidationError(msg);
       toast.error(msg);
       return;
     }
 
-    setValidationError("");
+    setValidationError('');
     const payload: UpdateAttendanceRulesPayload = {
       fullTime: fullTimeCheck.payload,
       partTime: partTimeCheck.payload,
@@ -320,10 +317,10 @@ export function AttendanceRulesSettingsSection({
         setForm(next);
         setSavedForm(next);
         setSavedAt(formatTimeHHMM(new Date()));
-        toast.success("Đã lưu quy tắc công.");
+        toast.success('Đã lưu quy tắc công.');
       },
       onError: (error) => {
-        const msg = extractSettingsError(error, "Không thể lưu quy tắc công.");
+        const msg = extractSettingsError(error, 'Không thể lưu quy tắc công.');
         setValidationError(msg);
         toast.error(msg);
       },
@@ -332,7 +329,7 @@ export function AttendanceRulesSettingsSection({
 
   const handleReset = useCallback(() => {
     setForm(savedForm);
-    setValidationError("");
+    setValidationError('');
   }, [savedForm]);
 
   useEffect(() => {
@@ -358,19 +355,18 @@ export function AttendanceRulesSettingsSection({
   if (rulesQuery.isError) {
     return (
       <div className="rounded-card border border-red-200 bg-red-50/70 p-4 text-sm text-red-700">
-        Không thể tải cấu hình quy tắc công. Hãy kiểm tra quyền truy cập của tài
-        khoản.
+        Không thể tải cấu hình quy tắc công. Hãy kiểm tra quyền truy cập của tài khoản.
       </div>
     );
   }
 
   const disabled = !canUpdate || rulesQuery.isLoading;
   const branch = form[activeBranch];
-  const derivedUnitLabel = branch.workUnitMode === "DAILY" ? "ngày" : "giờ";
+  const derivedUnitLabel = branch.workUnitMode === 'DAILY' ? 'ngày' : 'giờ';
   const isRoundingDisabled = branch.workRoundingStepMinutes === 0;
 
   const updateActiveBranch = (patch: Partial<BranchFormState>) => {
-    setValidationError("");
+    setValidationError('');
     setForm((prev) => ({
       ...prev,
       [activeBranch]: {
@@ -407,13 +403,13 @@ export function AttendanceRulesSettingsSection({
           {(
             [
               {
-                key: "fullTime" as const,
-                label: "Full-time (Ngày công)",
+                key: 'fullTime' as const,
+                label: 'Full-time (Ngày công)',
                 dirty: fullTimeDirty,
               },
               {
-                key: "partTime" as const,
-                label: "Part-time (Theo giờ)",
+                key: 'partTime' as const,
+                label: 'Part-time (Theo giờ)',
                 dirty: partTimeDirty,
               },
             ] as const
@@ -427,10 +423,8 @@ export function AttendanceRulesSettingsSection({
                 aria-selected={active}
                 onClick={() => setActiveBranch(tab.key)}
                 className={cn(
-                  "inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors sm:flex-initial",
-                  active
-                    ? "bg-card text-ink shadow-sm"
-                    : "text-ink-muted hover:text-ink",
+                  'inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors sm:flex-initial',
+                  active ? 'bg-card text-ink shadow-sm' : 'text-ink-muted hover:text-ink',
                 )}
               >
                 <span>{tab.label}</span>
@@ -454,10 +448,8 @@ export function AttendanceRulesSettingsSection({
         {/* Card 1 — Quy đổi công & giờ chuẩn */}
         <SettingsCard
           title="Quy đổi công & giờ chuẩn"
-          subtitle={`Áp dụng cho nhân viên ${activeBranch === "fullTime" ? "Full-time" : "Part-time"}.`}
-          badge={
-            <Badge tone="purple">Đơn vị: {derivedUnitLabel}</Badge>
-          }
+          subtitle={`Áp dụng cho nhân viên ${activeBranch === 'fullTime' ? 'Full-time' : 'Part-time'}.`}
+          badge={<Badge tone="purple">Đơn vị: {derivedUnitLabel}</Badge>}
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <SettingsField
@@ -477,10 +469,7 @@ export function AttendanceRulesSettingsSection({
               </Select>
             </SettingsField>
 
-            <SettingsField
-              label="Giờ chuẩn mỗi ngày công"
-              hint="Từ 0.5 đến 24 giờ."
-            >
+            <SettingsField label="Giờ chuẩn mỗi ngày công" hint="Từ 0.5 đến 24 giờ.">
               <Input
                 type="number"
                 step="0.5"
@@ -552,16 +541,14 @@ export function AttendanceRulesSettingsSection({
                 {(
                   [
                     {
-                      value: "PER_SHIFT" as const,
-                      title: "Theo từng ca",
-                      description:
-                        "Áp dụng số phút ân hạn riêng cho từng ca đi muộn hoặc về sớm.",
+                      value: 'PER_SHIFT' as const,
+                      title: 'Theo từng ca',
+                      description: 'Áp dụng số phút ân hạn riêng cho từng ca đi muộn hoặc về sớm.',
                     },
                     {
-                      value: "MONTHLY_POOL" as const,
-                      title: "Theo tổng tháng",
-                      description:
-                        "Trừ dần vào quỹ phút ân hạn chung tính lũy kế từ đầu tháng.",
+                      value: 'MONTHLY_POOL' as const,
+                      title: 'Theo tổng tháng',
+                      description: 'Trừ dần vào quỹ phút ân hạn chung tính lũy kế từ đầu tháng.',
                     },
                   ] as const
                 ).map((opt) => {
@@ -575,37 +562,31 @@ export function AttendanceRulesSettingsSection({
                       disabled={disabled}
                       onClick={() => updateActiveBranch({ graceMode: opt.value })}
                       className={cn(
-                        "flex flex-col items-start rounded-xl border p-3.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-70",
+                        'flex flex-col items-start rounded-xl border p-3.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-70',
                         selected
-                          ? "border-purple-600 bg-accent-purple/10 text-ink ring-1 ring-purple-600/30"
-                          : "border-border bg-canvas/40 text-ink-muted hover:bg-canvas hover:text-ink",
+                          ? 'border-purple-600 bg-accent-purple/10 text-ink ring-1 ring-purple-600/30'
+                          : 'border-border bg-canvas/40 text-ink-muted hover:bg-canvas hover:text-ink',
                       )}
                     >
                       <span className="flex items-center gap-2 text-sm font-semibold text-ink">
                         <span
                           className={cn(
-                            "inline-flex size-4 items-center justify-center rounded-full border",
-                            selected
-                              ? "border-purple-600 bg-purple-600"
-                              : "border-border bg-card",
+                            'inline-flex size-4 items-center justify-center rounded-full border',
+                            selected ? 'border-purple-600 bg-purple-600' : 'border-border bg-card',
                           )}
                         >
-                          {selected ? (
-                            <span className="size-1.5 rounded-full bg-white" />
-                          ) : null}
+                          {selected ? <span className="size-1.5 rounded-full bg-white" /> : null}
                         </span>
                         {opt.title}
                       </span>
-                      <span className="mt-1 pl-6 text-xs text-ink-muted">
-                        {opt.description}
-                      </span>
+                      <span className="mt-1 pl-6 text-xs text-ink-muted">{opt.description}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {branch.graceMode === "PER_SHIFT" ? (
+            {branch.graceMode === 'PER_SHIFT' ? (
               <div className="grid gap-4 sm:grid-cols-2">
                 <SettingsField
                   label="Ân hạn đi muộn (phút/ca)"
@@ -682,9 +663,7 @@ export function AttendanceRulesSettingsSection({
             )}
 
             <div className="space-y-2 border-t border-border/80 pt-4">
-              <p className="text-sm font-medium text-ink">
-                Quy tắc khi vượt ân hạn
-              </p>
+              <p className="text-sm font-medium text-ink">Quy tắc khi vượt ân hạn</p>
               <div
                 role="radiogroup"
                 aria-label="Quy tắc khi vượt ân hạn"
@@ -693,16 +672,14 @@ export function AttendanceRulesSettingsSection({
                 {(
                   [
                     {
-                      value: "EXCESS_ONLY" as const,
-                      title: "Chỉ phạt phần vượt",
-                      description:
-                        "Chỉ tính phút phạt vượt quá mức ân hạn được hưởng (mặc định).",
+                      value: 'EXCESS_ONLY' as const,
+                      title: 'Chỉ phạt phần vượt',
+                      description: 'Chỉ tính phút phạt vượt quá mức ân hạn được hưởng (mặc định).',
                     },
                     {
-                      value: "FULL_MINUTES" as const,
-                      title: "Phạt toàn bộ phút",
-                      description:
-                        "Khi vượt quá mức ân hạn sẽ tính phạt toàn bộ số phút muộn/sớm.",
+                      value: 'FULL_MINUTES' as const,
+                      title: 'Phạt toàn bộ phút',
+                      description: 'Khi vượt quá mức ân hạn sẽ tính phạt toàn bộ số phút muộn/sớm.',
                     },
                   ] as const
                 ).map((opt) => {
@@ -714,34 +691,26 @@ export function AttendanceRulesSettingsSection({
                       role="radio"
                       aria-checked={selected}
                       disabled={disabled}
-                      onClick={() =>
-                        updateActiveBranch({ graceExcessRule: opt.value })
-                      }
+                      onClick={() => updateActiveBranch({ graceExcessRule: opt.value })}
                       className={cn(
-                        "flex flex-col items-start rounded-xl border p-3.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-70",
+                        'flex flex-col items-start rounded-xl border p-3.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-70',
                         selected
-                          ? "border-ink bg-canvas text-ink ring-1 ring-ink/15"
-                          : "border-border bg-card text-ink-muted hover:bg-canvas/60 hover:text-ink",
+                          ? 'border-ink bg-canvas text-ink ring-1 ring-ink/15'
+                          : 'border-border bg-card text-ink-muted hover:bg-canvas/60 hover:text-ink',
                       )}
                     >
                       <span className="flex items-center gap-2 text-sm font-semibold text-ink">
                         <span
                           className={cn(
-                            "inline-flex size-4 items-center justify-center rounded-full border",
-                            selected
-                              ? "border-ink bg-ink"
-                              : "border-border bg-card",
+                            'inline-flex size-4 items-center justify-center rounded-full border',
+                            selected ? 'border-ink bg-ink' : 'border-border bg-card',
                           )}
                         >
-                          {selected ? (
-                            <span className="size-1.5 rounded-full bg-white" />
-                          ) : null}
+                          {selected ? <span className="size-1.5 rounded-full bg-white" /> : null}
                         </span>
                         {opt.title}
                       </span>
-                      <span className="mt-1 pl-6 text-xs text-ink-muted">
-                        {opt.description}
-                      </span>
+                      <span className="mt-1 pl-6 text-xs text-ink-muted">{opt.description}</span>
                     </button>
                   );
                 })}
@@ -761,15 +730,13 @@ export function AttendanceRulesSettingsSection({
                 value={String(branch.workRoundingStepMinutes)}
                 onChange={(event) =>
                   updateActiveBranch({
-                    workRoundingStepMinutes: Number(
-                      event.target.value,
-                    ) as WorkRoundingStepMinutes,
+                    workRoundingStepMinutes: Number(event.target.value) as WorkRoundingStepMinutes,
                   })
                 }
               >
                 {WORK_ROUNDING_STEPS.map((step) => (
                   <option key={step} value={String(step)}>
-                    {step === 0 ? "Không làm tròn" : `${step} phút`}
+                    {step === 0 ? 'Không làm tròn' : `${step} phút`}
                   </option>
                 ))}
               </Select>
@@ -779,8 +746,8 @@ export function AttendanceRulesSettingsSection({
               label="Kiểu làm tròn"
               hint={
                 isRoundingDisabled
-                  ? "Đang tắt làm tròn giờ công; chọn bước phút để bật kiểu làm tròn."
-                  : "Áp dụng theo bước làm tròn đã chọn."
+                  ? 'Đang tắt làm tròn giờ công; chọn bước phút để bật kiểu làm tròn.'
+                  : 'Áp dụng theo bước làm tròn đã chọn.'
               }
             >
               <Select
@@ -821,7 +788,7 @@ export function AttendanceRulesSettingsSection({
 
             <SettingsField
               label="Ngày sinh lịch trong tháng"
-              hint="Chọn ngày chạy hàng tháng từ 1 đến 28."
+              hint="Chọn ngày từ 1 đến 28 (cũng là ngày bắt đầu mở nút Tự động xếp ca cho tháng kế tiếp)."
               className="max-w-xs"
             >
               <Input
@@ -830,7 +797,7 @@ export function AttendanceRulesSettingsSection({
                 min={1}
                 max={28}
                 required
-                disabled={disabled || !form.rosterAutoGenerateEnabled}
+                disabled={disabled}
                 value={form.rosterGenerationDay}
                 onChange={(event) =>
                   setForm((prev) => ({

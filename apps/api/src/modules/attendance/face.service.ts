@@ -6,13 +6,13 @@ import {
   NotFoundException,
   OnModuleInit,
   Optional,
-} from "@nestjs/common";
-import { PrismaService } from "../../core/prisma/prisma.service";
-import { StorageService } from "../../core/storage/storage.service";
-import { CryptoService } from "../../core/crypto/crypto.service";
-import { AuditService, AuditContext } from "../../core/audit/audit.service";
-import { EnrollFaceDto } from "./dto/face.dto";
-import { ArcFaceService } from "./arcface.service";
+} from '@nestjs/common';
+import { PrismaService } from '../../core/prisma/prisma.service';
+import { StorageService } from '../../core/storage/storage.service';
+import { CryptoService } from '../../core/crypto/crypto.service';
+import { AuditService, AuditContext } from '../../core/audit/audit.service';
+import { EnrollFaceDto } from './dto/face.dto';
+import { ArcFaceService } from './arcface.service';
 import {
   ARCFACE_EMBEDDING_DIM,
   bufferToEmbedding,
@@ -20,7 +20,7 @@ import {
   embeddingDistance,
   embeddingToBuffer,
   meanMinDistance,
-} from "./embedding.util";
+} from './embedding.util';
 
 const MAX_PROFILES_PER_EMPLOYEE = 15;
 
@@ -39,7 +39,7 @@ export class FaceService implements OnModuleInit {
   ) {}
 
   onModuleInit() {
-    if (!this.arcface || process.env.NODE_ENV === "test") return;
+    if (!this.arcface || process.env.NODE_ENV === 'test') return;
     setTimeout(() => {
       void this.migrateLegacyProfilesFromStoredPhotos().catch((err: unknown) => {
         this.logger.warn(
@@ -53,15 +53,13 @@ export class FaceService implements OnModuleInit {
   async loadEmbeddings(employeeId: string): Promise<number[][]> {
     const profiles = await this.prisma.faceProfile.findMany({
       where: { employeeId },
-      orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+      orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
     });
     const decoded = profiles.map((p) =>
       bufferToEmbedding(this.crypto.decrypt(Buffer.from(p.embedding))),
     );
     if (this.arcface) {
-      const arcfaceOnly = decoded.filter(
-        (emb) => emb.length === ARCFACE_EMBEDDING_DIM,
-      );
+      const arcfaceOnly = decoded.filter((emb) => emb.length === ARCFACE_EMBEDDING_DIM);
       if (arcfaceOnly.length > 0) return arcfaceOnly;
     }
     return decoded;
@@ -71,20 +69,15 @@ export class FaceService implements OnModuleInit {
     if (embeddings.length <= 2) return embeddings;
     const centroid = computeCentroid(embeddings);
     if (!centroid) return embeddings;
-    const maxIntraDist =
-      centroid.length === ARCFACE_EMBEDDING_DIM ? 0.45 : 0.35;
-    const filtered = embeddings.filter(
-      (emb) => embeddingDistance(emb, centroid) <= maxIntraDist,
-    );
+    const maxIntraDist = centroid.length === ARCFACE_EMBEDDING_DIM ? 0.45 : 0.35;
+    const filtered = embeddings.filter((emb) => embeddingDistance(emb, centroid) <= maxIntraDist);
     if (filtered.length >= 2) return filtered;
     throw new BadRequestException(
-      "Các khung hình khuôn mặt không đồng nhất (do rung mạnh hoặc có người khác lọt vào khung). Hãy giữ yên khuôn mặt và thử lại.",
+      'Các khung hình khuôn mặt không đồng nhất (do rung mạnh hoặc có người khác lọt vào khung). Hãy giữ yên khuôn mặt và thử lại.',
     );
   }
 
-  private async resolveEnrollmentEmbeddings(
-    dto: EnrollFaceDto,
-  ): Promise<number[][]> {
+  private async resolveEnrollmentEmbeddings(dto: EnrollFaceDto): Promise<number[][]> {
     const rawImages = dto.sampleImages?.length
       ? dto.sampleImages
       : dto.sampleImage && (!dto.embeddings || !dto.embeddings.length || Boolean(this.arcface))
@@ -109,7 +102,7 @@ export class FaceService implements OnModuleInit {
       if (extracted.length < minRequired) {
         if (lastError instanceof BadRequestException) throw lastError;
         throw new BadRequestException(
-          "Không nhận diện đủ mẫu khuôn mặt rõ nét từ ảnh chụp. Hãy giữ yên điện thoại ở nơi đủ ánh sáng rồi thử lại.",
+          'Không nhận diện đủ mẫu khuôn mặt rõ nét từ ảnh chụp. Hãy giữ yên điện thoại ở nơi đủ ánh sáng rồi thử lại.',
         );
       }
       return this.filterConsistentEmbeddings(extracted);
@@ -119,9 +112,7 @@ export class FaceService implements OnModuleInit {
       return this.filterConsistentEmbeddings(dto.embeddings);
     }
 
-    throw new BadRequestException(
-      "Thiếu ảnh hoặc dữ liệu đặc trưng khuôn mặt để đăng ký.",
-    );
+    throw new BadRequestException('Thiếu ảnh hoặc dữ liệu đặc trưng khuôn mặt để đăng ký.');
   }
 
   async enroll(dto: EnrollFaceDto, ctx: AuditContext) {
@@ -130,14 +121,14 @@ export class FaceService implements OnModuleInit {
       where: { id: dto.employeeId, deletedAt: null },
       select: { id: true, fullName: true },
     });
-    if (!employee) throw new NotFoundException("Không tìm thấy nhân viên");
+    if (!employee) throw new NotFoundException('Không tìm thấy nhân viên');
 
     const probeEmbeddings = await this.resolveEnrollmentEmbeddings(dto);
     const probeDim = probeEmbeddings[0].length;
 
     const existingProfiles = await this.prisma.faceProfile.findMany({
       where: { employeeId: dto.employeeId },
-      orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+      orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
       select: {
         id: true,
         embedding: true,
@@ -148,20 +139,16 @@ export class FaceService implements OnModuleInit {
 
     const existingDecoded = existingProfiles.map((p) => ({
       ...p,
-      vector: p.embedding
-        ? bufferToEmbedding(this.crypto.decrypt(Buffer.from(p.embedding)))
-        : [],
+      vector: p.embedding ? bufferToEmbedding(this.crypto.decrypt(Buffer.from(p.embedding))) : [],
     }));
-    const existingCompatible = existingDecoded.filter(
-      (p) => p.vector.length === probeDim,
-    );
+    const existingCompatible = existingDecoded.filter((p) => p.vector.length === probeDim);
     const isAppendMode = Boolean(dto.append) && existingCompatible.length > 0;
 
     // A registered compatible face can only be replaced after a manager explicitly
     // purges it, UNLESS `append: true` is used to add glasses / lighting variants.
     if (!dto.append && existingCompatible.length > 0) {
       throw new ConflictException(
-        "Nhân viên này đã có dữ liệu khuôn mặt; quản lý cần xóa khuôn mặt cũ trước khi đăng ký lại",
+        'Nhân viên này đã có dữ liệu khuôn mặt; quản lý cần xóa khuôn mặt cũ trước khi đăng ký lại',
       );
     }
 
@@ -172,7 +159,7 @@ export class FaceService implements OnModuleInit {
       );
       if (selfDist > thresholds.match + 0.08) {
         throw new BadRequestException(
-          "Mẫu bổ sung không khớp với khuôn mặt hiện tại của nhân viên. Nếu muốn đổi lại từ đầu, quản lý cần xóa khuôn mặt cũ trước.",
+          'Mẫu bổ sung không khớp với khuôn mặt hiện tại của nhân viên. Nếu muốn đổi lại từ đầu, quản lý cần xóa khuôn mặt cũ trước.',
         );
       }
     }
@@ -183,7 +170,7 @@ export class FaceService implements OnModuleInit {
         employeeId: { not: dto.employeeId },
         employee: {
           deletedAt: null,
-          workStatus: { notIn: ["INACTIVE", "ABANDONED"] },
+          workStatus: { notIn: ['INACTIVE', 'ABANDONED'] },
         },
       },
       select: {
@@ -205,9 +192,7 @@ export class FaceService implements OnModuleInit {
       }
     >();
     for (const o of others) {
-      const decrypted = bufferToEmbedding(
-        this.crypto.decrypt(Buffer.from(o.embedding)),
-      );
+      const decrypted = bufferToEmbedding(this.crypto.decrypt(Buffer.from(o.embedding)));
       if (decrypted.length !== probeDim) continue;
       const existing = candidatesByEmployee.get(o.employeeId);
       if (existing) {
@@ -215,9 +200,7 @@ export class FaceService implements OnModuleInit {
       } else {
         candidatesByEmployee.set(o.employeeId, {
           embeddings: [decrypted],
-          employee: (
-            o as { employee?: { employeeNo: string; fullName: string } | null }
-          ).employee,
+          employee: (o as { employee?: { employeeNo: string; fullName: string } | null }).employee,
         });
       }
     }
@@ -229,10 +212,7 @@ export class FaceService implements OnModuleInit {
     } | null = null;
     for (const [candidateId, candidate] of candidatesByEmployee) {
       const dist = meanMinDistance(probeEmbeddings, candidate.embeddings);
-      if (
-        dist < thresholds.duplicate &&
-        (!closestMatch || dist < closestMatch.distance)
-      ) {
+      if (dist < thresholds.duplicate && (!closestMatch || dist < closestMatch.distance)) {
         closestMatch = {
           employeeId: candidateId,
           distance: dist,
@@ -255,11 +235,11 @@ export class FaceService implements OnModuleInit {
         : null;
       const message = matchedLabel
         ? `Khuôn mặt này đã được đăng ký cho nhân viên ${matchedLabel}`
-        : "Khuôn mặt này đã được đăng ký cho một nhân viên khác";
+        : 'Khuôn mặt này đã được đăng ký cho một nhân viên khác';
       throw new ConflictException({
         statusCode: 409,
-        error: "Conflict",
-        code: "FACE_ALREADY_ENROLLED_OTHER",
+        error: 'Conflict',
+        code: 'FACE_ALREADY_ENROLLED_OTHER',
         message,
         matchedEmployee: matchedEmployee
           ? {
@@ -277,7 +257,7 @@ export class FaceService implements OnModuleInit {
     )?.sampleImageUrl;
     const hasReadableExistingSample =
       isAppendMode && existingPrimarySampleKey
-        ? typeof this.storage?.objectExists === "function"
+        ? typeof this.storage?.objectExists === 'function'
           ? await this.storage.objectExists(existingPrimarySampleKey)
           : true
         : false;
@@ -307,9 +287,7 @@ export class FaceService implements OnModuleInit {
         }
       }
       const overflow =
-        existingCompatible.length +
-        probeEmbeddings.length -
-        MAX_PROFILES_PER_EMPLOYEE;
+        existingCompatible.length + probeEmbeddings.length - MAX_PROFILES_PER_EMPLOYEE;
       if (overflow > 0) {
         const nonPrimary = existingCompatible.filter(
           (p) => !p.isPrimary && !p.sampleImageUrl && p.id,
@@ -321,13 +299,12 @@ export class FaceService implements OnModuleInit {
     }
 
     const created = await this.prisma.$transaction(async (tx) => {
-      if (idsToDelete.length > 0 && typeof tx.faceProfile?.deleteMany === "function") {
+      if (idsToDelete.length > 0 && typeof tx.faceProfile?.deleteMany === 'function') {
         await tx.faceProfile.deleteMany({
           where: { id: { in: idsToDelete } },
         });
       }
-      const hasExistingPrimary =
-        isAppendMode && existingCompatible.some((p) => p.isPrimary);
+      const hasExistingPrimary = isAppendMode && existingCompatible.some((p) => p.isPrimary);
       return Promise.all(
         probeEmbeddings.map((emb, i) =>
           tx.faceProfile.create({
@@ -343,13 +320,11 @@ export class FaceService implements OnModuleInit {
       );
     });
 
-    await Promise.all(
-      sampleKeysToRemove.map((key) => this.storage.remove(key)),
-    );
+    await Promise.all(sampleKeysToRemove.map((key) => this.storage.remove(key)));
 
     await this.audit.record({
-      action: isAppendMode ? "UPDATE" : "CREATE",
-      entity: "FaceProfile",
+      action: isAppendMode ? 'UPDATE' : 'CREATE',
+      entity: 'FaceProfile',
       entityId: employee.id,
       before: { employeeId: employee.id, count: existingProfiles.length },
       after: {
@@ -374,11 +349,11 @@ export class FaceService implements OnModuleInit {
     if (!key) return null;
     if (
       /^(https?:|data:|signed:)/i.test(key) ||
-      typeof this.storage?.presignedDownload !== "function"
+      typeof this.storage?.presignedDownload !== 'function'
     ) {
       return key;
     }
-    if (typeof this.storage.objectExists === "function") {
+    if (typeof this.storage.objectExists === 'function') {
       const exists = await this.storage.objectExists(key);
       if (!exists) return null;
     }
@@ -388,11 +363,10 @@ export class FaceService implements OnModuleInit {
   async status(employeeId: string) {
     const profiles = await this.prisma.faceProfile.findMany({
       where: { employeeId },
-      orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+      orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
       select: { sampleImageUrl: true, createdAt: true },
     });
-    const rawSampleKey =
-      profiles.find((p) => Boolean(p.sampleImageUrl))?.sampleImageUrl ?? null;
+    const rawSampleKey = profiles.find((p) => Boolean(p.sampleImageUrl))?.sampleImageUrl ?? null;
 
     let sampleImageUrl = await this.signIfExists(rawSampleKey, 3600);
 
@@ -400,17 +374,14 @@ export class FaceService implements OnModuleInit {
     if (
       !sampleImageUrl &&
       profiles.length > 0 &&
-      typeof this.prisma.attendance?.findFirst === "function"
+      typeof this.prisma.attendance?.findFirst === 'function'
     ) {
       const latestCheckIn = await this.prisma.attendance.findFirst({
         where: { employeeId, checkInPhotoUrl: { not: null } },
-        orderBy: { workDate: "desc" },
+        orderBy: { workDate: 'desc' },
         select: { checkInPhotoUrl: true },
       });
-      sampleImageUrl = await this.signIfExists(
-        latestCheckIn?.checkInPhotoUrl,
-        3600,
-      );
+      sampleImageUrl = await this.signIfExists(latestCheckIn?.checkInPhotoUrl, 3600);
     }
 
     return {
@@ -451,7 +422,7 @@ export class FaceService implements OnModuleInit {
           },
         },
         faceProfiles: {
-          orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+          orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
           select: {
             id: true,
             embedding: true,
@@ -461,12 +432,9 @@ export class FaceService implements OnModuleInit {
         },
         attendances: {
           where: {
-            OR: [
-              { checkInPhotoUrl: { not: null } },
-              { checkOutPhotoUrl: { not: null } },
-            ],
+            OR: [{ checkInPhotoUrl: { not: null } }, { checkOutPhotoUrl: { not: null } }],
           },
-          orderBy: { workDate: "desc" },
+          orderBy: { workDate: 'desc' },
           take: 3,
           select: {
             checkInPhotoUrl: true,
@@ -483,14 +451,11 @@ export class FaceService implements OnModuleInit {
     for (const emp of employees) {
       const decoded = emp.faceProfiles.map((fp) => ({
         ...fp,
-        dim: bufferToEmbedding(
-          this.crypto.decrypt(Buffer.from(fp.embedding)),
-        ).length,
+        dim: bufferToEmbedding(this.crypto.decrypt(Buffer.from(fp.embedding))).length,
       }));
       const hasArcFace = decoded.some((fp) => fp.dim === ARCFACE_EMBEDDING_DIM);
       const primarySampleKey =
-        emp.faceProfiles.find((fp) => Boolean(fp.sampleImageUrl))
-          ?.sampleImageUrl ?? null;
+        emp.faceProfiles.find((fp) => Boolean(fp.sampleImageUrl))?.sampleImageUrl ?? null;
       const sampleExists = primarySampleKey
         ? await this.storage.objectExists(primarySampleKey)
         : false;
@@ -504,10 +469,7 @@ export class FaceService implements OnModuleInit {
             emp.photoUrl,
             emp.user?.avatarPortraitUrl,
             emp.user?.avatarUrl,
-            ...emp.attendances.flatMap((a) => [
-              a.checkInPhotoUrl,
-              a.checkOutPhotoUrl,
-            ]),
+            ...emp.attendances.flatMap((a) => [a.checkInPhotoUrl, a.checkOutPhotoUrl]),
           ].filter((k): k is string => Boolean(k)),
         ),
       ];
@@ -519,9 +481,9 @@ export class FaceService implements OnModuleInit {
           if (!buf) continue;
           const savedKey = await this.storage.putObject(
             `employees/${emp.id}/face`,
-            "sample.jpg",
+            'sample.jpg',
             buf,
-            "image/jpeg",
+            'image/jpeg',
           );
           const targetId = emp.faceProfiles[0]?.id;
           if (targetId) {
@@ -564,9 +526,9 @@ export class FaceService implements OnModuleInit {
         if (!nextSampleKey && firstValidBuffer) {
           nextSampleKey = await this.storage.putObject(
             `employees/${emp.id}/face`,
-            "sample.jpg",
+            'sample.jpg',
             firstValidBuffer,
-            "image/jpeg",
+            'image/jpeg',
           );
           repairedSamples++;
         }
@@ -576,12 +538,10 @@ export class FaceService implements OnModuleInit {
             await tx.faceProfile.create({
               data: {
                 employeeId: emp.id,
-                embedding: this.crypto.encrypt(
-                  embeddingToBuffer(newEmbeddings[i]),
-                ),
+                embedding: this.crypto.encrypt(embeddingToBuffer(newEmbeddings[i])),
                 quality: 1,
                 isPrimary: i === 0,
-                sampleImageUrl: i === 0 ? nextSampleKey ?? undefined : undefined,
+                sampleImageUrl: i === 0 ? (nextSampleKey ?? undefined) : undefined,
               },
             });
           }
@@ -613,13 +573,12 @@ export class FaceService implements OnModuleInit {
 
   private async faceThresholds() {
     const setting = await this.prisma.companySetting.findUnique({
-      where: { id: "default" },
+      where: { id: 'default' },
       select: { faceMatchThreshold: true, faceDuplicateThreshold: true },
     });
     return {
       match: setting?.faceMatchThreshold ?? this.fallbackMatchThreshold,
-      duplicate:
-        setting?.faceDuplicateThreshold ?? this.fallbackDuplicateThreshold,
+      duplicate: setting?.faceDuplicateThreshold ?? this.fallbackDuplicateThreshold,
     };
   }
 
@@ -633,50 +592,49 @@ export class FaceService implements OnModuleInit {
       where: { id: employeeId, deletedAt: null },
       select: { id: true, employeeNo: true, fullName: true },
     });
-    if (!employee) throw new NotFoundException("Không tìm thấy nhân viên");
-    const [profiles, attendance, sessions, correctionRequests] =
-      await Promise.all([
-        this.prisma.faceProfile.findMany({
-          where: { employeeId },
-          select: {
-            id: true,
-            embedding: true,
-            quality: true,
-            isPrimary: true,
-            sampleImageUrl: true,
-            createdAt: true,
-          },
-        }),
-        this.prisma.attendance.findMany({
-          where: { employeeId },
-          select: {
-            id: true,
-            workDate: true,
-            checkInPhotoUrl: true,
-            checkOutPhotoUrl: true,
-            createdAt: true,
-          },
-        }),
-        this.prisma.attendanceSession.findMany({
-          where: { attendance: { employeeId } },
-          select: {
-            id: true,
-            sequence: true,
-            checkInPhotoUrl: true,
-            checkOutPhotoUrl: true,
-            createdAt: true,
-          },
-        }),
-        this.prisma.attendanceCorrectionRequest.findMany({
-          where: { employeeId },
-          select: {
-            id: true,
-            workDate: true,
-            evidencePhotoUrl: true,
-            createdAt: true,
-          },
-        }),
-      ]);
+    if (!employee) throw new NotFoundException('Không tìm thấy nhân viên');
+    const [profiles, attendance, sessions, correctionRequests] = await Promise.all([
+      this.prisma.faceProfile.findMany({
+        where: { employeeId },
+        select: {
+          id: true,
+          embedding: true,
+          quality: true,
+          isPrimary: true,
+          sampleImageUrl: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.attendance.findMany({
+        where: { employeeId },
+        select: {
+          id: true,
+          workDate: true,
+          checkInPhotoUrl: true,
+          checkOutPhotoUrl: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.attendanceSession.findMany({
+        where: { attendance: { employeeId } },
+        select: {
+          id: true,
+          sequence: true,
+          checkInPhotoUrl: true,
+          checkOutPhotoUrl: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.attendanceCorrectionRequest.findMany({
+        where: { employeeId },
+        select: {
+          id: true,
+          workDate: true,
+          evidencePhotoUrl: true,
+          createdAt: true,
+        },
+      }),
+    ]);
     const link = async (key: string | null) =>
       key ? this.storage.presignedDownload(key, 300) : null;
     const result = {
@@ -685,9 +643,7 @@ export class FaceService implements OnModuleInit {
       faceProfiles: await Promise.all(
         profiles.map(async (profile) => ({
           id: profile.id,
-          encryptedEmbeddingBase64: Buffer.from(profile.embedding).toString(
-            "base64",
-          ),
+          encryptedEmbeddingBase64: Buffer.from(profile.embedding).toString('base64'),
           quality: profile.quality,
           isPrimary: profile.isPrimary,
           createdAt: profile.createdAt,
@@ -700,14 +656,14 @@ export class FaceService implements OnModuleInit {
             {
               recordId: record.id,
               workDate: record.workDate,
-              type: "CHECK_IN",
+              type: 'CHECK_IN',
               key: record.checkInPhotoUrl,
               createdAt: record.createdAt,
             },
             {
               recordId: record.id,
               workDate: record.workDate,
-              type: "CHECK_OUT",
+              type: 'CHECK_OUT',
               key: record.checkOutPhotoUrl,
               createdAt: record.createdAt,
             },
@@ -727,14 +683,14 @@ export class FaceService implements OnModuleInit {
             {
               sessionId: session.id,
               sequence: session.sequence,
-              type: "CHECK_IN",
+              type: 'CHECK_IN',
               key: session.checkInPhotoUrl,
               createdAt: session.createdAt,
             },
             {
               sessionId: session.id,
               sequence: session.sequence,
-              type: "CHECK_OUT",
+              type: 'CHECK_OUT',
               key: session.checkOutPhotoUrl,
               createdAt: session.createdAt,
             },
@@ -754,15 +710,15 @@ export class FaceService implements OnModuleInit {
           .map(async (request) => ({
             requestId: request.id,
             workDate: request.workDate,
-            type: "CORRECTION_EVIDENCE",
+            type: 'CORRECTION_EVIDENCE',
             createdAt: request.createdAt,
             downloadUrl: await link(request.evidencePhotoUrl),
           })),
       ),
     };
     await this.audit.record({
-      action: "EXPORT",
-      entity: "BiometricPrivacyExport",
+      action: 'EXPORT',
+      entity: 'BiometricPrivacyExport',
       entityId: employeeId,
       after: {
         profileCount: profiles.length,
@@ -781,19 +737,15 @@ export class FaceService implements OnModuleInit {
       where: { employeeId },
     });
     if (!profiles.length)
-      throw new BadRequestException(
-        "Nhân viên chưa có dữ liệu khuôn mặt để xóa",
-      );
+      throw new BadRequestException('Nhân viên chưa có dữ liệu khuôn mặt để xóa');
 
     await Promise.all(
-      profiles
-        .filter((p) => p.sampleImageUrl)
-        .map((p) => this.storage.remove(p.sampleImageUrl!)),
+      profiles.filter((p) => p.sampleImageUrl).map((p) => this.storage.remove(p.sampleImageUrl!)),
     );
     await this.prisma.faceProfile.deleteMany({ where: { employeeId } });
     await this.audit.record({
-      action: "DELETE",
-      entity: "FaceProfile",
+      action: 'DELETE',
+      entity: 'FaceProfile',
       entityId: employeeId,
       ctx,
     });
@@ -806,36 +758,29 @@ export class FaceService implements OnModuleInit {
       where: { id: employeeId, deletedAt: null },
       select: { id: true },
     });
-    if (!employee) throw new NotFoundException("Không tìm thấy nhân viên");
-    const [profiles, attendance, sessions, correctionRequests] =
-      await Promise.all([
-        this.prisma.faceProfile.findMany({
-          where: { employeeId },
-          select: { sampleImageUrl: true },
-        }),
-        this.prisma.attendance.findMany({
-          where: { employeeId },
-          select: { id: true, checkInPhotoUrl: true, checkOutPhotoUrl: true },
-        }),
-        this.prisma.attendanceSession.findMany({
-          where: { attendance: { employeeId } },
-          select: { id: true, checkInPhotoUrl: true, checkOutPhotoUrl: true },
-        }),
-        this.prisma.attendanceCorrectionRequest.findMany({
-          where: { employeeId },
-          select: { id: true, evidencePhotoUrl: true },
-        }),
-      ]);
+    if (!employee) throw new NotFoundException('Không tìm thấy nhân viên');
+    const [profiles, attendance, sessions, correctionRequests] = await Promise.all([
+      this.prisma.faceProfile.findMany({
+        where: { employeeId },
+        select: { sampleImageUrl: true },
+      }),
+      this.prisma.attendance.findMany({
+        where: { employeeId },
+        select: { id: true, checkInPhotoUrl: true, checkOutPhotoUrl: true },
+      }),
+      this.prisma.attendanceSession.findMany({
+        where: { attendance: { employeeId } },
+        select: { id: true, checkInPhotoUrl: true, checkOutPhotoUrl: true },
+      }),
+      this.prisma.attendanceCorrectionRequest.findMany({
+        where: { employeeId },
+        select: { id: true, evidencePhotoUrl: true },
+      }),
+    ]);
     const keys = [
       ...profiles.map((item) => item.sampleImageUrl),
-      ...attendance.flatMap((item) => [
-        item.checkInPhotoUrl,
-        item.checkOutPhotoUrl,
-      ]),
-      ...sessions.flatMap((item) => [
-        item.checkInPhotoUrl,
-        item.checkOutPhotoUrl,
-      ]),
+      ...attendance.flatMap((item) => [item.checkInPhotoUrl, item.checkOutPhotoUrl]),
+      ...sessions.flatMap((item) => [item.checkInPhotoUrl, item.checkOutPhotoUrl]),
       ...correctionRequests.map((item) => item.evidencePhotoUrl),
     ].filter((key): key is string => Boolean(key));
     await Promise.all(keys.map((key) => this.storage.remove(key)));
@@ -855,8 +800,8 @@ export class FaceService implements OnModuleInit {
       }),
     ]);
     await this.audit.record({
-      action: "DELETE",
-      entity: "BiometricPrivacyData",
+      action: 'DELETE',
+      entity: 'BiometricPrivacyData',
       entityId: employeeId,
       after: {
         embeddingsDeleted: profiles.length,

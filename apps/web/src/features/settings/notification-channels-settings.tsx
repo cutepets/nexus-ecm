@@ -1,6 +1,6 @@
-"use client";
+'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   CheckCircle2,
@@ -12,19 +12,14 @@ import {
   Send,
   Trash2,
   XCircle,
-} from "lucide-react";
-import { toast } from "sonner";
-import { Badge, type BadgeProps } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { Badge, type BadgeProps } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
 import {
   type NotificationChannelSettingsDto,
   type NotificationTemplateDto,
@@ -39,17 +34,17 @@ import {
   useTestNotificationSmtp,
   useUpdateNotificationChannelsSettings,
   useUpdateNotificationTemplate,
-} from "./api";
+} from './api';
 import {
   SettingsCard,
   SettingsField,
   SettingsSwitchRow,
   formatTimeHHMM,
   type RegisterSettingsForm,
-} from "./ui";
+} from './ui';
 
-type ActiveTab = "channels" | "templates";
-type ActiveTemplateField = "title" | "body";
+type ActiveTab = 'channels' | 'templates';
+type ActiveTemplateField = 'title' | 'body';
 
 interface ChannelSettingsFormState {
   inAppEnabled: boolean;
@@ -75,52 +70,47 @@ interface TemplateDialogFormState {
 const DEFAULT_CHANNEL_FORM: ChannelSettingsFormState = {
   inAppEnabled: true,
   emailEnabled: false,
-  smtpHost: "",
-  smtpPort: "587",
+  smtpHost: '',
+  smtpPort: '587',
   smtpSecure: false,
-  smtpUser: "",
-  smtpPassword: "",
+  smtpUser: '',
+  smtpPassword: '',
   clearSmtpPassword: false,
-  fromName: "",
-  fromEmail: "",
-  replyToEmail: "",
+  fromName: '',
+  fromEmail: '',
+  replyToEmail: '',
 };
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const TEMPLATE_CATEGORY_META: Record<
   string,
-  { label: string; tone: NonNullable<BadgeProps["tone"]> }
+  { label: string; tone: NonNullable<BadgeProps['tone']> }
 > = {
-  APPROVALS: { label: "Phê duyệt", tone: "purple" },
-  ATTENDANCE: { label: "Chấm công", tone: "cyan" },
-  PAYROLL: { label: "Lương thưởng", tone: "mint" },
-  SECURITY: { label: "Bảo mật", tone: "red" },
-  SYSTEM: { label: "Hệ thống", tone: "neutral" },
+  APPROVALS: { label: 'Phê duyệt', tone: 'purple' },
+  ATTENDANCE: { label: 'Chấm công', tone: 'cyan' },
+  PAYROLL: { label: 'Lương thưởng', tone: 'mint' },
+  SECURITY: { label: 'Bảo mật', tone: 'red' },
+  SYSTEM: { label: 'Hệ thống', tone: 'neutral' },
 };
 
-function toChannelForm(
-  data: NotificationChannelSettingsDto,
-): ChannelSettingsFormState {
+function toChannelForm(data: NotificationChannelSettingsDto): ChannelSettingsFormState {
   return {
     inAppEnabled: data.inAppEnabled,
     emailEnabled: data.emailEnabled,
-    smtpHost: data.smtpHost ?? "",
+    smtpHost: data.smtpHost ?? '',
     smtpPort: String(data.smtpPort || 587),
     smtpSecure: data.smtpSecure,
-    smtpUser: data.smtpUser ?? "",
-    smtpPassword: "",
+    smtpUser: data.smtpUser ?? '',
+    smtpPassword: '',
     clearSmtpPassword: false,
-    fromName: data.fromName ?? "",
-    fromEmail: data.fromEmail ?? "",
-    replyToEmail: data.replyToEmail ?? "",
+    fromName: data.fromName ?? '',
+    fromEmail: data.fromEmail ?? '',
+    replyToEmail: data.replyToEmail ?? '',
   };
 }
 
-function isChannelFormEqual(
-  a: ChannelSettingsFormState,
-  b: ChannelSettingsFormState,
-): boolean {
+function isChannelFormEqual(a: ChannelSettingsFormState, b: ChannelSettingsFormState): boolean {
   return (
     a.inAppEnabled === b.inAppEnabled &&
     a.emailEnabled === b.emailEnabled &&
@@ -138,9 +128,7 @@ function isChannelFormEqual(
 
 function validateChannelForm(
   form: ChannelSettingsFormState,
-):
-  | { ok: true; payload: UpdateNotificationChannelSettingsPayload }
-  | { ok: false; error: string } {
+): { ok: true; payload: UpdateNotificationChannelSettingsPayload } | { ok: false; error: string } {
   const smtpHost = form.smtpHost.trim();
   const smtpPortRaw = form.smtpPort.trim();
   const smtpUser = form.smtpUser.trim();
@@ -151,42 +139,36 @@ function validateChannelForm(
   if (smtpHost && /[\s\r\n\0]/.test(smtpHost)) {
     return {
       ok: false,
-      error: "Địa chỉ máy chủ SMTP không được chứa khoảng trắng.",
+      error: 'Địa chỉ máy chủ SMTP không được chứa khoảng trắng.',
     };
   }
 
   const smtpPort = Number(smtpPortRaw);
-  if (
-    !smtpPortRaw ||
-    !Number.isInteger(smtpPort) ||
-    smtpPort < 1 ||
-    smtpPort > 65535
-  ) {
+  if (!smtpPortRaw || !Number.isInteger(smtpPort) || smtpPort < 1 || smtpPort > 65535) {
     return {
       ok: false,
-      error: "Cổng SMTP phải là số nguyên từ 1 đến 65535.",
+      error: 'Cổng SMTP phải là số nguyên từ 1 đến 65535.',
     };
   }
 
   if (fromEmail && !EMAIL_REGEX.test(fromEmail)) {
     return {
       ok: false,
-      error: "Email người gửi không đúng định dạng.",
+      error: 'Email người gửi không đúng định dạng.',
     };
   }
 
   if (replyToEmail && !EMAIL_REGEX.test(replyToEmail)) {
     return {
       ok: false,
-      error: "Email nhận phản hồi không đúng định dạng.",
+      error: 'Email nhận phản hồi không đúng định dạng.',
     };
   }
 
   if (form.emailEnabled && (!smtpHost || !fromEmail)) {
     return {
       ok: false,
-      error:
-        "Vui lòng nhập Máy chủ SMTP và Email người gửi trước khi bật kênh Email.",
+      error: 'Vui lòng nhập Máy chủ SMTP và Email người gửi trước khi bật kênh Email.',
     };
   }
 
@@ -212,15 +194,15 @@ function validateChannelForm(
 }
 
 function formatDateTimeVi(value?: string | null): string {
-  if (!value) return "—";
+  if (!value) return '—';
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   }).format(date);
 }
 
@@ -228,14 +210,12 @@ function getCategoryMeta(category: string) {
   return (
     TEMPLATE_CATEGORY_META[category] ?? {
       label: category,
-      tone: "neutral" as const,
+      tone: 'neutral' as const,
     }
   );
 }
 
-function toTemplateDialogForm(
-  template: NotificationTemplateDto,
-): TemplateDialogFormState {
+function toTemplateDialogForm(template: NotificationTemplateDto): TemplateDialogFormState {
   return {
     inAppEnabled: template.inAppEnabled,
     emailEnabled: template.emailEnabled,
@@ -260,44 +240,40 @@ export function NotificationChannelsSettingsSection({
   const updateTemplate = useUpdateNotificationTemplate();
   const resetTemplate = useResetNotificationTemplate();
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>("channels");
+  const [activeTab, setActiveTab] = useState<ActiveTab>('channels');
 
   // Tab 1: Kênh & SMTP state
-  const [form, setForm] =
-    useState<ChannelSettingsFormState>(DEFAULT_CHANNEL_FORM);
-  const [savedForm, setSavedForm] =
-    useState<ChannelSettingsFormState>(DEFAULT_CHANNEL_FORM);
-  const [validationError, setValidationError] = useState("");
+  const [form, setForm] = useState<ChannelSettingsFormState>(DEFAULT_CHANNEL_FORM);
+  const [savedForm, setSavedForm] = useState<ChannelSettingsFormState>(DEFAULT_CHANNEL_FORM);
+  const [validationError, setValidationError] = useState('');
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
   // Card 3: Kiểm thử SMTP state
-  const [testEmail, setTestEmail] = useState("");
-  const [testEmailError, setTestEmailError] = useState("");
-  const [latestTestResult, setLatestTestResult] =
-    useState<TestNotificationSmtpResponse | null>(null);
+  const [testEmail, setTestEmail] = useState('');
+  const [testEmailError, setTestEmailError] = useState('');
+  const [latestTestResult, setLatestTestResult] = useState<TestNotificationSmtpResponse | null>(
+    null,
+  );
 
   // Tab 2: Template dialog state
-  const [selectedTemplate, setSelectedTemplate] =
-    useState<NotificationTemplateDto | null>(null);
+  const [selectedTemplate, setSelectedTemplate] = useState<NotificationTemplateDto | null>(null);
   const [templateForm, setTemplateForm] = useState<TemplateDialogFormState>({
     inAppEnabled: true,
     emailEnabled: false,
-    titleTemplate: "",
-    bodyTemplate: "",
+    titleTemplate: '',
+    bodyTemplate: '',
   });
-  const [templateError, setTemplateError] = useState("");
-  const [previewResult, setPreviewResult] =
-    useState<PreviewNotificationTemplateResponse | null>(null);
+  const [templateError, setTemplateError] = useState('');
+  const [previewResult, setPreviewResult] = useState<PreviewNotificationTemplateResponse | null>(
+    null,
+  );
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
-  const lastFocusedFieldRef = useRef<ActiveTemplateField>("body");
+  const lastFocusedFieldRef = useRef<ActiveTemplateField>('body');
   const titleInputRef = useRef<HTMLInputElement>(null);
   const bodyTextareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const isChannelsDirty = useMemo(
-    () => !isChannelFormEqual(form, savedForm),
-    [form, savedForm],
-  );
+  const isChannelsDirty = useMemo(() => !isChannelFormEqual(form, savedForm), [form, savedForm]);
 
   const formRef = useRef(form);
   formRef.current = form;
@@ -314,7 +290,7 @@ export function NotificationChannelsSettingsSection({
     const next = toChannelForm(serverSettings);
     setForm(next);
     setSavedForm(next);
-    setValidationError("");
+    setValidationError('');
     setSavedAt(formatTimeHHMM(serverSettings.updatedAt));
     hasHydratedChannelsRef.current = true;
   }, [settingsQuery.data?.settings]);
@@ -333,20 +309,17 @@ export function NotificationChannelsSettingsSection({
       return;
     }
 
-    setValidationError("");
+    setValidationError('');
     updateChannels.mutate(check.payload, {
       onSuccess: (updated) => {
         const next = toChannelForm(updated);
         setForm(next);
         setSavedForm(next);
         setSavedAt(formatTimeHHMM(new Date()));
-        toast.success("Đã lưu cấu hình kênh thông báo & SMTP.");
+        toast.success('Đã lưu cấu hình kênh thông báo & SMTP.');
       },
       onError: (error) => {
-        const msg = extractSettingsError(
-          error,
-          "Không thể lưu cấu hình kênh thông báo.",
-        );
+        const msg = extractSettingsError(error, 'Không thể lưu cấu hình kênh thông báo.');
         setValidationError(msg);
         toast.error(msg);
       },
@@ -355,16 +328,13 @@ export function NotificationChannelsSettingsSection({
 
   const handleResetChannels = useCallback(() => {
     setForm(savedForm);
-    setValidationError("");
+    setValidationError('');
   }, [savedForm]);
 
   useEffect(() => {
     registerForm({
       hasSaveBar:
-        canUpdate &&
-        !isError &&
-        !isForbidden &&
-        (activeTab === "channels" || isChannelsDirty),
+        canUpdate && !isError && !isForbidden && (activeTab === 'channels' || isChannelsDirty),
       isDirty: canUpdate && isChannelsDirty,
       isSaving: updateChannels.isPending,
       savedAt,
@@ -389,23 +359,20 @@ export function NotificationChannelsSettingsSection({
       [...(settingsQuery.data?.templates ?? [])].sort((a, b) =>
         a.sortOrder !== b.sortOrder
           ? a.sortOrder - b.sortOrder
-          : a.name.localeCompare(b.name, "vi"),
+          : a.name.localeCompare(b.name, 'vi'),
       ),
     [settingsQuery.data?.templates],
   );
 
   const dialogVariables = useMemo(() => {
     if (!selectedTemplate) return [];
-    return Array.from(
-      new Set([...selectedTemplate.availableVariables, "companyName"]),
-    );
+    return Array.from(new Set([...selectedTemplate.availableVariables, 'companyName']));
   }, [selectedTemplate]);
 
   if (isForbidden || isError) {
     return (
       <div className="rounded-card border border-red-200 bg-red-50/70 p-4 text-sm text-red-700">
-        Không thể tải cấu hình kênh & mẫu thông báo. Hãy kiểm tra quyền truy cập
-        của tài khoản.
+        Không thể tải cấu hình kênh & mẫu thông báo. Hãy kiểm tra quyền truy cập của tài khoản.
       </div>
     );
   }
@@ -416,7 +383,7 @@ export function NotificationChannelsSettingsSection({
   const disabled = !canUpdate || settingsQuery.isLoading;
 
   const updateChannelField = (patch: Partial<ChannelSettingsFormState>) => {
-    setValidationError("");
+    setValidationError('');
     setForm((prev) => ({ ...prev, ...patch }));
   };
 
@@ -426,29 +393,26 @@ export function NotificationChannelsSettingsSection({
 
     const trimmedEmail = testEmail.trim();
     if (!trimmedEmail || !EMAIL_REGEX.test(trimmedEmail)) {
-      const msg = "Vui lòng nhập email nhận thử hợp lệ.";
+      const msg = 'Vui lòng nhập email nhận thử hợp lệ.';
       setTestEmailError(msg);
       toast.error(msg);
       return;
     }
 
-    setTestEmailError("");
+    setTestEmailError('');
     testSmtp.mutate(
       { toEmail: trimmedEmail },
       {
         onSuccess: (res) => {
           setLatestTestResult(res);
           if (res.success) {
-            toast.success(res.message || "Đã gửi email kiểm thử thành công.");
+            toast.success(res.message || 'Đã gửi email kiểm thử thành công.');
           } else {
-            toast.error(res.message || "Gửi email kiểm thử thất bại.");
+            toast.error(res.message || 'Gửi email kiểm thử thất bại.');
           }
         },
         onError: (error) => {
-          const msg = extractSettingsError(
-            error,
-            "Không thể gửi email kiểm thử SMTP.",
-          );
+          const msg = extractSettingsError(error, 'Không thể gửi email kiểm thử SMTP.');
           setTestEmailError(msg);
           toast.error(msg);
         },
@@ -459,16 +423,16 @@ export function NotificationChannelsSettingsSection({
   const openTemplateDialog = (template: NotificationTemplateDto) => {
     setSelectedTemplate(template);
     setTemplateForm(toTemplateDialogForm(template));
-    setTemplateError("");
+    setTemplateError('');
     setPreviewResult(null);
     setConfirmResetOpen(false);
-    lastFocusedFieldRef.current = "body";
+    lastFocusedFieldRef.current = 'body';
   };
 
   const closeTemplateDialog = () => {
     if (updateTemplate.isPending || resetTemplate.isPending) return;
     setSelectedTemplate(null);
-    setTemplateError("");
+    setTemplateError('');
     setPreviewResult(null);
     setConfirmResetOpen(false);
   };
@@ -478,13 +442,13 @@ export function NotificationChannelsSettingsSection({
     const token = `{{${varName}}}`;
     const targetField = lastFocusedFieldRef.current;
 
-    if (targetField === "title") {
+    if (targetField === 'title') {
       const el = titleInputRef.current;
       const current = templateForm.titleTemplate;
       const start = el?.selectionStart ?? current.length;
       const end = el?.selectionEnd ?? current.length;
       const nextValue = `${current.slice(0, start)}${token}${current.slice(end)}`;
-      setTemplateError("");
+      setTemplateError('');
       setTemplateForm((prev) => ({ ...prev, titleTemplate: nextValue }));
       window.requestAnimationFrame(() => {
         if (!el) return;
@@ -500,7 +464,7 @@ export function NotificationChannelsSettingsSection({
     const start = el?.selectionStart ?? current.length;
     const end = el?.selectionEnd ?? current.length;
     const nextValue = `${current.slice(0, start)}${token}${current.slice(end)}`;
-    setTemplateError("");
+    setTemplateError('');
     setTemplateForm((prev) => ({ ...prev, bodyTemplate: nextValue }));
     window.requestAnimationFrame(() => {
       if (!el) return;
@@ -512,7 +476,7 @@ export function NotificationChannelsSettingsSection({
 
   const handlePreviewTemplate = () => {
     if (!selectedTemplate || previewTemplate.isPending) return;
-    setTemplateError("");
+    setTemplateError('');
     previewTemplate.mutate(
       {
         eventKey: selectedTemplate.eventKey,
@@ -524,10 +488,7 @@ export function NotificationChannelsSettingsSection({
           setPreviewResult(res);
         },
         onError: (error) => {
-          const msg = extractSettingsError(
-            error,
-            "Không thể tạo bản xem trước cho mẫu thông báo.",
-          );
+          const msg = extractSettingsError(error, 'Không thể tạo bản xem trước cho mẫu thông báo.');
           setTemplateError(msg);
           toast.error(msg);
         },
@@ -543,23 +504,23 @@ export function NotificationChannelsSettingsSection({
     const trimmedBody = templateForm.bodyTemplate.trim();
 
     if (!trimmedTitle) {
-      setTemplateError("Tiêu đề mẫu không được để trống.");
+      setTemplateError('Tiêu đề mẫu không được để trống.');
       return;
     }
     if (trimmedTitle.length > 250) {
-      setTemplateError("Tiêu đề mẫu tối đa 250 ký tự.");
+      setTemplateError('Tiêu đề mẫu tối đa 250 ký tự.');
       return;
     }
     if (!trimmedBody) {
-      setTemplateError("Nội dung mẫu không được để trống.");
+      setTemplateError('Nội dung mẫu không được để trống.');
       return;
     }
     if (trimmedBody.length > 4000) {
-      setTemplateError("Nội dung mẫu tối đa 4000 ký tự.");
+      setTemplateError('Nội dung mẫu tối đa 4000 ký tự.');
       return;
     }
 
-    setTemplateError("");
+    setTemplateError('');
     updateTemplate.mutate(
       {
         eventKey: selectedTemplate.eventKey,
@@ -578,10 +539,7 @@ export function NotificationChannelsSettingsSection({
           setConfirmResetOpen(false);
         },
         onError: (error) => {
-          const msg = extractSettingsError(
-            error,
-            "Không thể lưu mẫu thông báo.",
-          );
+          const msg = extractSettingsError(error, 'Không thể lưu mẫu thông báo.');
           setTemplateError(msg);
           toast.error(msg);
         },
@@ -591,7 +549,7 @@ export function NotificationChannelsSettingsSection({
 
   const handleConfirmResetTemplate = () => {
     if (!selectedTemplate || !canUpdate || resetTemplate.isPending) return;
-    setTemplateError("");
+    setTemplateError('');
     resetTemplate.mutate(selectedTemplate.eventKey, {
       onSuccess: (restored) => {
         setSelectedTemplate(restored);
@@ -601,24 +559,19 @@ export function NotificationChannelsSettingsSection({
         toast.success(`Đã khôi phục mặc định cho "${restored.name}".`);
       },
       onError: (error) => {
-        const msg = extractSettingsError(
-          error,
-          "Không thể khôi phục mẫu mặc định.",
-        );
+        const msg = extractSettingsError(error, 'Không thể khôi phục mẫu mặc định.');
         setTemplateError(msg);
         toast.error(msg);
       },
     });
   };
 
-  const effectiveTestAt =
-    latestTestResult?.testedAt ?? serverSettings?.lastTestedAt ?? null;
+  const effectiveTestAt = latestTestResult?.testedAt ?? serverSettings?.lastTestedAt ?? null;
   const effectiveTestSuccess =
     latestTestResult !== null
       ? latestTestResult.success
       : (serverSettings?.lastTestSuccess ?? null);
-  const effectiveTestMessage =
-    latestTestResult?.message ?? serverSettings?.lastTestMessage ?? null;
+  const effectiveTestMessage = latestTestResult?.message ?? serverSettings?.lastTestMessage ?? null;
 
   return (
     <div className="space-y-4">
@@ -626,7 +579,7 @@ export function NotificationChannelsSettingsSection({
       <div className="flex items-center gap-2 rounded-xl border border-cyan-200 bg-accent-cyan/15 px-3.5 py-2 text-xs text-cyan-950 sm:text-sm">
         <Info className="size-4 shrink-0 text-cyan-700" aria-hidden="true" />
         <span>
-          Âm thanh thông báo cá nhân được tùy chỉnh tại{" "}
+          Âm thanh thông báo cá nhân được tùy chỉnh tại{' '}
           <strong>menu ô hồ sơ góc trên bên phải</strong>.
         </span>
       </div>
@@ -640,13 +593,13 @@ export function NotificationChannelsSettingsSection({
         <button
           type="button"
           role="tab"
-          aria-selected={activeTab === "channels"}
-          onClick={() => setActiveTab("channels")}
+          aria-selected={activeTab === 'channels'}
+          onClick={() => setActiveTab('channels')}
           className={cn(
-            "inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors sm:flex-initial",
-            activeTab === "channels"
-              ? "bg-card text-ink shadow-sm"
-              : "text-ink-muted hover:text-ink",
+            'inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors sm:flex-initial',
+            activeTab === 'channels'
+              ? 'bg-card text-ink shadow-sm'
+              : 'text-ink-muted hover:text-ink',
           )}
         >
           <span>Kênh & SMTP</span>
@@ -661,22 +614,20 @@ export function NotificationChannelsSettingsSection({
         <button
           type="button"
           role="tab"
-          aria-selected={activeTab === "templates"}
-          onClick={() => setActiveTab("templates")}
+          aria-selected={activeTab === 'templates'}
+          onClick={() => setActiveTab('templates')}
           className={cn(
-            "inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors sm:flex-initial",
-            activeTab === "templates"
-              ? "bg-card text-ink shadow-sm"
-              : "text-ink-muted hover:text-ink",
+            'inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors sm:flex-initial',
+            activeTab === 'templates'
+              ? 'bg-card text-ink shadow-sm'
+              : 'text-ink-muted hover:text-ink',
           )}
         >
           <span>Mẫu thông báo</span>
           <span
             className={cn(
-              "rounded-full px-1.5 py-0.5 text-[11px] tabular-nums",
-              activeTab === "templates"
-                ? "bg-canvas text-ink"
-                : "bg-card/70 text-ink-muted",
+              'rounded-full px-1.5 py-0.5 text-[11px] tabular-nums',
+              activeTab === 'templates' ? 'bg-canvas text-ink' : 'bg-card/70 text-ink-muted',
             )}
           >
             {sortedTemplates.length}
@@ -684,7 +635,7 @@ export function NotificationChannelsSettingsSection({
         </button>
       </div>
 
-      {activeTab === "channels" ? (
+      {activeTab === 'channels' ? (
         <div className="space-y-4">
           <form
             onSubmit={(event) => {
@@ -714,9 +665,7 @@ export function NotificationChannelsSettingsSection({
                     description="Hiển thị thông báo trực tiếp tại biểu tượng chuông trên thanh điều hướng."
                     checked={form.inAppEnabled}
                     disabled={disabled}
-                    onCheckedChange={(next) =>
-                      updateChannelField({ inAppEnabled: next })
-                    }
+                    onCheckedChange={(next) => updateChannelField({ inAppEnabled: next })}
                   />
                   <SettingsSwitchRow
                     label="Email"
@@ -730,9 +679,7 @@ export function NotificationChannelsSettingsSection({
                         <Badge tone="neutral">Chưa cấu hình SMTP</Badge>
                       )
                     }
-                    onCheckedChange={(next) =>
-                      updateChannelField({ emailEnabled: next })
-                    }
+                    onCheckedChange={(next) => updateChannelField({ emailEnabled: next })}
                   />
                 </div>
               </SettingsCard>
@@ -754,16 +701,11 @@ export function NotificationChannelsSettingsSection({
                         maxLength={180}
                         placeholder="smtp.gmail.com"
                         value={form.smtpHost}
-                        onChange={(event) =>
-                          updateChannelField({ smtpHost: event.target.value })
-                        }
+                        onChange={(event) => updateChannelField({ smtpHost: event.target.value })}
                       />
                     </SettingsField>
 
-                    <SettingsField
-                      label="Cổng SMTP"
-                      hint="Từ 1 đến 65535 (mặc định 587)."
-                    >
+                    <SettingsField label="Cổng SMTP" hint="Từ 1 đến 65535 (mặc định 587).">
                       <Input
                         type="number"
                         min={1}
@@ -771,9 +713,7 @@ export function NotificationChannelsSettingsSection({
                         step={1}
                         placeholder="587"
                         value={form.smtpPort}
-                        onChange={(event) =>
-                          updateChannelField({ smtpPort: event.target.value })
-                        }
+                        onChange={(event) => updateChannelField({ smtpPort: event.target.value })}
                       />
                     </SettingsField>
                   </div>
@@ -783,9 +723,7 @@ export function NotificationChannelsSettingsSection({
                     description="Bật nếu dùng kết nối bảo mật trực tiếp (cổng 465); tắt nếu máy chủ dùng STARTTLS (cổng 587)."
                     checked={form.smtpSecure}
                     disabled={disabled}
-                    onCheckedChange={(next) =>
-                      updateChannelField({ smtpSecure: next })
-                    }
+                    onCheckedChange={(next) => updateChannelField({ smtpSecure: next })}
                   />
 
                   <div className="grid gap-4 sm:grid-cols-2">
@@ -799,17 +737,13 @@ export function NotificationChannelsSettingsSection({
                         autoComplete="off"
                         placeholder="no-reply@congty.vn"
                         value={form.smtpUser}
-                        onChange={(event) =>
-                          updateChannelField({ smtpUser: event.target.value })
-                        }
+                        onChange={(event) => updateChannelField({ smtpUser: event.target.value })}
                       />
                     </SettingsField>
 
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-sm font-medium text-ink">
-                          Mật khẩu SMTP
-                        </span>
+                        <span className="text-sm font-medium text-ink">Mật khẩu SMTP</span>
                         <div className="flex items-center gap-1.5">
                           {hasSmtpPassword && !form.clearSmtpPassword ? (
                             <Badge tone="mint">Đã lưu mật khẩu</Badge>
@@ -840,7 +774,7 @@ export function NotificationChannelsSettingsSection({
                                 className="h-6 px-2 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
                                 onClick={() =>
                                   updateChannelField({
-                                    smtpPassword: "",
+                                    smtpPassword: '',
                                     clearSmtpPassword: true,
                                   })
                                 }
@@ -858,8 +792,8 @@ export function NotificationChannelsSettingsSection({
                         aria-label="Mật khẩu SMTP"
                         placeholder={
                           hasSmtpPassword && !form.clearSmtpPassword
-                            ? "Để trống để giữ nguyên mật khẩu"
-                            : "Nhập mật khẩu SMTP"
+                            ? 'Để trống để giữ nguyên mật khẩu'
+                            : 'Nhập mật khẩu SMTP'
                         }
                         value={form.smtpPassword}
                         onChange={(event) =>
@@ -870,47 +804,33 @@ export function NotificationChannelsSettingsSection({
                         }
                       />
                       <span className="block text-xs text-ink-subtle">
-                        Chỉ nhập khi cần đặt mới hoặc thay đổi mật khẩu ứng
-                        dụng.
+                        Chỉ nhập khi cần đặt mới hoặc thay đổi mật khẩu ứng dụng.
                       </span>
                     </div>
                   </div>
 
                   <div className="grid gap-4 sm:grid-cols-3">
-                    <SettingsField
-                      label="Tên người gửi"
-                      hint="Tên hiển thị ở hộp thư người nhận."
-                    >
+                    <SettingsField label="Tên người gửi" hint="Tên hiển thị ở hộp thư người nhận.">
                       <Input
                         type="text"
                         maxLength={120}
                         placeholder="Nexus HR"
                         value={form.fromName}
-                        onChange={(event) =>
-                          updateChannelField({ fromName: event.target.value })
-                        }
+                        onChange={(event) => updateChannelField({ fromName: event.target.value })}
                       />
                     </SettingsField>
 
-                    <SettingsField
-                      label="Email người gửi"
-                      hint="Bắt buộc khi bật kênh Email."
-                    >
+                    <SettingsField label="Email người gửi" hint="Bắt buộc khi bật kênh Email.">
                       <Input
                         type="email"
                         maxLength={180}
                         placeholder="no-reply@congty.vn"
                         value={form.fromEmail}
-                        onChange={(event) =>
-                          updateChannelField({ fromEmail: event.target.value })
-                        }
+                        onChange={(event) => updateChannelField({ fromEmail: event.target.value })}
                       />
                     </SettingsField>
 
-                    <SettingsField
-                      label="Email nhận phản hồi"
-                      hint="Tùy chọn (Reply-To)."
-                    >
+                    <SettingsField label="Email nhận phản hồi" hint="Tùy chọn (Reply-To).">
                       <Input
                         type="email"
                         maxLength={180}
@@ -947,16 +867,11 @@ export function NotificationChannelsSettingsSection({
                             aria-hidden="true"
                           />
                         ) : (
-                          <XCircle
-                            className="size-4 shrink-0 text-rose-600"
-                            aria-hidden="true"
-                          />
+                          <XCircle className="size-4 shrink-0 text-rose-600" aria-hidden="true" />
                         )}
-                        <span className="font-medium text-ink">
-                          Lần kiểm thử gần nhất
-                        </span>
-                        <Badge tone={effectiveTestSuccess ? "mint" : "red"}>
-                          {effectiveTestSuccess ? "Thành công" : "Thất bại"}
+                        <span className="font-medium text-ink">Lần kiểm thử gần nhất</span>
+                        <Badge tone={effectiveTestSuccess ? 'mint' : 'red'}>
+                          {effectiveTestSuccess ? 'Thành công' : 'Thất bại'}
                         </Badge>
                       </div>
                       <span className="text-xs tabular-nums text-ink-muted">
@@ -964,9 +879,7 @@ export function NotificationChannelsSettingsSection({
                       </span>
                     </div>
                     {effectiveTestMessage ? (
-                      <p className="text-xs text-ink-muted">
-                        {effectiveTestMessage}
-                      </p>
+                      <p className="text-xs text-ink-muted">{effectiveTestMessage}</p>
                     ) : null}
                   </div>
                 ) : (
@@ -980,15 +893,14 @@ export function NotificationChannelsSettingsSection({
                 <form onSubmit={handleSendTestEmail} className="space-y-3">
                   {isChannelsDirty ? (
                     <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2 text-xs text-amber-900">
-                      Bạn đang có thay đổi SMTP chưa lưu. Hãy bấm{" "}
-                      <strong>Lưu</strong> trước khi gửi thử để dùng cấu hình
-                      mới.
+                      Bạn đang có thay đổi SMTP chưa lưu. Hãy bấm <strong>Lưu</strong> trước khi gửi
+                      thử để dùng cấu hình mới.
                     </div>
                   ) : null}
 
                   {!smtpConfigured ? (
                     <p className="text-xs text-ink-muted">
-                      Cần nhập và lưu <strong>Máy chủ SMTP</strong> cùng{" "}
+                      Cần nhập và lưu <strong>Máy chủ SMTP</strong> cùng{' '}
                       <strong>Email người gửi</strong> trước khi gửi thử.
                     </p>
                   ) : null}
@@ -1002,7 +914,7 @@ export function NotificationChannelsSettingsSection({
                         value={testEmail}
                         disabled={testSmtp.isPending}
                         onChange={(event) => {
-                          setTestEmailError("");
+                          setTestEmailError('');
                           setTestEmail(event.target.value);
                         }}
                       />
@@ -1010,15 +922,11 @@ export function NotificationChannelsSettingsSection({
                     <Button
                       type="submit"
                       variant="secondary"
-                      disabled={
-                        testSmtp.isPending ||
-                        !smtpConfigured ||
-                        !testEmail.trim()
-                      }
+                      disabled={testSmtp.isPending || !smtpConfigured || !testEmail.trim()}
                       className="sm:mb-0.5"
                     >
                       <Send className="size-4" />
-                      {testSmtp.isPending ? "Đang gửi…" : "Gửi thử"}
+                      {testSmtp.isPending ? 'Đang gửi…' : 'Gửi thử'}
                     </Button>
                   </div>
 
@@ -1055,44 +963,36 @@ export function NotificationChannelsSettingsSection({
                   >
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-sm font-semibold text-ink">
-                          {template.name}
-                        </span>
-                        <Badge tone={categoryMeta.tone}>
-                          {categoryMeta.label}
-                        </Badge>
-                        {template.isCustomized ? (
-                          <Badge tone="amber">Đã tùy chỉnh</Badge>
-                        ) : null}
+                        <span className="text-sm font-semibold text-ink">{template.name}</span>
+                        <Badge tone={categoryMeta.tone}>{categoryMeta.label}</Badge>
+                        {template.isCustomized ? <Badge tone="amber">Đã tùy chỉnh</Badge> : null}
                       </div>
 
-                      <p className="text-xs text-ink-muted sm:text-sm">
-                        {template.description}
-                      </p>
+                      <p className="text-xs text-ink-muted sm:text-sm">{template.description}</p>
 
                       <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
                         <span
                           className={cn(
-                            "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium",
+                            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium',
                             template.inAppEnabled
-                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                              : "border-border bg-card text-ink-subtle",
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                              : 'border-border bg-card text-ink-subtle',
                           )}
                         >
                           <Bell className="size-3" aria-hidden="true" />
-                          Trong ứng dụng: {template.inAppEnabled ? "Bật" : "Tắt"}
+                          Trong ứng dụng: {template.inAppEnabled ? 'Bật' : 'Tắt'}
                         </span>
 
                         <span
                           className={cn(
-                            "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium",
+                            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium',
                             template.emailEnabled
-                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                              : "border-border bg-card text-ink-subtle",
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                              : 'border-border bg-card text-ink-subtle',
                           )}
                         >
                           <Mail className="size-3" aria-hidden="true" />
-                          Email: {template.emailEnabled ? "Bật" : "Tắt"}
+                          Email: {template.emailEnabled ? 'Bật' : 'Tắt'}
                         </span>
                       </div>
                     </div>
@@ -1138,13 +1038,9 @@ export function NotificationChannelsSettingsSection({
                 <Badge tone={getCategoryMeta(selectedTemplate.category).tone}>
                   {getCategoryMeta(selectedTemplate.category).label}
                 </Badge>
-                {selectedTemplate.isCustomized ? (
-                  <Badge tone="amber">Đã tùy chỉnh</Badge>
-                ) : null}
+                {selectedTemplate.isCustomized ? <Badge tone="amber">Đã tùy chỉnh</Badge> : null}
               </div>
-              <DialogDescription>
-                {selectedTemplate.description}
-              </DialogDescription>
+              <DialogDescription>{selectedTemplate.description}</DialogDescription>
 
               <form onSubmit={handleSaveTemplate} className="mt-4 space-y-4">
                 {templateError ? (
@@ -1172,9 +1068,7 @@ export function NotificationChannelsSettingsSection({
                   <SettingsSwitchRow
                     label="Gửi qua Email"
                     description={
-                      !form.emailEnabled
-                        ? "Kênh Email toàn hệ thống hiện đang tắt."
-                        : undefined
+                      !form.emailEnabled ? 'Kênh Email toàn hệ thống hiện đang tắt.' : undefined
                     }
                     checked={templateForm.emailEnabled}
                     disabled={!canUpdate || updateTemplate.isPending}
@@ -1191,8 +1085,8 @@ export function NotificationChannelsSettingsSection({
                 <div className="space-y-1.5">
                   <p className="text-xs font-medium text-ink-muted">
                     {canUpdate
-                      ? "Biến hợp lệ (bấm để chèn vào ô đang chọn):"
-                      : "Biến hỗ trợ trong mẫu này:"}
+                      ? 'Biến hợp lệ (bấm để chèn vào ô đang chọn):'
+                      : 'Biến hỗ trợ trong mẫu này:'}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {dialogVariables.map((varName) =>
@@ -1229,10 +1123,10 @@ export function NotificationChannelsSettingsSection({
                     disabled={!canUpdate || updateTemplate.isPending}
                     value={templateForm.titleTemplate}
                     onFocus={() => {
-                      lastFocusedFieldRef.current = "title";
+                      lastFocusedFieldRef.current = 'title';
                     }}
                     onChange={(event) => {
-                      setTemplateError("");
+                      setTemplateError('');
                       setTemplateForm((prev) => ({
                         ...prev,
                         titleTemplate: event.target.value,
@@ -1252,10 +1146,10 @@ export function NotificationChannelsSettingsSection({
                     disabled={!canUpdate || updateTemplate.isPending}
                     value={templateForm.bodyTemplate}
                     onFocus={() => {
-                      lastFocusedFieldRef.current = "body";
+                      lastFocusedFieldRef.current = 'body';
                     }}
                     onChange={(event) => {
-                      setTemplateError("");
+                      setTemplateError('');
                       setTemplateForm((prev) => ({
                         ...prev,
                         bodyTemplate: event.target.value,
@@ -1277,9 +1171,7 @@ export function NotificationChannelsSettingsSection({
                         </span>
                       ) : null}
                     </div>
-                    <p className="text-sm font-semibold text-ink">
-                      {previewResult.renderedTitle}
-                    </p>
+                    <p className="text-sm font-semibold text-ink">{previewResult.renderedTitle}</p>
                     <p className="whitespace-pre-wrap text-sm text-ink-muted">
                       {previewResult.renderedBody}
                     </p>
@@ -1289,9 +1181,7 @@ export function NotificationChannelsSettingsSection({
                 {/* Xác nhận khôi phục mặc định */}
                 {canUpdate && confirmResetOpen ? (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-950">
-                    <span>
-                      Khôi phục mẫu về tiêu đề, nội dung và kênh mặc định?
-                    </span>
+                    <span>Khôi phục mẫu về tiêu đề, nội dung và kênh mặc định?</span>
                     <div className="flex items-center gap-2">
                       <Button
                         type="button"
@@ -1309,7 +1199,7 @@ export function NotificationChannelsSettingsSection({
                         disabled={resetTemplate.isPending}
                         onClick={handleConfirmResetTemplate}
                       >
-                        {resetTemplate.isPending ? "Đang đặt…" : "Khôi phục"}
+                        {resetTemplate.isPending ? 'Đang đặt…' : 'Khôi phục'}
                       </Button>
                     </div>
                   </div>
@@ -1323,9 +1213,7 @@ export function NotificationChannelsSettingsSection({
                         type="button"
                         variant="secondary"
                         size="sm"
-                        disabled={
-                          resetTemplate.isPending || updateTemplate.isPending
-                        }
+                        disabled={resetTemplate.isPending || updateTemplate.isPending}
                         onClick={() => setConfirmResetOpen(true)}
                       >
                         <RotateCcw className="size-3.5" /> Mặc định
@@ -1339,7 +1227,7 @@ export function NotificationChannelsSettingsSection({
                       onClick={handlePreviewTemplate}
                     >
                       <Eye className="size-3.5" />
-                      {previewTemplate.isPending ? "Đang tải…" : "Xem trước"}
+                      {previewTemplate.isPending ? 'Đang tải…' : 'Xem trước'}
                     </Button>
                   </div>
 
@@ -1350,9 +1238,7 @@ export function NotificationChannelsSettingsSection({
                           type="button"
                           variant="secondary"
                           size="sm"
-                          disabled={
-                            updateTemplate.isPending || resetTemplate.isPending
-                          }
+                          disabled={updateTemplate.isPending || resetTemplate.isPending}
                           onClick={closeTemplateDialog}
                         >
                           Hủy
@@ -1360,11 +1246,9 @@ export function NotificationChannelsSettingsSection({
                         <Button
                           type="submit"
                           size="sm"
-                          disabled={
-                            updateTemplate.isPending || resetTemplate.isPending
-                          }
+                          disabled={updateTemplate.isPending || resetTemplate.isPending}
                         >
-                          {updateTemplate.isPending ? "Đang lưu…" : "Lưu"}
+                          {updateTemplate.isPending ? 'Đang lưu…' : 'Lưu'}
                         </Button>
                       </>
                     ) : (

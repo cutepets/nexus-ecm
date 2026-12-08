@@ -94,7 +94,9 @@ export function formatRewardPenaltyVnd(
   const num = Number(value ?? 0);
   if (!Number.isFinite(num)) return '0đ';
   const abs = Math.abs(num);
-  const formatted = Number.isInteger(abs) ? vndFormatter.format(abs) : vndDecimalFormatter.format(abs);
+  const formatted = Number.isInteger(abs)
+    ? vndFormatter.format(abs)
+    : vndDecimalFormatter.format(abs);
   if (options?.signedType) {
     const sign = isRewardPenaltyBonusType(options.signedType) ? '+' : '-';
     return `${sign}${formatted}đ`;
@@ -180,8 +182,7 @@ export function getPayrollAdjustmentScope(
     return 'ALL';
   }
   return (
-    user.permissionScopes?.[permission] ??
-    (user.permissions.includes(permission) ? 'ALL' : 'NONE')
+    user.permissionScopes?.[permission] ?? (user.permissions.includes(permission) ? 'ALL' : 'NONE')
   );
 }
 

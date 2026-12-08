@@ -10,7 +10,9 @@ async function main() {
     const prisma = app.get(PrismaService);
     const storage = app.get(StorageService);
     const [users, employees, settings] = await Promise.all([
-      prisma.user.findMany({ select: { avatarUrl: true, avatarPortraitUrl: true, avatarCropUrl: true } }),
+      prisma.user.findMany({
+        select: { avatarUrl: true, avatarPortraitUrl: true, avatarCropUrl: true },
+      }),
       prisma.employee.findMany({ select: { photoUrl: true } }),
       prisma.companySetting.findMany({ select: { logoKey: true } }),
     ]);

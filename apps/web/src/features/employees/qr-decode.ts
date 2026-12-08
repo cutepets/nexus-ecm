@@ -210,7 +210,9 @@ async function detectWithBarcodeDetector(canvas: HTMLCanvasElement): Promise<str
     if (!Detector) return null;
     const detector = new Detector({ formats: ['qr_code'] });
     const barcodes = await detector.detect(canvas);
-    const match = barcodes.find((item) => typeof item.rawValue === 'string' && item.rawValue.trim());
+    const match = barcodes.find(
+      (item) => typeof item.rawValue === 'string' && item.rawValue.trim(),
+    );
     return match?.rawValue?.trim() ?? null;
   } catch {
     return null;

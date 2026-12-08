@@ -5,7 +5,10 @@ import { AuditContext, AuditService } from '../../core/audit/audit.service';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { StorageCleanupService } from '../../core/storage/storage-cleanup.service';
-import { normalizeLoginIdentifier, normalizeVietnamesePhone } from '../../common/utils/login-identifier';
+import {
+  normalizeLoginIdentifier,
+  normalizeVietnamesePhone,
+} from '../../common/utils/login-identifier';
 import { SecurityPolicyService } from '../security/security-policy.service';
 import { IpSecurityService } from '../security/ip-security.service';
 import {
@@ -21,7 +24,14 @@ import {
 
 const userWithRoles = {
   roles: { include: { role: { include: { permissions: { include: { permission: true } } } } } },
-  employee: { select: { id: true, employeeNo: true, primaryBranchId: true, branchAssignments: { select: { branchId: true, effectiveFrom: true, effectiveTo: true } } } },
+  employee: {
+    select: {
+      id: true,
+      employeeNo: true,
+      primaryBranchId: true,
+      branchAssignments: { select: { branchId: true, effectiveFrom: true, effectiveTo: true } },
+    },
+  },
 } as const;
 
 type UserWithRoles = Prisma.UserGetPayload<{ include: typeof userWithRoles }>;
@@ -71,7 +81,10 @@ export class UsersService {
     return { ...DEFAULT_PASSWORD_POLICY };
   }
 
-  private async signFirstReadable(candidates: Array<string | null | undefined>, expirySeconds = 3600): Promise<string | null> {
+  private async signFirstReadable(
+    candidates: Array<string | null | undefined>,
+    expirySeconds = 3600,
+  ): Promise<string | null> {
     for (const key of candidates) {
       if (!key) continue;
       if (/^https?:\/\//i.test(key)) return key;
@@ -90,10 +103,18 @@ export class UsersService {
       include: {
         employee: {
           select: {
-            id: true, employeeNo: true, photoUrl: true, address: true, gender: true, dateOfBirth: true,
-            emergencyContactName: true, emergencyContactPhone: true,
-            salaryBankName: true, salaryBankAccount: true,
-            department: { select: { name: true } }, position: { select: { title: true } },
+            id: true,
+            employeeNo: true,
+            photoUrl: true,
+            address: true,
+            gender: true,
+            dateOfBirth: true,
+            emergencyContactName: true,
+            emergencyContactPhone: true,
+            salaryBankName: true,
+            salaryBankAccount: true,
+            department: { select: { name: true } },
+            position: { select: { title: true } },
             faceProfiles: {
               where: { sampleImageUrl: { not: null } },
               orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
@@ -107,23 +128,36 @@ export class UsersService {
     if (!user) throw new NotFoundException('User not found');
     const faceSampleKey = user.employee?.faceProfiles?.[0]?.sampleImageUrl ?? null;
     const [avatarUrl, avatarOriginalUrl, avatarCropUrl, employeePhotoUrl] = await Promise.all([
-      this.signFirstReadable([user.avatarPortraitUrl, user.avatarUrl, user.employee?.photoUrl, faceSampleKey]),
+      this.signFirstReadable([
+        user.avatarPortraitUrl,
+        user.avatarUrl,
+        user.employee?.photoUrl,
+        faceSampleKey,
+      ]),
       this.signFirstReadable([user.avatarUrl, user.employee?.photoUrl]),
       this.signFirstReadable([user.avatarCropUrl]),
-      user.employee ? this.signFirstReadable([user.employee.photoUrl, faceSampleKey]) : Promise.resolve(null),
+      user.employee
+        ? this.signFirstReadable([user.employee.photoUrl, faceSampleKey])
+        : Promise.resolve(null),
     ]);
     const employeeRest = user.employee
       ? (({ faceProfiles: _fp, ...rest }) => rest)(user.employee)
       : null;
     return {
-      id: user.id, username: user.username, fullName: user.fullName, email: user.email, phone: user.phone,
+      id: user.id,
+      username: user.username,
+      fullName: user.fullName,
+      email: user.email,
+      phone: user.phone,
       avatarUrl,
       avatarOriginalUrl,
       avatarCropUrl,
-      employee: employeeRest ? {
-        ...employeeRest,
-        photoUrl: employeePhotoUrl,
-      } : null,
+      employee: employeeRest
+        ? {
+            ...employeeRest,
+            photoUrl: employeePhotoUrl,
+          }
+        : null,
     };
   }
 
@@ -135,7 +169,21 @@ export class UsersService {
     return this.storage.presignedUpload(key);
   }
 
-  async updateMyProfile(userId: string, dto: { username?: string; fullName?: string; email?: string; phone?: string; avatarKey?: string; avatarPortraitKey?: string; avatarCropKey?: string | null; salaryBankName?: string; salaryBankAccount?: string }, ctx: AuditContext) {
+  async updateMyProfile(
+    userId: string,
+    dto: {
+      username?: string;
+      fullName?: string;
+      email?: string;
+      phone?: string;
+      avatarKey?: string;
+      avatarPortraitKey?: string;
+      avatarCropKey?: string | null;
+      salaryBankName?: string;
+      salaryBankAccount?: string;
+    },
+    ctx: AuditContext,
+  ) {
     const before = await this.requireAccount(userId);
     if (dto.username !== undefined && before.employee?.employeeNo.toUpperCase() !== 'ADMIN-001') {
       throw new BadRequestException('Only the ADMIN employee account may change its username here');
@@ -151,12 +199,19 @@ export class UsersService {
     if (dto.avatarPortraitKey && !dto.avatarPortraitKey.startsWith(`avatars/${userId}/`)) {
       throw new BadRequestException('Invalid portrait upload');
     }
-    if ((dto.salaryBankName !== undefined || dto.salaryBankAccount !== undefined) && !before.employee) {
+    if (
+      (dto.salaryBankName !== undefined || dto.salaryBankAccount !== undefined) &&
+      !before.employee
+    ) {
       throw new BadRequestException('Only employee accounts can update payroll bank details');
     }
     const payroll = {
-      ...(dto.salaryBankName !== undefined ? { salaryBankName: dto.salaryBankName.trim() || null } : {}),
-      ...(dto.salaryBankAccount !== undefined ? { salaryBankAccount: dto.salaryBankAccount.trim() || null } : {}),
+      ...(dto.salaryBankName !== undefined
+        ? { salaryBankName: dto.salaryBankName.trim() || null }
+        : {}),
+      ...(dto.salaryBankAccount !== undefined
+        ? { salaryBankAccount: dto.salaryBankAccount.trim() || null }
+        : {}),
     };
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
@@ -176,7 +231,11 @@ export class UsersService {
             ...(identity.fullName ? { fullName: identity.fullName } : {}),
             ...(identity.email ? { email: identity.email } : {}),
             ...(identity.phone !== undefined ? { phone: identity.phone } : {}),
-            ...(dto.avatarPortraitKey ? { photoUrl: dto.avatarPortraitKey } : dto.avatarKey ? { photoUrl: dto.avatarKey } : {}),
+            ...(dto.avatarPortraitKey
+              ? { photoUrl: dto.avatarPortraitKey }
+              : dto.avatarKey
+                ? { photoUrl: dto.avatarKey }
+                : {}),
             ...payroll,
           },
         });
@@ -195,11 +254,23 @@ export class UsersService {
       );
     }
     if (identity.username) await this.revokeActiveSessions(userId);
-    await this.audit.record({ action: 'UPDATE', entity: 'User', entityId: userId, before: this.auditSnapshot(before), after: { selfProfileUpdated: true }, ctx });
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'User',
+      entityId: userId,
+      before: this.auditSnapshot(before),
+      after: { selfProfileUpdated: true },
+      ctx,
+    });
     return this.getMyProfile(userId);
   }
 
-  async changeMyPassword(userId: string, currentPassword: string, newPassword: string, ctx: AuditContext) {
+  async changeMyPassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+    ctx: AuditContext,
+  ) {
     const user = await this.findById(userId);
     if (!user || !(await argon2.verify(user.passwordHash, currentPassword))) {
       throw new BadRequestException('Current password is incorrect');
@@ -218,7 +289,13 @@ export class UsersService {
       },
     });
     const sessionsRevoked = await this.revokeActiveSessions(userId);
-    await this.audit.record({ action: 'UPDATE', entity: 'User', entityId: userId, after: { passwordChanged: true, sessionsRevoked }, ctx });
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'User',
+      entityId: userId,
+      after: { passwordChanged: true, sessionsRevoked },
+      ctx,
+    });
     return { success: true, sessionsRevoked };
   }
 
@@ -229,7 +306,10 @@ export class UsersService {
       // identifier rather than allowing it to select an arbitrary account.
       const [phoneUser, numericUsernameUser] = await Promise.all([
         this.prisma.user.findUnique({ where: { phone: normalized.value }, include: userWithRoles }),
-        this.prisma.user.findUnique({ where: { username: identifier.trim().toLowerCase() }, include: userWithRoles }),
+        this.prisma.user.findUnique({
+          where: { username: identifier.trim().toLowerCase() },
+          include: userWithRoles,
+        }),
       ]);
       if (phoneUser && numericUsernameUser && phoneUser.id !== numericUsernameUser.id) return null;
       const user = phoneUser ?? numericUsernameUser;
@@ -242,7 +322,10 @@ export class UsersService {
             where: { email: { equals: normalized.value, mode: 'insensitive' } },
             include: userWithRoles,
           })
-        : await this.prisma.user.findUnique({ where: { username: normalized.value }, include: userWithRoles });
+        : await this.prisma.user.findUnique({
+            where: { username: normalized.value },
+            include: userWithRoles,
+          });
     return user ? this.resolve(user) : null;
   }
 
@@ -283,7 +366,13 @@ export class UsersService {
       }),
       this.prisma.user.count({ where }),
     ]);
-    return { items: items.map((item) => this.toAccount(item)), total, page, pageSize, totalPages: Math.ceil(total / pageSize) };
+    return {
+      items: items.map((item) => this.toAccount(item)),
+      total,
+      page,
+      pageSize,
+      totalPages: Math.ceil(total / pageSize),
+    };
   }
 
   async getAccount(id: string) {
@@ -307,7 +396,8 @@ export class UsersService {
   async createAccount(dto: CreateUserAccountDto, ctx: AuditContext) {
     const data = this.normalizeAccountInput(dto);
     const { username, email, fullName, phone } = data;
-    if (!username || !email || !fullName) throw new BadRequestException('Account identity is required');
+    if (!username || !email || !fullName)
+      throw new BadRequestException('Account identity is required');
     const policy = await this.loadPasswordPolicy();
     assertValidPassword(dto.password, policy);
     await this.assertIdentifiersAvailable(data);
@@ -328,7 +418,13 @@ export class UsersService {
       },
       include: ACCOUNT_INCLUDE,
     });
-    await this.audit.record({ action: 'CREATE', entity: 'User', entityId: user.id, after: this.auditSnapshot(user), ctx });
+    await this.audit.record({
+      action: 'CREATE',
+      entity: 'User',
+      entityId: user.id,
+      after: this.auditSnapshot(user),
+      ctx,
+    });
     return this.toAccount(user);
   }
 
@@ -337,14 +433,23 @@ export class UsersService {
     const data = this.normalizeAccountInput(dto);
     await this.assertIdentifiersAvailable(data, id);
     const user = await this.prisma.user.update({ where: { id }, data, include: ACCOUNT_INCLUDE });
-    if (data.username || data.email || data.phone !== undefined) await this.revokeActiveSessions(id);
-    await this.audit.record({ action: 'UPDATE', entity: 'User', entityId: id, before: this.auditSnapshot(before), after: this.auditSnapshot(user), ctx });
+    if (data.username || data.email || data.phone !== undefined)
+      await this.revokeActiveSessions(id);
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'User',
+      entityId: id,
+      before: this.auditSnapshot(before),
+      after: this.auditSnapshot(user),
+      ctx,
+    });
     return this.toAccount(user);
   }
 
   async setAccountStatus(id: string, isActive: boolean, ctx: AuditContext) {
     const before = await this.requireAccount(id);
-    if (!isActive && ctx.actorId === id) throw new BadRequestException('You cannot deactivate your own account');
+    if (!isActive && ctx.actorId === id)
+      throw new BadRequestException('You cannot deactivate your own account');
     if (!isActive) await this.ensureSuperAdminRemains(before);
     const user = await this.prisma.user.update({
       where: { id },
@@ -360,11 +465,23 @@ export class UsersService {
       });
     }
     await this.revokeActiveSessions(id);
-    await this.audit.record({ action: 'UPDATE', entity: 'User', entityId: id, before: this.auditSnapshot(before), after: this.auditSnapshot(user), ctx });
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'User',
+      entityId: id,
+      before: this.auditSnapshot(before),
+      after: this.auditSnapshot(user),
+      ctx,
+    });
     return this.toAccount(user);
   }
 
-  async resetPassword(id: string, password: string, ctx: AuditContext, mustChangePasswordOverride?: boolean) {
+  async resetPassword(
+    id: string,
+    password: string,
+    ctx: AuditContext,
+    mustChangePasswordOverride?: boolean,
+  ) {
     const before = await this.requireAccount(id);
     const policy = await this.loadPasswordPolicy();
     assertValidPassword(password, policy);
@@ -386,7 +503,14 @@ export class UsersService {
       phone: before.phone,
     });
     const revoked = await this.revokeActiveSessions(id);
-    await this.audit.record({ action: 'UPDATE', entity: 'User', entityId: id, before: this.auditSnapshot(before), after: { passwordReset: true, mustChangePassword, sessionsRevoked: revoked }, ctx });
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'User',
+      entityId: id,
+      before: this.auditSnapshot(before),
+      after: { passwordReset: true, mustChangePassword, sessionsRevoked: revoked },
+      ctx,
+    });
     return { success: true, sessionsRevoked: revoked };
   }
 
@@ -397,18 +521,33 @@ export class UsersService {
     if (!willRemainAdmin) await this.ensureSuperAdminRemains(before);
     const user = await this.prisma.$transaction(async (tx) => {
       await tx.userRole.deleteMany({ where: { userId: id } });
-      await tx.userRole.createMany({ data: roles.map((role) => ({ userId: id, roleId: role.id })) });
+      await tx.userRole.createMany({
+        data: roles.map((role) => ({ userId: id, roleId: role.id })),
+      });
       return tx.user.findUniqueOrThrow({ where: { id }, include: ACCOUNT_INCLUDE });
     });
     const revoked = await this.revokeActiveSessions(id);
-    await this.audit.record({ action: 'UPDATE', entity: 'User', entityId: id, before: this.auditSnapshot(before), after: { ...this.auditSnapshot(user), sessionsRevoked: revoked }, ctx });
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'User',
+      entityId: id,
+      before: this.auditSnapshot(before),
+      after: { ...this.auditSnapshot(user), sessionsRevoked: revoked },
+      ctx,
+    });
     return this.toAccount(user);
   }
 
   async revokeSessions(id: string, ctx: AuditContext) {
     await this.requireAccount(id);
     const revoked = await this.revokeActiveSessions(id);
-    await this.audit.record({ action: 'UPDATE', entity: 'User', entityId: id, after: { sessionsRevoked: revoked }, ctx });
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'User',
+      entityId: id,
+      after: { sessionsRevoked: revoked },
+      ctx,
+    });
     return { success: true, sessionsRevoked: revoked };
   }
 
@@ -416,23 +555,46 @@ export class UsersService {
     const account = await this.requireAccount(id);
     if (!employeeId) throw new BadRequestException('Employee accounts cannot be unlinked');
     if (account.employee) throw new BadRequestException('Account is already linked to an employee');
-    const employee = await this.prisma.employee.findFirst({ where: { id: employeeId, deletedAt: null } });
+    const employee = await this.prisma.employee.findFirst({
+      where: { id: employeeId, deletedAt: null },
+    });
     if (!employee) throw new NotFoundException('Employee not found');
-    if (employee.userId && employee.userId !== id) throw new BadRequestException('Employee is already linked to another account');
+    if (employee.userId && employee.userId !== id)
+      throw new BadRequestException('Employee is already linked to another account');
     await this.prisma.employee.update({ where: { id: employeeId }, data: { userId: id } });
     const updated = await this.requireAccount(id);
-    await this.audit.record({ action: 'UPDATE', entity: 'User', entityId: id, before: this.auditSnapshot(account), after: { ...this.auditSnapshot(updated), employeeId: employee.id }, ctx });
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'User',
+      entityId: id,
+      before: this.auditSnapshot(account),
+      after: { ...this.auditSnapshot(updated), employeeId: employee.id },
+      ctx,
+    });
     return this.toAccount(updated);
   }
 
   async softDeleteAccount(id: string, ctx: AuditContext) {
     const account = await this.requireAccount(id);
-    if (account.employee) throw new BadRequestException('Unlink or terminate the employee before deleting this account');
+    if (account.employee)
+      throw new BadRequestException(
+        'Unlink or terminate the employee before deleting this account',
+      );
     if (ctx.actorId === id) throw new BadRequestException('You cannot delete your own account');
     await this.ensureSuperAdminRemains(account);
-    await this.prisma.user.update({ where: { id }, data: { isActive: false, deletedAt: new Date() } });
+    await this.prisma.user.update({
+      where: { id },
+      data: { isActive: false, deletedAt: new Date() },
+    });
     const revoked = await this.revokeActiveSessions(id);
-    await this.audit.record({ action: 'DELETE', entity: 'User', entityId: id, before: this.auditSnapshot(account), after: { softDeleted: true, sessionsRevoked: revoked }, ctx });
+    await this.audit.record({
+      action: 'DELETE',
+      entity: 'User',
+      entityId: id,
+      before: this.auditSnapshot(account),
+      after: { softDeleted: true, sessionsRevoked: revoked },
+      ctx,
+    });
     return { success: true };
   }
 
@@ -440,7 +602,8 @@ export class UsersService {
   private async resolve(user: UserWithRoles): Promise<ResolvedUser> {
     const roles = user.roles.map((ur) => ur.role.code);
     const scopeRank = { SELF: 1, BRANCH: 2, ALL: 3 } as const;
-    const scopeMap = user.roles.flatMap((ur) => ur.role.permissions.map((rp) => [rp.permission.key, rp.scope] as const))
+    const scopeMap = user.roles
+      .flatMap((ur) => ur.role.permissions.map((rp) => [rp.permission.key, rp.scope] as const))
       .reduce((merged, [key, scope]) => {
         const current = merged.get(key);
         if (!current || scopeRank[scope] > scopeRank[current]) merged.set(key, scope);
@@ -451,9 +614,7 @@ export class UsersService {
       const catalog = await this.prisma.permission.findMany({ select: { key: true } });
       catalog.forEach(({ key }) => scopeMap.set(key, 'ALL'));
     }
-    const permissionScopes = Object.fromEntries(
-      scopeMap,
-    );
+    const permissionScopes = Object.fromEntries(scopeMap);
     const permissions = Object.keys(permissionScopes);
     return {
       id: user.id,
@@ -477,13 +638,21 @@ export class UsersService {
   }
 
   private async requireAccount(id: string): Promise<AccountUser> {
-    const user = await this.prisma.user.findFirst({ where: { id, deletedAt: null }, include: ACCOUNT_INCLUDE });
+    const user = await this.prisma.user.findFirst({
+      where: { id, deletedAt: null },
+      include: ACCOUNT_INCLUDE,
+    });
     if (!user) throw new NotFoundException('User not found');
     return user;
   }
 
-  private normalizeAccountInput(dto: Pick<CreateUserAccountDto, 'username' | 'email' | 'phone' | 'fullName'> | UpdateUserAccountDto) {
-    const data: { username?: string; email?: string; phone?: string | null; fullName?: string } = {};
+  private normalizeAccountInput(
+    dto:
+      | Pick<CreateUserAccountDto, 'username' | 'email' | 'phone' | 'fullName'>
+      | UpdateUserAccountDto,
+  ) {
+    const data: { username?: string; email?: string; phone?: string | null; fullName?: string } =
+      {};
     if (dto.username !== undefined) data.username = dto.username.trim().toLowerCase();
     if (dto.email !== undefined) data.email = dto.email.trim().toLowerCase();
     if (dto.fullName !== undefined) data.fullName = dto.fullName.trim();
@@ -505,13 +674,22 @@ export class UsersService {
   ) {
     const [username, email, phone] = await Promise.all([
       data.username
-        ? this.prisma.user.findFirst({ where: { username: data.username, id: { not: excludedId } }, select: { id: true } })
+        ? this.prisma.user.findFirst({
+            where: { username: data.username, id: { not: excludedId } },
+            select: { id: true },
+          })
         : null,
       data.email
-        ? this.prisma.user.findFirst({ where: { email: { equals: data.email, mode: 'insensitive' }, id: { not: excludedId } }, select: { id: true } })
+        ? this.prisma.user.findFirst({
+            where: { email: { equals: data.email, mode: 'insensitive' }, id: { not: excludedId } },
+            select: { id: true },
+          })
         : null,
       data.phone
-        ? this.prisma.user.findFirst({ where: { phone: data.phone, id: { not: excludedId } }, select: { id: true } })
+        ? this.prisma.user.findFirst({
+            where: { phone: data.phone, id: { not: excludedId } },
+            select: { id: true },
+          })
         : null,
     ]);
     if (username) throw new BadRequestException('Username already used by another account');
@@ -521,8 +699,12 @@ export class UsersService {
 
   private async requireRoles(roleIds: string[]) {
     const uniqueRoleIds = [...new Set(roleIds)];
-    const roles = await this.prisma.role.findMany({ where: { id: { in: uniqueRoleIds } }, select: { id: true, code: true, name: true } });
-    if (roles.length !== uniqueRoleIds.length) throw new BadRequestException('One or more roles were not found');
+    const roles = await this.prisma.role.findMany({
+      where: { id: { in: uniqueRoleIds } },
+      select: { id: true, code: true, name: true },
+    });
+    if (roles.length !== uniqueRoleIds.length)
+      throw new BadRequestException('One or more roles were not found');
     return roles;
   }
 
@@ -531,11 +713,15 @@ export class UsersService {
     const activeAdmins = await this.prisma.user.count({
       where: { deletedAt: null, isActive: true, employee: { is: { employeeNo: 'ADMIN-001' } } },
     });
-    if (activeAdmins <= 1) throw new BadRequestException('The last active store admin cannot be changed');
+    if (activeAdmins <= 1)
+      throw new BadRequestException('The last active store admin cannot be changed');
   }
 
   private async revokeActiveSessions(userId: string) {
-    const { count } = await this.prisma.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+    const { count } = await this.prisma.refreshToken.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
     return count;
   }
 

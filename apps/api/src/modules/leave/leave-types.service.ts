@@ -67,10 +67,7 @@ export class LeaveTypesService {
     };
   }
 
-  async create(
-    dto: CreateLeaveTypeDto,
-    ctx: AuditContext,
-  ): Promise<LeaveTypeAdminDto> {
+  async create(dto: CreateLeaveTypeDto, ctx: AuditContext): Promise<LeaveTypeAdminDto> {
     const name = this.normalizeNameOrThrow(dto.name);
     await this.assertNameUnique(name);
 
@@ -79,9 +76,7 @@ export class LeaveTypesService {
       _max: { sortOrder: true },
     });
     const sortOrder =
-      agg._max.sortOrder === null || agg._max.sortOrder === undefined
-        ? 0
-        : agg._max.sortOrder + 1;
+      agg._max.sortOrder === null || agg._max.sortOrder === undefined ? 0 : agg._max.sortOrder + 1;
 
     let created: LeaveTypeWithCount;
     try {
@@ -115,11 +110,7 @@ export class LeaveTypesService {
     return serialized;
   }
 
-  async update(
-    id: string,
-    dto: UpdateLeaveTypeDto,
-    ctx: AuditContext,
-  ): Promise<LeaveTypeAdminDto> {
+  async update(id: string, dto: UpdateLeaveTypeDto, ctx: AuditContext): Promise<LeaveTypeAdminDto> {
     const existing = await this.prisma.leaveType.findUnique({
       where: { id },
       include: LEAVE_TYPE_INCLUDE,
@@ -143,16 +134,10 @@ export class LeaveTypesService {
     if (nextName !== undefined && nextName !== existing.name) {
       patch.name = nextName;
     }
-    if (
-      dto.defaultQuota !== undefined &&
-      dto.defaultQuota !== existing.defaultQuota
-    ) {
+    if (dto.defaultQuota !== undefined && dto.defaultQuota !== existing.defaultQuota) {
       patch.defaultQuota = dto.defaultQuota;
     }
-    if (
-      dto.requiresDoc !== undefined &&
-      dto.requiresDoc !== existing.requiresDoc
-    ) {
+    if (dto.requiresDoc !== undefined && dto.requiresDoc !== existing.requiresDoc) {
       patch.requiresDoc = dto.requiresDoc;
     }
     if (dto.isPaid !== undefined && dto.isPaid !== existing.isPaid) {
@@ -161,10 +146,7 @@ export class LeaveTypesService {
     if (dto.isActive !== undefined && dto.isActive !== existing.isActive) {
       patch.isActive = dto.isActive;
     }
-    if (
-      nextDescription !== undefined &&
-      nextDescription !== (existing.description ?? null)
-    ) {
+    if (nextDescription !== undefined && nextDescription !== (existing.description ?? null)) {
       patch.description = nextDescription;
     }
 
@@ -211,11 +193,7 @@ export class LeaveTypesService {
     return serialized;
   }
 
-  async toggle(
-    id: string,
-    dto: ToggleLeaveTypeDto,
-    ctx: AuditContext,
-  ): Promise<LeaveTypeAdminDto> {
+  async toggle(id: string, dto: ToggleLeaveTypeDto, ctx: AuditContext): Promise<LeaveTypeAdminDto> {
     const existing = await this.prisma.leaveType.findUnique({
       where: { id },
       include: LEAVE_TYPE_INCLUDE,
@@ -224,8 +202,7 @@ export class LeaveTypesService {
       throw new NotFoundException('Không tìm thấy loại nghỉ phép');
     }
 
-    const targetIsActive =
-      dto.isActive !== undefined ? dto.isActive : !existing.isActive;
+    const targetIsActive = dto.isActive !== undefined ? dto.isActive : !existing.isActive;
     if (targetIsActive === existing.isActive) {
       return this.serialize(existing);
     }
@@ -249,10 +226,7 @@ export class LeaveTypesService {
     return serialized;
   }
 
-  async reorder(
-    dto: ReorderLeaveTypesDto,
-    ctx: AuditContext,
-  ): Promise<ReorderLeaveTypesResponse> {
+  async reorder(dto: ReorderLeaveTypesDto, ctx: AuditContext): Promise<ReorderLeaveTypesResponse> {
     const requestedIds = dto.orderedIds.map((item) => item.trim()).filter(Boolean);
     if (requestedIds.length === 0) {
       throw new BadRequestException('Danh sách sắp xếp không được để trống');
@@ -274,9 +248,7 @@ export class LeaveTypesService {
 
     const finalOrderedIds = [
       ...requestedIds,
-      ...existing
-        .filter((row) => !uniqueIds.has(row.id))
-        .map((row) => row.id),
+      ...existing.filter((row) => !uniqueIds.has(row.id)).map((row) => row.id),
     ];
 
     const beforeOrder = existing.map((row) => ({
@@ -285,9 +257,7 @@ export class LeaveTypesService {
       sortOrder: row.sortOrder,
     }));
 
-    const changed = finalOrderedIds.some(
-      (id, index) => existingMap.get(id)?.sortOrder !== index,
-    );
+    const changed = finalOrderedIds.some((id, index) => existingMap.get(id)?.sortOrder !== index);
 
     if (changed) {
       await this.prisma.$transaction(async (tx) => {
@@ -462,9 +432,7 @@ export class LeaveTypesService {
     return trimmed;
   }
 
-  private normalizeDescription(
-    raw: string | null | undefined,
-  ): string | null | undefined {
+  private normalizeDescription(raw: string | null | undefined): string | null | undefined {
     if (raw === undefined) return undefined;
     if (raw === null) return null;
     const trimmed = raw.trim();
@@ -498,8 +466,7 @@ export class LeaveTypesService {
   }
 
   private serialize(row: LeaveTypeWithCount): LeaveTypeAdminDto {
-    const usageCount =
-      (row._count?.requests ?? 0) + (row._count?.balances ?? 0);
+    const usageCount = (row._count?.requests ?? 0) + (row._count?.balances ?? 0);
     return {
       id: row.id,
       name: row.name,
@@ -511,9 +478,7 @@ export class LeaveTypesService {
       description: row.description ?? null,
       usageCount,
       updatedAt:
-        row.updatedAt instanceof Date
-          ? row.updatedAt.toISOString()
-          : new Date().toISOString(),
+        row.updatedAt instanceof Date ? row.updatedAt.toISOString() : new Date().toISOString(),
     };
   }
 

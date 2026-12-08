@@ -32,7 +32,11 @@ export class UsersController {
 
   @Patch('me')
   @ApiOperation({ summary: 'Update the current account profile' })
-  updateMe(@Body() dto: UpdateMyProfileDto, @CurrentUser() user: RequestUser, @Req() request: Request) {
+  updateMe(
+    @Body() dto: UpdateMyProfileDto,
+    @CurrentUser() user: RequestUser,
+    @Req() request: Request,
+  ) {
     return this.users.updateMyProfile(user.id, dto, this.auditContext(user, request));
   }
 
@@ -44,8 +48,17 @@ export class UsersController {
 
   @Post('me/change-password')
   @ApiOperation({ summary: 'Change current password and revoke active sessions' })
-  changeMyPassword(@Body() dto: ChangeMyPasswordDto, @CurrentUser() user: RequestUser, @Req() request: Request) {
-    return this.users.changeMyPassword(user.id, dto.currentPassword, dto.newPassword, this.auditContext(user, request));
+  changeMyPassword(
+    @Body() dto: ChangeMyPasswordDto,
+    @CurrentUser() user: RequestUser,
+    @Req() request: Request,
+  ) {
+    return this.users.changeMyPassword(
+      user.id,
+      dto.currentPassword,
+      dto.newPassword,
+      this.auditContext(user, request),
+    );
   }
 
   @Get()
@@ -93,7 +106,12 @@ export class UsersController {
     return this.confirmAndSetStatus(id, dto, user, request);
   }
 
-  private async confirmAndSetStatus(id: string, dto: SetAccountStatusDto, user: RequestUser, request: Request) {
+  private async confirmAndSetStatus(
+    id: string,
+    dto: SetAccountStatusDto,
+    user: RequestUser,
+    request: Request,
+  ) {
     await this.users.verifyActorPassword(user.id, dto.currentPassword);
     return this.users.setAccountStatus(id, dto.isActive, this.auditContext(user, request));
   }
@@ -132,11 +150,21 @@ export class UsersController {
   @Post(':id/revoke-sessions')
   @RequirePermissions('user:update')
   @ApiOperation({ summary: 'Revoke all active refresh-token sessions for an account' })
-  revokeSessions(@Param('id') id: string, @Body() dto: SensitiveAccountActionDto, @CurrentUser() user: RequestUser, @Req() request: Request) {
+  revokeSessions(
+    @Param('id') id: string,
+    @Body() dto: SensitiveAccountActionDto,
+    @CurrentUser() user: RequestUser,
+    @Req() request: Request,
+  ) {
     return this.confirmAndRevoke(id, dto, user, request);
   }
 
-  private async confirmAndRevoke(id: string, dto: SensitiveAccountActionDto, user: RequestUser, request: Request) {
+  private async confirmAndRevoke(
+    id: string,
+    dto: SensitiveAccountActionDto,
+    user: RequestUser,
+    request: Request,
+  ) {
     await this.users.verifyActorPassword(user.id, dto.currentPassword);
     return this.users.revokeSessions(id, this.auditContext(user, request));
   }
@@ -144,14 +172,24 @@ export class UsersController {
   @Put(':id/employee')
   @RequirePermissions('user:update')
   @ApiOperation({ summary: 'One-time reconciliation link for a legacy system account' })
-  linkEmployee(@Param('id') id: string, @Body() dto: LinkEmployeeAccountDto, @CurrentUser() user: RequestUser, @Req() request: Request) {
+  linkEmployee(
+    @Param('id') id: string,
+    @Body() dto: LinkEmployeeAccountDto,
+    @CurrentUser() user: RequestUser,
+    @Req() request: Request,
+  ) {
     return this.users.linkEmployee(id, dto.employeeId ?? null, this.auditContext(user, request));
   }
 
   @Delete(':id')
   @RequirePermissions('user:delete')
   @ApiOperation({ summary: 'Soft-delete an unlinked account and revoke all sessions' })
-  async remove(@Param('id') id: string, @Body() dto: SensitiveAccountActionDto, @CurrentUser() user: RequestUser, @Req() request: Request) {
+  async remove(
+    @Param('id') id: string,
+    @Body() dto: SensitiveAccountActionDto,
+    @CurrentUser() user: RequestUser,
+    @Req() request: Request,
+  ) {
     await this.users.verifyActorPassword(user.id, dto.currentPassword);
     return this.users.softDeleteAccount(id, this.auditContext(user, request));
   }

@@ -1,11 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  ArrayMaxSize,
-  IsArray,
-  IsBoolean,
-  IsOptional,
-  IsString,
-} from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsOptional, IsString } from 'class-validator';
 
 export class EnrollFaceDto {
   @ApiProperty()
@@ -14,7 +8,8 @@ export class EnrollFaceDto {
 
   @ApiPropertyOptional({
     type: [[Number]],
-    description: 'Optional precomputed descriptors (legacy/testing); server extracts 512-d ArcFace when images are sent',
+    description:
+      'Optional precomputed descriptors (legacy/testing); server extracts 512-d ArcFace when images are sent',
   })
   @IsOptional()
   @IsArray()
@@ -36,7 +31,8 @@ export class EnrollFaceDto {
   sampleImage?: string;
 
   @ApiPropertyOptional({
-    description: 'Append additional templates (e.g. wearing glasses / different lighting) to an existing face profile',
+    description:
+      'Append additional templates (e.g. wearing glasses / different lighting) to an existing face profile',
   })
   @IsOptional()
   @IsBoolean()

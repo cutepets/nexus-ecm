@@ -28,7 +28,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const canViewRoute = !routeItem || canAccessNavItem(routeItem, hasPermission, user);
   const database = useQuery({
     queryKey: ['system', 'database-health'],
-    queryFn: async () => (await api.get<{ db: 'up' | 'down' }>('/health/ready', { timeout: 3000 })).data,
+    queryFn: async () =>
+      (await api.get<{ db: 'up' | 'down' }>('/health/ready', { timeout: 3000 })).data,
     enabled: hydrated && Boolean(accessToken) && canViewRoute,
     retry: 0,
     staleTime: 30_000,
@@ -127,8 +128,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   if (!accessToken) {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center gap-3 p-6" aria-live="polite">
-        <p className="text-sm text-ink-muted">Phiên đăng nhập không còn. Đang chuyển đến trang đăng nhập…</p>
+      <main
+        className="flex min-h-screen flex-col items-center justify-center gap-3 p-6"
+        aria-live="polite"
+      >
+        <p className="text-sm text-ink-muted">
+          Phiên đăng nhập không còn. Đang chuyển đến trang đăng nhập…
+        </p>
         <Link href="/login" className="rounded-lg bg-ink px-4 py-2 text-sm font-medium text-white">
           Đăng nhập ngay
         </Link>
@@ -139,16 +145,28 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   if (!canViewRoute) return null;
 
   if (database.isLoading && !database.data) {
-    return <main className="flex min-h-screen items-center justify-center p-6"><p className="text-sm text-ink-muted">Đang kiểm tra kết nối cơ sở dữ liệu…</p></main>;
+    return (
+      <main className="flex min-h-screen items-center justify-center p-6">
+        <p className="text-sm text-ink-muted">Đang kiểm tra kết nối cơ sở dữ liệu…</p>
+      </main>
+    );
   }
 
   if (!database.data || database.isError || database.data.db !== 'up') {
     return (
       <main className="flex min-h-screen items-center justify-center p-6">
-        <section role="alert" className="w-full max-w-md rounded-2xl border border-red-200 bg-card p-6 text-center shadow-card">
+        <section
+          role="alert"
+          className="w-full max-w-md rounded-2xl border border-red-200 bg-card p-6 text-center shadow-card"
+        >
           <h1 className="text-lg font-semibold text-ink">Không kết nối được cơ sở dữ liệu</h1>
-          <p className="mt-2 text-sm text-ink-muted">Để tránh hiển thị dữ liệu cũ, nội dung hệ thống đang được ẩn. Kiểm tra kết nối rồi thử lại.</p>
-          <Button className="mt-4" onClick={() => void database.refetch()}>Thử lại</Button>
+          <p className="mt-2 text-sm text-ink-muted">
+            Để tránh hiển thị dữ liệu cũ, nội dung hệ thống đang được ẩn. Kiểm tra kết nối rồi thử
+            lại.
+          </p>
+          <Button className="mt-4" onClick={() => void database.refetch()}>
+            Thử lại
+          </Button>
         </section>
       </main>
     );

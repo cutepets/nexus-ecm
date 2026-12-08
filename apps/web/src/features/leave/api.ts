@@ -85,10 +85,14 @@ export function useLeaveBalances(employeeId: string) {
   });
 }
 
-export function useLeaveRequests(filters: { employeeId?: string; status?: string } = {}, enabled = true) {
+export function useLeaveRequests(
+  filters: { employeeId?: string; status?: string } = {},
+  enabled = true,
+) {
   return useQuery({
     queryKey: keys.requests(filters),
-    queryFn: async () => (await api.get<LeaveRequest[]>('/leave/requests', { params: filters })).data,
+    queryFn: async () =>
+      (await api.get<LeaveRequest[]>('/leave/requests', { params: filters })).data,
     enabled,
   });
 }
@@ -126,13 +130,23 @@ export function useCreateLeave() {
 export function useDecideLeave(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: { decision: 'APPROVED' | 'REJECTED' | 'NEEDS_MORE_INFO' | 'CANCEL_APPROVAL'; comment?: string }) =>
-      (await api.post(`/leave/requests/${id}/decision`, payload)).data,
+    mutationFn: async (payload: {
+      decision: 'APPROVED' | 'REJECTED' | 'NEEDS_MORE_INFO' | 'CANCEL_APPROVAL';
+      comment?: string;
+    }) => (await api.post(`/leave/requests/${id}/decision`, payload)).data,
     onSuccess: (_d, v) => {
       qc.invalidateQueries({ queryKey: ['leave'] });
       qc.invalidateQueries({ queryKey: ['attendance', 'roster'] });
       qc.invalidateQueries({ queryKey: ['attendance', 'work-approval-requests'] });
-      toast.success(v.decision === 'APPROVED' ? 'Đã duyệt đơn' : v.decision === 'REJECTED' ? 'Đã từ chối đơn' : v.decision === 'NEEDS_MORE_INFO' ? 'Đã yêu cầu nhân viên bổ sung' : 'Đã hủy duyệt đơn');
+      toast.success(
+        v.decision === 'APPROVED'
+          ? 'Đã duyệt đơn'
+          : v.decision === 'REJECTED'
+            ? 'Đã từ chối đơn'
+            : v.decision === 'NEEDS_MORE_INFO'
+              ? 'Đã yêu cầu nhân viên bổ sung'
+              : 'Đã hủy duyệt đơn',
+      );
     },
     onError: (e) => toast.error(errMsg(e, 'Không thể xử lý quyết định')),
   });
@@ -141,7 +155,8 @@ export function useDecideLeave(id: string) {
 export function useDeleteLeaveAsManager() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => (await api.delete<LeaveRequest>(`/leave/requests/${id}/manage`)).data,
+    mutationFn: async (id: string) =>
+      (await api.delete<LeaveRequest>(`/leave/requests/${id}/manage`)).data,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['leave'] });
       qc.invalidateQueries({ queryKey: ['attendance', 'roster'] });
@@ -155,8 +170,12 @@ export function useDeleteLeaveAsManager() {
 export function useUpdateLeave(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: { startDate?: string; endDate?: string; reason?: string; evidencePhotos?: string[] }) =>
-      (await api.patch<LeaveRequest>(`/leave/requests/${id}`, payload)).data,
+    mutationFn: async (payload: {
+      startDate?: string;
+      endDate?: string;
+      reason?: string;
+      evidencePhotos?: string[];
+    }) => (await api.patch<LeaveRequest>(`/leave/requests/${id}`, payload)).data,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['leave'] });
       qc.invalidateQueries({ queryKey: ['attendance', 'work-approval-requests'] });
@@ -200,7 +219,8 @@ export async function uploadLeaveDoc(file: File): Promise<string> {
 }
 
 function errMsg(e: unknown, fallback: string) {
-  const msg = (e as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message;
+  const msg = (e as { response?: { data?: { message?: string | string[] } } })?.response?.data
+    ?.message;
   if (Array.isArray(msg)) return msg.join(', ');
   return msg ?? fallback;
 }

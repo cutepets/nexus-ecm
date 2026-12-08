@@ -26,7 +26,11 @@ export class ChatService {
       where: { members: { some: { userId } } },
       include: {
         members: { include: { user: { select: { id: true, fullName: true } } } },
-        messages: { orderBy: { createdAt: 'desc' }, take: 1, include: { sender: { select: { id: true, fullName: true } } } },
+        messages: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          include: { sender: { select: { id: true, fullName: true } } },
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -35,7 +39,11 @@ export class ChatService {
       convos.map(async (c) => {
         const me = c.members.find((m) => m.userId === userId);
         const unread = await this.prisma.message.count({
-          where: { conversationId: c.id, createdAt: me?.lastReadAt ? { gt: me.lastReadAt } : undefined, senderId: { not: userId } },
+          where: {
+            conversationId: c.id,
+            createdAt: me?.lastReadAt ? { gt: me.lastReadAt } : undefined,
+            senderId: { not: userId },
+          },
         });
         return { ...c, lastMessage: c.messages[0] ?? null, unread };
       }),
@@ -43,13 +51,17 @@ export class ChatService {
   }
 
   async createConversation(dto: CreateConversationDto, creatorId: string) {
-    if (dto.type === 'GROUP' && !dto.name) throw new BadRequestException('Group conversations need a name');
+    if (dto.type === 'GROUP' && !dto.name)
+      throw new BadRequestException('Group conversations need a name');
     const memberIds = Array.from(new Set([creatorId, ...dto.memberIds]));
 
     // Reuse an existing 1:1 DM if present.
     if (dto.type === 'DIRECT' && memberIds.length === 2) {
       const existing = await this.prisma.conversation.findFirst({
-        where: { type: 'DIRECT', AND: memberIds.map((id) => ({ members: { some: { userId: id } } })) },
+        where: {
+          type: 'DIRECT',
+          AND: memberIds.map((id) => ({ members: { some: { userId: id } } })),
+        },
         include: { members: true },
       });
       if (existing && existing.members.length === 2) return existing;
@@ -94,9 +106,15 @@ export class ChatService {
         conversationId,
         senderId: userId,
         body: dto.body,
-        mentions: dto.mentionIds?.length ? { create: dto.mentionIds.map((uid) => ({ userId: uid })) } : undefined,
+        mentions: dto.mentionIds?.length
+          ? { create: dto.mentionIds.map((uid) => ({ userId: uid })) }
+          : undefined,
       },
-      include: { sender: { select: { id: true, fullName: true } }, mentions: true, attachments: true },
+      include: {
+        sender: { select: { id: true, fullName: true } },
+        mentions: true,
+        attachments: true,
+      },
     });
 
     // Notify mentioned users.
@@ -152,10 +170,18 @@ export class ChatService {
     });
     // Broadcast to all active users (simple ALL audience fan-out).
     if ((dto.audience ?? 'ALL') === 'ALL') {
-      const users = await this.prisma.user.findMany({ where: { isActive: true }, select: { id: true } });
+      const users = await this.prisma.user.findMany({
+        where: { isActive: true },
+        select: { id: true },
+      });
       await Promise.all(
         users.map((u) =>
-          this.notify.notifyUser(u.id, { type: 'ANNOUNCEMENT', title: dto.title, body: dto.body, data: { announcementId: announcement.id } }),
+          this.notify.notifyUser(u.id, {
+            type: 'ANNOUNCEMENT',
+            title: dto.title,
+            body: dto.body,
+            data: { announcementId: announcement.id },
+          }),
         ),
       );
     }

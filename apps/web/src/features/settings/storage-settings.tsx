@@ -1,11 +1,11 @@
-"use client";
+'use client';
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, Cloud, HardDrive, RefreshCw } from "lucide-react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Cloud, HardDrive, RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import {
   useCleanupOrphanStorage,
   useMigrateStorageCategory,
@@ -15,14 +15,14 @@ import {
   useTestGoogleDriveConnection,
   useUpdateGoogleDriveOAuthSettings,
   useUpdateStorageSettings,
-} from "@/features/settings/api";
+} from '@/features/settings/api';
 import {
   SettingsCard,
   SettingsField,
   extractApiErrorMessage,
   formatTimeHHMM,
   type RegisterSettingsForm,
-} from "./ui";
+} from './ui';
 
 export function StorageSettings({
   canRead = true,
@@ -44,20 +44,20 @@ export function StorageSettings({
   const migrate = useMigrateStorageCategory();
   const cleanupOrphans = useCleanupOrphanStorage();
 
-  const [folderId, setFolderId] = useState("");
-  const [clientId, setClientId] = useState("");
-  const [clientSecret, setClientSecret] = useState("");
+  const [folderId, setFolderId] = useState('');
+  const [clientId, setClientId] = useState('');
+  const [clientSecret, setClientSecret] = useState('');
   const [auditRetentionDays, setAuditRetentionDays] = useState(90);
   const [savedAuditRetentionDays, setSavedAuditRetentionDays] = useState(90);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [orphanDialogOpen, setOrphanDialogOpen] = useState(false);
-  const [orphanPassword, setOrphanPassword] = useState("");
+  const [orphanPassword, setOrphanPassword] = useState('');
 
   useEffect(() => {
     if (!data) return;
     setFolderId(data.googleDriveFolderId);
     setClientId(data.googleDriveOAuthClientId);
-    if (typeof data.auditRetentionDays === "number") {
+    if (typeof data.auditRetentionDays === 'number') {
       setAuditRetentionDays(data.auditRetentionDays);
       setSavedAuditRetentionDays(data.auditRetentionDays);
     }
@@ -65,17 +65,15 @@ export function StorageSettings({
 
   useEffect(() => {
     const url = new URL(window.location.href);
-    const result = url.searchParams.get("drive_oauth");
+    const result = url.searchParams.get('drive_oauth');
     if (!result) return;
-    if (result === "success") {
-      toast.success("Đã kết nối Google Drive thành công.");
+    if (result === 'success') {
+      toast.success('Đã kết nối Google Drive thành công.');
     } else {
-      toast.error(
-        "Kết nối Google Drive chưa thành công. Hãy kiểm tra OAuth Client và thử lại.",
-      );
+      toast.error('Kết nối Google Drive chưa thành công. Hãy kiểm tra OAuth Client và thử lại.');
     }
-    url.searchParams.delete("drive_oauth");
-    window.history.replaceState({}, "", url.toString());
+    url.searchParams.delete('drive_oauth');
+    window.history.replaceState({}, '', url.toString());
   }, []);
 
   const isDirty = auditRetentionDays !== savedAuditRetentionDays;
@@ -86,7 +84,7 @@ export function StorageSettings({
     if (!canUpdate || updateStorage.isPending) return;
     const days = Math.trunc(Number(retentionRef.current));
     if (!Number.isFinite(days) || days < 7 || days > 3650) {
-      toast.error("Thời hạn lưu ảnh audit phải từ 7 đến 3650 ngày.");
+      toast.error('Thời hạn lưu ảnh audit phải từ 7 đến 3650 ngày.');
       return;
     }
     updateStorage.mutate(
@@ -97,15 +95,10 @@ export function StorageSettings({
           setAuditRetentionDays(nextDays);
           setSavedAuditRetentionDays(nextDays);
           setSavedAt(formatTimeHHMM(new Date()));
-          toast.success("Đã lưu thời hạn giữ ảnh audit.");
+          toast.success('Đã lưu thời hạn giữ ảnh audit.');
         },
         onError: (error) => {
-          toast.error(
-            extractApiErrorMessage(
-              error,
-              "Không thể lưu thời hạn giữ ảnh audit.",
-            ),
-          );
+          toast.error(extractApiErrorMessage(error, 'Không thể lưu thời hạn giữ ảnh audit.'));
         },
       },
     );
@@ -145,13 +138,11 @@ export function StorageSettings({
         folderId,
         ...(clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {}),
       });
-      setClientSecret("");
+      setClientSecret('');
       const authorization = await startOAuth.mutateAsync();
       window.location.assign(authorization.url);
     } catch (error) {
-      toast.error(
-        extractApiErrorMessage(error, "Không bắt đầu được kết nối Google."),
-      );
+      toast.error(extractApiErrorMessage(error, 'Không bắt đầu được kết nối Google.'));
     }
   };
 
@@ -159,26 +150,17 @@ export function StorageSettings({
     if (!canUpdate) return;
     try {
       const result = await test.mutateAsync();
-      toast.success(
-        `Kết nối thành công: ${result.folderName} (${result.clientEmail}).`,
-      );
+      toast.success(`Kết nối thành công: ${result.folderName} (${result.clientEmail}).`);
     } catch (error) {
-      toast.error(
-        extractApiErrorMessage(error, "Không kết nối được Google Drive."),
-      );
+      toast.error(extractApiErrorMessage(error, 'Không kết nối được Google Drive.'));
     }
   };
 
   const showSelectionError = (error: unknown) => {
-    toast.error(
-      extractApiErrorMessage(error, "Không đổi được chế độ lưu trữ."),
-    );
+    toast.error(extractApiErrorMessage(error, 'Không đổi được chế độ lưu trữ.'));
   };
 
-  const migrateCategory = async (
-    category: "photos" | "documents",
-    label: string,
-  ) => {
+  const migrateCategory = async (category: 'photos' | 'documents', label: string) => {
     if (!canUpdate) return;
     try {
       const report = await migrate.mutateAsync(category);
@@ -193,12 +175,7 @@ export function StorageSettings({
         );
       }
     } catch (error) {
-      toast.error(
-        extractApiErrorMessage(
-          error,
-          "Không chuyển được tệp sang Google Drive.",
-        ),
-      );
+      toast.error(extractApiErrorMessage(error, 'Không chuyển được tệp sang Google Drive.'));
     }
   };
 
@@ -206,15 +183,13 @@ export function StorageSettings({
     if (!canUpdate || !isAdmin) return;
     try {
       const result = await cleanupOrphans.mutateAsync(orphanPassword);
-      setOrphanPassword("");
+      setOrphanPassword('');
       setOrphanDialogOpen(false);
       toast.success(
         `Đã đưa ${result.queued} tệp mồ côi vào hàng đợi dọn (${result.photos} ảnh, ${result.documents} tài liệu).`,
       );
     } catch (error) {
-      toast.error(
-        extractApiErrorMessage(error, "Không dọn được tệp mồ côi."),
-      );
+      toast.error(extractApiErrorMessage(error, 'Không dọn được tệp mồ côi.'));
     }
   };
 
@@ -248,15 +223,13 @@ export function StorageSettings({
         >
           <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-700" aria-hidden="true" />
           <div className="space-y-1">
-            <p className="font-semibold">
-              Kết nối Google Drive đã hết hạn hoặc cần xác minh lại
-            </p>
+            <p className="font-semibold">Kết nối Google Drive đã hết hạn hoặc cần xác minh lại</p>
             <p className="text-amber-900">
               {data.googleDriveLastError?.message ??
-                "Ảnh và tệp mới đang được lưu tạm trên máy chủ (MinIO) để chấm công không bị gián đoạn."}
+                'Ảnh và tệp mới đang được lưu tạm trên máy chủ (MinIO) để chấm công không bị gián đoạn.'}
               {pendingDriveSync?.available && pendingDriveSync.totalFiles > 0
-                ? ` Hiện có ${pendingDriveSync.totalFiles.toLocaleString("vi-VN")} tệp (${formatBytes(pendingDriveSync.totalBytes)}) trên MinIO chờ đồng bộ sang Google Drive.`
-                : ""}
+                ? ` Hiện có ${pendingDriveSync.totalFiles.toLocaleString('vi-VN')} tệp (${formatBytes(pendingDriveSync.totalBytes)}) trên MinIO chờ đồng bộ sang Google Drive.`
+                : ''}
             </p>
           </div>
         </div>
@@ -270,15 +243,15 @@ export function StorageSettings({
             type="button"
             disabled={!canUpdate || select.isPending}
             onClick={() =>
-              select.mutate("MINIO", {
-                onSuccess: () => toast.success("Đã chọn lưu trữ trên máy chủ."),
+              select.mutate('MINIO', {
+                onSuccess: () => toast.success('Đã chọn lưu trữ trên máy chủ.'),
                 onError: showSelectionError,
               })
             }
             className={`rounded-2xl border p-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-              data.storageProvider === "MINIO"
-                ? "border-purple-400 bg-purple-50"
-                : "border-border hover:bg-canvas"
+              data.storageProvider === 'MINIO'
+                ? 'border-purple-400 bg-purple-50'
+                : 'border-border hover:bg-canvas'
             }`}
           >
             <span className="flex items-center gap-2 font-semibold">
@@ -289,16 +262,15 @@ export function StorageSettings({
             type="button"
             disabled={!canUpdate || !data.connectionVerified || select.isPending}
             onClick={() =>
-              select.mutate("GOOGLE_DRIVE", {
-                onSuccess: () =>
-                  toast.success("Đã chọn lưu trữ Google Drive."),
+              select.mutate('GOOGLE_DRIVE', {
+                onSuccess: () => toast.success('Đã chọn lưu trữ Google Drive.'),
                 onError: showSelectionError,
               })
             }
             className={`rounded-2xl border p-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-              data.storageProvider === "GOOGLE_DRIVE"
-                ? "border-purple-400 bg-purple-50"
-                : "border-border hover:bg-canvas"
+              data.storageProvider === 'GOOGLE_DRIVE'
+                ? 'border-purple-400 bg-purple-50'
+                : 'border-border hover:bg-canvas'
             }`}
           >
             <span className="flex items-center gap-2 font-semibold">
@@ -323,9 +295,7 @@ export function StorageSettings({
               min={7}
               max={3650}
               value={auditRetentionDays}
-              onChange={(event) =>
-                setAuditRetentionDays(Number(event.target.value))
-              }
+              onChange={(event) => setAuditRetentionDays(Number(event.target.value))}
             />
           </SettingsField>
         </fieldset>
@@ -340,44 +310,36 @@ export function StorageSettings({
             <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
               <div className="rounded-xl bg-canvas p-4">
                 <p className="text-sm text-ink-muted">Cơ sở dữ liệu</p>
-                <p className="mt-1 text-xl font-semibold">
-                  {formatBytes(usage.databaseBytes)}
-                </p>
+                <p className="mt-1 text-xl font-semibold">{formatBytes(usage.databaseBytes)}</p>
               </div>
               <div className="rounded-xl bg-canvas p-4">
                 <p className="text-sm text-ink-muted">Tệp còn trên VPS</p>
                 <p className="mt-1 text-xl font-semibold">
-                  {minio.available
-                    ? formatBytes(minio.totalBytes)
-                    : "Không lấy được"}
+                  {minio.available ? formatBytes(minio.totalBytes) : 'Không lấy được'}
                 </p>
                 {minio.available ? (
                   <p className="mt-1 text-xs text-ink-muted">
-                    {minio.totalFiles.toLocaleString("vi-VN")} tệp
+                    {minio.totalFiles.toLocaleString('vi-VN')} tệp
                   </p>
                 ) : null}
               </div>
               {isAdmin ? (
                 <div className="flex items-center justify-between gap-3 rounded-xl bg-canvas p-4">
                   <div>
-                    <p className="text-sm text-ink-muted">
-                      Tệp / ảnh mồ côi
-                    </p>
+                    <p className="text-sm text-ink-muted">Tệp / ảnh mồ côi</p>
                     <p className="mt-1 text-xl font-semibold">
-                      {usage.orphans?.available
-                        ? usage.orphans.total.toLocaleString("vi-VN")
-                        : "—"}{" "}
+                      {usage.orphans?.available ? usage.orphans.total.toLocaleString('vi-VN') : '—'}{' '}
                       tệp
                     </p>
                     <p className="mt-1 text-xs text-ink-muted">
-                      Ảnh{" "}
+                      Ảnh{' '}
                       {usage.orphans?.available
-                        ? usage.orphans.photos.toLocaleString("vi-VN")
-                        : "—"}{" "}
-                      · Tài liệu{" "}
+                        ? usage.orphans.photos.toLocaleString('vi-VN')
+                        : '—'}{' '}
+                      · Tài liệu{' '}
                       {usage.orphans?.available
-                        ? usage.orphans.documents.toLocaleString("vi-VN")
-                        : "—"}
+                        ? usage.orphans.documents.toLocaleString('vi-VN')
+                        : '—'}
                     </p>
                   </div>
                   {canCleanOrphans ? (
@@ -406,7 +368,7 @@ export function StorageSettings({
                 available={migrateSource?.available ?? minio.available}
                 canUpdate={canUpdate && data.connectionVerified}
                 pending={migrate.isPending}
-                onMigrate={() => void migrateCategory("photos", "ảnh")}
+                onMigrate={() => void migrateCategory('photos', 'ảnh')}
               />
               <StorageCategoryRow
                 label="Tài liệu chờ đồng bộ"
@@ -415,23 +377,21 @@ export function StorageSettings({
                 available={migrateSource?.available ?? minio.available}
                 canUpdate={canUpdate && data.connectionVerified}
                 pending={migrate.isPending}
-                onMigrate={() => void migrateCategory("documents", "tài liệu")}
+                onMigrate={() => void migrateCategory('documents', 'tài liệu')}
               />
               <div className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
                 <span>
-                  Khác{" "}
+                  Khác{' '}
                   <span className="text-ink-muted">
-                    · {formatBytes((migrateSource ?? minio).other.bytes)} ·{" "}
-                    {(migrateSource ?? minio).other.files.toLocaleString("vi-VN")} tệp
+                    · {formatBytes((migrateSource ?? minio).other.bytes)} ·{' '}
+                    {(migrateSource ?? minio).other.files.toLocaleString('vi-VN')} tệp
                   </span>
                 </span>
               </div>
             </div>
           </div>
         ) : (
-          <p className="text-sm text-ink-muted">
-            Chưa lấy được số liệu dung lượng.
-          </p>
+          <p className="text-sm text-ink-muted">Chưa lấy được số liệu dung lượng.</p>
         )}
       </SettingsCard>
 
@@ -464,23 +424,18 @@ export function StorageSettings({
               autoComplete="new-password"
               placeholder={
                 data.oauthClientSecretConfigured
-                  ? "Đã lưu an toàn; nhập nếu muốn thay"
-                  : "Nhập Client Secret"
+                  ? 'Đã lưu an toàn; nhập nếu muốn thay'
+                  : 'Nhập Client Secret'
               }
             />
           </SettingsField>
           <div className="space-y-1 rounded-xl bg-canvas p-3 text-sm">
-            <p className="font-medium">
-              Authorized redirect URI trong Google Cloud
-            </p>
-            <code className="block break-all text-xs text-ink-muted">
-              {data.oauthRedirectUri}
-            </code>
+            <p className="font-medium">Authorized redirect URI trong Google Cloud</p>
+            <code className="block break-all text-xs text-ink-muted">{data.oauthRedirectUri}</code>
           </div>
           {data.oauthConnected ? (
             <p className="text-sm text-ink-muted">
-              Đã liên kết với{" "}
-              {data.googleDriveOAuthEmail || "tài khoản Google"}.
+              Đã liên kết với {data.googleDriveOAuthEmail || 'tài khoản Google'}.
             </p>
           ) : null}
           {canUpdate ? (
@@ -496,12 +451,12 @@ export function StorageSettings({
                   (!clientSecret.trim() && !data.oauthClientSecretConfigured)
                 }
               >
-                <Cloud className="size-4" />{" "}
+                <Cloud className="size-4" />{' '}
                 {saveOAuth.isPending || startOAuth.isPending
-                  ? "Đang chuyển…"
+                  ? 'Đang chuyển…'
                   : data.oauthConnected
-                    ? "Kết nối lại"
-                    : "Kết nối"}
+                    ? 'Kết nối lại'
+                    : 'Kết nối'}
               </Button>
               <Button
                 type="button"
@@ -509,10 +464,7 @@ export function StorageSettings({
                 onClick={testConnection}
                 disabled={!data.oauthConnected || test.isPending}
               >
-                <RefreshCw
-                  className={`size-4 ${test.isPending ? "animate-spin" : ""}`}
-                />{" "}
-                Kiểm tra
+                <RefreshCw className={`size-4 ${test.isPending ? 'animate-spin' : ''}`} /> Kiểm tra
               </Button>
               {data.connectionVerified ? (
                 <span className="inline-flex items-center gap-1.5 text-sm font-medium text-green-700">
@@ -532,7 +484,7 @@ export function StorageSettings({
         open={orphanDialogOpen}
         onOpenChange={(open) => {
           setOrphanDialogOpen(open);
-          if (!open) setOrphanPassword("");
+          if (!open) setOrphanPassword('');
         }}
       >
         <DialogContent className="max-w-md p-6">
@@ -548,11 +500,7 @@ export function StorageSettings({
               />
             </SettingsField>
             <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setOrphanDialogOpen(false)}
-              >
+              <Button type="button" variant="secondary" onClick={() => setOrphanDialogOpen(false)}>
                 Hủy
               </Button>
               <Button
@@ -566,7 +514,7 @@ export function StorageSettings({
                 }
                 onClick={() => void cleanOrphans()}
               >
-                {cleanupOrphans.isPending ? "Đang dọn…" : "Dọn dẹp"}
+                {cleanupOrphans.isPending ? 'Đang dọn…' : 'Dọn dẹp'}
               </Button>
             </div>
           </div>
@@ -598,9 +546,8 @@ function StorageCategoryRow({
       <div className="text-sm">
         <span className="font-medium">{label}</span>
         <span className="text-ink-muted">
-          {" "}
-          · {formatBytes(value.bytes)} · {value.files.toLocaleString("vi-VN")}{" "}
-          tệp
+          {' '}
+          · {formatBytes(value.bytes)} · {value.files.toLocaleString('vi-VN')} tệp
         </span>
       </div>
       {canUpdate ? (
@@ -611,8 +558,7 @@ function StorageCategoryRow({
           disabled={!available || value.files === 0 || pending}
           onClick={onMigrate}
         >
-          <Cloud className="size-4" />{" "}
-          {pending ? "Đang chuyển…" : buttonLabel}
+          <Cloud className="size-4" /> {pending ? 'Đang chuyển…' : buttonLabel}
         </Button>
       ) : null}
     </div>
@@ -620,13 +566,10 @@ function StorageCategoryRow({
 }
 
 function formatBytes(bytes: number) {
-  if (!bytes) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const exponent = Math.min(
-    Math.floor(Math.log(bytes) / Math.log(1024)),
-    units.length - 1,
-  );
-  return `${(bytes / 1024 ** exponent).toLocaleString("vi-VN", {
+  if (!bytes) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  return `${(bytes / 1024 ** exponent).toLocaleString('vi-VN', {
     maximumFractionDigits: 1,
   })} ${units[exponent]}`;
 }

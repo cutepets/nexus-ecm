@@ -22,7 +22,11 @@ import { TASK_COLUMNS, PRIORITY_LABEL, PRIORITY_TONE } from './constants';
 import { useMoveTask, type TaskListItem, type TaskStatus } from './api';
 
 function initials(name: string) {
-  return name.split(' ').slice(0, 2).map((w) => w[0]?.toUpperCase()).join('');
+  return name
+    .split(' ')
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase())
+    .join('');
 }
 
 export function TaskBoard({ tasks }: { tasks: TaskListItem[] }) {
@@ -59,7 +63,15 @@ export function TaskBoard({ tasks }: { tasks: TaskListItem[] }) {
   );
 }
 
-function Column({ status, label, tasks }: { status: TaskStatus; label: string; tasks: TaskListItem[] }) {
+function Column({
+  status,
+  label,
+  tasks,
+}: {
+  status: TaskStatus;
+  label: string;
+  tasks: TaskListItem[];
+}) {
   const { setNodeRef, isOver } = useDroppable({ id: status });
   return (
     <div
@@ -81,7 +93,9 @@ function Column({ status, label, tasks }: { status: TaskStatus; label: string; t
 }
 
 function DraggableCard({ task }: { task: TaskListItem }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: task.id });
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+    id: task.id,
+  });
   return (
     <div
       ref={setNodeRef}
@@ -114,7 +128,9 @@ function TaskCard({ task, overlay }: { task: TaskListItem; overlay?: boolean }) 
         <div className="flex -space-x-1.5">
           {task.assignees.slice(0, 3).map((a) => (
             <Avatar key={a.employeeId} className="size-6 ring-2 ring-card">
-              <AvatarFallback className="text-[10px]">{initials(a.employee.fullName)}</AvatarFallback>
+              <AvatarFallback className="text-[10px]">
+                {initials(a.employee.fullName)}
+              </AvatarFallback>
             </Avatar>
           ))}
         </div>

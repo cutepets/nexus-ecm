@@ -100,7 +100,7 @@ export function QrCropDialog({ file, onClose, onDecoded }: QrCropDialogProps) {
   };
 
   const rotateBy = (delta: -90 | 90) => {
-    setRotation((current) => (((current + delta + 360) % 360) as 0 | 90 | 180 | 270));
+    setRotation((current) => ((current + delta + 360) % 360) as 0 | 90 | 180 | 270);
     setError('');
   };
 
@@ -204,7 +204,12 @@ export function QrCropDialog({ file, onClose, onDecoded }: QrCropDialogProps) {
   const inset = (PREVIEW_SIZE - CROP_BOX_SIZE) / 2;
 
   return (
-    <Dialog open={Boolean(file)} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog
+      open={Boolean(file)}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
       <DialogContent className="max-w-md p-4 sm:p-6">
         <DialogTitle>Căn vùng QR</DialogTitle>
         <DialogDescription className="sr-only">
@@ -226,8 +231,12 @@ export function QrCropDialog({ file, onClose, onDecoded }: QrCropDialogProps) {
               };
             }}
             onPointerMove={handlePointerMove}
-            onPointerUp={() => { dragRef.current = undefined; }}
-            onPointerCancel={() => { dragRef.current = undefined; }}
+            onPointerUp={() => {
+              dragRef.current = undefined;
+            }}
+            onPointerCancel={() => {
+              dragRef.current = undefined;
+            }}
             onWheel={handleWheel}
           >
             {sourceUrl && (
@@ -284,7 +293,11 @@ export function QrCropDialog({ file, onClose, onDecoded }: QrCropDialogProps) {
                 size="icon"
                 aria-label="Thu nhỏ"
                 className="size-8 shrink-0"
-                onClick={() => setZoom((current) => clamp(Number((current - 0.25).toFixed(2)), MIN_ZOOM, MAX_ZOOM))}
+                onClick={() =>
+                  setZoom((current) =>
+                    clamp(Number((current - 0.25).toFixed(2)), MIN_ZOOM, MAX_ZOOM),
+                  )
+                }
               >
                 <ZoomOut className="size-4" />
               </Button>
@@ -304,7 +317,11 @@ export function QrCropDialog({ file, onClose, onDecoded }: QrCropDialogProps) {
                 size="icon"
                 aria-label="Phóng to"
                 className="size-8 shrink-0"
-                onClick={() => setZoom((current) => clamp(Number((current + 0.25).toFixed(2)), MIN_ZOOM, MAX_ZOOM))}
+                onClick={() =>
+                  setZoom((current) =>
+                    clamp(Number((current + 0.25).toFixed(2)), MIN_ZOOM, MAX_ZOOM),
+                  )
+                }
               >
                 <ZoomIn className="size-4" />
               </Button>
@@ -314,27 +331,20 @@ export function QrCropDialog({ file, onClose, onDecoded }: QrCropDialogProps) {
             </div>
 
             <div className="flex items-center justify-center gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => rotateBy(-90)}
-              >
+              <Button type="button" variant="secondary" size="sm" onClick={() => rotateBy(-90)}>
                 <RotateCcw className="size-4" /> Xoay trái 90°
               </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => rotateBy(90)}
-              >
+              <Button type="button" variant="secondary" size="sm" onClick={() => rotateBy(90)}>
                 <RotateCw className="size-4" /> Xoay phải 90°
               </Button>
             </div>
           </div>
 
           {error && (
-            <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            <p
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+            >
               {error}
             </p>
           )}

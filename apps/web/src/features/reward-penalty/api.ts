@@ -66,9 +66,8 @@ export function isConflictError(error: unknown): boolean {
 }
 
 function errMsg(error: unknown, fallback: string): string {
-  const msg = (
-    error as { response?: { data?: { message?: string | string[] } } }
-  )?.response?.data?.message;
+  const msg = (error as { response?: { data?: { message?: string | string[] } } })?.response?.data
+    ?.message;
   if (Array.isArray(msg)) return msg.join(', ');
   return msg ?? fallback;
 }
@@ -88,10 +87,7 @@ function cleanQueryParams(query: RewardPenaltySlipListQuery): Record<string, str
   return params;
 }
 
-export function useRewardPenaltySlips(
-  query: RewardPenaltySlipListQuery,
-  enabled = true,
-) {
+export function useRewardPenaltySlips(query: RewardPenaltySlipListQuery, enabled = true) {
   const user = useAuthStore((state) => state.user);
   const scope = getPayrollAdjustmentScope(user, PAYROLL_ADJUSTMENT_PERMISSIONS.READ);
   const sanitizedQuery: RewardPenaltySlipListQuery =
@@ -169,7 +165,8 @@ export function useSubmitRewardPenaltySlip(options?: { silent?: boolean }) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, payload }: { id: string; payload?: SubmitRewardPenaltySlipInput }) =>
-      (await api.post<RewardPenaltySlipDetailResponse>(`${BASE_PATH}/${id}/submit`, payload ?? {})).data,
+      (await api.post<RewardPenaltySlipDetailResponse>(`${BASE_PATH}/${id}/submit`, payload ?? {}))
+        .data,
     onSuccess: (submitted) => {
       void qc.invalidateQueries({ queryKey: rewardPenaltyKeys.all });
       if (!options?.silent) {
@@ -201,7 +198,8 @@ export function useApproveRewardPenaltySlip() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, payload }: { id: string; payload?: ApproveRewardPenaltySlipInput }) =>
-      (await api.post<RewardPenaltySlipDetailResponse>(`${BASE_PATH}/${id}/approve`, payload ?? {})).data,
+      (await api.post<RewardPenaltySlipDetailResponse>(`${BASE_PATH}/${id}/approve`, payload ?? {}))
+        .data,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: rewardPenaltyKeys.all });
       toast.success('Đã duyệt phiếu');
@@ -214,7 +212,8 @@ export function useCancelRewardPenaltySlip() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, payload }: { id: string; payload?: CancelRewardPenaltySlipInput }) =>
-      (await api.post<RewardPenaltySlipDetailResponse>(`${BASE_PATH}/${id}/cancel`, payload ?? {})).data,
+      (await api.post<RewardPenaltySlipDetailResponse>(`${BASE_PATH}/${id}/cancel`, payload ?? {}))
+        .data,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: rewardPenaltyKeys.all });
       toast.success('Đã hủy phiếu');
@@ -391,10 +390,7 @@ export async function deleteRewardPenaltyReason(
   return data;
 }
 
-export function useRewardPenaltyReasons(
-  query: RewardPenaltyReasonListQuery = {},
-  enabled = true,
-) {
+export function useRewardPenaltyReasons(query: RewardPenaltyReasonListQuery = {}, enabled = true) {
   const user = useAuthStore((state) => state.user);
   const readScope = getPayrollAdjustmentScope(user, PAYROLL_ADJUSTMENT_PERMISSIONS.READ);
   const canReadReasons = readScope === 'ALL' || readScope === 'BRANCH';
@@ -411,8 +407,7 @@ export function useRewardPenaltyReasons(
 export function useCreateRewardPenaltyReason(options?: { silent?: boolean }) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: CreateRewardPenaltyReasonPayload) =>
-      createRewardPenaltyReason(payload),
+    mutationFn: (payload: CreateRewardPenaltyReasonPayload) => createRewardPenaltyReason(payload),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: rewardPenaltyReasonKeys.all });
       if (!options?.silent) {

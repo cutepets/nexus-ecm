@@ -1,6 +1,6 @@
-"use client";
+'use client';
 
-import { useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -16,18 +16,13 @@ import {
   Trash2,
   Upload,
   X,
-} from "lucide-react";
-import { toast } from "sonner";
-import { Badge, type BadgeProps } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { Badge, type BadgeProps } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 import {
   type ConfigBackupMaintenanceJobDto,
   type ConfigBackupSectionKey,
@@ -42,8 +37,8 @@ import {
   useExportSystemConfig,
   useImportSystemConfig,
   usePreviewImportConfig,
-} from "./api";
-import { SettingsCard, SettingsField, extractApiErrorMessage } from "./ui";
+} from './api';
+import { SettingsCard, SettingsField, extractApiErrorMessage } from './ui';
 
 interface SectionOptionMeta {
   key: ConfigBackupSectionKey;
@@ -51,33 +46,32 @@ interface SectionOptionMeta {
 }
 
 const BACKUP_SECTION_OPTIONS: readonly SectionOptionMeta[] = [
-  { key: "company", label: "Công ty" },
-  { key: "employmentPolicies", label: "Quy tắc công & Lương" },
-  { key: "holidays", label: "Ngày nghỉ lễ" },
-  { key: "workSchedules", label: "Ca làm" },
-  { key: "leaveTypes", label: "Loại nghỉ phép" },
-  { key: "rewardPenaltyReasons", label: "Lý do mẫu" },
-  { key: "security", label: "Bảo mật" },
-  { key: "notifications", label: "Thông báo" },
-  { key: "integration", label: "Tích hợp" },
+  { key: 'company', label: 'Công ty' },
+  { key: 'employmentPolicies', label: 'Quy tắc công & Lương' },
+  { key: 'holidays', label: 'Ngày nghỉ lễ' },
+  { key: 'workSchedules', label: 'Ca làm' },
+  { key: 'leaveTypes', label: 'Loại nghỉ phép' },
+  { key: 'rewardPenaltyReasons', label: 'Lý do mẫu' },
+  { key: 'security', label: 'Bảo mật' },
+  { key: 'notifications', label: 'Thông báo' },
+  { key: 'integration', label: 'Tích hợp' },
 ];
 
-const BACKUP_SECTION_LABELS: Record<ConfigBackupSectionKey, string> =
-  BACKUP_SECTION_OPTIONS.reduce(
-    (acc, item) => {
-      acc[item.key] = item.label;
-      return acc;
-    },
-    {} as Record<ConfigBackupSectionKey, string>,
-  );
+const BACKUP_SECTION_LABELS: Record<ConfigBackupSectionKey, string> = BACKUP_SECTION_OPTIONS.reduce(
+  (acc, item) => {
+    acc[item.key] = item.label;
+    return acc;
+  },
+  {} as Record<ConfigBackupSectionKey, string>,
+);
 
 const JOB_STATUS_META: Record<
-  ConfigBackupMaintenanceJobDto["status"],
-  { label: string; tone: NonNullable<BadgeProps["tone"]> }
+  ConfigBackupMaintenanceJobDto['status'],
+  { label: string; tone: NonNullable<BadgeProps['tone']> }
 > = {
-  PENDING: { label: "Đang chờ", tone: "amber" },
-  COMPLETED: { label: "Hoàn tất", tone: "mint" },
-  FAILED: { label: "Thất bại", tone: "red" },
+  PENDING: { label: 'Đang chờ', tone: 'amber' },
+  COMPLETED: { label: 'Hoàn tất', tone: 'mint' },
+  FAILED: { label: 'Thất bại', tone: 'red' },
 };
 
 interface SelectedBundleFile {
@@ -90,26 +84,26 @@ interface SelectedBundleFile {
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function formatDateTimeVi(value?: string | null): string {
-  if (!value) return "—";
+  if (!value) return '—';
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   }).format(date);
 }
 
 function formatLocalDateYmd(date: Date): string {
   const yyyy = date.getFullYear();
-  const mm = String(date.getMonth() + 1).padStart(2, "0");
-  const dd = String(date.getDate()).padStart(2, "0");
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
   return `${yyyy}-${mm}-${dd}`;
 }
 
@@ -120,11 +114,11 @@ function formatFileSize(bytes: number): string {
 }
 
 function formatDiffValue(value: unknown): string {
-  if (value === undefined) return "(trống)";
-  if (value === null) return "null";
-  if (typeof value === "boolean") return value ? "Có" : "Không";
-  if (typeof value === "number") return String(value);
-  if (typeof value === "string") {
+  if (value === undefined) return '(trống)';
+  if (value === null) return 'null';
+  if (typeof value === 'boolean') return value ? 'Có' : 'Không';
+  if (typeof value === 'number') return String(value);
+  if (typeof value === 'string') {
     return value.length === 0 ? '""' : value;
   }
   try {
@@ -135,23 +129,23 @@ function formatDiffValue(value: unknown): string {
 }
 
 function serializeSectionSelection(sections: ConfigBackupSectionKey[]): string {
-  return [...sections].sort().join(",");
+  return [...sections].sort().join(',');
 }
 
 function getDiffStatusBadge(diff: ImportConfigSectionDiffDto): {
   label: string;
-  tone: NonNullable<BadgeProps["tone"]>;
+  tone: NonNullable<BadgeProps['tone']>;
 } {
   if (!diff.presentInBundle) {
-    return { label: "Không có trong tệp", tone: "neutral" };
+    return { label: 'Không có trong tệp', tone: 'neutral' };
   }
   if (!diff.selected) {
-    return { label: "Bỏ qua", tone: "neutral" };
+    return { label: 'Bỏ qua', tone: 'neutral' };
   }
   if (diff.hasChanges) {
-    return { label: "Có thay đổi", tone: "amber" };
+    return { label: 'Có thay đổi', tone: 'amber' };
   }
-  return { label: "Không đổi", tone: "mint" };
+  return { label: 'Không đổi', tone: 'mint' };
 }
 
 export function BackupMaintenanceSection({
@@ -179,56 +173,47 @@ export function BackupMaintenanceSection({
   const importMutation = useImportSystemConfig();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [selectedFile, setSelectedFile] = useState<SelectedBundleFile | null>(
-    null,
-  );
+  const [selectedFile, setSelectedFile] = useState<SelectedBundleFile | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
-  const [selectedSections, setSelectedSections] = useState<
-    ConfigBackupSectionKey[]
-  >([]);
-  const [previewResult, setPreviewResult] =
-    useState<ImportConfigPreviewResponse | null>(null);
-  const [previewedSectionsKey, setPreviewedSectionsKey] = useState<string>("");
+  const [selectedSections, setSelectedSections] = useState<ConfigBackupSectionKey[]>([]);
+  const [previewResult, setPreviewResult] = useState<ImportConfigPreviewResponse | null>(null);
+  const [previewedSectionsKey, setPreviewedSectionsKey] = useState<string>('');
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [expandedSections, setExpandedSections] = useState<
-    Record<string, boolean>
-  >({});
+  const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
 
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
-  const [restorePassword, setRestorePassword] = useState("");
-  const [restoreDialogError, setRestoreDialogError] = useState<string | null>(
+  const [restorePassword, setRestorePassword] = useState('');
+  const [restoreDialogError, setRestoreDialogError] = useState<string | null>(null);
+  const [lastImportOutcome, setLastImportOutcome] = useState<ImportConfigResultResponse | null>(
     null,
   );
-  const [lastImportOutcome, setLastImportOutcome] =
-    useState<ImportConfigResultResponse | null>(null);
 
   // Card 4: Danger zone bulk delete (Phase 1 preserved intact)
   const bulkDelete = useBulkDeleteOperationalData();
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [deletePassword, setDeletePassword] = useState("");
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [deletePassword, setDeletePassword] = useState('');
 
   const currentSelectionKey = useMemo(
     () => serializeSectionSelection(selectedSections),
     [selectedSections],
   );
-  const isPreviewSynced =
-    Boolean(previewResult) && previewedSectionsKey === currentSelectionKey;
+  const isPreviewSynced = Boolean(previewResult) && previewedSectionsKey === currentSelectionKey;
 
   const summaryCounters = useMemo(() => {
     const counts = summaryQuery.data?.counts;
     return [
-      { label: "Ngày lễ", value: counts?.holidays ?? 0 },
-      { label: "Ca làm", value: counts?.workSchedules ?? 0 },
-      { label: "Loại phép", value: counts?.leaveTypes ?? 0 },
-      { label: "Lý do mẫu", value: counts?.rewardPenaltyReasons ?? 0 },
-      { label: "Mẫu thông báo", value: counts?.notificationTemplates ?? 0 },
-      { label: "IP tin cậy", value: counts?.ipAllowlistEntries ?? 0 },
-      { label: "KPI", value: counts?.integrationKpiFields ?? 0 },
-      { label: "Chi nhánh", value: counts?.branches ?? 0 },
-      { label: "Phòng ban", value: counts?.departments ?? 0 },
-      { label: "Chức vụ", value: counts?.positions ?? 0 },
+      { label: 'Ngày lễ', value: counts?.holidays ?? 0 },
+      { label: 'Ca làm', value: counts?.workSchedules ?? 0 },
+      { label: 'Loại phép', value: counts?.leaveTypes ?? 0 },
+      { label: 'Lý do mẫu', value: counts?.rewardPenaltyReasons ?? 0 },
+      { label: 'Mẫu thông báo', value: counts?.notificationTemplates ?? 0 },
+      { label: 'IP tin cậy', value: counts?.ipAllowlistEntries ?? 0 },
+      { label: 'KPI', value: counts?.integrationKpiFields ?? 0 },
+      { label: 'Chi nhánh', value: counts?.branches ?? 0 },
+      { label: 'Phòng ban', value: counts?.departments ?? 0 },
+      { label: 'Chức vụ', value: counts?.positions ?? 0 },
     ];
   }, [summaryQuery.data]);
 
@@ -239,10 +224,10 @@ export function BackupMaintenanceSection({
       const fileName = `nexus-ecm-config-${formatLocalDateYmd(new Date())}.json`;
       const content = JSON.stringify(bundle, null, 2);
       const blob = new Blob([content], {
-        type: "application/json;charset=utf-8",
+        type: 'application/json;charset=utf-8',
       });
       const objectUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
+      const anchor = document.createElement('a');
       anchor.href = objectUrl;
       anchor.download = fileName;
       document.body.appendChild(anchor);
@@ -251,9 +236,7 @@ export function BackupMaintenanceSection({
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
       toast.success(`Đã xuất tệp cấu hình ${fileName}.`);
     } catch (error) {
-      toast.error(
-        extractSettingsError(error, "Không thể xuất tệp cấu hình hệ thống."),
-      );
+      toast.error(extractSettingsError(error, 'Không thể xuất tệp cấu hình hệ thống.'));
     }
   };
 
@@ -264,19 +247,17 @@ export function BackupMaintenanceSection({
     setPreviewError(null);
     try {
       const payload =
-        sectionsToPreview.length > 0
-          ? { bundle, sections: sectionsToPreview }
-          : { bundle };
+        sectionsToPreview.length > 0 ? { bundle, sections: sectionsToPreview } : { bundle };
       const response = await previewMutation.mutateAsync(payload);
       setPreviewResult(response);
       setPreviewedSectionsKey(serializeSectionSelection(sectionsToPreview));
       setExpandedSections({});
     } catch (error) {
       setPreviewResult(null);
-      setPreviewedSectionsKey("");
+      setPreviewedSectionsKey('');
       const message = extractSettingsError(
         error,
-        "Không thể kiểm tra tệp cấu hình. Vui lòng kiểm tra định dạng tệp.",
+        'Không thể kiểm tra tệp cấu hình. Vui lòng kiểm tra định dạng tệp.',
       );
       setPreviewError(message);
     }
@@ -287,26 +268,26 @@ export function BackupMaintenanceSection({
     setParseError(null);
     setSelectedSections([]);
     setPreviewResult(null);
-    setPreviewedSectionsKey("");
+    setPreviewedSectionsKey('');
     setPreviewError(null);
     setExpandedSections({});
-    setRestorePassword("");
+    setRestorePassword('');
     setRestoreDialogError(null);
     if (fileInputRef.current) {
-      fileInputRef.current.value = "";
+      fileInputRef.current.value = '';
     }
   };
 
   const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    event.target.value = "";
+    event.target.value = '';
     if (!file) return;
 
     setLastImportOutcome(null);
     setParseError(null);
     setPreviewError(null);
     setPreviewResult(null);
-    setPreviewedSectionsKey("");
+    setPreviewedSectionsKey('');
     setExpandedSections({});
 
     try {
@@ -314,7 +295,7 @@ export function BackupMaintenanceSection({
       if (!rawText.trim()) {
         setSelectedFile(null);
         setSelectedSections([]);
-        setParseError("Tệp JSON đang trống, không có dữ liệu cấu hình.");
+        setParseError('Tệp JSON đang trống, không có dữ liệu cấu hình.');
         return;
       }
 
@@ -325,7 +306,7 @@ export function BackupMaintenanceSection({
         setSelectedFile(null);
         setSelectedSections([]);
         setParseError(
-          "Tệp JSON không hợp lệ hoặc bị hỏng cú pháp. Vui lòng chọn tệp cấu hình khác.",
+          'Tệp JSON không hợp lệ hoặc bị hỏng cú pháp. Vui lòng chọn tệp cấu hình khác.',
         );
         return;
       }
@@ -333,15 +314,11 @@ export function BackupMaintenanceSection({
       if (!isPlainObject(parsed)) {
         setSelectedFile(null);
         setSelectedSections([]);
-        setParseError(
-          "Nội dung tệp JSON phải là một đối tượng cấu hình hệ thống hợp lệ.",
-        );
+        setParseError('Nội dung tệp JSON phải là một đối tượng cấu hình hệ thống hợp lệ.');
         return;
       }
 
-      const rawSections = isPlainObject(parsed.sections)
-        ? parsed.sections
-        : null;
+      const rawSections = isPlainObject(parsed.sections) ? parsed.sections : null;
       const presentSections = rawSections
         ? BACKUP_SECTION_OPTIONS.filter(
             (opt) =>
@@ -352,11 +329,11 @@ export function BackupMaintenanceSection({
 
       const bundle = parsed as unknown as SystemConfigBundleDto;
       const schemaVersionLabel =
-        typeof parsed.schemaVersion === "string" && parsed.schemaVersion.trim()
+        typeof parsed.schemaVersion === 'string' && parsed.schemaVersion.trim()
           ? parsed.schemaVersion.trim()
-          : "Không rõ";
+          : 'Không rõ';
       const exportedAt =
-        typeof parsed.exportedAt === "string" && parsed.exportedAt.trim()
+        typeof parsed.exportedAt === 'string' && parsed.exportedAt.trim()
           ? parsed.exportedAt.trim()
           : null;
 
@@ -374,7 +351,7 @@ export function BackupMaintenanceSection({
     } catch {
       setSelectedFile(null);
       setSelectedSections([]);
-      setParseError("Không thể đọc nội dung tệp đã chọn. Vui lòng thử lại.");
+      setParseError('Không thể đọc nội dung tệp đã chọn. Vui lòng thử lại.');
     }
   };
 
@@ -434,18 +411,16 @@ export function BackupMaintenanceSection({
       }
       if (result.emailForcedDisabled) {
         toast.info(
-          "Kênh Email được giữ trạng thái Tắt do chưa có mật khẩu SMTP trên máy chủ đích.",
+          'Kênh Email được giữ trạng thái Tắt do chưa có mật khẩu SMTP trên máy chủ đích.',
         );
       }
       if (result.markedPayslipsDirty) {
-        toast.info(
-          "Các phiếu lương nháp đã được đánh dấu cần tính lại theo cấu hình mới.",
-        );
+        toast.info('Các phiếu lương nháp đã được đánh dấu cần tính lại theo cấu hình mới.');
       }
     } catch (error) {
       const message = extractSettingsError(
         error,
-        "Không thể khôi phục cấu hình. Vui lòng kiểm tra mật khẩu quản trị.",
+        'Không thể khôi phục cấu hình. Vui lòng kiểm tra mật khẩu quản trị.',
       );
       setRestoreDialogError(message);
     }
@@ -462,20 +437,15 @@ export function BackupMaintenanceSection({
         files: true,
         currentPassword: deletePassword,
       });
-      setDeletePassword("");
-      setFromDate("");
-      setToDate("");
+      setDeletePassword('');
+      setFromDate('');
+      setToDate('');
       setDeleteDialogOpen(false);
       toast.success(
         `Đã xóa ${result.attendance} bản ghi chấm công, ${result.corrections} đơn chỉnh công, ${result.schedules} lịch, ${result.overrides} điều chỉnh lịch; ${result.queuedFiles} tệp đã đưa vào hàng đợi dọn.`,
       );
     } catch (error) {
-      toast.error(
-        extractApiErrorMessage(
-          error,
-          "Không xóa được dữ liệu trong khoảng ngày.",
-        ),
-      );
+      toast.error(extractApiErrorMessage(error, 'Không xóa được dữ liệu trong khoảng ngày.'));
     }
   };
 
@@ -504,23 +474,18 @@ export function BackupMaintenanceSection({
             disabled={!effectiveCanRead || summaryQuery.isFetching}
             onClick={() => void summaryQuery.refetch()}
           >
-            <RefreshCw
-              className={cn(
-                "size-4",
-                summaryQuery.isFetching && "animate-spin",
-              )}
-            />{" "}
-            Làm mới
+            <RefreshCw className={cn('size-4', summaryQuery.isFetching && 'animate-spin')} /> Làm
+            mới
           </Button>
         }
       >
         {summaryQuery.isError ? (
           <div className="rounded-xl border border-red-200 bg-red-50/70 px-3.5 py-3 text-sm text-red-700">
             {summaryErrorStatus === 403
-              ? "Tài khoản không có quyền xem tổng quan sao lưu cấu hình."
+              ? 'Tài khoản không có quyền xem tổng quan sao lưu cấu hình.'
               : extractSettingsError(
                   summaryQuery.error,
-                  "Không thể tải thông tin tổng quan sao lưu.",
+                  'Không thể tải thông tin tổng quan sao lưu.',
                 )}
           </div>
         ) : summaryQuery.isLoading ? (
@@ -529,34 +494,30 @@ export function BackupMaintenanceSection({
           <div className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="rounded-xl border border-border bg-canvas/50 px-3.5 py-3">
-                <p className="text-xs font-medium text-ink-muted">
-                  Lần xuất gần nhất
-                </p>
+                <p className="text-xs font-medium text-ink-muted">Lần xuất gần nhất</p>
                 <p className="mt-1 text-sm font-semibold text-ink">
                   {summaryQuery.data?.lastExportAt
                     ? formatDateTimeVi(summaryQuery.data.lastExportAt)
-                    : "Chưa từng xuất"}
+                    : 'Chưa từng xuất'}
                 </p>
                 <p className="mt-0.5 text-xs text-ink-subtle">
                   {summaryQuery.data?.lastExportBy
                     ? `Bởi ${summaryQuery.data.lastExportBy}`
-                    : "Chưa có lịch sử xuất cấu hình"}
+                    : 'Chưa có lịch sử xuất cấu hình'}
                 </p>
               </div>
 
               <div className="rounded-xl border border-border bg-canvas/50 px-3.5 py-3">
-                <p className="text-xs font-medium text-ink-muted">
-                  Lần khôi phục gần nhất
-                </p>
+                <p className="text-xs font-medium text-ink-muted">Lần khôi phục gần nhất</p>
                 <p className="mt-1 text-sm font-semibold text-ink">
                   {summaryQuery.data?.lastImportAt
                     ? formatDateTimeVi(summaryQuery.data.lastImportAt)
-                    : "Chưa từng khôi phục"}
+                    : 'Chưa từng khôi phục'}
                 </p>
                 <p className="mt-0.5 text-xs text-ink-subtle">
                   {summaryQuery.data?.lastImportBy
                     ? `Bởi ${summaryQuery.data.lastImportBy}`
-                    : "Chưa có lịch sử khôi phục cấu hình"}
+                    : 'Chưa có lịch sử khôi phục cấu hình'}
                 </p>
               </div>
             </div>
@@ -571,12 +532,8 @@ export function BackupMaintenanceSection({
                     key={item.label}
                     className="rounded-xl border border-border/80 bg-card px-3 py-2.5"
                   >
-                    <p className="truncate text-xs text-ink-muted">
-                      {item.label}
-                    </p>
-                    <p className="mt-1 text-base font-bold tabular-nums text-ink">
-                      {item.value}
-                    </p>
+                    <p className="truncate text-xs text-ink-muted">{item.label}</p>
+                    <p className="mt-1 text-base font-bold tabular-nums text-ink">{item.value}</p>
                   </div>
                 ))}
               </div>
@@ -603,7 +560,7 @@ export function BackupMaintenanceSection({
                     {recentJobs.map((job) => {
                       const statusMeta = JOB_STATUS_META[job.status] ?? {
                         label: job.status,
-                        tone: "neutral" as const,
+                        tone: 'neutral' as const,
                       };
                       return (
                         <div
@@ -611,25 +568,17 @@ export function BackupMaintenanceSection({
                           className="space-y-1.5 rounded-xl border border-border bg-canvas/40 p-3 text-xs"
                         >
                           <div className="flex items-start justify-between gap-2">
-                            <p className="font-semibold text-ink">
-                              {job.reason}
-                            </p>
-                            <Badge tone={statusMeta.tone}>
-                              {statusMeta.label}
-                            </Badge>
+                            <p className="font-semibold text-ink">{job.reason}</p>
+                            <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
                           </div>
                           <p className="text-ink-muted">
-                            Người thực hiện:{" "}
-                            <span className="text-ink">
-                              {job.requestedByName ?? "Hệ thống"}
-                            </span>{" "}
-                            · Lần thử: {job.attempts}
+                            Người thực hiện:{' '}
+                            <span className="text-ink">{job.requestedByName ?? 'Hệ thống'}</span> ·
+                            Lần thử: {job.attempts}
                           </p>
                           <p className="text-ink-subtle">
                             Tạo lúc: {formatDateTimeVi(job.createdAt)}
-                            {job.completedAt
-                              ? ` · Xong: ${formatDateTimeVi(job.completedAt)}`
-                              : ""}
+                            {job.completedAt ? ` · Xong: ${formatDateTimeVi(job.completedAt)}` : ''}
                           </p>
                         </div>
                       );
@@ -642,15 +591,9 @@ export function BackupMaintenanceSection({
                       <thead className="border-b border-border bg-canvas/70 text-ink-muted">
                         <tr>
                           <th className="px-3 py-2 font-semibold">Nội dung</th>
-                          <th className="px-3 py-2 font-semibold">
-                            Trạng thái
-                          </th>
-                          <th className="px-3 py-2 font-semibold">
-                            Người yêu cầu
-                          </th>
-                          <th className="px-3 py-2 text-right font-semibold">
-                            Thử lại
-                          </th>
+                          <th className="px-3 py-2 font-semibold">Trạng thái</th>
+                          <th className="px-3 py-2 font-semibold">Người yêu cầu</th>
+                          <th className="px-3 py-2 text-right font-semibold">Thử lại</th>
                           <th className="px-3 py-2 font-semibold">Thời gian</th>
                         </tr>
                       </thead>
@@ -658,20 +601,16 @@ export function BackupMaintenanceSection({
                         {recentJobs.map((job) => {
                           const statusMeta = JOB_STATUS_META[job.status] ?? {
                             label: job.status,
-                            tone: "neutral" as const,
+                            tone: 'neutral' as const,
                           };
                           return (
                             <tr key={job.id}>
-                              <td className="px-3 py-2 font-medium text-ink">
-                                {job.reason}
-                              </td>
+                              <td className="px-3 py-2 font-medium text-ink">{job.reason}</td>
                               <td className="px-3 py-2">
-                                <Badge tone={statusMeta.tone}>
-                                  {statusMeta.label}
-                                </Badge>
+                                <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
                               </td>
                               <td className="px-3 py-2 text-ink-muted">
-                                {job.requestedByName ?? "Hệ thống"}
+                                {job.requestedByName ?? 'Hệ thống'}
                               </td>
                               <td className="px-3 py-2 text-right tabular-nums text-ink-muted">
                                 {job.attempts}
@@ -705,16 +644,11 @@ export function BackupMaintenanceSection({
       >
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-canvas/50 px-4 py-3">
           <div className="flex items-start gap-2.5 text-sm text-ink-muted">
-            <ShieldCheck
-              className="mt-0.5 size-4 shrink-0 text-emerald-600"
-              aria-hidden="true"
-            />
+            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
             <span>
-              Xuất đủ 9 nhóm cấu hình hệ thống ra tệp{" "}
-              <code className="rounded bg-card px-1 py-0.5 font-mono text-xs text-ink">
-                .json
-              </code>
-              ; tuyệt đối không chứa mật khẩu, khóa bí mật hay token OAuth.
+              Xuất đủ 9 nhóm cấu hình hệ thống ra tệp{' '}
+              <code className="rounded bg-card px-1 py-0.5 font-mono text-xs text-ink">.json</code>;
+              tuyệt đối không chứa mật khẩu, khóa bí mật hay token OAuth.
             </span>
           </div>
           <Button
@@ -723,8 +657,7 @@ export function BackupMaintenanceSection({
             disabled={!effectiveCanUpdate || exportMutation.isPending}
             onClick={() => void handleExportConfig()}
           >
-            <Download className="size-4" />{" "}
-            {exportMutation.isPending ? "Đang xuất…" : "Xuất file"}
+            <Download className="size-4" /> {exportMutation.isPending ? 'Đang xuất…' : 'Xuất file'}
           </Button>
         </div>
       </SettingsCard>
@@ -746,14 +679,12 @@ export function BackupMaintenanceSection({
                   />
                   <div>
                     <p className="font-semibold">
-                      Đã khôi phục {lastImportOutcome.appliedSections.length}{" "}
-                      nhóm cấu hình ({lastImportOutcome.totalChangesCount} thay
-                      đổi).
+                      Đã khôi phục {lastImportOutcome.appliedSections.length} nhóm cấu hình (
+                      {lastImportOutcome.totalChangesCount} thay đổi).
                     </p>
                     {lastImportOutcome.appliedAt ? (
                       <p className="mt-0.5 text-xs text-emerald-800">
-                        Thời điểm áp dụng:{" "}
-                        {formatDateTimeVi(lastImportOutcome.appliedAt)}
+                        Thời điểm áp dụng: {formatDateTimeVi(lastImportOutcome.appliedAt)}
                       </p>
                     ) : null}
                   </div>
@@ -774,21 +705,17 @@ export function BackupMaintenanceSection({
                   {lastImportOutcome.autoAddedAdminIp ? (
                     <li>
                       Đã tự động thêm IP hiện tại (
-                      <strong>{lastImportOutcome.autoAddedAdminIp}</strong>) vào
-                      danh sách trắng IP.
+                      <strong>{lastImportOutcome.autoAddedAdminIp}</strong>) vào danh sách trắng IP.
                     </li>
                   ) : null}
                   {lastImportOutcome.emailForcedDisabled ? (
                     <li>
-                      Kênh Email tạm giữ trạng thái <strong>Tắt</strong> do máy
-                      chủ chưa có mật khẩu SMTP.
+                      Kênh Email tạm giữ trạng thái <strong>Tắt</strong> do máy chủ chưa có mật khẩu
+                      SMTP.
                     </li>
                   ) : null}
                   {lastImportOutcome.markedPayslipsDirty ? (
-                    <li>
-                      Các phiếu lương nháp đã được đánh dấu cần tính lại theo
-                      chính sách mới.
-                    </li>
+                    <li>Các phiếu lương nháp đã được đánh dấu cần tính lại theo chính sách mới.</li>
                   ) : null}
                 </ul>
               ) : null}
@@ -817,12 +744,10 @@ export function BackupMaintenanceSection({
                   <FileJson className="size-5" aria-hidden="true" />
                 </span>
                 <div className="space-y-0.5">
-                  <p className="text-sm font-medium text-ink">
-                    Chọn tệp cấu hình sao lưu (.json)
-                  </p>
+                  <p className="text-sm font-medium text-ink">Chọn tệp cấu hình sao lưu (.json)</p>
                   <p className="text-xs text-ink-muted">
-                    Hệ thống sẽ tự động đối chiếu thay đổi trước khi áp dụng
-                    (chưa ghi dữ liệu ở bước này).
+                    Hệ thống sẽ tự động đối chiếu thay đổi trước khi áp dụng (chưa ghi dữ liệu ở
+                    bước này).
                   </p>
                 </div>
                 <Button
@@ -838,23 +763,20 @@ export function BackupMaintenanceSection({
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-canvas/50 px-3.5 py-3">
                 <div className="flex min-w-0 items-start gap-2.5">
-                  <FileJson
-                    className="mt-0.5 size-5 shrink-0 text-purple-700"
-                    aria-hidden="true"
-                  />
+                  <FileJson className="mt-0.5 size-5 shrink-0 text-purple-700" aria-hidden="true" />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-ink">
                       {selectedFile.fileName}
                     </p>
                     <p className="mt-0.5 text-xs text-ink-muted">
-                      Phiên bản:{" "}
+                      Phiên bản:{' '}
                       <span className="font-medium text-ink">
                         {selectedFile.schemaVersionLabel}
-                      </span>{" "}
-                      · Xuất lúc:{" "}
+                      </span>{' '}
+                      · Xuất lúc:{' '}
                       <span className="font-medium text-ink">
                         {formatDateTimeVi(selectedFile.exportedAt)}
-                      </span>{" "}
+                      </span>{' '}
                       · {formatFileSize(selectedFile.fileSize)}
                     </p>
                   </div>
@@ -864,9 +786,7 @@ export function BackupMaintenanceSection({
                     type="button"
                     variant="secondary"
                     size="sm"
-                    disabled={
-                      previewMutation.isPending || importMutation.isPending
-                    }
+                    disabled={previewMutation.isPending || importMutation.isPending}
                     onClick={() => fileInputRef.current?.click()}
                   >
                     Đổi tệp
@@ -875,9 +795,7 @@ export function BackupMaintenanceSection({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    disabled={
-                      previewMutation.isPending || importMutation.isPending
-                    }
+                    disabled={previewMutation.isPending || importMutation.isPending}
                     onClick={handleClearSelectedFile}
                   >
                     <X className="size-4" /> Hủy
@@ -888,10 +806,7 @@ export function BackupMaintenanceSection({
 
             {parseError ? (
               <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50/80 px-3.5 py-2.5 text-xs text-red-700 sm:text-sm">
-                <AlertTriangle
-                  className="mt-0.5 size-4 shrink-0 text-red-600"
-                  aria-hidden="true"
-                />
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-600" aria-hidden="true" />
                 <span>{parseError}</span>
               </div>
             ) : null}
@@ -911,8 +826,7 @@ export function BackupMaintenanceSection({
                       size="sm"
                       disabled={
                         selectedFile.presentSections.length === 0 ||
-                        selectedSections.length ===
-                          selectedFile.presentSections.length
+                        selectedSections.length === selectedFile.presentSections.length
                       }
                       onClick={handleSelectAllPresent}
                     >
@@ -932,20 +846,18 @@ export function BackupMaintenanceSection({
 
                 <div className="grid gap-2 sm:grid-cols-3">
                   {BACKUP_SECTION_OPTIONS.map((option) => {
-                    const isPresent = selectedFile.presentSections.includes(
-                      option.key,
-                    );
+                    const isPresent = selectedFile.presentSections.includes(option.key);
                     const checked = selectedSections.includes(option.key);
                     return (
                       <label
                         key={option.key}
                         className={cn(
-                          "flex items-center gap-2 rounded-xl border px-3 py-2 text-xs transition sm:text-sm",
+                          'flex items-center gap-2 rounded-xl border px-3 py-2 text-xs transition sm:text-sm',
                           isPresent
                             ? checked
-                              ? "cursor-pointer border-accent-purple/50 bg-accent-purple/5 text-ink"
-                              : "cursor-pointer border-border bg-canvas/40 text-ink-muted hover:bg-canvas"
-                            : "cursor-not-allowed border-border/60 bg-canvas/30 text-ink-subtle opacity-70",
+                              ? 'cursor-pointer border-accent-purple/50 bg-accent-purple/5 text-ink'
+                              : 'cursor-pointer border-border bg-canvas/40 text-ink-muted hover:bg-canvas'
+                            : 'cursor-not-allowed border-border/60 bg-canvas/30 text-ink-subtle opacity-70',
                         )}
                       >
                         <input
@@ -953,19 +865,13 @@ export function BackupMaintenanceSection({
                           className="size-4 rounded border-border accent-purple-700"
                           checked={checked}
                           disabled={
-                            !isPresent ||
-                            previewMutation.isPending ||
-                            importMutation.isPending
+                            !isPresent || previewMutation.isPending || importMutation.isPending
                           }
                           onChange={() => handleToggleSection(option.key)}
                         />
-                        <span className="min-w-0 flex-1 truncate font-medium">
-                          {option.label}
-                        </span>
+                        <span className="min-w-0 flex-1 truncate font-medium">{option.label}</span>
                         {!isPresent ? (
-                          <span className="shrink-0 text-[11px] text-ink-subtle">
-                            Trống
-                          </span>
+                          <span className="shrink-0 text-[11px] text-ink-subtle">Trống</span>
                         ) : null}
                       </label>
                     );
@@ -976,15 +882,13 @@ export function BackupMaintenanceSection({
                   <div className="text-xs text-ink-muted">
                     {previewResult && !isPreviewSynced ? (
                       <span className="font-medium text-amber-700">
-                        Nhóm đã thay đổi — nhấn &ldquo;Xem trước&rdquo; để cập
-                        nhật đối chiếu.
+                        Nhóm đã thay đổi — nhấn &ldquo;Xem trước&rdquo; để cập nhật đối chiếu.
                       </span>
                     ) : selectedSections.length === 0 ? (
                       <span>Chọn ít nhất 1 nhóm cấu hình để xem trước.</span>
                     ) : (
                       <span>
-                        Nhấn &ldquo;Xem trước&rdquo; để đối chiếu chi tiết trước
-                        khi khôi phục.
+                        Nhấn &ldquo;Xem trước&rdquo; để đối chiếu chi tiết trước khi khôi phục.
                       </span>
                     )}
                   </div>
@@ -1000,8 +904,8 @@ export function BackupMaintenanceSection({
                     }
                     onClick={() => void handleManualPreview()}
                   >
-                    <Eye className="size-4" />{" "}
-                    {previewMutation.isPending ? "Đang kiểm tra…" : "Xem trước"}
+                    <Eye className="size-4" />{' '}
+                    {previewMutation.isPending ? 'Đang kiểm tra…' : 'Xem trước'}
                   </Button>
                 </div>
               </div>
@@ -1010,10 +914,7 @@ export function BackupMaintenanceSection({
             {/* Preview API error */}
             {previewError ? (
               <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50/80 px-3.5 py-2.5 text-xs text-red-700 sm:text-sm">
-                <AlertTriangle
-                  className="mt-0.5 size-4 shrink-0 text-red-600"
-                  aria-hidden="true"
-                />
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-600" aria-hidden="true" />
                 <span>{previewError}</span>
               </div>
             ) : null}
@@ -1023,21 +924,13 @@ export function BackupMaintenanceSection({
               <div className="space-y-3 rounded-xl border border-border bg-canvas/40 p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-semibold text-ink">
-                      Kết quả xem trước
-                    </p>
-                    <Badge
-                      tone={
-                        previewResult.totalChangesCount > 0 ? "amber" : "mint"
-                      }
-                    >
-                      {previewResult.totalChangesCount} thay đổi ·{" "}
+                    <p className="text-sm font-semibold text-ink">Kết quả xem trước</p>
+                    <Badge tone={previewResult.totalChangesCount > 0 ? 'amber' : 'mint'}>
+                      {previewResult.totalChangesCount} thay đổi ·{' '}
                       {previewResult.totalSectionsWithChanges} nhóm
                     </Badge>
                   </div>
-                  {!isPreviewSynced ? (
-                    <Badge tone="amber">Cần xem trước lại</Badge>
-                  ) : null}
+                  {!isPreviewSynced ? <Badge tone="amber">Cần xem trước lại</Badge> : null}
                 </div>
 
                 {/* Orange warnings banner */}
@@ -1061,10 +954,7 @@ export function BackupMaintenanceSection({
                 {/* No changes info */}
                 {previewResult.totalChangesCount === 0 ? (
                   <div className="flex items-center gap-2 rounded-xl border border-cyan-200 bg-accent-cyan/15 px-3.5 py-2.5 text-xs text-cyan-950 sm:text-sm">
-                    <Info
-                      className="size-4 shrink-0 text-cyan-700"
-                      aria-hidden="true"
-                    />
+                    <Info className="size-4 shrink-0 text-cyan-700" aria-hidden="true" />
                     <span>Không có thay đổi so với cấu hình hiện tại.</span>
                   </div>
                 ) : null}
@@ -1073,13 +963,10 @@ export function BackupMaintenanceSection({
                 <div className="space-y-2">
                   {previewResult.sections.map((sectionDiff) => {
                     const statusBadge = getDiffStatusBadge(sectionDiff);
-                    const isExpanded = Boolean(
-                      expandedSections[sectionDiff.section],
-                    );
+                    const isExpanded = Boolean(expandedSections[sectionDiff.section]);
                     const hasSamples = sectionDiff.sampleChanges.length > 0;
                     const displayLabel =
-                      BACKUP_SECTION_LABELS[sectionDiff.section] ??
-                      sectionDiff.label;
+                      BACKUP_SECTION_LABELS[sectionDiff.section] ?? sectionDiff.label;
 
                     return (
                       <div
@@ -1088,35 +975,31 @@ export function BackupMaintenanceSection({
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-semibold text-ink">
-                              {displayLabel}
-                            </span>
-                            <Badge tone={statusBadge.tone}>
-                              {statusBadge.label}
-                            </Badge>
+                            <span className="text-sm font-semibold text-ink">{displayLabel}</span>
+                            <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
                           </div>
 
                           <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
                             <span>
-                              Thay đổi:{" "}
+                              Thay đổi:{' '}
                               <strong className="tabular-nums text-ink">
                                 {sectionDiff.changedFieldsCount}
                               </strong>
                             </span>
                             <span>
-                              Thêm:{" "}
+                              Thêm:{' '}
                               <strong className="tabular-nums text-emerald-700">
                                 {sectionDiff.addedCount}
                               </strong>
                             </span>
                             <span>
-                              Cập nhật:{" "}
+                              Cập nhật:{' '}
                               <strong className="tabular-nums text-amber-700">
                                 {sectionDiff.updatedCount}
                               </strong>
                             </span>
                             <span>
-                              Giữ nguyên:{" "}
+                              Giữ nguyên:{' '}
                               <strong className="tabular-nums text-ink">
                                 {sectionDiff.unchangedCount}
                               </strong>
@@ -1131,8 +1014,7 @@ export function BackupMaintenanceSection({
                                 onClick={() =>
                                   setExpandedSections((prev) => ({
                                     ...prev,
-                                    [sectionDiff.section]:
-                                      !prev[sectionDiff.section],
+                                    [sectionDiff.section]: !prev[sectionDiff.section],
                                   }))
                                 }
                               >
@@ -1142,8 +1024,7 @@ export function BackupMaintenanceSection({
                                   </>
                                 ) : (
                                   <>
-                                    <ChevronDown className="size-3.5" /> Chi
-                                    tiết
+                                    <ChevronDown className="size-3.5" /> Chi tiết
                                   </>
                                 )}
                               </Button>
@@ -1165,10 +1046,7 @@ export function BackupMaintenanceSection({
                                   <span className="max-w-full break-all rounded bg-red-50 px-1.5 py-0.5 text-red-700">
                                     {formatDiffValue(sample.before)}
                                   </span>
-                                  <span
-                                    className="text-ink-subtle"
-                                    aria-hidden="true"
-                                  >
+                                  <span className="text-ink-subtle" aria-hidden="true">
                                     →
                                   </span>
                                   <span className="max-w-full break-all rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-700">
@@ -1191,16 +1069,14 @@ export function BackupMaintenanceSection({
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
             <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
               <Badge tone="neutral">Bước 2</Badge>
-              <span>
-                Xác thực mật khẩu quản trị để áp dụng thay đổi vào hệ thống.
-              </span>
+              <span>Xác thực mật khẩu quản trị để áp dụng thay đổi vào hệ thống.</span>
             </div>
             <Button
               type="button"
               size="sm"
               disabled={!canOpenRestoreDialog}
               onClick={() => {
-                setRestorePassword("");
+                setRestorePassword('');
                 setRestoreDialogError(null);
                 setConfirmDialogOpen(true);
               }}
@@ -1221,13 +1097,10 @@ export function BackupMaintenanceSection({
         >
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-card px-4 py-3">
             <div className="flex items-start gap-2.5 text-sm text-ink-muted">
-              <AlertTriangle
-                className="mt-0.5 size-4 shrink-0 text-red-600"
-                aria-hidden="true"
-              />
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-600" aria-hidden="true" />
               <span>
-                Chỉ Quản trị viên có quyền lưu trữ mới được phép thực hiện và
-                cần xác thực mật khẩu quản trị.
+                Chỉ Quản trị viên có quyền lưu trữ mới được phép thực hiện và cần xác thực mật khẩu
+                quản trị.
               </span>
             </div>
             <Button
@@ -1250,7 +1123,7 @@ export function BackupMaintenanceSection({
           if (importMutation.isPending) return;
           setConfirmDialogOpen(open);
           if (!open) {
-            setRestorePassword("");
+            setRestorePassword('');
             setRestoreDialogError(null);
           }
         }}
@@ -1258,13 +1131,9 @@ export function BackupMaintenanceSection({
         <DialogContent className="max-w-md p-6">
           <DialogTitle>Xác nhận khôi phục cấu hình</DialogTitle>
           <DialogDescription>
-            Áp dụng{" "}
-            <strong>{previewResult?.totalChangesCount ?? 0} thay đổi</strong>{" "}
-            trên{" "}
-            <strong>
-              {previewResult?.totalSectionsWithChanges ?? 0} nhóm cấu hình
-            </strong>{" "}
-            ({selectedSections.length} nhóm đã chọn).
+            Áp dụng <strong>{previewResult?.totalChangesCount ?? 0} thay đổi</strong> trên{' '}
+            <strong>{previewResult?.totalSectionsWithChanges ?? 0} nhóm cấu hình</strong> (
+            {selectedSections.length} nhóm đã chọn).
           </DialogDescription>
 
           <form
@@ -1320,11 +1189,8 @@ export function BackupMaintenanceSection({
               >
                 Hủy
               </Button>
-              <Button
-                type="submit"
-                disabled={importMutation.isPending || !restorePassword.trim()}
-              >
-                {importMutation.isPending ? "Đang khôi phục…" : "Xác nhận"}
+              <Button type="submit" disabled={importMutation.isPending || !restorePassword.trim()}>
+                {importMutation.isPending ? 'Đang khôi phục…' : 'Xác nhận'}
               </Button>
             </div>
           </form>
@@ -1336,14 +1202,14 @@ export function BackupMaintenanceSection({
         open={deleteDialogOpen}
         onOpenChange={(open) => {
           setDeleteDialogOpen(open);
-          if (!open) setDeletePassword("");
+          if (!open) setDeletePassword('');
         }}
       >
         <DialogContent className="max-w-md p-6">
           <DialogTitle>Xóa hàng loạt</DialogTitle>
           <DialogDescription>
-            Xóa lịch sử chấm công, lịch ca, đơn chỉnh công và tệp liên quan
-            trong khoảng ngày đã chọn.
+            Xóa lịch sử chấm công, lịch ca, đơn chỉnh công và tệp liên quan trong khoảng ngày đã
+            chọn.
           </DialogDescription>
           <div className="mt-5 space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -1371,11 +1237,7 @@ export function BackupMaintenanceSection({
               />
             </SettingsField>
             <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setDeleteDialogOpen(false)}
-              >
+              <Button type="button" variant="secondary" onClick={() => setDeleteDialogOpen(false)}>
                 Hủy
               </Button>
               <Button
@@ -1390,7 +1252,7 @@ export function BackupMaintenanceSection({
                 }
                 onClick={() => void handleDeleteRange()}
               >
-                {bulkDelete.isPending ? "Đang xóa…" : "Xóa hàng loạt"}
+                {bulkDelete.isPending ? 'Đang xóa…' : 'Xóa hàng loạt'}
               </Button>
             </div>
           </div>

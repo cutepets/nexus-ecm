@@ -26,10 +26,7 @@ export default function EnrollPage() {
     return (
       <div className="space-y-6">
         <PageHeader title="Đăng ký khuôn mặt" />
-        <EmptyState
-          icon={ShieldAlert}
-          title="Chưa có quyền đăng ký khuôn mặt"
-        />
+        <EmptyState icon={ShieldAlert} title="Chưa có quyền đăng ký khuôn mặt" />
       </div>
     );
   }

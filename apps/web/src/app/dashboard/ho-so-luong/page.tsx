@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { redirect } from 'next/navigation';
 
 export default function PayrollCompensationsRedirectPage() {
-  redirect("/dashboard/nhan-vien");
+  redirect('/dashboard/nhan-vien');
 }

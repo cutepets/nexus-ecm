@@ -22,7 +22,11 @@ export default function ProyekPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Dự án" description="Theo dõi dự án, mốc công việc và tiến độ" action={<CreateDialog />} />
+      <PageHeader
+        title="Dự án"
+        description="Theo dõi dự án, mốc công việc và tiến độ"
+        action={<CreateDialog />}
+      />
 
       {isLoading ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -51,11 +55,16 @@ export default function ProyekPage() {
                   <span>{p.progress}%</span>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-canvas">
-                  <div className="h-full rounded-full bg-accent-purple" style={{ width: `${p.progress}%` }} />
+                  <div
+                    className="h-full rounded-full bg-accent-purple"
+                    style={{ width: `${p.progress}%` }}
+                  />
                 </div>
               </div>
               <div className="mt-4 flex justify-between text-xs text-ink-muted">
-                <span>{p._count.tasks} công việc · {p._count.members} thành viên</span>
+                <span>
+                  {p._count.tasks} công việc · {p._count.members} thành viên
+                </span>
                 {p.deadline && <span>{formatDate(p.deadline)}</span>}
               </div>
               <div className="mt-1 text-right text-xs text-ink-subtle">
@@ -124,7 +133,7 @@ function CreateDialog() {
             </div>
             <div>
               <Label>Ngân sách (VND)</Label>
-              <MoneyInput name="budgetPlanned"  />
+              <MoneyInput name="budgetPlanned" />
             </div>
           </div>
           <div className="flex justify-end gap-3 pt-2">

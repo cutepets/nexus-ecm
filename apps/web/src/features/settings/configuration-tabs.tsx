@@ -1,17 +1,29 @@
-"use client";
+'use client';
 
-import { FormEvent, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, GripVertical, Pencil, Plus, Trash2, X } from "lucide-react";
-import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
-import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
-import { Button } from "@/components/ui/button";
-import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
-import { Input } from "@/components/ui/input";
-import { MoneyInput } from "@/components/ui/money-input";
-import { Select } from "@/components/ui/select";
-import { TimeInput } from "@/components/ui/time-input";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { FormEvent, useEffect, useState } from 'react';
+import { ArrowDown, ArrowUp, GripVertical, Pencil, Plus, Trash2, X } from 'lucide-react';
+import {
+  DndContext,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  arrayMove,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { Button } from '@/components/ui/button';
+import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
+import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
+import { Select } from '@/components/ui/select';
+import { TimeInput } from '@/components/ui/time-input';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import {
   type AttendancePolicy,
   type IntegrationKpiField,
@@ -32,34 +44,32 @@ import {
   useUpdateWorkSchedule,
   useReorderWorkSchedules,
   useWorkSchedules,
-} from "./api";
-import { useAuthStore } from "@/stores/auth-store";
+} from './api';
+import { useAuthStore } from '@/stores/auth-store';
 
-type Tab = "policy" | "schedule" | "payroll" | "integration";
+type Tab = 'policy' | 'schedule' | 'payroll' | 'integration';
 const tabs: { id: Tab; label: string; permission: string }[] = [
-  { id: "policy", label: "Chấm công", permission: "attendance-policy:read" },
-  { id: "schedule", label: "Ca làm", permission: "attendance-policy:read" },
-  { id: "payroll", label: "Kỳ công & mức phạt", permission: "payroll:read" },
+  { id: 'policy', label: 'Chấm công', permission: 'attendance-policy:read' },
+  { id: 'schedule', label: 'Ca làm', permission: 'attendance-policy:read' },
+  { id: 'payroll', label: 'Kỳ công & mức phạt', permission: 'payroll:read' },
   {
-    id: "integration",
-    label: "Tích hợp & KPI",
-    permission: "integration:read",
+    id: 'integration',
+    label: 'Tích hợp & KPI',
+    permission: 'integration:read',
   },
 ];
 
 export function ConfigurationTabs({
-  tabsToShow = ["policy", "schedule", "payroll", "integration"],
+  tabsToShow = ['policy', 'schedule', 'payroll', 'integration'],
 }: {
   tabsToShow?: Tab[];
 }) {
-  const [tab, setTab] = useState<Tab>("policy");
+  const [tab, setTab] = useState<Tab>('policy');
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const visibleTabs = tabs.filter(
     (item) => tabsToShow.includes(item.id) && hasPermission(item.permission),
   );
-  const selectedTab = visibleTabs.some((item) => item.id === tab)
-    ? tab
-    : visibleTabs[0]?.id;
+  const selectedTab = visibleTabs.some((item) => item.id === tab) ? tab : visibleTabs[0]?.id;
 
   useEffect(() => {
     if (selectedTab && selectedTab !== tab) setTab(selectedTab);
@@ -70,13 +80,10 @@ export function ConfigurationTabs({
   return (
     <section className="rounded-card border border-border bg-card p-4 shadow-card sm:p-6">
       <h2 className="mb-4 font-semibold text-ink">
-        {visibleTabs.length === 1 ? visibleTabs[0].label : "Chấm công & ca làm"}
+        {visibleTabs.length === 1 ? visibleTabs[0].label : 'Chấm công & ca làm'}
       </h2>
       {visibleTabs.length > 1 && (
-        <div
-          className="mb-5 flex gap-2 overflow-x-auto border-b border-border pb-3"
-          role="tablist"
-        >
+        <div className="mb-5 flex gap-2 overflow-x-auto border-b border-border pb-3" role="tablist">
           {visibleTabs.map((item) => (
             <button
               key={item.id}
@@ -84,17 +91,17 @@ export function ConfigurationTabs({
               role="tab"
               aria-selected={selectedTab === item.id}
               onClick={() => setTab(item.id)}
-              className={`shrink-0 rounded-lg px-3 py-2 text-sm font-medium ${selectedTab === item.id ? "bg-ink text-white" : "bg-canvas text-ink-muted"}`}
+              className={`shrink-0 rounded-lg px-3 py-2 text-sm font-medium ${selectedTab === item.id ? 'bg-ink text-white' : 'bg-canvas text-ink-muted'}`}
             >
               {item.label}
             </button>
           ))}
         </div>
       )}
-      {selectedTab === "policy" && <PolicyPanel />}
-      {selectedTab === "schedule" && <SchedulePanel />}
-      {selectedTab === "payroll" && <PayrollPanel />}
-      {selectedTab === "integration" && <IntegrationPanel />}
+      {selectedTab === 'policy' && <PolicyPanel />}
+      {selectedTab === 'schedule' && <SchedulePanel />}
+      {selectedTab === 'payroll' && <PayrollPanel />}
+      {selectedTab === 'integration' && <IntegrationPanel />}
     </section>
   );
 }
@@ -102,12 +109,10 @@ export function ConfigurationTabs({
 function PolicyPanel() {
   const { data } = useAttendancePolicy();
   const update = useUpdateAttendancePolicy();
-  const canUpdate = useAuthStore((state) =>
-    state.hasPermission("attendance-policy:update"),
-  );
+  const canUpdate = useAuthStore((state) => state.hasPermission('attendance-policy:update'));
   const [form, setForm] = useState<AttendancePolicy>({
     requireGps: true,
-    livenessMode: "RANDOM",
+    livenessMode: 'RANDOM',
     faceMatchThreshold: 0.55,
     faceDuplicateThreshold: 0.43,
     faceRecognitionEnabled: true,
@@ -147,7 +152,7 @@ function PolicyPanel() {
           onChange={(e) =>
             setForm({
               ...form,
-              livenessMode: e.target.value as AttendancePolicy["livenessMode"],
+              livenessMode: e.target.value as AttendancePolicy['livenessMode'],
             })
           }
         >
@@ -163,7 +168,9 @@ function PolicyPanel() {
         <Select
           value={String(form.attendanceMovementSensitivity)}
           disabled={!canUpdate}
-          onChange={(e) => setForm({ ...form, attendanceMovementSensitivity: Number(e.target.value) })}
+          onChange={(e) =>
+            setForm({ ...form, attendanceMovementSensitivity: Number(e.target.value) })
+          }
         >
           <option value="1">1 · Ít nhạy (cho phép rung nhẹ)</option>
           <option value="2">2 · Hơi ít nhạy</option>
@@ -171,7 +178,10 @@ function PolicyPanel() {
           <option value="4">4 · Nhạy</option>
           <option value="5">5 · Rất nhạy</option>
         </Select>
-        <span className="block text-xs text-ink-muted">Mức thấp giúp bộ đếm ít đặt lại khi tay rung nhẹ. Có thể cần giữ mặt ổn định hơn nếu chọn mức cao.</span>
+        <span className="block text-xs text-ink-muted">
+          Mức thấp giúp bộ đếm ít đặt lại khi tay rung nhẹ. Có thể cần giữ mặt ổn định hơn nếu chọn
+          mức cao.
+        </span>
       </label>
       <label className="space-y-1.5">
         <span className="text-sm font-medium text-ink">Sinh lịch tháng kế tiếp</span>
@@ -195,7 +205,7 @@ function PolicyPanel() {
           <span className="text-sm text-ink-muted">hàng tháng</span>
         </div>
       </label>
-      
+
       <label className="space-y-1.5">
         <span className="text-sm font-medium text-ink">Nhận diện khuôn mặt khi chấm công</span>
         <div className="flex items-center gap-3 rounded-xl border border-border px-3 py-2.5">
@@ -207,8 +217,8 @@ function PolicyPanel() {
           />
           <span className="text-sm text-ink-muted">
             {form.faceRecognitionEnabled
-              ? "Bật nhận diện tự động"
-              : "Tắt nhận diện; chụp ảnh và chuyển quản lý kiểm tra thủ công"}
+              ? 'Bật nhận diện tự động'
+              : 'Tắt nhận diện; chụp ảnh và chuyển quản lý kiểm tra thủ công'}
           </span>
         </div>
       </label>
@@ -218,15 +228,15 @@ function PolicyPanel() {
           <input
             type="checkbox"
             checked={form.attendancePhotoEnhancementEnabled}
-            onChange={(e) => setForm({ ...form, attendancePhotoEnhancementEnabled: e.target.checked })}
+            onChange={(e) =>
+              setForm({ ...form, attendancePhotoEnhancementEnabled: e.target.checked })
+            }
             disabled={!canUpdate}
           />
         </div>
       </label>
       <label className="space-y-1.5">
-        <span className="text-sm font-medium text-ink">
-          Ngưỡng nhận diện khi chấm công
-        </span>
+        <span className="text-sm font-medium text-ink">Ngưỡng nhận diện khi chấm công</span>
         <div className="flex items-center gap-2">
           <Input
             type="number"
@@ -244,14 +254,10 @@ function PolicyPanel() {
           />
           <span className="text-sm text-ink-muted">%</span>
         </div>
-        <span className="block text-xs text-ink-muted">
-          Mặc định 55%.
-        </span>
+        <span className="block text-xs text-ink-muted">Mặc định 55%.</span>
       </label>
       <label className="space-y-1.5">
-        <span className="text-sm font-medium text-ink">
-          Ngưỡng chống trùng khi đăng ký
-        </span>
+        <span className="text-sm font-medium text-ink">Ngưỡng chống trùng khi đăng ký</span>
         <div className="flex items-center gap-2">
           <Input
             type="number"
@@ -269,22 +275,16 @@ function PolicyPanel() {
           />
           <span className="text-sm text-ink-muted">%</span>
         </div>
-        <span className="block text-xs text-ink-muted">
-          Mặc định 43%.
-        </span>
+        <span className="block text-xs text-ink-muted">Mặc định 43%.</span>
       </label>
       <label className="space-y-1.5">
-        <span className="text-sm font-medium text-ink">
-          Lưu ảnh audit (ngày)
-        </span>
+        <span className="text-sm font-medium text-ink">Lưu ảnh audit (ngày)</span>
         <Input
           type="number"
           min={1}
           max={3650}
           value={form.auditRetentionDays}
-          onChange={(e) =>
-            setForm({ ...form, auditRetentionDays: Number(e.target.value) })
-          }
+          onChange={(e) => setForm({ ...form, auditRetentionDays: Number(e.target.value) })}
         />
       </label>
       <PanelFooter
@@ -295,7 +295,7 @@ function PolicyPanel() {
         permissionMessage={
           canUpdate
             ? undefined
-            : "Tài khoản chưa có quyền sửa chính sách chấm công. Hãy cấp quyền attendance-policy:update trong Vai trò & quyền."
+            : 'Tài khoản chưa có quyền sửa chính sách chấm công. Hãy cấp quyền attendance-policy:update trong Vai trò & quyền.'
         }
         errorMessage={
           update.isError
@@ -305,7 +305,7 @@ function PolicyPanel() {
                     response?: { data?: { message?: string | string[] } };
                   }
                 )?.response?.data?.message;
-                return Array.isArray(message) ? message.join(", ") : message;
+                return Array.isArray(message) ? message.join(', ') : message;
               })()
             : undefined
         }
@@ -318,16 +318,23 @@ function KpiFieldsPanel() {
   const { data: fields } = useIntegrationKpiFields();
   const create = useCreateIntegrationKpiField();
   const remove = useDeleteIntegrationKpiField();
-  const [form, setForm] = useState<
-    Omit<IntegrationKpiField, "id" | "isActive">
-  >({ key: "", label: "", fieldType: "NUMBER", required: false, sortOrder: 0 });
+  const [form, setForm] = useState<Omit<IntegrationKpiField, 'id' | 'isActive'>>({
+    key: '',
+    label: '',
+    fieldType: 'NUMBER',
+    required: false,
+    sortOrder: 0,
+  });
   const [createOpen, setCreateOpen] = useState(false);
-  const reset = () => setForm({ key: "", label: "", fieldType: "NUMBER", required: false, sortOrder: 0 });
+  const reset = () =>
+    setForm({ key: '', label: '', fieldType: 'NUMBER', required: false, sortOrder: 0 });
   return (
     <section className="space-y-3 rounded-xl border border-border p-4">
       <div className="flex items-center justify-between gap-3">
         <h3 className="font-medium text-ink">Chỉ số KPI linh động</h3>
-        <Button type="button" size="sm" onClick={() => setCreateOpen(true)}><Plus /> Thêm</Button>
+        <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+          <Plus /> Thêm
+        </Button>
       </div>
       <div className="space-y-2">
         {fields?.map((field) => (
@@ -336,10 +343,10 @@ function KpiFieldsPanel() {
             className="flex items-center justify-between gap-3 rounded-lg bg-canvas px-3 py-2 text-sm"
           >
             <span>
-              <b>{field.label}</b>{" "}
+              <b>{field.label}</b>{' '}
               <span className="text-ink-muted">
                 ({field.key} · {field.fieldType}
-                {field.required ? " · bắt buộc" : ""})
+                {field.required ? ' · bắt buộc' : ''})
               </span>
             </span>
             <Button
@@ -357,51 +364,68 @@ function KpiFieldsPanel() {
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="p-5 sm:p-6">
           <DialogTitle>Thêm trường KPI</DialogTitle>
-          <form className="mt-5 grid gap-3 sm:grid-cols-2" onSubmit={(event) => {
-            event.preventDefault();
-            create.mutate(form, { onSuccess: () => { reset(); setCreateOpen(false); } });
-          }}>
-        <Input
-          required
-          placeholder="Mã, ví dụ sales_target"
-          value={form.key}
-          onChange={(e) =>
-            setForm({
-              ...form,
-              key: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"),
-            })
-          }
-        />
-        <Input
-          required
-          placeholder="Nhãn, ví dụ Doanh số mục tiêu"
-          value={form.label}
-          onChange={(e) => setForm({ ...form, label: e.target.value })}
-        />
-        <Select
-          value={form.fieldType}
-          onChange={(e) =>
-            setForm({
-              ...form,
-              fieldType: e.target.value as IntegrationKpiField["fieldType"],
-            })
-          }
-        >
-          <option value="NUMBER">Số</option>
-          <option value="TEXT">Văn bản</option>
-          <option value="BOOLEAN">Đúng/Sai</option>
-        </Select>
-        <label className="flex items-center gap-2 text-sm text-ink">
-          <input
-            type="checkbox"
-            checked={form.required}
-            onChange={(e) => setForm({ ...form, required: e.target.checked })}
-          />{" "}
-          Bắt buộc
-        </label>
+          <form
+            className="mt-5 grid gap-3 sm:grid-cols-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              create.mutate(form, {
+                onSuccess: () => {
+                  reset();
+                  setCreateOpen(false);
+                },
+              });
+            }}
+          >
+            <Input
+              required
+              placeholder="Mã, ví dụ sales_target"
+              value={form.key}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  key: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'),
+                })
+              }
+            />
+            <Input
+              required
+              placeholder="Nhãn, ví dụ Doanh số mục tiêu"
+              value={form.label}
+              onChange={(e) => setForm({ ...form, label: e.target.value })}
+            />
+            <Select
+              value={form.fieldType}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  fieldType: e.target.value as IntegrationKpiField['fieldType'],
+                })
+              }
+            >
+              <option value="NUMBER">Số</option>
+              <option value="TEXT">Văn bản</option>
+              <option value="BOOLEAN">Đúng/Sai</option>
+            </Select>
+            <label className="flex items-center gap-2 text-sm text-ink">
+              <input
+                type="checkbox"
+                checked={form.required}
+                onChange={(e) => setForm({ ...form, required: e.target.checked })}
+              />{' '}
+              Bắt buộc
+            </label>
             <div className="flex justify-end gap-2 sm:col-span-2">
-              <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)} disabled={create.isPending}>Hủy</Button>
-              <Button type="submit" disabled={create.isPending || !form.key || !form.label}>{create.isPending ? "Đang lưu…" : "Thêm"}</Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setCreateOpen(false)}
+                disabled={create.isPending}
+              >
+                Hủy
+              </Button>
+              <Button type="submit" disabled={create.isPending || !form.key || !form.label}>
+                {create.isPending ? 'Đang lưu…' : 'Thêm'}
+              </Button>
             </div>
           </form>
         </DialogContent>
@@ -417,11 +441,11 @@ function SchedulePanel() {
   const remove = useDeleteWorkSchedule();
   const reorder = useReorderWorkSchedules();
   const [form, setForm] = useState({
-    name: "",
-    startTime: "08:00",
-    endTime: "17:00",
-    secondStartTime: "",
-    secondEndTime: "",
+    name: '',
+    startTime: '08:00',
+    endTime: '17:00',
+    secondStartTime: '',
+    secondEndTime: '',
   });
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -446,11 +470,11 @@ function SchedulePanel() {
       {
         onSuccess: () => {
           setForm({
-            name: "",
-            startTime: "08:00",
-            endTime: "17:00",
-            secondStartTime: "",
-            secondEndTime: "",
+            name: '',
+            startTime: '08:00',
+            endTime: '17:00',
+            secondStartTime: '',
+            secondEndTime: '',
           });
           setCreateOpen(false);
         },
@@ -460,88 +484,102 @@ function SchedulePanel() {
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
-        <Button type="button" size="sm" onClick={() => setCreateOpen(true)}><Plus /> Thêm</Button>
+        <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+          <Plus /> Thêm
+        </Button>
       </div>
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-w-2xl p-5 sm:p-6">
           <DialogTitle>Thêm ca làm</DialogTitle>
           <form onSubmit={submit} className="mt-5 grid gap-3 sm:grid-cols-2">
-        <Input
-          required
-          className="sm:col-span-2"
-          placeholder="Tên ca, ví dụ Ca sáng"
-          value={form.name}
-          onChange={(e) => setForm({ ...form, name: e.target.value })}
-        />
-        <TimeInput
-          required
-          showSeconds={false}
-          aria-label="Bắt đầu ca thứ nhất"
-          value={form.startTime}
-          onChange={(startTime) => setForm({ ...form, startTime })}
-        />
-        <TimeInput
-          required
-          showSeconds={false}
-          aria-label="Kết thúc ca thứ nhất"
-          value={form.endTime}
-          onChange={(endTime) => setForm({ ...form, endTime })}
-        />
-        <TimeInput
-          showSeconds={false}
-          aria-label="Bắt đầu ca thứ hai"
-          value={form.secondStartTime}
-          onChange={(secondStartTime) =>
-            setForm({ ...form, secondStartTime })
-          }
-        />
-        <TimeInput
-          showSeconds={false}
-          aria-label="Kết thúc ca thứ hai"
-          value={form.secondEndTime}
-          onChange={(secondEndTime) => setForm({ ...form, secondEndTime })}
-        />
+            <Input
+              required
+              className="sm:col-span-2"
+              placeholder="Tên ca, ví dụ Ca sáng"
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+            />
+            <TimeInput
+              required
+              showSeconds={false}
+              aria-label="Bắt đầu ca thứ nhất"
+              value={form.startTime}
+              onChange={(startTime) => setForm({ ...form, startTime })}
+            />
+            <TimeInput
+              required
+              showSeconds={false}
+              aria-label="Kết thúc ca thứ nhất"
+              value={form.endTime}
+              onChange={(endTime) => setForm({ ...form, endTime })}
+            />
+            <TimeInput
+              showSeconds={false}
+              aria-label="Bắt đầu ca thứ hai"
+              value={form.secondStartTime}
+              onChange={(secondStartTime) => setForm({ ...form, secondStartTime })}
+            />
+            <TimeInput
+              showSeconds={false}
+              aria-label="Kết thúc ca thứ hai"
+              value={form.secondEndTime}
+              onChange={(secondEndTime) => setForm({ ...form, secondEndTime })}
+            />
             <div className="flex justify-end gap-2 sm:col-span-2">
-              <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)} disabled={create.isPending}>Hủy</Button>
-              <Button type="submit" disabled={create.isPending}>{create.isPending ? "Đang lưu…" : "Thêm"}</Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setCreateOpen(false)}
+                disabled={create.isPending}
+              >
+                Hủy
+              </Button>
+              <Button type="submit" disabled={create.isPending}>
+                {create.isPending ? 'Đang lưu…' : 'Thêm'}
+              </Button>
             </div>
           </form>
         </DialogContent>
       </Dialog>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={reorderSchedules}>
-        <SortableContext items={(schedules ?? []).map((schedule) => schedule.id)} strategy={verticalListSortingStrategy}>
+        <SortableContext
+          items={(schedules ?? []).map((schedule) => schedule.id)}
+          strategy={verticalListSortingStrategy}
+        >
           <div className="space-y-2">
-        {schedules?.map((schedule, index) =>
-          editing === schedule.id ? (
-            <ScheduleEditor
-              key={schedule.id}
-              schedule={schedule}
-              pending={update.isPending}
-              onSave={(value) =>
-                update.mutate(value, { onSuccess: () => setEditing(null) })
-              }
-              onCancel={() => setEditing(null)}
-            />
-          ) : (
-            <SortableScheduleCard
-              key={schedule.id}
-              schedule={schedule}
-              disabled={reorder.isPending}
-              canMoveUp={index > 0}
-              canMoveDown={index < schedules.length - 1}
-              onMove={(offset) => reorder.mutate(arrayMove(schedules, index, index + offset).map((item) => item.id))}
-              onEdit={() => setEditing(schedule.id)}
-              onDelete={() => setDeleting(schedule)}
-            />
-          ),
-        ) ?? <p className="text-sm text-ink-muted">Đang tải ca làm…</p>}
+            {schedules?.map((schedule, index) =>
+              editing === schedule.id ? (
+                <ScheduleEditor
+                  key={schedule.id}
+                  schedule={schedule}
+                  pending={update.isPending}
+                  onSave={(value) => update.mutate(value, { onSuccess: () => setEditing(null) })}
+                  onCancel={() => setEditing(null)}
+                />
+              ) : (
+                <SortableScheduleCard
+                  key={schedule.id}
+                  schedule={schedule}
+                  disabled={reorder.isPending}
+                  canMoveUp={index > 0}
+                  canMoveDown={index < schedules.length - 1}
+                  onMove={(offset) =>
+                    reorder.mutate(
+                      arrayMove(schedules, index, index + offset).map((item) => item.id),
+                    )
+                  }
+                  onEdit={() => setEditing(schedule.id)}
+                  onDelete={() => setDeleting(schedule)}
+                />
+              ),
+            ) ?? <p className="text-sm text-ink-muted">Đang tải ca làm…</p>}
           </div>
         </SortableContext>
       </DndContext>
       <ConfirmDeleteDialog
         open={Boolean(deleting)}
         title="Xóa ca làm"
-        description={`Xóa ca “${deleting?.name ?? ""}”?`}
+        description={`Xóa ca “${deleting?.name ?? ''}”?`}
         pending={remove.isPending}
         onOpenChange={(open) => {
           if (!open) setDeleting(null);
@@ -555,7 +593,15 @@ function SchedulePanel() {
   );
 }
 
-function SortableScheduleCard({ schedule, disabled, canMoveUp, canMoveDown, onMove, onEdit, onDelete }: {
+function SortableScheduleCard({
+  schedule,
+  disabled,
+  canMoveUp,
+  canMoveDown,
+  onMove,
+  onEdit,
+  onDelete,
+}: {
   schedule: WorkSchedule;
   disabled: boolean;
   canMoveUp: boolean;
@@ -564,26 +610,71 @@ function SortableScheduleCard({ schedule, disabled, canMoveUp, canMoveDown, onMo
   onEdit: () => void;
   onDelete: () => void;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: schedule.id, disabled });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: schedule.id,
+    disabled,
+  });
   return (
-    <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={`flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-3 py-2 text-sm ${isDragging ? "relative z-10 opacity-70 shadow-card-hover" : ""}`}>
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={`flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-3 py-2 text-sm ${isDragging ? 'relative z-10 opacity-70 shadow-card-hover' : ''}`}
+    >
       <div className="flex min-w-0 items-center gap-2">
-        <button type="button" className="touch-none cursor-grab rounded-lg p-1 text-ink-subtle hover:bg-canvas active:cursor-grabbing" aria-label={`Kéo để sắp xếp ca ${schedule.name}`} {...attributes} {...listeners}>
+        <button
+          type="button"
+          className="touch-none cursor-grab rounded-lg p-1 text-ink-subtle hover:bg-canvas active:cursor-grabbing"
+          aria-label={`Kéo để sắp xếp ca ${schedule.name}`}
+          {...attributes}
+          {...listeners}
+        >
           <GripVertical className="size-4" />
         </button>
         <div className="min-w-0">
           <span className="font-medium text-ink">{schedule.name}</span>
           <span className="ml-2 text-ink-muted">
             {schedule.startTime} – {schedule.endTime}
-            {schedule.secondStartTime && schedule.secondEndTime ? ` · ${schedule.secondStartTime} – ${schedule.secondEndTime}` : ""}
+            {schedule.secondStartTime && schedule.secondEndTime
+              ? ` · ${schedule.secondStartTime} – ${schedule.secondEndTime}`
+              : ''}
           </span>
         </div>
       </div>
       <div className="flex shrink-0 gap-1">
-        <Button type="button" size="icon" variant="ghost" aria-label={`Đưa ca ${schedule.name} lên trên`} disabled={disabled || !canMoveUp} onClick={() => onMove(-1)}><ArrowUp /></Button>
-        <Button type="button" size="icon" variant="ghost" aria-label={`Đưa ca ${schedule.name} xuống dưới`} disabled={disabled || !canMoveDown} onClick={() => onMove(1)}><ArrowDown /></Button>
-        <Button type="button" size="icon" variant="ghost" aria-label="Sửa ca" onClick={onEdit}><Pencil /></Button>
-        <Button type="button" size="icon" variant="ghost" className="text-rose-600 hover:bg-rose-50 hover:text-rose-700" aria-label="Loại bỏ ca" title="Loại bỏ ca" onClick={onDelete}><X /></Button>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          aria-label={`Đưa ca ${schedule.name} lên trên`}
+          disabled={disabled || !canMoveUp}
+          onClick={() => onMove(-1)}
+        >
+          <ArrowUp />
+        </Button>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          aria-label={`Đưa ca ${schedule.name} xuống dưới`}
+          disabled={disabled || !canMoveDown}
+          onClick={() => onMove(1)}
+        >
+          <ArrowDown />
+        </Button>
+        <Button type="button" size="icon" variant="ghost" aria-label="Sửa ca" onClick={onEdit}>
+          <Pencil />
+        </Button>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+          aria-label="Loại bỏ ca"
+          title="Loại bỏ ca"
+          onClick={onDelete}
+        >
+          <X />
+        </Button>
       </div>
     </div>
   );
@@ -635,7 +726,7 @@ function ScheduleEditor({
       <TimeInput
         showSeconds={false}
         aria-label="Bắt đầu ca thứ hai"
-        value={form.secondStartTime ?? ""}
+        value={form.secondStartTime ?? ''}
         onChange={(secondStartTime) =>
           setForm({ ...form, secondStartTime: secondStartTime || null })
         }
@@ -643,10 +734,8 @@ function ScheduleEditor({
       <TimeInput
         showSeconds={false}
         aria-label="Kết thúc ca thứ hai"
-        value={form.secondEndTime ?? ""}
-        onChange={(secondEndTime) =>
-          setForm({ ...form, secondEndTime: secondEndTime || null })
-        }
+        value={form.secondEndTime ?? ''}
+        onChange={(secondEndTime) => setForm({ ...form, secondEndTime: secondEndTime || null })}
       />
       <div className="sm:col-span-4 flex gap-2">
         <Button type="submit" size="sm" disabled={pending}>
@@ -663,12 +752,10 @@ function ScheduleEditor({
 function PayrollPanel() {
   const { data } = usePayrollSetting();
   const update = useUpdatePayrollSetting();
-  const canUpdate = useAuthStore((state) =>
-    state.hasPermission("payroll:update"),
-  );
+  const canUpdate = useAuthStore((state) => state.hasPermission('payroll:update'));
   const [form, setForm] = useState<PayrollSetting>({
-    payrollMode: "MONTHLY",
-    workUnitMode: "DAILY",
+    payrollMode: 'MONTHLY',
+    workUnitMode: 'DAILY',
     payrollCutoffDay: 25,
     timesheetStartDay: 26,
     timesheetEndDay: 25,
@@ -680,9 +767,8 @@ function PayrollPanel() {
   useEffect(() => {
     if (data) setForm(data);
   }, [data]);
-  const number =
-    (key: keyof PayrollSetting) => (e: React.ChangeEvent<HTMLInputElement>) =>
-      setForm({ ...form, [key]: Number(e.target.value) });
+  const number = (key: keyof PayrollSetting) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setForm({ ...form, [key]: Number(e.target.value) });
   return (
     <form
       onSubmit={(e) => {
@@ -700,7 +786,7 @@ function PayrollPanel() {
           onChange={(e) =>
             setForm({
               ...form,
-              workUnitMode: e.target.value as PayrollSetting["workUnitMode"],
+              workUnitMode: e.target.value as PayrollSetting['workUnitMode'],
             })
           }
         >
@@ -716,7 +802,7 @@ function PayrollPanel() {
           onChange={(e) =>
             setForm({
               ...form,
-              payrollMode: e.target.value as PayrollSetting["payrollMode"],
+              payrollMode: e.target.value as PayrollSetting['payrollMode'],
             })
           }
         >
@@ -734,7 +820,7 @@ function PayrollPanel() {
           max={31}
           disabled={!canUpdate}
           value={form.payrollCutoffDay}
-          onChange={number("payrollCutoffDay")}
+          onChange={number('payrollCutoffDay')}
         />
       </label>
       <label className="space-y-1.5">
@@ -745,7 +831,7 @@ function PayrollPanel() {
           max={31}
           disabled={!canUpdate}
           value={form.timesheetStartDay}
-          onChange={number("timesheetStartDay")}
+          onChange={number('timesheetStartDay')}
         />
       </label>
       <label className="space-y-1.5">
@@ -756,26 +842,22 @@ function PayrollPanel() {
           max={31}
           disabled={!canUpdate}
           value={form.timesheetEndDay}
-          onChange={number("timesheetEndDay")}
+          onChange={number('timesheetEndDay')}
         />
       </label>
       <label className="space-y-1.5">
-        <span className="text-sm font-medium text-ink">
-          Ngưỡng tăng ca (phút)
-        </span>
+        <span className="text-sm font-medium text-ink">Ngưỡng tăng ca (phút)</span>
         <Input
           type="number"
           min={0}
           max={240}
           disabled={!canUpdate}
           value={form.overtimeTriggerMinutes}
-          onChange={number("overtimeTriggerMinutes")}
+          onChange={number('overtimeTriggerMinutes')}
         />
       </label>
       <label className="space-y-1.5">
-        <span className="text-sm font-medium text-ink">
-          Phạt muộn/phút (VND)
-        </span>
+        <span className="text-sm font-medium text-ink">Phạt muộn/phút (VND)</span>
         <MoneyInput
           disabled={!canUpdate}
           value={form.latePenaltyPerMinute}
@@ -783,9 +865,7 @@ function PayrollPanel() {
         />
       </label>
       <label className="space-y-1.5">
-        <span className="text-sm font-medium text-ink">
-          Phạt quên chấm (VND)
-        </span>
+        <span className="text-sm font-medium text-ink">Phạt quên chấm (VND)</span>
         <MoneyInput
           disabled={!canUpdate}
           value={form.missingPunchPenalty}
@@ -793,11 +873,7 @@ function PayrollPanel() {
         />
       </label>
       {canUpdate ? (
-        <PanelFooter
-          pending={update.isPending}
-          error={update.isError}
-          success={update.isSuccess}
-        />
+        <PanelFooter pending={update.isPending} error={update.isError} success={update.isSuccess} />
       ) : null}
     </form>
   );
@@ -824,25 +900,21 @@ function IntegrationPanel() {
         <input
           type="checkbox"
           checked={form.integrationApiEnabled}
-          onChange={(e) =>
-            setForm({ ...form, integrationApiEnabled: e.target.checked })
-          }
-        />{" "}
+          onChange={(e) => setForm({ ...form, integrationApiEnabled: e.target.checked })}
+        />{' '}
         Bật API tích hợp
       </label>
       <label className="block space-y-1.5">
-        <span className="text-sm font-medium text-ink">
-          Domain POS được phép
-        </span>
+        <span className="text-sm font-medium text-ink">Domain POS được phép</span>
         <textarea
           className="min-h-24 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-ink"
           placeholder="https://pos.example.vn"
-          value={form.integrationAllowedOrigins.join("\n")}
+          value={form.integrationAllowedOrigins.join('\n')}
           onChange={(e) =>
             setForm({
               ...form,
               integrationAllowedOrigins: e.target.value
-                .split("\n")
+                .split('\n')
                 .map((value) => value.trim())
                 .filter(Boolean),
             })
@@ -850,11 +922,7 @@ function IntegrationPanel() {
         />
       </label>
       <KpiFieldsPanel />
-      <PanelFooter
-        pending={update.isPending}
-        error={update.isError}
-        success={update.isSuccess}
-      />
+      <PanelFooter pending={update.isPending} error={update.isError} success={update.isSuccess} />
     </form>
   );
 }
@@ -876,19 +944,13 @@ function PanelFooter({
   return (
     <div className="sm:col-span-3 flex items-center gap-3">
       <Button type="submit" disabled={pending || disabled}>
-        {pending ? "Đang lưu…" : "Lưu"}
+        {pending ? 'Đang lưu…' : 'Lưu'}
       </Button>
       {error && (
-        <span className="text-sm text-red-600">
-          {errorMessage ?? "Không thể lưu cấu hình."}
-        </span>
+        <span className="text-sm text-red-600">{errorMessage ?? 'Không thể lưu cấu hình.'}</span>
       )}
-      {permissionMessage && (
-        <span className="text-sm text-amber-700">{permissionMessage}</span>
-      )}
-      {success && (
-        <span className="text-sm text-emerald-700">Đã lưu và ghi audit.</span>
-      )}
+      {permissionMessage && <span className="text-sm text-amber-700">{permissionMessage}</span>}
+      {success && <span className="text-sm text-emerald-700">Đã lưu và ghi audit.</span>}
     </div>
   );
 }

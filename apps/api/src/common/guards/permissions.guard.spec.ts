@@ -3,10 +3,7 @@ import * as path from 'node:path';
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { RequestUser } from '../decorators/current-user.decorator';
-import {
-  PERMISSIONS_KEY,
-  RequirePermissions,
-} from '../decorators/require-permissions.decorator';
+import { PERMISSIONS_KEY, RequirePermissions } from '../decorators/require-permissions.decorator';
 import { PermissionsGuard } from './permissions.guard';
 
 class TestController {
@@ -348,13 +345,19 @@ describe('PermissionsGuard', () => {
       };
 
       expect(
-        guard.canActivate(makeContext(TestController.prototype.readPayslip, TestController, payslipManager)),
+        guard.canActivate(
+          makeContext(TestController.prototype.readPayslip, TestController, payslipManager),
+        ),
       ).toBe(true);
       expect(
-        guard.canActivate(makeContext(TestController.prototype.confirmPayslip, TestController, payslipManager)),
+        guard.canActivate(
+          makeContext(TestController.prototype.confirmPayslip, TestController, payslipManager),
+        ),
       ).toBe(true);
       expect(
-        guard.canActivate(makeContext(TestController.prototype.updatePayslip, TestController, payslipManager)),
+        guard.canActivate(
+          makeContext(TestController.prototype.updatePayslip, TestController, payslipManager),
+        ),
       ).toBe(true);
     });
   });
@@ -375,25 +378,22 @@ describe('PermissionsGuard', () => {
       ['payroll-adjustment:export', 'BRANCH', TestController.prototype.exportAdjustment],
       ['payslip:export', 'BRANCH', TestController.prototype.exportPayslip],
       ['payslip:export', 'SELF', TestController.prototype.exportPayslip],
-    ] as const)(
-      'blocks %s at scope %s with 403',
-      (permission, scope, handler) => {
-        const scopedUser: RequestUser = {
-          id: 'user-scoped',
-          email: 'scoped@demo.local',
-          roles: ['manager'],
-          permissions: [permission],
-          permissionScopes: { [permission]: scope },
-        };
+    ] as const)('blocks %s at scope %s with 403', (permission, scope, handler) => {
+      const scopedUser: RequestUser = {
+        id: 'user-scoped',
+        email: 'scoped@demo.local',
+        roles: ['manager'],
+        permissions: [permission],
+        permissionScopes: { [permission]: scope },
+      };
 
-        expect(() =>
-          guard.canActivate(makeContext(handler, TestController, scopedUser)),
-        ).toThrow(ForbiddenException);
-        expect(() =>
-          guard.canActivate(makeContext(handler, TestController, scopedUser)),
-        ).toThrow(`This action requires the All scope: ${permission}`);
-      },
-    );
+      expect(() => guard.canActivate(makeContext(handler, TestController, scopedUser))).toThrow(
+        ForbiddenException,
+      );
+      expect(() => guard.canActivate(makeContext(handler, TestController, scopedUser))).toThrow(
+        `This action requires the All scope: ${permission}`,
+      );
+    });
 
     it('still blocks with 403 when a route requires both an allowlisted and a non-allowlisted BRANCH write', () => {
       const user: RequestUser = {
@@ -505,9 +505,7 @@ describe('PermissionsGuard', () => {
       email: 'hr.baseline@demo.local',
       roles: ['hr'],
       permissions: ALL_HR_PERMISSIONS,
-      permissionScopes: Object.fromEntries(
-        ALL_HR_PERMISSIONS.map((key) => [key, 'ALL' as const]),
-      ),
+      permissionScopes: Object.fromEntries(ALL_HR_PERMISSIONS.map((key) => [key, 'ALL' as const])),
     };
 
     it('allows HR to access all 6 baseline read-only modules with ALL scope', () => {
@@ -540,18 +538,15 @@ describe('PermissionsGuard', () => {
         TestController.prototype.approveLeave,
         TestController.prototype.deleteTimesheet,
       ]) {
-        expect(() =>
-          guard.canActivate(makeContext(handler, TestController, hrUser)),
-        ).toThrow(ForbiddenException);
+        expect(() => guard.canActivate(makeContext(handler, TestController, hrUser))).toThrow(
+          ForbiddenException,
+        );
       }
     });
 
     it('keeps seed.ts and the HR baseline read migration aligned on the exact 6 read-only keys (scope ALL)', () => {
       const repoRoot = path.resolve(__dirname, '../../../../..');
-      const seedSource = fs.readFileSync(
-        path.join(repoRoot, 'packages/database/seed.ts'),
-        'utf8',
-      );
+      const seedSource = fs.readFileSync(path.join(repoRoot, 'packages/database/seed.ts'), 'utf8');
       const migrationSql = fs.readFileSync(
         path.join(
           repoRoot,
@@ -564,7 +559,7 @@ describe('PermissionsGuard', () => {
         /const HR_BASELINE_READ_PERMISSIONS = \[([\s\S]*?)\] as const;/,
       );
       expect(baselineBlockMatch).not.toBeNull();
-      const seedBaselineKeys = [...baselineBlockMatch![1].matchAll(/"([^"]+)"/g)]
+      const seedBaselineKeys = [...baselineBlockMatch![1].matchAll(/['"]([^'"]+)['"]/g)]
         .map((m) => m[1])
         .sort();
       expect(seedBaselineKeys).toEqual([...HR_BASELINE_READ_KEYS].sort());
@@ -572,20 +567,16 @@ describe('PermissionsGuard', () => {
 
       // Verify seed explicitly grants ALL scope and excludes timesheet:delete
       expect(seedSource).toContain('HR_BASELINE_READ_PERMISSION_SET.has(key)');
-      expect(seedSource).toContain('key !== "timesheet:delete"');
-      expect(seedSource).toContain('scope: "ALL"');
+      expect(seedSource).toMatch(/key !== ['"]timesheet:delete['"]/);
+      expect(seedSource).toMatch(/scope:\s*['"]ALL['"]/);
 
       // Verify migration SQL grants the exact 6 read-only keys with ALL scope and idempotent ON CONFLICT
-      const inClauseMatch = migrationSql.match(
-        /permissions\."key" IN \(([\s\S]*?)\)/,
-      );
+      const inClauseMatch = migrationSql.match(/permissions\."key" IN \(([\s\S]*?)\)/);
       expect(inClauseMatch).not.toBeNull();
-      const migrationKeys = [...inClauseMatch![1].matchAll(/'([^']+)'/g)]
-        .map((m) => m[1])
-        .sort();
+      const migrationKeys = [...inClauseMatch![1].matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
       expect(migrationKeys).toEqual([...HR_BASELINE_READ_KEYS].sort());
       expect(migrationKeys.every((key) => key.endsWith(':read'))).toBe(true);
-      expect(migrationSql).toContain("'ALL'::\"PermissionScope\"");
+      expect(migrationSql).toContain('\'ALL\'::"PermissionScope"');
       expect(migrationSql).toContain('ON CONFLICT ("roleId", "permissionId") DO NOTHING');
     });
   });
@@ -630,18 +621,13 @@ describe('PermissionsGuard', () => {
         ),
       ).toThrow(ForbiddenException);
       expect(() =>
-        guard.canActivate(
-          makeContext(TestController.prototype.updateLeave, TestController, user),
-        ),
+        guard.canActivate(makeContext(TestController.prototype.updateLeave, TestController, user)),
       ).toThrow(ForbiddenException);
     });
 
     it('keeps seed.ts and Item 160 migration aligned on leave:update and manager defaults', () => {
       const repoRoot = path.resolve(__dirname, '../../../../..');
-      const seedSource = fs.readFileSync(
-        path.join(repoRoot, 'packages/database/seed.ts'),
-        'utf8',
-      );
+      const seedSource = fs.readFileSync(path.join(repoRoot, 'packages/database/seed.ts'), 'utf8');
       const migrationSql = fs.readFileSync(
         path.join(
           repoRoot,
@@ -650,14 +636,16 @@ describe('PermissionsGuard', () => {
         'utf8',
       );
 
-      expect(seedSource).toContain('leave: ["create", "read", "update", "approve"]');
-      expect(seedSource).toContain('"attendance-correction:update"');
-      expect(seedSource).toContain('"leave:update"');
+      expect(seedSource).toMatch(
+        /leave:\s*\[['"]create['"],\s*['"]read['"],\s*['"]update['"],\s*['"]approve['"]\]/,
+      );
+      expect(seedSource).toMatch(/['"]attendance-correction:update['"]/);
+      expect(seedSource).toMatch(/['"]leave:update['"]/);
       expect(migrationSql).toContain("'leave:update'");
       expect(migrationSql).toContain("'employee:read'");
       expect(migrationSql).toContain("'attendance-correction:update'");
-      expect(migrationSql).toContain("'ALL'::\"PermissionScope\"");
-      expect(migrationSql).toContain("'BRANCH'::\"PermissionScope\"");
+      expect(migrationSql).toContain('\'ALL\'::"PermissionScope"');
+      expect(migrationSql).toContain('\'BRANCH\'::"PermissionScope"');
     });
   });
 });

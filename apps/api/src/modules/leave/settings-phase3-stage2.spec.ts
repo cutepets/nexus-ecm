@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import {
   BadRequestException,
   ConflictException,
@@ -96,13 +97,7 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
     id: 'user-manager',
     email: 'manager@demo.local',
     roles: ['manager'],
-    permissions: [
-      'company:read',
-      'employee:read',
-      'leave:read',
-      'leave:approve',
-      'payroll:read',
-    ],
+    permissions: ['company:read', 'employee:read', 'leave:read', 'leave:approve', 'payroll:read'],
     permissionScopes: {
       'company:read': 'ALL',
       'employee:read': 'BRANCH',
@@ -218,18 +213,16 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
     });
 
     const sortRows = (rows: MockLeaveTypeRow[]) =>
-      [...rows].sort(
-        (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name),
-      );
+      [...rows].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
 
     let seq = 1;
     const leaveTypeDelegate = {
-      findMany: jest.fn(async () => sortRows(store).map(withCount)),
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+      findMany: vi.fn(async () => sortRows(store).map(withCount)),
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         const found = store.find((row) => row.id === where.id);
         return found ? withCount(found) : null;
       }),
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async ({
           where,
         }: {
@@ -247,14 +240,12 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
           return found ? { id: found.id } : null;
         },
       ),
-      aggregate: jest.fn(async () => ({
+      aggregate: vi.fn(async () => ({
         _max: {
-          sortOrder: store.length
-            ? Math.max(...store.map((row) => row.sortOrder))
-            : null,
+          sortOrder: store.length ? Math.max(...store.map((row) => row.sortOrder)) : null,
         },
       })),
-      create: jest.fn(
+      create: vi.fn(
         async ({
           data,
         }: {
@@ -279,14 +270,8 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
           return withCount(row);
         },
       ),
-      update: jest.fn(
-        async ({
-          where,
-          data,
-        }: {
-          where: { id: string };
-          data: Partial<MockLeaveTypeRow>;
-        }) => {
+      update: vi.fn(
+        async ({ where, data }: { where: { id: string }; data: Partial<MockLeaveTypeRow> }) => {
           const row = store.find((item) => item.id === where.id);
           if (!row) throw new Error('Not found');
           Object.assign(row, data, {
@@ -295,7 +280,7 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
           return withCount(row);
         },
       ),
-      delete: jest.fn(async ({ where }: { where: { id: string } }) => {
+      delete: vi.fn(async ({ where }: { where: { id: string } }) => {
         const index = store.findIndex((item) => item.id === where.id);
         if (index < 0) throw new Error('Not found');
         const [removed] = store.splice(index, 1);
@@ -306,24 +291,22 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
     const prisma = {
       leaveType: leaveTypeDelegate,
       companySetting: {
-        upsert: jest.fn(async () => ({ ...company })),
-        update: jest.fn(
-          async ({ data }: { data: { defaultProbationDays: number } }) => {
-            company.defaultProbationDays = data.defaultProbationDays;
-            company.updatedAt = new Date('2026-12-05T03:00:00.000Z');
-            return { ...company };
-          },
-        ),
+        upsert: vi.fn(async () => ({ ...company })),
+        update: vi.fn(async ({ data }: { data: { defaultProbationDays: number } }) => {
+          company.defaultProbationDays = data.defaultProbationDays;
+          company.updatedAt = new Date('2026-12-05T03:00:00.000Z');
+          return { ...company };
+        }),
       },
-      $transaction: jest.fn(
+      $transaction: vi.fn(
         async (fn: (tx: { leaveType: typeof leaveTypeDelegate }) => Promise<unknown>) =>
           fn({ leaveType: leaveTypeDelegate }),
       ),
     };
 
-    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const audit = { record: vi.fn().mockResolvedValue(undefined) };
     const payslipSync = {
-      markAllDraftsDirty: jest.fn().mockResolvedValue(2),
+      markAllDraftsDirty: vi.fn().mockResolvedValue(2),
     };
     const service = new LeaveTypesService(
       prisma as unknown as PrismaService,
@@ -354,21 +337,15 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
       });
       const errs = await validate(invalid);
       const props = errs.map((e) => e.property);
-      expect(props).toEqual(
-        expect.arrayContaining(['name', 'defaultQuota', 'description']),
-      );
+      expect(props).toEqual(expect.arrayContaining(['name', 'defaultQuota', 'description']));
     });
 
     it('validates UpdateProbationPolicyDto range 0..180 and rejects out-of-range or decimals', async () => {
       expect(
-        await validate(
-          plainToInstance(UpdateProbationPolicyDto, { defaultProbationDays: 0 }),
-        ),
+        await validate(plainToInstance(UpdateProbationPolicyDto, { defaultProbationDays: 0 })),
       ).toHaveLength(0);
       expect(
-        await validate(
-          plainToInstance(UpdateProbationPolicyDto, { defaultProbationDays: 180 }),
-        ),
+        await validate(plainToInstance(UpdateProbationPolicyDto, { defaultProbationDays: 180 })),
       ).toHaveLength(0);
 
       for (const bad of [-1, 181, 15.5]) {
@@ -380,9 +357,7 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
     });
 
     it('rejects empty or duplicate orderedIds in ReorderLeaveTypesDto', async () => {
-      const emptyErrs = await validate(
-        plainToInstance(ReorderLeaveTypesDto, { orderedIds: [] }),
-      );
+      const emptyErrs = await validate(plainToInstance(ReorderLeaveTypesDto, { orderedIds: [] }));
       expect(emptyErrs.map((e) => e.property)).toContain('orderedIds');
 
       const dupErrs = await validate(
@@ -457,9 +432,7 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
       );
       expect(updated.isPaid).toBe(false);
       expect(updated.description).toBe('Đã đổi cấu hình');
-      expect(payslipSync.markAllDraftsDirty).toHaveBeenCalledWith(
-        'leave-type-paid:update',
-      );
+      expect(payslipSync.markAllDraftsDirty).toHaveBeenCalledWith('leave-type-paid:update');
       expect(audit.record).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'UPDATE',
@@ -487,11 +460,7 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
         }),
       );
 
-      const toggledOn = await service.toggle(
-        'lt-sick',
-        { isActive: true },
-        { actorId: 'user-hr' },
-      );
+      const toggledOn = await service.toggle('lt-sick', { isActive: true }, { actorId: 'user-hr' });
       expect(toggledOn.isActive).toBe(true);
 
       const reordered = await service.reorder(
@@ -590,11 +559,11 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
     it('blocks creating a new leave request for a deactivated leave type with 400 while allowing active listTypes filtering', async () => {
       const prisma = {
         employee: {
-          findFirst: jest.fn().mockResolvedValue({ id: 'emp-1', fullName: 'Nguyễn Văn A' }),
+          findFirst: vi.fn().mockResolvedValue({ id: 'emp-1', fullName: 'Nguyễn Văn A' }),
         },
         leaveType: {
-          findMany: jest.fn().mockResolvedValue([]),
-          findUnique: jest.fn().mockResolvedValue({
+          findMany: vi.fn().mockResolvedValue([]),
+          findUnique: vi.fn().mockResolvedValue({
             id: 'lt-hidden',
             name: 'Nghỉ cũ',
             defaultQuota: 0,
@@ -607,7 +576,7 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
       const service = new LeaveService(
         prisma as unknown as PrismaService,
         {} as unknown as StorageService,
-        { record: jest.fn() } as unknown as AuditService,
+        { record: vi.fn() } as unknown as AuditService,
         {} as unknown as NotificationService,
       );
 
@@ -641,51 +610,53 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
     function makeEmployeesHarness(configuredDefaultProbationDays: number | null) {
       const tx = {
         companySetting: {
-          findUnique: jest.fn().mockResolvedValue(
-            configuredDefaultProbationDays === null
-              ? null
-              : { defaultProbationDays: configuredDefaultProbationDays },
-          ),
+          findUnique: vi
+            .fn()
+            .mockResolvedValue(
+              configuredDefaultProbationDays === null
+                ? null
+                : { defaultProbationDays: configuredDefaultProbationDays },
+            ),
         },
         employee: {
-          findUnique: jest.fn().mockResolvedValue(null),
-          create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+          findUnique: vi.fn().mockResolvedValue(null),
+          create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
             id: 'emp-new',
             ...data,
           })),
         },
         user: {
-          findUnique: jest.fn().mockResolvedValue(null),
-          create: jest.fn().mockResolvedValue({ id: 'user-new' }),
+          findUnique: vi.fn().mockResolvedValue(null),
+          create: vi.fn().mockResolvedValue({ id: 'user-new' }),
         },
         branch: {
-          findFirst: jest.fn().mockResolvedValue({ id: 'branch-1' }),
-          findMany: jest.fn().mockResolvedValue([{ id: 'branch-1', name: 'CN1' }]),
-          count: jest.fn().mockResolvedValue(1),
+          findFirst: vi.fn().mockResolvedValue({ id: 'branch-1' }),
+          findMany: vi.fn().mockResolvedValue([{ id: 'branch-1', name: 'CN1' }]),
+          count: vi.fn().mockResolvedValue(1),
         },
         employeeBranchAssignment: {
-          findMany: jest.fn().mockResolvedValue([]),
-          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-          createMany: jest.fn().mockResolvedValue({ count: 0 }),
+          findMany: vi.fn().mockResolvedValue([]),
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+          createMany: vi.fn().mockResolvedValue({ count: 0 }),
         },
         employeeWorkScheduleAssignment: {
-          findMany: jest.fn().mockResolvedValue([]),
-          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-          create: jest.fn().mockResolvedValue({}),
+          findMany: vi.fn().mockResolvedValue([]),
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+          create: vi.fn().mockResolvedValue({}),
         },
         employmentHistory: {
-          create: jest.fn().mockResolvedValue({ id: 'hist-1' }),
+          create: vi.fn().mockResolvedValue({ id: 'hist-1' }),
         },
       };
       const prisma = {
         companySetting: tx.companySetting,
-        $transaction: jest.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
+        $transaction: vi.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
       };
       const service = new EmployeesService(
         prisma as unknown as PrismaService,
         {} as never,
-        { record: jest.fn().mockResolvedValue(undefined) } as never,
-        { syncEmployee: jest.fn().mockResolvedValue(undefined) } as never,
+        { record: vi.fn().mockResolvedValue(undefined) } as never,
+        { syncEmployee: vi.fn().mockResolvedValue(undefined) } as never,
       );
       return { service, tx };
     }
@@ -709,10 +680,7 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
       );
 
       const h2 = makeEmployeesHarness(45);
-      await h2.service.create(
-        { ...baseDto, probationDays: 10 },
-        { actorId: 'user-admin' },
-      );
+      await h2.service.create({ ...baseDto, probationDays: 10 }, { actorId: 'user-admin' });
       expect(h2.tx.employee.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({ probationDays: 10 }),
@@ -732,21 +700,19 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
   describe('DailyAttendanceCalculator leaveType.isPaid propagation', () => {
     it('propagates leaveType.isPaid and falls back safely for legacy mocks without isPaid', async () => {
       const prisma = {
-        companySetting: { findUnique: jest.fn().mockResolvedValue(null) },
-        employmentTypePolicy: { findMany: jest.fn().mockResolvedValue([]) },
+        companySetting: { findUnique: vi.fn().mockResolvedValue(null) },
+        employmentTypePolicy: { findMany: vi.fn().mockResolvedValue([]) },
         employee: {
-          findMany: jest
-            .fn()
-            .mockResolvedValue([{ id: 'emp-1', employmentType: 'FULL_TIME' }]),
+          findMany: vi.fn().mockResolvedValue([{ id: 'emp-1', employmentType: 'FULL_TIME' }]),
         },
-        attendance: { findMany: jest.fn().mockResolvedValue([]) },
-        workRosterMonth: { findMany: jest.fn().mockResolvedValue([]) },
-        employeeDailySchedule: { findMany: jest.fn().mockResolvedValue([]) },
-        employeeScheduleOverride: { findMany: jest.fn().mockResolvedValue([]) },
-        employeeWorkScheduleAssignment: { findMany: jest.fn().mockResolvedValue([]) },
-        companyHoliday: { findMany: jest.fn().mockResolvedValue([]) },
+        attendance: { findMany: vi.fn().mockResolvedValue([]) },
+        workRosterMonth: { findMany: vi.fn().mockResolvedValue([]) },
+        employeeDailySchedule: { findMany: vi.fn().mockResolvedValue([]) },
+        employeeScheduleOverride: { findMany: vi.fn().mockResolvedValue([]) },
+        employeeWorkScheduleAssignment: { findMany: vi.fn().mockResolvedValue([]) },
+        companyHoliday: { findMany: vi.fn().mockResolvedValue([]) },
         leaveRequest: {
-          findMany: jest.fn().mockResolvedValue([
+          findMany: vi.fn().mockResolvedValue([
             {
               id: 'lr-paid',
               employeeId: 'emp-1',
@@ -765,9 +731,7 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
         },
       };
 
-      const calculator = new DailyAttendanceCalculator(
-        prisma as unknown as PrismaService,
-      );
+      const calculator = new DailyAttendanceCalculator(prisma as unknown as PrismaService);
       const days = (
         await calculator.calculateRange({
           employeeIds: ['emp-1'],
@@ -788,16 +752,26 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
   describe('RBAC scope=ALL matrix on SettingsController and LeaveController', () => {
     function createControllers() {
       const leaveTypesService = {
-        getSettings: jest.fn().mockResolvedValue({ items: [], defaultProbationDays: 20, updatedAt: '' }),
-        create: jest.fn().mockResolvedValue({ id: 'lt-1' }),
-        reorder: jest.fn().mockResolvedValue({ items: [] }),
-        updateProbationPolicy: jest.fn().mockResolvedValue({ defaultProbationDays: 20, updatedAt: '' }),
-        update: jest.fn().mockResolvedValue({ id: 'lt-1' }),
-        toggle: jest.fn().mockResolvedValue({ id: 'lt-1' }),
-        remove: jest.fn().mockResolvedValue({ id: 'lt-1', deleted: true, deactivated: false, mode: 'HARD_DELETE', usageCount: 0 }),
+        getSettings: vi
+          .fn()
+          .mockResolvedValue({ items: [], defaultProbationDays: 20, updatedAt: '' }),
+        create: vi.fn().mockResolvedValue({ id: 'lt-1' }),
+        reorder: vi.fn().mockResolvedValue({ items: [] }),
+        updateProbationPolicy: vi
+          .fn()
+          .mockResolvedValue({ defaultProbationDays: 20, updatedAt: '' }),
+        update: vi.fn().mockResolvedValue({ id: 'lt-1' }),
+        toggle: vi.fn().mockResolvedValue({ id: 'lt-1' }),
+        remove: vi.fn().mockResolvedValue({
+          id: 'lt-1',
+          deleted: true,
+          deactivated: false,
+          mode: 'HARD_DELETE',
+          usageCount: 0,
+        }),
       };
       const leaveService = {
-        listTypes: jest.fn().mockResolvedValue([]),
+        listTypes: vi.fn().mockResolvedValue([]),
       };
       const settingsController = new SettingsController(
         {} as never,
@@ -817,11 +791,19 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
       for (const user of [adminUser, hrUser]) {
         expect(() => settingsController.getLeaveTypesSettings(user)).not.toThrow();
         expect(() => settingsController.createLeaveType({ name: 'Test' }, user)).not.toThrow();
-        expect(() => settingsController.reorderLeaveTypes({ orderedIds: ['a'] }, user)).not.toThrow();
-        expect(() => settingsController.updateProbationPolicy({ defaultProbationDays: 30 }, user)).not.toThrow();
-        expect(() => settingsController.updateLeaveTypesProbationAlias({ defaultProbationDays: 30 }, user)).not.toThrow();
+        expect(() =>
+          settingsController.reorderLeaveTypes({ orderedIds: ['a'] }, user),
+        ).not.toThrow();
+        expect(() =>
+          settingsController.updateProbationPolicy({ defaultProbationDays: 30 }, user),
+        ).not.toThrow();
+        expect(() =>
+          settingsController.updateLeaveTypesProbationAlias({ defaultProbationDays: 30 }, user),
+        ).not.toThrow();
         expect(() => settingsController.updateLeaveType('lt-1', { name: 'X' }, user)).not.toThrow();
-        expect(() => settingsController.toggleLeaveType('lt-1', { isActive: false }, user)).not.toThrow();
+        expect(() =>
+          settingsController.toggleLeaveType('lt-1', { isActive: false }, user),
+        ).not.toThrow();
         expect(() => settingsController.deleteLeaveType('lt-1', user)).not.toThrow();
         expect(() => leaveController.types('true', user)).not.toThrow();
         expect(() => leaveController.createType({ name: 'Test' }, user)).not.toThrow();
@@ -834,14 +816,33 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
       // Manager: read-only on settings, 403 on all writes
       expect(() => settingsController.getLeaveTypesSettings(managerUser)).not.toThrow();
       expect(() => leaveController.types('true', managerUser)).not.toThrow();
-      expect(() => settingsController.createLeaveType({ name: 'Test' }, managerUser)).toThrow(ForbiddenException);
-      expect(() => settingsController.reorderLeaveTypes({ orderedIds: ['a'] }, managerUser)).toThrow(ForbiddenException);
-      expect(() => settingsController.updateProbationPolicy({ defaultProbationDays: 30 }, managerUser)).toThrow(ForbiddenException);
-      expect(() => settingsController.updateLeaveTypesProbationAlias({ defaultProbationDays: 30 }, managerUser)).toThrow(ForbiddenException);
-      expect(() => settingsController.updateLeaveType('lt-1', { name: 'X' }, managerUser)).toThrow(ForbiddenException);
-      expect(() => settingsController.toggleLeaveType('lt-1', {}, managerUser)).toThrow(ForbiddenException);
-      expect(() => settingsController.deleteLeaveType('lt-1', managerUser)).toThrow(ForbiddenException);
-      expect(() => leaveController.createType({ name: 'Test' }, managerUser)).toThrow(ForbiddenException);
+      expect(() => settingsController.createLeaveType({ name: 'Test' }, managerUser)).toThrow(
+        ForbiddenException,
+      );
+      expect(() =>
+        settingsController.reorderLeaveTypes({ orderedIds: ['a'] }, managerUser),
+      ).toThrow(ForbiddenException);
+      expect(() =>
+        settingsController.updateProbationPolicy({ defaultProbationDays: 30 }, managerUser),
+      ).toThrow(ForbiddenException);
+      expect(() =>
+        settingsController.updateLeaveTypesProbationAlias(
+          { defaultProbationDays: 30 },
+          managerUser,
+        ),
+      ).toThrow(ForbiddenException);
+      expect(() => settingsController.updateLeaveType('lt-1', { name: 'X' }, managerUser)).toThrow(
+        ForbiddenException,
+      );
+      expect(() => settingsController.toggleLeaveType('lt-1', {}, managerUser)).toThrow(
+        ForbiddenException,
+      );
+      expect(() => settingsController.deleteLeaveType('lt-1', managerUser)).toThrow(
+        ForbiddenException,
+      );
+      expect(() => leaveController.createType({ name: 'Test' }, managerUser)).toThrow(
+        ForbiddenException,
+      );
       expect(() => leaveController.deleteType('lt-1', managerUser)).toThrow(ForbiddenException);
 
       // Employee & branch_scoped: GET /leave/types active-only works, everything else 403
@@ -849,15 +850,31 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
         expect(() => leaveController.types(undefined, user)).not.toThrow();
         expect(() => leaveController.types('true', user)).toThrow(ForbiddenException);
         expect(() => settingsController.getLeaveTypesSettings(user)).toThrow(ForbiddenException);
-        expect(() => settingsController.createLeaveType({ name: 'Test' }, user)).toThrow(ForbiddenException);
-        expect(() => settingsController.reorderLeaveTypes({ orderedIds: ['a'] }, user)).toThrow(ForbiddenException);
-        expect(() => settingsController.updateProbationPolicy({ defaultProbationDays: 30 }, user)).toThrow(ForbiddenException);
-        expect(() => settingsController.updateLeaveType('lt-1', { name: 'X' }, user)).toThrow(ForbiddenException);
-        expect(() => settingsController.toggleLeaveType('lt-1', {}, user)).toThrow(ForbiddenException);
+        expect(() => settingsController.createLeaveType({ name: 'Test' }, user)).toThrow(
+          ForbiddenException,
+        );
+        expect(() => settingsController.reorderLeaveTypes({ orderedIds: ['a'] }, user)).toThrow(
+          ForbiddenException,
+        );
+        expect(() =>
+          settingsController.updateProbationPolicy({ defaultProbationDays: 30 }, user),
+        ).toThrow(ForbiddenException);
+        expect(() => settingsController.updateLeaveType('lt-1', { name: 'X' }, user)).toThrow(
+          ForbiddenException,
+        );
+        expect(() => settingsController.toggleLeaveType('lt-1', {}, user)).toThrow(
+          ForbiddenException,
+        );
         expect(() => settingsController.deleteLeaveType('lt-1', user)).toThrow(ForbiddenException);
-        expect(() => leaveController.createType({ name: 'Test' }, user)).toThrow(ForbiddenException);
-        expect(() => leaveController.reorderTypes({ orderedIds: ['a'] }, user)).toThrow(ForbiddenException);
-        expect(() => leaveController.updateType('lt-1', { name: 'X' }, user)).toThrow(ForbiddenException);
+        expect(() => leaveController.createType({ name: 'Test' }, user)).toThrow(
+          ForbiddenException,
+        );
+        expect(() => leaveController.reorderTypes({ orderedIds: ['a'] }, user)).toThrow(
+          ForbiddenException,
+        );
+        expect(() => leaveController.updateType('lt-1', { name: 'X' }, user)).toThrow(
+          ForbiddenException,
+        );
         expect(() => leaveController.toggleType('lt-1', {}, user)).toThrow(ForbiddenException);
         expect(() => leaveController.deleteType('lt-1', user)).toThrow(ForbiddenException);
       }
@@ -866,7 +883,7 @@ describe('Settings Phase 3 — Stage 2/6 (Leave Types & Default Probation Policy
 
   describe('DashboardService.auditLogs entity filtering for Stage 2 entities', () => {
     it('supports comma-separated filtering for LeaveType, LeaveTypeOrder, HrProbationSettings', async () => {
-      const findMany = jest.fn().mockResolvedValue([
+      const findMany = vi.fn().mockResolvedValue([
         {
           id: 'al-1',
           entity: 'HrProbationSettings',

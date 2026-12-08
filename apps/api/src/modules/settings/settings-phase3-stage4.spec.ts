@@ -1,8 +1,5 @@
-import {
-  BadRequestException,
-  ExecutionContext,
-  ForbiddenException,
-} from '@nestjs/common';
+import { vi } from 'vitest';
+import { BadRequestException, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import * as argon2 from 'argon2';
 import type { Request } from 'express';
@@ -46,21 +43,13 @@ function collectRecursiveSecretFindings(
   }
   if (Array.isArray(value)) {
     value.forEach((item, idx) =>
-      collectRecursiveSecretFindings(
-        item,
-        forbiddenValues,
-        `${path}[${idx}]`,
-        findings,
-      ),
+      collectRecursiveSecretFindings(item, forbiddenValues, `${path}[${idx}]`, findings),
     );
     return findings;
   }
   if (typeof value === 'object') {
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (
-        !ALLOWED_POLICY_KEY_NAMES.has(k) &&
-        FORBIDDEN_SECRET_KEY_REGEX.test(k)
-      ) {
+      if (!ALLOWED_POLICY_KEY_NAMES.has(k) && FORBIDDEN_SECRET_KEY_REGEX.test(k)) {
         findings.push(`key-leak@${path}.${k}`);
       }
       collectRecursiveSecretFindings(v, forbiddenValues, `${path}.${k}`, findings);
@@ -429,22 +418,38 @@ async function makeHarness(options?: {
 
   const dbDelegate = {
     companySetting: {
-      findUnique: jest.fn(async () => ({ ...companyRow })),
-      upsert: jest.fn(async ({ update, create }: { update: Record<string, unknown>; create: Record<string, unknown> }) => {
-        companyRow = { ...companyRow, ...(Object.keys(update).length ? update : create) };
-        return { ...companyRow };
-      }),
+      findUnique: vi.fn(async () => ({ ...companyRow })),
+      upsert: vi.fn(
+        async ({
+          update,
+          create,
+        }: {
+          update: Record<string, unknown>;
+          create: Record<string, unknown>;
+        }) => {
+          companyRow = { ...companyRow, ...(Object.keys(update).length ? update : create) };
+          return { ...companyRow };
+        },
+      ),
     },
     payrollSettings: {
-      findUnique: jest.fn(async () => ({ ...payrollRow })),
-      upsert: jest.fn(async ({ update, create }: { update: Record<string, unknown>; create: Record<string, unknown> }) => {
-        payrollRow = { ...payrollRow, ...(Object.keys(update).length ? update : create) };
-        return { ...payrollRow };
-      }),
+      findUnique: vi.fn(async () => ({ ...payrollRow })),
+      upsert: vi.fn(
+        async ({
+          update,
+          create,
+        }: {
+          update: Record<string, unknown>;
+          create: Record<string, unknown>;
+        }) => {
+          payrollRow = { ...payrollRow, ...(Object.keys(update).length ? update : create) };
+          return { ...payrollRow };
+        },
+      ),
     },
     employmentTypePolicy: {
-      findMany: jest.fn(async () => Array.from(policyMap.values()).map((r) => ({ ...r }))),
-      upsert: jest.fn(
+      findMany: vi.fn(async () => Array.from(policyMap.values()).map((r) => ({ ...r }))),
+      upsert: vi.fn(
         async ({
           where,
           update,
@@ -462,13 +467,13 @@ async function makeHarness(options?: {
       ),
     },
     companyHoliday: {
-      count: jest.fn(async () => holidayMap.size),
-      findMany: jest.fn(async () =>
-        Array.from(holidayMap.values()).sort((a, b) =>
-          (a.date as Date).getTime() - (b.date as Date).getTime(),
+      count: vi.fn(async () => holidayMap.size),
+      findMany: vi.fn(async () =>
+        Array.from(holidayMap.values()).sort(
+          (a, b) => (a.date as Date).getTime() - (b.date as Date).getTime(),
         ),
       ),
-      upsert: jest.fn(
+      upsert: vi.fn(
         async ({
           where,
           update,
@@ -487,13 +492,13 @@ async function makeHarness(options?: {
       ),
     },
     workSchedule: {
-      count: jest.fn(async () => scheduleMap.size),
-      findMany: jest.fn(async () =>
+      count: vi.fn(async () => scheduleMap.size),
+      findMany: vi.fn(async () =>
         Array.from(scheduleMap.values()).sort(
           (a, b) => Number(a.displayOrder) - Number(b.displayOrder),
         ),
       ),
-      upsert: jest.fn(
+      upsert: vi.fn(
         async ({
           where,
           update,
@@ -504,66 +509,91 @@ async function makeHarness(options?: {
           create: Record<string, unknown>;
         }) => {
           const existing = scheduleMap.get(where.name);
-          const next = existing ? { ...existing, ...update } : { id: `ws-${scheduleMap.size + 1}`, ...create };
+          const next = existing
+            ? { ...existing, ...update }
+            : { id: `ws-${scheduleMap.size + 1}`, ...create };
           scheduleMap.set(where.name, next);
           return { ...next };
         },
       ),
     },
     leaveType: {
-      count: jest.fn(async () => leaveTypeRows.length),
-      findMany: jest.fn(async () =>
+      count: vi.fn(async () => leaveTypeRows.length),
+      findMany: vi.fn(async () =>
         [...leaveTypeRows].sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder)),
       ),
-      update: jest.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
-        const idx = leaveTypeRows.findIndex((r) => r.id === where.id);
-        if (idx === -1) throw new Error('LeaveType not found');
-        leaveTypeRows[idx] = { ...leaveTypeRows[idx], ...data };
-        return { ...leaveTypeRows[idx] };
-      }),
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      update: vi.fn(
+        async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+          const idx = leaveTypeRows.findIndex((r) => r.id === where.id);
+          if (idx === -1) throw new Error('LeaveType not found');
+          leaveTypeRows[idx] = { ...leaveTypeRows[idx], ...data };
+          return { ...leaveTypeRows[idx] };
+        },
+      ),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         const created = { id: `lt-${leaveTypeRows.length + 1}`, ...data };
         leaveTypeRows.push(created);
         return { ...created };
       }),
     },
     rewardPenaltyReason: {
-      count: jest.fn(async () => reasonRows.length),
-      findMany: jest.fn(async () => [...reasonRows]),
-      update: jest.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
-        const idx = reasonRows.findIndex((r) => r.id === where.id);
-        if (idx === -1) throw new Error('Reason not found');
-        reasonRows[idx] = { ...reasonRows[idx], ...data };
-        return { ...reasonRows[idx] };
-      }),
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      count: vi.fn(async () => reasonRows.length),
+      findMany: vi.fn(async () => [...reasonRows]),
+      update: vi.fn(
+        async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+          const idx = reasonRows.findIndex((r) => r.id === where.id);
+          if (idx === -1) throw new Error('Reason not found');
+          reasonRows[idx] = { ...reasonRows[idx], ...data };
+          return { ...reasonRows[idx] };
+        },
+      ),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         const created = { id: `rpr-${reasonRows.length + 1}`, createdAt: new Date(), ...data };
         reasonRows.push(created);
         return { ...created };
       }),
     },
     securityPolicySettings: {
-      findUnique: jest.fn(async () => ({ ...securityPolicyRow })),
-      upsert: jest.fn(async ({ update, create }: { update: Record<string, unknown>; create: Record<string, unknown> }) => {
-        securityPolicyRow = { ...securityPolicyRow, ...(Object.keys(update).length ? update : create) };
-        return { ...securityPolicyRow };
-      }),
+      findUnique: vi.fn(async () => ({ ...securityPolicyRow })),
+      upsert: vi.fn(
+        async ({
+          update,
+          create,
+        }: {
+          update: Record<string, unknown>;
+          create: Record<string, unknown>;
+        }) => {
+          securityPolicyRow = {
+            ...securityPolicyRow,
+            ...(Object.keys(update).length ? update : create),
+          };
+          return { ...securityPolicyRow };
+        },
+      ),
     },
     ipSecuritySettings: {
-      findUnique: jest.fn(async () => ({ ...ipSecurityRow })),
-      upsert: jest.fn(async ({ update, create }: { update: Record<string, unknown>; create: Record<string, unknown> }) => {
-        ipSecurityRow = { ...ipSecurityRow, ...(Object.keys(update).length ? update : create) };
-        return { ...ipSecurityRow };
-      }),
+      findUnique: vi.fn(async () => ({ ...ipSecurityRow })),
+      upsert: vi.fn(
+        async ({
+          update,
+          create,
+        }: {
+          update: Record<string, unknown>;
+          create: Record<string, unknown>;
+        }) => {
+          ipSecurityRow = { ...ipSecurityRow, ...(Object.keys(update).length ? update : create) };
+          return { ...ipSecurityRow };
+        },
+      ),
     },
     ipAllowlistEntry: {
-      count: jest.fn(async () => ipAllowlistMap.size),
-      findMany: jest.fn(async () =>
+      count: vi.fn(async () => ipAllowlistMap.size),
+      findMany: vi.fn(async () =>
         Array.from(ipAllowlistMap.values()).sort((a, b) =>
           String(a.cidrOrIp).localeCompare(String(b.cidrOrIp)),
         ),
       ),
-      upsert: jest.fn(
+      upsert: vi.fn(
         async ({
           where,
           update,
@@ -583,23 +613,31 @@ async function makeHarness(options?: {
       ),
     },
     notificationChannelSettings: {
-      findUnique: jest.fn(async () => ({ ...notificationChannelRow })),
-      upsert: jest.fn(async ({ update, create }: { update: Record<string, unknown>; create: Record<string, unknown> }) => {
-        notificationChannelRow = {
-          ...notificationChannelRow,
-          ...(Object.keys(update).length ? update : create),
-        };
-        return { ...notificationChannelRow };
-      }),
+      findUnique: vi.fn(async () => ({ ...notificationChannelRow })),
+      upsert: vi.fn(
+        async ({
+          update,
+          create,
+        }: {
+          update: Record<string, unknown>;
+          create: Record<string, unknown>;
+        }) => {
+          notificationChannelRow = {
+            ...notificationChannelRow,
+            ...(Object.keys(update).length ? update : create),
+          };
+          return { ...notificationChannelRow };
+        },
+      ),
     },
     notificationTemplate: {
-      count: jest.fn(async () => notificationTemplateMap.size),
-      findMany: jest.fn(async () =>
+      count: vi.fn(async () => notificationTemplateMap.size),
+      findMany: vi.fn(async () =>
         Array.from(notificationTemplateMap.values()).sort(
           (a, b) => Number(a.sortOrder) - Number(b.sortOrder),
         ),
       ),
-      upsert: jest.fn(
+      upsert: vi.fn(
         async ({
           where,
           update,
@@ -610,20 +648,20 @@ async function makeHarness(options?: {
           create: Record<string, unknown>;
         }) => {
           const existing = notificationTemplateMap.get(where.eventKey);
-          const next = existing ? { ...existing, ...update } : { id: `nt-${where.eventKey}`, ...create };
+          const next = existing
+            ? { ...existing, ...update }
+            : { id: `nt-${where.eventKey}`, ...create };
           notificationTemplateMap.set(where.eventKey, next);
           return { ...next };
         },
       ),
     },
     integrationKpiField: {
-      count: jest.fn(async () => kpiFieldMap.size),
-      findMany: jest.fn(async () =>
-        Array.from(kpiFieldMap.values()).sort(
-          (a, b) => Number(a.sortOrder) - Number(b.sortOrder),
-        ),
+      count: vi.fn(async () => kpiFieldMap.size),
+      findMany: vi.fn(async () =>
+        Array.from(kpiFieldMap.values()).sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder)),
       ),
-      upsert: jest.fn(
+      upsert: vi.fn(
         async ({
           where,
           update,
@@ -634,20 +672,22 @@ async function makeHarness(options?: {
           create: Record<string, unknown>;
         }) => {
           const existing = kpiFieldMap.get(where.key);
-          const next = existing ? { ...existing, ...update } : { id: `kpi-${kpiFieldMap.size + 1}`, ...create };
+          const next = existing
+            ? { ...existing, ...update }
+            : { id: `kpi-${kpiFieldMap.size + 1}`, ...create };
           kpiFieldMap.set(where.key, next);
           return { ...next };
         },
       ),
     },
-    branch: { count: jest.fn(async () => 3) },
-    department: { count: jest.fn(async () => 4) },
-    position: { count: jest.fn(async () => 6) },
+    branch: { count: vi.fn(async () => 3) },
+    department: { count: vi.fn(async () => 4) },
+    position: { count: vi.fn(async () => 6) },
     storageDeletionJob: {
-      findMany: jest.fn(async () => storageJobs),
+      findMany: vi.fn(async () => storageJobs),
     },
     auditLog: {
-      findFirst: jest.fn(async ({ where }: { where: { entity: string; action: string } }) => {
+      findFirst: vi.fn(async ({ where }: { where: { entity: string; action: string } }) => {
         const matched = [...auditLogs]
           .reverse()
           .find((l) => l.entity === where.entity && l.action === where.action);
@@ -659,7 +699,7 @@ async function makeHarness(options?: {
       }),
     },
     user: {
-      findFirst: jest.fn(async ({ where }: { where: { id: string } }) =>
+      findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
         where.id === 'admin-1' ? { passwordHash: adminPasswordHash } : null,
       ),
     },
@@ -667,23 +707,21 @@ async function makeHarness(options?: {
 
   const prisma = {
     ...dbDelegate,
-    $transaction: jest.fn(async (cb: (tx: typeof dbDelegate) => Promise<unknown>) =>
-      cb(dbDelegate),
-    ),
+    $transaction: vi.fn(async (cb: (tx: typeof dbDelegate) => Promise<unknown>) => cb(dbDelegate)),
   };
 
   const audit = {
-    record: jest.fn(async (entry: Record<string, unknown>) => {
+    record: vi.fn(async (entry: Record<string, unknown>) => {
       auditLogs.push({ ...entry, createdAt: new Date() });
     }),
   };
 
   const payslipSync = {
-    markAllDraftsDirty: jest.fn(async () => undefined),
+    markAllDraftsDirty: vi.fn(async () => undefined),
   };
 
   const notificationChannels = {
-    clearCache: jest.fn(),
+    clearCache: vi.fn(),
   };
 
   const service = new ConfigBackupService(
@@ -1061,9 +1099,7 @@ describe('Settings Phase 3 Stage 4 — System Config Backup & Restore', () => {
       expect(result.emailForcedDisabled).toBe(false);
       expect(result.markedPayslipsDirty).toBe(false);
       expect(getState().notificationChannelRow.emailEnabled).toBe(true);
-      expect(getState().notificationChannelRow.smtpPasswordEnc).toBe(
-        secrets.smtpPasswordEnc,
-      );
+      expect(getState().notificationChannelRow.smtpPasswordEnc).toBe(secrets.smtpPasswordEnc);
     });
   });
 
@@ -1071,10 +1107,7 @@ describe('Settings Phase 3 Stage 4 — System Config Backup & Restore', () => {
     const reflector = new Reflector();
     const guard = new PermissionsGuard(reflector);
 
-    const makeExecCtx = (
-      handler: (...args: unknown[]) => unknown,
-      user?: RequestUser,
-    ) =>
+    const makeExecCtx = (handler: (...args: unknown[]) => unknown, user?: RequestUser) =>
       ({
         getHandler: () => handler,
         getClass: () => SettingsController,
@@ -1145,10 +1178,10 @@ describe('Settings Phase 3 Stage 4 — System Config Backup & Restore', () => {
 
     it('allows only Admin + archive:update ALL and blocks HR, Manager, Employee, branch_scoped, and non-admin with 403', async () => {
       const mockBackup = {
-        getBackupSummary: jest.fn().mockResolvedValue({ counts: {} }),
-        exportConfig: jest.fn().mockResolvedValue({ schemaVersion: '1.0' }),
-        previewImport: jest.fn().mockResolvedValue({ valid: true }),
-        importConfig: jest.fn().mockResolvedValue({ valid: true, dryRun: false }),
+        getBackupSummary: vi.fn().mockResolvedValue({ counts: {} }),
+        exportConfig: vi.fn().mockResolvedValue({ schemaVersion: '1.0' }),
+        previewImport: vi.fn().mockResolvedValue({ valid: true }),
+        importConfig: vi.fn().mockResolvedValue({ valid: true, dryRun: false }),
       };
       const controller = new SettingsController(
         {} as unknown as SettingsService,
@@ -1185,12 +1218,12 @@ describe('Settings Phase 3 Stage 4 — System Config Backup & Restore', () => {
       ]) {
         expect(() => controller.getBackupSummary(denied)).toThrow(ForbiddenException);
         expect(() => controller.exportConfig(denied, req)).toThrow(ForbiddenException);
-        expect(() =>
-          controller.previewImportConfig({ bundle: {} }, denied, req),
-        ).toThrow(ForbiddenException);
-        expect(() =>
-          controller.importConfig({ bundle: {} }, denied, req),
-        ).toThrow(ForbiddenException);
+        expect(() => controller.previewImportConfig({ bundle: {} }, denied, req)).toThrow(
+          ForbiddenException,
+        );
+        expect(() => controller.importConfig({ bundle: {} }, denied, req)).toThrow(
+          ForbiddenException,
+        );
       }
 
       // Guard also blocks users lacking archive:update
@@ -1204,7 +1237,7 @@ describe('Settings Phase 3 Stage 4 — System Config Backup & Restore', () => {
     });
 
     it('supports filtering SystemConfigBackup in GET /audit-logs without redacting safe backup metadata', async () => {
-      const findMany = jest.fn().mockResolvedValue([
+      const findMany = vi.fn().mockResolvedValue([
         {
           id: 'log-backup-1',
           entity: 'SystemConfigBackup',

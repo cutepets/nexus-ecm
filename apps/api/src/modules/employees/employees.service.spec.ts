@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { BadRequestException } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { plainToInstance } from 'class-transformer';
@@ -12,20 +13,42 @@ import {
 } from '../security/password-policy.validator';
 
 const historyDelegates = [
-  'attendance', 'leaveRequest', 'jobHistory', 'salaryHistory', 'employmentHistory', 'employeeDocument',
-  'faceProfile', 'attendanceCorrectionRequest',
-  'timesheetEntry', 'integrationKpiEvent', 'projectMember', 'taskAssignee',
-  'taskComment', 'leaveApproval', 'auditLog',
+  'attendance',
+  'leaveRequest',
+  'jobHistory',
+  'salaryHistory',
+  'employmentHistory',
+  'employeeDocument',
+  'faceProfile',
+  'attendanceCorrectionRequest',
+  'timesheetEntry',
+  'integrationKpiEvent',
+  'projectMember',
+  'taskAssignee',
+  'taskComment',
+  'leaveApproval',
+  'auditLog',
 ] as const;
 
 function createService(attendanceCount = 0) {
   const prisma: Record<string, unknown> = {
-    employee: { findFirst: jest.fn().mockResolvedValue({ id: 'emp-1', fullName: 'Demo Employee', userId: null }) },
+    employee: {
+      findFirst: vi
+        .fn()
+        .mockResolvedValue({ id: 'emp-1', fullName: 'Demo Employee', userId: null }),
+    },
   };
   for (const delegate of historyDelegates) {
-    prisma[delegate] = { count: jest.fn().mockResolvedValue(delegate === 'attendance' ? attendanceCount : 0) };
+    prisma[delegate] = {
+      count: vi.fn().mockResolvedValue(delegate === 'attendance' ? attendanceCount : 0),
+    };
   }
-  return new EmployeesService(prisma as unknown as PrismaService, {} as never, { record: jest.fn() } as never, {} as never);
+  return new EmployeesService(
+    prisma as unknown as PrismaService,
+    {} as never,
+    { record: vi.fn() } as never,
+    {} as never,
+  );
 }
 
 describe('EmployeesService.getDeletionEligibility', () => {
@@ -67,52 +90,52 @@ describe('EmployeesService officialDate lifecycle', () => {
 
     const tx = {
       employee: {
-        findUnique: jest.fn().mockResolvedValue(null),
-        create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+        findUnique: vi.fn().mockResolvedValue(null),
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
           id: 'emp-created',
           ...data,
         })),
-        update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+        update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
           ...current,
           ...data,
         })),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       user: {
-        findUnique: jest.fn().mockResolvedValue(null),
-        create: jest.fn().mockResolvedValue({ id: 'user-created' }),
-        update: jest.fn().mockResolvedValue({ id: 'user-1' }),
+        findUnique: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: 'user-created' }),
+        update: vi.fn().mockResolvedValue({ id: 'user-1' }),
       },
-      refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      refreshToken: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
       branch: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'branch-1' }),
-        findMany: jest.fn().mockResolvedValue([{ id: 'branch-1', name: 'Chi nhánh A' }]),
-        count: jest.fn().mockResolvedValue(1),
+        findFirst: vi.fn().mockResolvedValue({ id: 'branch-1' }),
+        findMany: vi.fn().mockResolvedValue([{ id: 'branch-1', name: 'Chi nhánh A' }]),
+        count: vi.fn().mockResolvedValue(1),
       },
       employeeBranchAssignment: {
-        findMany: jest.fn().mockResolvedValue([]),
-        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-        createMany: jest.fn().mockResolvedValue({ count: 0 }),
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        createMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
       employeeWorkScheduleAssignment: {
-        findMany: jest.fn().mockResolvedValue([]),
-        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-        create: jest.fn().mockResolvedValue({}),
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        create: vi.fn().mockResolvedValue({}),
       },
       employmentHistory: {
-        create: jest.fn().mockResolvedValue({ id: 'hist-1' }),
+        create: vi.fn().mockResolvedValue({ id: 'hist-1' }),
       },
       employeeCompensation: {
-        create: jest.fn().mockResolvedValue({ id: 'comp-1' }),
+        create: vi.fn().mockResolvedValue({ id: 'comp-1' }),
       },
       payrollSettings: {
-        findUnique: jest.fn().mockResolvedValue({ defaultHoursPerWorkUnit: 5 }),
+        findUnique: vi.fn().mockResolvedValue({ defaultHoursPerWorkUnit: 5 }),
       },
     };
 
     const prisma = {
       employee: {
-        findFirst: jest.fn().mockResolvedValue({
+        findFirst: vi.fn().mockResolvedValue({
           ...current,
           basicSalary: null,
           spaBonusPercent: null,
@@ -128,15 +151,15 @@ describe('EmployeesService officialDate lifecycle', () => {
           salaryBankName: null,
           salaryBankAccount: null,
         }),
-        findMany: jest.fn().mockResolvedValue([current]),
+        findMany: vi.fn().mockResolvedValue([current]),
       },
-      $transaction: jest.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
+      $transaction: vi.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
     };
 
-    const audit = { record: jest.fn().mockResolvedValue(undefined) };
-    const roleAssignments = { syncEmployee: jest.fn().mockResolvedValue(undefined) };
+    const audit = { record: vi.fn().mockResolvedValue(undefined) };
+    const roleAssignments = { syncEmployee: vi.fn().mockResolvedValue(undefined) };
     const securityPolicy = passwordPolicy
-      ? { getPasswordPolicyRaw: jest.fn().mockResolvedValue(passwordPolicy) }
+      ? { getPasswordPolicyRaw: vi.fn().mockResolvedValue(passwordPolicy) }
       : undefined;
     const service = new EmployeesService(
       prisma as unknown as PrismaService,
@@ -292,7 +315,9 @@ describe('EmployeesService officialDate lifecycle', () => {
       officialDate: null,
     });
 
-    await (h.service as unknown as { promoteCompletedProbation: () => Promise<void> }).promoteCompletedProbation();
+    await (
+      h.service as unknown as { promoteCompletedProbation: () => Promise<void> }
+    ).promoteCompletedProbation();
 
     expect(h.tx.employee.updateMany).toHaveBeenCalledWith({
       where: { id: 'emp-prob-1', workStatus: 'PROBATION', deletedAt: null },
@@ -339,10 +364,7 @@ describe('EmployeesService officialDate lifecycle', () => {
 
     // Even if an explicit officialDate is passed alongside PROBATION, create() keeps officialDate null
     const h2 = makeLifecycleHarness();
-    await h2.service.create(
-      { ...baseDto, officialDate: '2026-12-05' },
-      { actorId: 'admin-1' },
-    );
+    await h2.service.create({ ...baseDto, officialDate: '2026-12-05' }, { actorId: 'admin-1' });
     expect(h2.tx.employee.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ workStatus: 'PROBATION', officialDate: null }),
@@ -430,13 +452,13 @@ describe('EmployeesService officialDate lifecycle', () => {
 
   it('uses faceProfile sampleImageUrl as temporary avatar when employee has no avatar and prioritizes real avatar when present', async () => {
     const storage = {
-      objectExists: jest.fn(async () => true),
-      presignedDownload: jest.fn(async (key: string) => `https://signed.local/${key}`),
+      objectExists: vi.fn(async () => true),
+      presignedDownload: vi.fn(async (key: string) => `https://signed.local/${key}`),
     };
     const prisma = {
-      $transaction: jest.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
+      $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
       employee: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           {
             id: 'emp-no-avatar',
             employeeNo: 'NV01',
@@ -454,13 +476,13 @@ describe('EmployeesService officialDate lifecycle', () => {
             faceProfiles: [{ sampleImageUrl: 'employees/emp-has-avatar/face/sample.jpg' }],
           },
         ]),
-        count: jest.fn().mockResolvedValue(2),
+        count: vi.fn().mockResolvedValue(2),
       },
     };
     const service = new EmployeesService(
       prisma as unknown as PrismaService,
       storage as never,
-      { record: jest.fn() } as never,
+      { record: vi.fn() } as never,
       {} as never,
     );
 
@@ -468,23 +490,21 @@ describe('EmployeesService officialDate lifecycle', () => {
     expect(listed.items[0].photoUrl).toBe(
       'https://signed.local/employees/emp-no-avatar/face/sample.jpg',
     );
-    expect(listed.items[1].photoUrl).toBe(
-      'https://signed.local/avatars/user-2/real.jpg',
-    );
+    expect(listed.items[1].photoUrl).toBe('https://signed.local/avatars/user-2/real.jpg');
     expect((listed.items[0] as Record<string, unknown>).faceProfiles).toBeUndefined();
   });
 
   it('allows workScheduleId update when canManageScheduleAssignment = true while still blocking branchIds when canManageAssignments = false', async () => {
     const { service, tx } = makeLifecycleHarness();
     (tx as Record<string, unknown>).workSchedule = {
-      findUnique: jest.fn().mockResolvedValue({
+      findUnique: vi.fn().mockResolvedValue({
         id: 'sched-2',
         startTime: '13:00',
         endTime: '22:00',
         secondStartTime: null,
         secondEndTime: null,
       }),
-      findMany: jest.fn().mockResolvedValue([{ id: 'sched-2', name: 'Ca chiều' }]),
+      findMany: vi.fn().mockResolvedValue([{ id: 'sched-2', name: 'Ca chiều' }]),
     };
 
     await expect(

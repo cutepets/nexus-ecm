@@ -1,4 +1,13 @@
-import { BadRequestException, Controller, Get, Put, Query, Req, Res, StreamableFile } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Put,
+  Query,
+  Req,
+  Res,
+  StreamableFile,
+} from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -40,12 +49,16 @@ export class StorageController {
   ) {
     this.storage.verifySignedRequest('GET', key, expires, signature);
     response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-    const cacheableImage = key.startsWith('avatars/')
-      || key.startsWith('company/brand/')
-      || /^employees\/[^/]+\/(photo|face)\//.test(key)
-      || /^leave\/[^/]+\/evidence\//.test(key)
-      || /^attendance\/[^/]+\/(approval-evidence|correction|approval)\//.test(key);
-    response.setHeader('Cache-Control', cacheableImage ? 'private, max-age=300' : 'private, no-store');
+    const cacheableImage =
+      key.startsWith('avatars/') ||
+      key.startsWith('company/brand/') ||
+      /^employees\/[^/]+\/(photo|face)\//.test(key) ||
+      /^leave\/[^/]+\/evidence\//.test(key) ||
+      /^attendance\/[^/]+\/(approval-evidence|correction|approval)\//.test(key);
+    response.setHeader(
+      'Cache-Control',
+      cacheableImage ? 'private, max-age=300' : 'private, no-store',
+    );
     const object = await this.storage.getObjectForDownload(key);
     return new StreamableFile(object.stream, {
       type: object.contentType,

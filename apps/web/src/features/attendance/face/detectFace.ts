@@ -19,9 +19,7 @@ export async function detectSingleFace(
   const faceapi = await getFaceApi();
   const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.35 });
   const detections = faceapi.detectAllFaces(input, options).withFaceLandmarks();
-  const results = includeExpressions
-    ? await detections.withFaceExpressions()
-    : await detections;
+  const results = includeExpressions ? await detections.withFaceExpressions() : await detections;
 
   if (results.length !== 1) return null;
   return results[0] as unknown as FaceDetection;

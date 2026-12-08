@@ -1,52 +1,49 @@
 export const ATTENDANCE_INCIDENT_THRESHOLD = 3 as const;
 
 export const ATTENDANCE_INCIDENT_TYPES = [
-  "GPS_UNAVAILABLE",
-  "GPS_PERMISSION_DENIED",
-  "OUTSIDE_GEOFENCE",
-  "CAMERA_PERMISSION_DENIED",
-  "FACE_UNRECOGNIZED",
-  "OTHER",
+  'GPS_UNAVAILABLE',
+  'GPS_PERMISSION_DENIED',
+  'OUTSIDE_GEOFENCE',
+  'CAMERA_PERMISSION_DENIED',
+  'FACE_UNRECOGNIZED',
+  'OTHER',
 ] as const;
 
 export type AttendanceIncidentType = (typeof ATTENDANCE_INCIDENT_TYPES)[number];
 
-export type AttendanceIncidentAppliesTo = "CHECK_IN" | "CHECK_OUT";
+export type AttendanceIncidentAppliesTo = 'CHECK_IN' | 'CHECK_OUT';
 
 export const ATTENDANCE_INCIDENT_LABELS: Record<AttendanceIncidentType, string> = {
-  GPS_UNAVAILABLE: "Lỗi GPS",
-  GPS_PERMISSION_DENIED: "Chưa cấp quyền GPS",
-  OUTSIDE_GEOFENCE: "Ngoài điểm chấm công",
-  CAMERA_PERMISSION_DENIED: "Không cấp quyền camera",
-  FACE_UNRECOGNIZED: "Lỗi nhận diện khuôn mặt",
-  OTHER: "Sự cố chấm công khác",
+  GPS_UNAVAILABLE: 'Lỗi GPS',
+  GPS_PERMISSION_DENIED: 'Chưa cấp quyền GPS',
+  OUTSIDE_GEOFENCE: 'Ngoài điểm chấm công',
+  CAMERA_PERMISSION_DENIED: 'Không cấp quyền camera',
+  FACE_UNRECOGNIZED: 'Lỗi nhận diện khuôn mặt',
+  OTHER: 'Sự cố chấm công khác',
 };
 
 export const ATTENDANCE_INCIDENT_GUIDANCE: Record<AttendanceIncidentType, string> = {
-  GPS_UNAVAILABLE: "Bật Dịch vụ định vị ở nơi thoáng hơn rồi thử lại.",
-  GPS_PERMISSION_DENIED: "Bật quyền Vị trí cho trình duyệt rồi thử lại.",
-  OUTSIDE_GEOFENCE: "Di chuyển vào phạm vi điểm chấm công rồi thử lại.",
-  CAMERA_PERMISSION_DENIED: "Cho phép quyền Camera trong cài đặt trình duyệt rồi thử lại.",
-  FACE_UNRECOGNIZED: "Đặt khuôn mặt rõ sáng giữa khung hình rồi thử lại.",
-  OTHER: "Kiểm tra kết nối, camera và thử chấm công lại.",
+  GPS_UNAVAILABLE: 'Bật Dịch vụ định vị ở nơi thoáng hơn rồi thử lại.',
+  GPS_PERMISSION_DENIED: 'Bật quyền Vị trí cho trình duyệt rồi thử lại.',
+  OUTSIDE_GEOFENCE: 'Di chuyển vào phạm vi điểm chấm công rồi thử lại.',
+  CAMERA_PERMISSION_DENIED: 'Cho phép quyền Camera trong cài đặt trình duyệt rồi thử lại.',
+  FACE_UNRECOGNIZED: 'Đặt khuôn mặt rõ sáng giữa khung hình rồi thử lại.',
+  OTHER: 'Kiểm tra kết nối, camera và thử chấm công lại.',
 };
 
 const GPS_INCIDENT_SET = new Set<AttendanceIncidentType>([
-  "GPS_UNAVAILABLE",
-  "GPS_PERMISSION_DENIED",
-  "OUTSIDE_GEOFENCE",
+  'GPS_UNAVAILABLE',
+  'GPS_PERMISSION_DENIED',
+  'OUTSIDE_GEOFENCE',
 ]);
 
 export function isGpsAttendanceIncident(type: AttendanceIncidentType): boolean {
   return GPS_INCIDENT_SET.has(type);
 }
 
-export function isAttendanceIncidentType(
-  value: unknown,
-): value is AttendanceIncidentType {
+export function isAttendanceIncidentType(value: unknown): value is AttendanceIncidentType {
   return (
-    typeof value === "string" &&
-    (ATTENDANCE_INCIDENT_TYPES as readonly string[]).includes(value)
+    typeof value === 'string' && (ATTENDANCE_INCIDENT_TYPES as readonly string[]).includes(value)
   );
 }
 
@@ -87,7 +84,7 @@ export interface AttendanceIncidentCounterResult {
 }
 
 export interface BackendAttendanceIncidentPrefill {
-  source?: "ATTENDANCE";
+  source?: 'ATTENDANCE';
   requestType?: AttendanceIncidentType;
   incidentType: AttendanceIncidentType;
   incidentLabel?: string;
@@ -196,12 +193,12 @@ interface StoredIncidentEntry {
   initialEvidencePhoto?: string;
 }
 
-const STORAGE_KEY = "nexus:attendance-incidents:v1";
-const STORAGE_THRESHOLD_KEY = "nexus:attendance-incidents:threshold:v1";
-const VN_TIMEZONE = "Asia/Ho_Chi_Minh";
+const STORAGE_KEY = 'nexus:attendance-incidents:v1';
+const STORAGE_THRESHOLD_KEY = 'nexus:attendance-incidents:threshold:v1';
+const VN_TIMEZONE = 'Asia/Ho_Chi_Minh';
 
 function normalizeIncidentThreshold(value?: number | null): number {
-  if (typeof value === "number" && Number.isFinite(value)) {
+  if (typeof value === 'number' && Number.isFinite(value)) {
     const floored = Math.floor(value);
     if (floored >= 1) return floored;
   }
@@ -224,11 +221,8 @@ function readCachedThreshold(storage?: IncidentStorageLike): number | null {
   }
 }
 
-function writeCachedThreshold(
-  threshold: number | undefined,
-  storage?: IncidentStorageLike,
-): void {
-  if (typeof threshold !== "number" || !Number.isFinite(threshold)) return;
+function writeCachedThreshold(threshold: number | undefined, storage?: IncidentStorageLike): void {
+  if (typeof threshold !== 'number' || !Number.isFinite(threshold)) return;
   const normalized = Math.floor(threshold);
   if (normalized < 1) return;
   const resolved = resolveStorage(storage);
@@ -255,7 +249,7 @@ export function createMemoryIncidentStorage(): IncidentStorageLike {
 
 function resolveStorage(storage?: IncidentStorageLike): IncidentStorageLike | null {
   if (storage) return storage;
-  if (typeof window === "undefined") return null;
+  if (typeof window === 'undefined') return null;
   try {
     return window.localStorage;
   } catch {
@@ -264,23 +258,23 @@ function resolveStorage(storage?: IncidentStorageLike): IncidentStorageLike | nu
 }
 
 export function getVnWorkDate(date: Date = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: VN_TIMEZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
   }).formatToParts(date);
   const get = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value ?? "";
-  return `${get("year")}-${get("month")}-${get("day")}`;
+    parts.find((part) => part.type === type)?.value ?? '';
+  return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
 export function getVnOccurredTime(date: Date = new Date()): string {
-  return new Intl.DateTimeFormat("en-GB", {
+  return new Intl.DateTimeFormat('en-GB', {
     timeZone: VN_TIMEZONE,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
   }).format(date);
 }
 
@@ -298,8 +292,8 @@ export function buildIncidentCounterKey(
   return `${employeeId}::${workDate.slice(0, 10)}::${exceptionType}`;
 }
 
-export function createIncidentAttemptKey(prefix = "inc"): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+export function createIncidentAttemptKey(prefix = 'inc'): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefix}-${crypto.randomUUID()}`;
   }
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
@@ -317,23 +311,22 @@ export function buildIncidentPrefillReason(params: {
   branchName?: string;
 }): string {
   const label = ATTENDANCE_INCIDENT_LABELS[params.exceptionType];
-  const turnText = params.appliesTo === "CHECK_OUT" ? "ra" : "vào";
+  const turnText = params.appliesTo === 'CHECK_OUT' ? 'ra' : 'vào';
   const dateDisplay = formatWorkDateVnDisplay(params.workDate);
   const timeDisplay = params.occurredTime.trim() || getVnOccurredTime();
   const attempts = Math.max(1, Math.floor(params.failureCount));
 
   const details: string[] = [];
   if (
-    params.exceptionType === "OUTSIDE_GEOFENCE" &&
-    typeof params.distanceMeters === "number" &&
+    params.exceptionType === 'OUTSIDE_GEOFENCE' &&
+    typeof params.distanceMeters === 'number' &&
     Number.isFinite(params.distanceMeters)
   ) {
     const dist = Math.round(params.distanceMeters);
-    if (
-      typeof params.radiusMeters === "number" &&
-      Number.isFinite(params.radiusMeters)
-    ) {
-      details.push(`cách điểm chấm ~${dist}m, bán kính cho phép ${Math.round(params.radiusMeters)}m`);
+    if (typeof params.radiusMeters === 'number' && Number.isFinite(params.radiusMeters)) {
+      details.push(
+        `cách điểm chấm ~${dist}m, bán kính cho phép ${Math.round(params.radiusMeters)}m`,
+      );
     } else {
       details.push(`cách điểm chấm ~${dist}m`);
     }
@@ -341,26 +334,24 @@ export function buildIncidentPrefillReason(params: {
   if (params.branchName?.trim()) {
     details.push(`tại ${params.branchName.trim()}`);
   }
-  const cleanDetail = params.detail?.trim().replace(/\.+$/, "");
+  const cleanDetail = params.detail?.trim().replace(/\.+$/, '');
   if (cleanDetail) {
     details.push(cleanDetail);
   }
 
-  const suffix = details.length ? ` (${details.join("; ")})` : "";
+  const suffix = details.length ? ` (${details.join('; ')})` : '';
   const text = `Chấm công ${turnText} ngày ${dateDisplay} lúc ${timeDisplay} gặp sự cố ${attempts} lần liên tiếp: ${label}${suffix}.`;
   return text.slice(0, 1000);
 }
 
-function readAllEntries(
-  storage?: IncidentStorageLike,
-): Record<string, StoredIncidentEntry> {
+function readAllEntries(storage?: IncidentStorageLike): Record<string, StoredIncidentEntry> {
   const resolved = resolveStorage(storage);
   if (!resolved) return {};
   try {
     const raw = resolved.getItem(STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return {};
     }
     return parsed as Record<string, StoredIncidentEntry>;
@@ -396,16 +387,14 @@ function entryToResult(
     suggestApprovalOverride?: boolean;
   },
 ): AttendanceIncidentCounterResult {
-  const threshold = normalizeIncidentThreshold(
-    options?.thresholdOverride ?? entry.threshold,
-  );
+  const threshold = normalizeIncidentThreshold(options?.thresholdOverride ?? entry.threshold);
   const failureCount = Math.max(0, Math.floor(entry.failureCount));
   const suggestApproval =
     options?.suggestApprovalOverride !== undefined
       ? Boolean(options.suggestApprovalOverride)
       : failureCount >= threshold;
   const remainingAttempts =
-    typeof options?.remainingAttemptsOverride === "number" &&
+    typeof options?.remainingAttemptsOverride === 'number' &&
     Number.isFinite(options.remainingAttemptsOverride)
       ? Math.max(0, Math.floor(options.remainingAttemptsOverride))
       : Math.max(0, threshold - failureCount);
@@ -416,17 +405,11 @@ function entryToResult(
         workDate: entry.workDate,
         appliesTo: entry.appliesTo,
         ...(entry.workScheduleId ? { workScheduleId: entry.workScheduleId } : {}),
-        ...(entry.workScheduleName
-          ? { workScheduleName: entry.workScheduleName }
-          : {}),
+        ...(entry.workScheduleName ? { workScheduleName: entry.workScheduleName } : {}),
         ...(entry.branchId ? { branchId: entry.branchId } : {}),
-        ...(entry.branchLocationId
-          ? { branchLocationId: entry.branchLocationId }
-          : {}),
+        ...(entry.branchLocationId ? { branchLocationId: entry.branchLocationId } : {}),
         ...(entry.branchName ? { branchName: entry.branchName } : {}),
-        ...(entry.branchLocationName
-          ? { branchLocationName: entry.branchLocationName }
-          : {}),
+        ...(entry.branchLocationName ? { branchLocationName: entry.branchLocationName } : {}),
         occurredTime: entry.occurredTime,
         reason:
           entry.reasonOverride?.trim() ||
@@ -445,17 +428,11 @@ function entryToResult(
         threshold,
         targetEmployeeId:
           entry.targetEmployeeId ??
-          (entry.exceptionType === "FACE_UNRECOGNIZED"
-            ? entry.employeeId
-            : undefined),
+          (entry.exceptionType === 'FACE_UNRECOGNIZED' ? entry.employeeId : undefined),
         ...(entry.lat !== undefined ? { lat: entry.lat } : {}),
         ...(entry.lng !== undefined ? { lng: entry.lng } : {}),
-        ...(entry.accuracyMeters !== undefined
-          ? { accuracyMeters: entry.accuracyMeters }
-          : {}),
-        ...(entry.initialEvidencePhoto
-          ? { initialEvidencePhoto: entry.initialEvidencePhoto }
-          : {}),
+        ...(entry.accuracyMeters !== undefined ? { accuracyMeters: entry.accuracyMeters } : {}),
+        ...(entry.initialEvidencePhoto ? { initialEvidencePhoto: entry.initialEvidencePhoto } : {}),
       }
     : null;
 
@@ -482,11 +459,7 @@ export function recordClientIncidentFailure(
   const now = input.now ?? new Date();
   const workDate = (input.workDate ?? getVnWorkDate(now)).slice(0, 10);
   const occurredTime = input.occurredTime?.trim() || getVnOccurredTime(now);
-  const key = buildIncidentCounterKey(
-    input.employeeId,
-    workDate,
-    input.exceptionType,
-  );
+  const key = buildIncidentCounterKey(input.employeeId, workDate, input.exceptionType);
 
   const entries = readAllEntries(storage);
   const existing = entries[key];
@@ -522,19 +495,15 @@ export function recordClientIncidentFailure(
     branchId: input.branchId ?? existing?.branchId,
     branchLocationId: input.branchLocationId ?? existing?.branchLocationId,
     branchName: input.branchName ?? existing?.branchName,
-    branchLocationName:
-      input.branchLocationName ?? existing?.branchLocationName,
+    branchLocationName: input.branchLocationName ?? existing?.branchLocationName,
     targetEmployeeId:
       input.targetEmployeeId ??
       existing?.targetEmployeeId ??
-      (input.exceptionType === "FACE_UNRECOGNIZED"
-        ? input.employeeId
-        : undefined),
+      (input.exceptionType === 'FACE_UNRECOGNIZED' ? input.employeeId : undefined),
     lat: input.lat ?? existing?.lat,
     lng: input.lng ?? existing?.lng,
     accuracyMeters: input.accuracyMeters ?? existing?.accuracyMeters,
-    initialEvidencePhoto:
-      input.initialEvidencePhoto ?? existing?.initialEvidencePhoto,
+    initialEvidencePhoto: input.initialEvidencePhoto ?? existing?.initialEvidencePhoto,
   };
 
   entries[key] = nextEntry;
@@ -570,9 +539,7 @@ export function getEmployeeIncidentSuggestions(
         entry.employeeId === employeeId &&
         entry.workDate === normalizedDate &&
         entry.failureCount >=
-          normalizeIncidentThreshold(
-            entry.threshold ?? readCachedThreshold(storage),
-          ),
+          normalizeIncidentThreshold(entry.threshold ?? readCachedThreshold(storage)),
     )
     .sort((a, b) => b.lastFailedAt.localeCompare(a.lastFailedAt))
     .map((entry) => entryToResult(entry, false));
@@ -604,14 +571,12 @@ export function resetEmployeeIncidentCounters(
   }
 }
 
-function isBackendIncidentStateShape(
-  value: unknown,
-): value is BackendAttendanceIncidentState {
-  if (!value || typeof value !== "object") return false;
+function isBackendIncidentStateShape(value: unknown): value is BackendAttendanceIncidentState {
+  if (!value || typeof value !== 'object') return false;
   const candidate = value as Record<string, unknown>;
   return (
     isAttendanceIncidentType(candidate.incidentType) &&
-    typeof candidate.failureCount === "number" &&
+    typeof candidate.failureCount === 'number' &&
     Number.isFinite(candidate.failureCount)
   );
 }
@@ -625,7 +590,7 @@ function isBackendIncidentStateShape(
 export function extractBackendIncidentState(
   payload: unknown,
 ): BackendAttendanceIncidentState | null {
-  if (!payload || typeof payload !== "object") return null;
+  if (!payload || typeof payload !== 'object') return null;
   if (isBackendIncidentStateShape(payload)) return payload;
 
   const obj = payload as Record<string, unknown>;
@@ -663,12 +628,8 @@ export function syncBackendIncidentState(
     backendState.prefill?.appliesTo ??
     backendState.appliesTo ??
     fallbackContext?.appliesTo ??
-    "CHECK_IN";
-  const key = buildIncidentCounterKey(
-    employeeId,
-    workDate,
-    backendState.incidentType,
-  );
+    'CHECK_IN';
+  const key = buildIncidentCounterKey(employeeId, workDate, backendState.incidentType);
   const entries = readAllEntries(storage);
   const existing = entries[key];
 
@@ -676,11 +637,10 @@ export function syncBackendIncidentState(
   const threshold = normalizeIncidentThreshold(
     backendState.threshold ?? existing?.threshold ?? readCachedThreshold(storage),
   );
-  if (typeof backendState.threshold === "number") {
+  if (typeof backendState.threshold === 'number') {
     writeCachedThreshold(backendState.threshold, storage);
   }
-  const lastFailedAt =
-    backendState.lastFailedAt ?? new Date().toISOString();
+  const lastFailedAt = backendState.lastFailedAt ?? new Date().toISOString();
   const occurredTime =
     backendState.prefill?.proposedTime?.trim() ||
     fallbackContext?.occurredTime?.trim() ||
@@ -693,7 +653,7 @@ export function syncBackendIncidentState(
       writeAllEntries(entries, storage);
     }
     const zeroRemaining =
-      typeof backendState.remainingAttempts === "number" &&
+      typeof backendState.remainingAttempts === 'number' &&
       Number.isFinite(backendState.remainingAttempts)
         ? Math.max(0, Math.floor(backendState.remainingAttempts))
         : threshold;
@@ -728,25 +688,17 @@ export function syncBackendIncidentState(
     distanceMeters: fallbackContext?.distanceMeters ?? existing?.distanceMeters,
     radiusMeters: fallbackContext?.radiusMeters ?? existing?.radiusMeters,
     workScheduleId:
-      backendPrefill?.workScheduleId ??
-      fallbackContext?.workScheduleId ??
-      existing?.workScheduleId,
+      backendPrefill?.workScheduleId ?? fallbackContext?.workScheduleId ?? existing?.workScheduleId,
     workScheduleName:
       backendPrefill?.workScheduleName ??
       fallbackContext?.workScheduleName ??
       existing?.workScheduleName,
-    branchId:
-      backendPrefill?.branchId ??
-      fallbackContext?.branchId ??
-      existing?.branchId,
+    branchId: backendPrefill?.branchId ?? fallbackContext?.branchId ?? existing?.branchId,
     branchLocationId:
       backendPrefill?.branchLocationId ??
       fallbackContext?.branchLocationId ??
       existing?.branchLocationId,
-    branchName:
-      backendPrefill?.branchName ??
-      fallbackContext?.branchName ??
-      existing?.branchName,
+    branchName: backendPrefill?.branchName ?? fallbackContext?.branchName ?? existing?.branchName,
     branchLocationName:
       backendPrefill?.branchLocationName ??
       fallbackContext?.branchLocationName ??
@@ -755,14 +707,11 @@ export function syncBackendIncidentState(
       backendPrefill?.targetEmployeeId ??
       fallbackContext?.targetEmployeeId ??
       existing?.targetEmployeeId ??
-      (backendState.incidentType === "FACE_UNRECOGNIZED"
-        ? employeeId
-        : undefined),
+      (backendState.incidentType === 'FACE_UNRECOGNIZED' ? employeeId : undefined),
     lat: fallbackContext?.lat ?? existing?.lat,
     lng: fallbackContext?.lng ?? existing?.lng,
     accuracyMeters: fallbackContext?.accuracyMeters ?? existing?.accuracyMeters,
-    initialEvidencePhoto:
-      fallbackContext?.initialEvidencePhoto ?? existing?.initialEvidencePhoto,
+    initialEvidencePhoto: fallbackContext?.initialEvidencePhoto ?? existing?.initialEvidencePhoto,
   };
 
   entries[key] = nextEntry;
@@ -787,7 +736,7 @@ export function syncBackendIncidentStatus(
   storage?: IncidentStorageLike,
 ): AttendanceIncidentCounterResult[] {
   if (!employeeId) return [];
-  if (typeof statusResponse.threshold === "number") {
+  if (typeof statusResponse.threshold === 'number') {
     writeCachedThreshold(statusResponse.threshold, storage);
   }
   const workDate = (statusResponse.workDate || getVnWorkDate()).slice(0, 10);
@@ -817,51 +766,38 @@ export function syncBackendIncidentStatus(
       item.threshold === undefined && statusResponse.threshold !== undefined
         ? { ...item, threshold: statusResponse.threshold }
         : item;
-    const synced = syncBackendIncidentState(
-      employeeId,
-      itemWithThreshold,
-      undefined,
-      storage,
-    );
+    const synced = syncBackendIncidentState(employeeId, itemWithThreshold, undefined, storage);
     if (synced.suggestApproval && synced.prefill) {
       syncedSuggestions.push(synced);
     }
   }
 
-  return syncedSuggestions.sort((a, b) =>
-    b.lastFailedAt.localeCompare(a.lastFailedAt),
-  );
+  return syncedSuggestions.sort((a, b) => b.lastFailedAt.localeCompare(a.lastFailedAt));
 }
 
 export function classifyAttendanceErrorToIncidentType(
   message: string,
-  fallback: AttendanceIncidentType = "OTHER",
+  fallback: AttendanceIncidentType = 'OTHER',
 ): AttendanceIncidentType {
   const normalized = message.trim().toLowerCase();
   if (!normalized) return fallback;
 
   if (
-    /quyền\s*(truy cập\s*)?camera|camera.*(từ chối|bị chặn|permission|notallowed)/i.test(
-      normalized,
-    )
+    /quyền\s*(truy cập\s*)?camera|camera.*(từ chối|bị chặn|permission|notallowed)/i.test(normalized)
   ) {
-    return "CAMERA_PERMISSION_DENIED";
+    return 'CAMERA_PERMISSION_DENIED';
   }
-  if (
-    /quyền\s*(truy cập\s*)?(vị trí|gps)|vị trí.*(từ chối|bị chặn|permission)/i.test(
-      normalized,
-    )
-  ) {
-    return "GPS_PERMISSION_DENIED";
+  if (/quyền\s*(truy cập\s*)?(vị trí|gps)|vị trí.*(từ chối|bị chặn|permission)/i.test(normalized)) {
+    return 'GPS_PERMISSION_DENIED';
   }
   if (/ngoài\s*(phạm vi|vùng|điểm chấm)|geofence|quá xa/i.test(normalized)) {
-    return "OUTSIDE_GEOFENCE";
+    return 'OUTSIDE_GEOFENCE';
   }
   if (/gps|định vị|tọa độ|vị trí/i.test(normalized)) {
-    return "GPS_UNAVAILABLE";
+    return 'GPS_UNAVAILABLE';
   }
   if (/khuôn mặt|nhận diện|liveness|xác minh sống|face/i.test(normalized)) {
-    return "FACE_UNRECOGNIZED";
+    return 'FACE_UNRECOGNIZED';
   }
   return fallback;
 }

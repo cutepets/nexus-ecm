@@ -1,5 +1,5 @@
-import { Suspense } from "react";
-import { SettingsShell } from "@/features/settings/settings-shell";
+import { Suspense } from 'react';
+import { SettingsShell } from '@/features/settings/settings-shell';
 
 export default function SettingsPage() {
   return (
