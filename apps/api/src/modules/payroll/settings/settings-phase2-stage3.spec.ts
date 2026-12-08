@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { BadRequestException, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Prisma } from '@nexus/database';
@@ -88,9 +89,7 @@ type PolicyRowState = {
   updatedAt: Date;
 };
 
-function createPolicyRow(
-  employmentType: 'FULL_TIME' | 'PART_TIME',
-): PolicyRowState {
+function createPolicyRow(employmentType: 'FULL_TIME' | 'PART_TIME'): PolicyRowState {
   const isPt = employmentType === 'PART_TIME';
   return {
     id: isPt ? 'pol-pt' : 'pol-ft',
@@ -175,15 +174,15 @@ function makePoliciesHarness() {
 
   const prisma = {
     companySetting: {
-      findUnique: jest.fn(async () => ({
+      findUnique: vi.fn(async () => ({
         overtimeTriggerMinutes: 15,
         latePenaltyPerMinute: new Prisma.Decimal(2000),
         missingPunchPenalty: new Prisma.Decimal(20000),
       })),
     },
     payrollSettings: {
-      upsert: jest.fn(async () => ({ ...payrollState })),
-      update: jest.fn(async ({ data }: { data: Partial<typeof payrollState> }) => {
+      upsert: vi.fn(async () => ({ ...payrollState })),
+      update: vi.fn(async ({ data }: { data: Partial<typeof payrollState> }) => {
         payrollState = {
           ...payrollState,
           ...data,
@@ -193,14 +192,12 @@ function makePoliciesHarness() {
       }),
     },
     employmentTypePolicy: {
-      upsert: jest.fn(
-        async ({
-          where,
-        }: {
-          where: { employmentType: 'FULL_TIME' | 'PART_TIME' };
-        }) => ({ ...policies[where.employmentType] }),
+      upsert: vi.fn(
+        async ({ where }: { where: { employmentType: 'FULL_TIME' | 'PART_TIME' } }) => ({
+          ...policies[where.employmentType],
+        }),
       ),
-      update: jest.fn(
+      update: vi.fn(
         async ({
           where,
           data,
@@ -216,7 +213,7 @@ function makePoliciesHarness() {
           return { ...policies[where.employmentType] };
         },
       ),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -238,12 +235,12 @@ function makePoliciesHarness() {
         },
       ),
     },
-    $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
   };
 
-  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const payslipSync = {
-    markAllDraftsDirty: jest.fn().mockResolvedValue({ count: 10 }),
+    markAllDraftsDirty: vi.fn().mockResolvedValue({ count: 10 }),
   };
 
   const service = new PayrollSettingsService(
@@ -268,14 +265,12 @@ describe('Settings Phase 2 Stage 3 — Payroll Policies Controller RBAC', () => 
 
   function createController() {
     const service = {
-      getPolicies: jest.fn().mockResolvedValue({ fullTime: {}, partTime: {} }),
-      updatePolicies: jest.fn().mockResolvedValue({ fullTime: {}, partTime: {} }),
-      get: jest.fn(),
-      update: jest.fn(),
+      getPolicies: vi.fn().mockResolvedValue({ fullTime: {}, partTime: {} }),
+      updatePolicies: vi.fn().mockResolvedValue({ fullTime: {}, partTime: {} }),
+      get: vi.fn(),
+      update: vi.fn(),
     };
-    const controller = new PayrollSettingsController(
-      service as unknown as PayrollSettingsService,
-    );
+    const controller = new PayrollSettingsController(service as unknown as PayrollSettingsService);
     return { controller, service };
   }
 
@@ -324,7 +319,10 @@ describe('Settings Phase 2 Stage 3 — Payroll Policies Controller RBAC', () => 
     ).toBe(true);
     expect(
       guard.canActivate(
-        makeExecutionContext(PayrollSettingsController.prototype.updatePolicies as never, adminUser),
+        makeExecutionContext(
+          PayrollSettingsController.prototype.updatePolicies as never,
+          adminUser,
+        ),
       ),
     ).toBe(true);
 
@@ -346,18 +344,27 @@ describe('Settings Phase 2 Stage 3 — Payroll Policies Controller RBAC', () => 
     ).toBe(true);
     expect(() =>
       guard.canActivate(
-        makeExecutionContext(PayrollSettingsController.prototype.updatePolicies as never, managerUser),
+        makeExecutionContext(
+          PayrollSettingsController.prototype.updatePolicies as never,
+          managerUser,
+        ),
       ),
     ).toThrow(ForbiddenException);
 
     expect(() =>
       guard.canActivate(
-        makeExecutionContext(PayrollSettingsController.prototype.getPolicies as never, employeeUser),
+        makeExecutionContext(
+          PayrollSettingsController.prototype.getPolicies as never,
+          employeeUser,
+        ),
       ),
     ).toThrow(ForbiddenException);
     expect(() =>
       guard.canActivate(
-        makeExecutionContext(PayrollSettingsController.prototype.updatePolicies as never, employeeUser),
+        makeExecutionContext(
+          PayrollSettingsController.prototype.updatePolicies as never,
+          employeeUser,
+        ),
       ),
     ).toThrow(ForbiddenException);
   });
@@ -375,10 +382,7 @@ describe('Settings Phase 2 Stage 3 — Payroll Policies Controller RBAC', () => 
     await controller.getPolicies(managerUser);
     expect(service.getPolicies).toHaveBeenCalledTimes(1);
 
-    await controller.updatePolicies(
-      { partTime: { minMonthlyHoursForBonus: 90 } },
-      hrUser,
-    );
+    await controller.updatePolicies({ partTime: { minMonthlyHoursForBonus: 90 } }, hrUser);
     expect(service.updatePolicies).toHaveBeenCalledWith(
       { partTime: { minMonthlyHoursForBonus: 90 } },
       { actorId: 'u-hr', ip: undefined, ua: undefined },
@@ -458,9 +462,7 @@ describe('Settings Phase 2 Stage 3 — PayrollSettingsService Policies & 2-way A
         ctx,
       }),
     );
-    expect(payslipSync.markAllDraftsDirty).toHaveBeenCalledWith(
-      'payroll-policies:update',
-    );
+    expect(payslipSync.markAllDraftsDirty).toHaveBeenCalledWith('payroll-policies:update');
 
     // 2) Reset partTime.minMonthlyHoursForBonus back to null
     audit.record.mockClear();
@@ -524,12 +526,12 @@ describe('Settings Phase 2 Stage 3 — PayrollSettingsService Policies & 2-way A
     await expect(
       service.updatePolicies({ fullTime: { weekdayOtMultiplier: 0.5 } }, ctx),
     ).rejects.toThrow(BadRequestException);
-    await expect(
-      service.updatePolicies({ fullTime: { probationRate: 101 } }, ctx),
-    ).rejects.toThrow(BadRequestException);
-    await expect(
-      service.updatePolicies({ fullTime: { roundingUnit: 0 } }, ctx),
-    ).rejects.toThrow(BadRequestException);
+    await expect(service.updatePolicies({ fullTime: { probationRate: 101 } }, ctx)).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(service.updatePolicies({ fullTime: { roundingUnit: 0 } }, ctx)).rejects.toThrow(
+      BadRequestException,
+    );
     await expect(
       service.updatePolicies({ fullTime: { standardHoursPerDay: 0.25 } }, ctx),
     ).rejects.toThrow(BadRequestException);
@@ -539,9 +541,9 @@ describe('Settings Phase 2 Stage 3 — PayrollSettingsService Policies & 2-way A
     await expect(
       service.updatePolicies({ partTime: { minMonthlyHoursForBonus: 745 } }, ctx),
     ).rejects.toThrow(BadRequestException);
-    await expect(
-      service.updatePolicies({ fullTime: null as never }, ctx),
-    ).rejects.toThrow(BadRequestException);
+    await expect(service.updatePolicies({ fullTime: null as never }, ctx)).rejects.toThrow(
+      BadRequestException,
+    );
 
     expect(audit.record).not.toHaveBeenCalled();
     expect(payslipSync.markAllDraftsDirty).not.toHaveBeenCalled();
@@ -626,7 +628,7 @@ describe('Settings Phase 2 Stage 3 — PayrollSettingsService Policies & 2-way A
   });
 
   it('supports filtering AuditLog by entityType=PayrollPolicySettings in DashboardController/Service', async () => {
-    const findMany = jest.fn().mockResolvedValue([
+    const findMany = vi.fn().mockResolvedValue([
       {
         id: 'audit-1',
         entity: 'PayrollPolicySettings',

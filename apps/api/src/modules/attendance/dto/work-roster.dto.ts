@@ -1,9 +1,21 @@
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsDateString,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 
 export class GenerateWorkRosterDto {
   /** YYYY-MM */
   @IsString()
   month!: string;
+
+  @IsOptional()
+  @IsString()
+  branchId?: string;
 }
 
 export class UpdateDailyScheduleDto {

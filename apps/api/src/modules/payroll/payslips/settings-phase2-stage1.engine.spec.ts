@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { Prisma } from '@nexus/database';
 import { PrismaService } from '../../../core/prisma/prisma.service';
 import { RewardPenaltyService } from '../reward-penalty/reward-penalty.service';
@@ -110,9 +111,7 @@ const DEFAULT_SETTINGS: PayslipEngineSettingsInput = {
   approvedLeaveOnScheduledWeekendLosesBonus: true,
 };
 
-function makeEmployee(
-  overrides?: Partial<PayslipEngineEmployeeInput>,
-): PayslipEngineEmployeeInput {
+function makeEmployee(overrides?: Partial<PayslipEngineEmployeeInput>): PayslipEngineEmployeeInput {
   return {
     id: 'emp-1',
     employeeNo: 'NV001',
@@ -158,7 +157,7 @@ function makeRangeMock(overrides?: {
 }) {
   return {
     companySetting: {
-      findUnique: jest.fn().mockResolvedValue({
+      findUnique: vi.fn().mockResolvedValue({
         timezone: 'Asia/Ho_Chi_Minh',
         workUnitMode: 'DAILY',
         latePenaltyPerMinute: new Prisma.Decimal(2000),
@@ -169,12 +168,10 @@ function makeRangeMock(overrides?: {
       }),
     },
     employmentTypePolicy: {
-      findMany: jest
-        .fn()
-        .mockResolvedValue(overrides?.policies ?? [BASE_POLICY_FT, BASE_POLICY_PT]),
+      findMany: vi.fn().mockResolvedValue(overrides?.policies ?? [BASE_POLICY_FT, BASE_POLICY_PT]),
     },
     employee: {
-      findMany: jest.fn().mockResolvedValue(
+      findMany: vi.fn().mockResolvedValue(
         overrides?.employees ?? [
           { id: 'emp-ft', employmentType: 'FULL_TIME' },
           { id: 'emp-pt', employmentType: 'PART_TIME' },
@@ -182,28 +179,28 @@ function makeRangeMock(overrides?: {
       ),
     },
     companyHoliday: {
-      findMany: jest.fn().mockResolvedValue(overrides?.holidays ?? []),
+      findMany: vi.fn().mockResolvedValue(overrides?.holidays ?? []),
     },
     attendance: {
-      findMany: jest.fn().mockResolvedValue(overrides?.attendances ?? []),
+      findMany: vi.fn().mockResolvedValue(overrides?.attendances ?? []),
     },
     workRosterMonth: {
-      findMany: jest.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     employeeDailySchedule: {
-      findMany: jest.fn().mockResolvedValue(overrides?.dailySchedules ?? []),
+      findMany: vi.fn().mockResolvedValue(overrides?.dailySchedules ?? []),
     },
     employeeScheduleOverride: {
-      findMany: jest.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     employeeWorkScheduleAssignment: {
-      findMany: jest.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     leaveRequest: {
-      findMany: jest.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     workSchedule: {
-      findMany: jest.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
     },
   };
 }
@@ -350,9 +347,7 @@ describe('Settings Phase 2 Stage 1 — DailyAttendanceCalculator', () => {
       ],
     });
 
-    const calcExcess = new DailyAttendanceCalculator(
-      prismaExcess as unknown as PrismaService,
-    );
+    const calcExcess = new DailyAttendanceCalculator(prismaExcess as unknown as PrismaService);
     const excessDays = (
       await calcExcess.calculateRange({
         employeeIds: ['emp-ft'],
@@ -409,9 +404,7 @@ describe('Settings Phase 2 Stage 1 — DailyAttendanceCalculator', () => {
       ],
     });
 
-    const calcFull = new DailyAttendanceCalculator(
-      prismaFull as unknown as PrismaService,
-    );
+    const calcFull = new DailyAttendanceCalculator(prismaFull as unknown as PrismaService);
     const fullDay = (
       await calcFull.calculateRange({
         employeeIds: ['emp-ft'],
@@ -532,10 +525,7 @@ describe('Settings Phase 2 Stage 1 — DailyAttendanceCalculator', () => {
   });
 
   it('rounds daily regularWorkedMinutes once for split shifts across NEAREST, UP, DOWN steps (0, 5, 15, 30)', async () => {
-    const runWithRounding = async (
-      step: number,
-      mode: 'NEAREST' | 'UP' | 'DOWN',
-    ) => {
+    const runWithRounding = async (step: number, mode: 'NEAREST' | 'UP' | 'DOWN') => {
       const prisma = makeRangeMock({
         policies: [
           {
@@ -712,9 +702,7 @@ describe('Settings Phase 2 Stage 1 — PayslipCalculationEngine (Holidays, Bonus
     });
 
     expect(result.holidayBonus).toBe(0);
-    expect(
-      result.bonusBreakdown?.some((item) => item.code === 'HOLIDAY_BONUS'),
-    ).toBe(false);
+    expect(result.bonusBreakdown?.some((item) => item.code === 'HOLIDAY_BONUS')).toBe(false);
   });
 
   it('grants FULL_TIME employee 1 paid standard work unit when off on isPaidForFullTime holiday, preserves attendance & weekend bonus, and keeps holidayBonus = 0', () => {

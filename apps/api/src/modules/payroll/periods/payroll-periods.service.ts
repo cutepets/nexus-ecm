@@ -4,10 +4,7 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
-import {
-  permissionScope,
-  RequestUser,
-} from '../../../common/decorators/current-user.decorator';
+import { permissionScope, RequestUser } from '../../../common/decorators/current-user.decorator';
 import { workDateFromIsoDate } from '../../../common/utils/company-time';
 import { AuditContext, AuditService } from '../../../core/audit/audit.service';
 import { PrismaService } from '../../../core/prisma/prisma.service';
@@ -63,10 +60,7 @@ export class PayrollPeriodsService {
     return { items, total: items.length };
   }
 
-  async getByMonth(
-    payrollMonth: string,
-    user: RequestUser,
-  ): Promise<PayrollPeriodRecord> {
+  async getByMonth(payrollMonth: string, user: RequestUser): Promise<PayrollPeriodRecord> {
     const scope = permissionScope(user, PAYSLIP_PERMISSIONS.READ);
     if (scope === 'NONE' || scope === 'SELF') {
       throw new ForbiddenException('Không có quyền xem trạng thái kỳ lương');
@@ -105,14 +99,15 @@ export class PayrollPeriodsService {
       payslipCounts[p.status] = (payslipCounts[p.status] ?? 0) + 1;
     }
 
-    const timesheetPeriodStatus: 'NONE' | 'DRAFT' | 'REVIEW' | 'LOCKED' =
-      timesheetPeriods.some((p) => p.status === 'LOCKED')
-        ? 'LOCKED'
-        : timesheetPeriods.some((p) => p.status === 'REVIEW')
-          ? 'REVIEW'
-          : timesheetPeriods.length > 0
-            ? 'DRAFT'
-            : 'NONE';
+    const timesheetPeriodStatus: 'NONE' | 'DRAFT' | 'REVIEW' | 'LOCKED' = timesheetPeriods.some(
+      (p) => p.status === 'LOCKED',
+    )
+      ? 'LOCKED'
+      : timesheetPeriods.some((p) => p.status === 'REVIEW')
+        ? 'REVIEW'
+        : timesheetPeriods.length > 0
+          ? 'DRAFT'
+          : 'NONE';
 
     if (!record) {
       return {
@@ -151,9 +146,7 @@ export class PayrollPeriodsService {
   ): Promise<LockPayrollPeriodResponse> {
     const scope = permissionScope(user, PAYSLIP_PERMISSIONS.PAY);
     if (scope !== 'ALL') {
-      throw new ForbiddenException(
-        'Chỉ Admin hoặc Nhân sự (HR) mới có quyền khóa kỳ lương',
-      );
+      throw new ForbiddenException('Chỉ Admin hoặc Nhân sự (HR) mới có quyền khóa kỳ lương');
     }
 
     const { year, month } = this.parsePayrollMonth(payrollMonth);
@@ -167,10 +160,7 @@ export class PayrollPeriodsService {
       );
     }
 
-    const warnings = await this.payslips.getPreLockWarnings(
-      { payrollMonth },
-      user,
-    );
+    const warnings = await this.payslips.getPreLockWarnings({ payrollMonth }, user);
     const now = new Date();
     const lockNote = dto?.note?.trim() || null;
 
@@ -270,13 +260,8 @@ export class PayrollPeriodsService {
 
   private isAdmin(user: RequestUser): boolean {
     if (user.isSuperAdmin) return true;
-    const hasAdminRole = (user.roles ?? []).some(
-      (role) => role.toLowerCase() === 'admin',
-    );
-    return (
-      hasAdminRole &&
-      permissionScope(user, PAYSLIP_PERMISSIONS.REOPEN) === 'ALL'
-    );
+    const hasAdminRole = (user.roles ?? []).some((role) => role.toLowerCase() === 'admin');
+    return hasAdminRole && permissionScope(user, PAYSLIP_PERMISSIONS.REOPEN) === 'ALL';
   }
 
   private parsePayrollMonth(payrollMonth: string): { year: number; month: number } {
@@ -293,9 +278,7 @@ export class PayrollPeriodsService {
     const monthStr = String(month).padStart(2, '0');
     return {
       monthStartDb: workDateFromIsoDate(`${year}-${monthStr}-01`),
-      monthEndDb: workDateFromIsoDate(
-        `${year}-${monthStr}-${String(monthDays).padStart(2, '0')}`,
-      ),
+      monthEndDb: workDateFromIsoDate(`${year}-${monthStr}-${String(monthDays).padStart(2, '0')}`),
     };
   }
 

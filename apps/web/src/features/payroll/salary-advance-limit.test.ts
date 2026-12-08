@@ -1,9 +1,9 @@
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
-import { evaluateSalaryAdvanceLimit } from "./salary-advance-limit";
+import assert from 'node:assert/strict';
+import { describe, it } from 'vitest';
+import { evaluateSalaryAdvanceLimit } from './salary-advance-limit';
 
-describe("evaluateSalaryAdvanceLimit", () => {
-  it("reports no warning when projected advance is within percent limit", () => {
+describe('evaluateSalaryAdvanceLimit', () => {
+  it('reports no warning when projected advance is within percent limit', () => {
     const res = evaluateSalaryAdvanceLimit({
       amount: 1_500_000,
       existingActiveAdvance: 500_000,
@@ -17,7 +17,7 @@ describe("evaluateSalaryAdvanceLimit", () => {
     assert.equal(res.noEstimatedSalary, false);
   });
 
-  it("flags exceedsPercentLimit when cumulative advance exceeds configured %", () => {
+  it('flags exceedsPercentLimit when cumulative advance exceeds configured %', () => {
     const res = evaluateSalaryAdvanceLimit({
       amount: 2_500_000,
       existingActiveAdvance: 1_000_000,
@@ -30,7 +30,7 @@ describe("evaluateSalaryAdvanceLimit", () => {
     assert.equal(res.exceedsEstimatedSalary, false);
   });
 
-  it("flags both exceedsPercentLimit and exceedsEstimatedSalary when above salary", () => {
+  it('flags both exceedsPercentLimit and exceedsEstimatedSalary when above salary', () => {
     const res = evaluateSalaryAdvanceLimit({
       amount: 4_000_000,
       existingActiveAdvance: 3_000_000,
@@ -42,7 +42,7 @@ describe("evaluateSalaryAdvanceLimit", () => {
     assert.equal(res.exceedsEstimatedSalary, true);
   });
 
-  it("disables percent warning when maxAdvancePercent is null or 0", () => {
+  it('disables percent warning when maxAdvancePercent is null or 0', () => {
     const res = evaluateSalaryAdvanceLimit({
       amount: 4_500_000,
       existingActiveAdvance: 0,
@@ -54,7 +54,7 @@ describe("evaluateSalaryAdvanceLimit", () => {
     assert.equal(res.exceedsEstimatedSalary, false);
   });
 
-  it("flags noEstimatedSalary when estimated salary is 0 or negative", () => {
+  it('flags noEstimatedSalary when estimated salary is 0 or negative', () => {
     const res = evaluateSalaryAdvanceLimit({
       amount: 1_000_000,
       existingActiveAdvance: 0,

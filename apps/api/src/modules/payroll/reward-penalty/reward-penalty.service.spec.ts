@@ -1,8 +1,5 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-} from '@nestjs/common';
+import { vi } from 'vitest';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import { RequestUser } from '../../../common/decorators/current-user.decorator';
 import { AuditContext, AuditService } from '../../../core/audit/audit.service';
@@ -206,81 +203,84 @@ function makeSlipRecord(overrides: Record<string, unknown> = {}) {
 
 function createHarness() {
   const tx = {
-    $queryRaw: jest.fn(),
-    branch: { findUnique: jest.fn() },
-    employee: { findMany: jest.fn() },
+    $queryRaw: vi.fn(),
+    branch: { findUnique: vi.fn() },
+    employee: { findMany: vi.fn() },
     storageUpload: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     rewardPenaltySlip: {
-      create: jest.fn(),
-      findUnique: jest.fn(),
-      updateMany: jest.fn(),
+      create: vi.fn(),
+      findUnique: vi.fn(),
+      updateMany: vi.fn(),
     },
     rewardPenaltyLine: {
-      deleteMany: jest.fn(),
-      update: jest.fn(),
-      create: jest.fn(),
-      updateMany: jest.fn(),
+      deleteMany: vi.fn(),
+      update: vi.fn(),
+      create: vi.fn(),
+      updateMany: vi.fn(),
     },
     rewardPenaltyAttachment: {
-      deleteMany: jest.fn(),
-      update: jest.fn(),
-      create: jest.fn(),
+      deleteMany: vi.fn(),
+      update: vi.fn(),
+      create: vi.fn(),
     },
     rewardPenaltySlipEvent: {
-      create: jest.fn(),
+      create: vi.fn(),
     },
     timesheetPeriod: {
-      findFirst: jest.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
   };
 
   const prisma = {
-    $transaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
-    branch: { findUnique: jest.fn() },
-    employee: { findMany: jest.fn() },
-    user: { findMany: jest.fn().mockResolvedValue([]) },
-    storageUpload: { findUnique: jest.fn() },
+    $transaction: vi.fn((fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+    branch: { findUnique: vi.fn() },
+    employee: { findMany: vi.fn() },
+    user: { findMany: vi.fn().mockResolvedValue([]) },
+    storageUpload: { findUnique: vi.fn() },
     timesheetPeriod: {
-      findFirst: jest.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
     rewardPenaltySlip: {
-      count: jest.fn(),
-      findMany: jest.fn(),
-      findUnique: jest.fn(),
+      count: vi.fn(),
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
     },
     rewardPenaltyLine: {
-      findMany: jest.fn(),
+      findMany: vi.fn(),
     },
   };
 
   const audit = {
-    record: jest.fn().mockResolvedValue(undefined),
+    record: vi.fn().mockResolvedValue(undefined),
   };
 
   const storage = {
-    buildKey: jest.fn((folder: string, name: string) => `${folder}/uuid-${name}`),
-    presignedUpload: jest.fn().mockResolvedValue({
+    buildKey: vi.fn((folder: string, name: string) => `${folder}/uuid-${name}`),
+    presignedUpload: vi.fn().mockResolvedValue({
       url: 'http://localhost:4100/api/v1/storage/upload?key=signed',
       key: 'payroll/reward-penalty/uuid-proof.jpg',
       expiresIn: 300,
     }),
-    presignedDownload: jest.fn(async (key: string) => `http://localhost:4100/api/v1/storage/download?key=${encodeURIComponent(key)}`),
+    presignedDownload: vi.fn(
+      async (key: string) =>
+        `http://localhost:4100/api/v1/storage/download?key=${encodeURIComponent(key)}`,
+    ),
   };
 
   const storageCleanup = {
-    enqueueMany: jest.fn().mockResolvedValue(undefined),
+    enqueueMany: vi.fn().mockResolvedValue(undefined),
   };
 
   const notifications = {
-    notifyUser: jest.fn().mockResolvedValue(undefined),
+    notifyUser: vi.fn().mockResolvedValue(undefined),
   };
 
   const payslipSync = {
-    assertPayrollMonthEditableForEmployees: jest.fn().mockResolvedValue(undefined),
-    markNeedsRecalc: jest.fn().mockResolvedValue(1),
+    assertPayrollMonthEditableForEmployees: vi.fn().mockResolvedValue(undefined),
+    markNeedsRecalc: vi.fn().mockResolvedValue(1),
   };
 
   const service = new RewardPenaltyService(
@@ -470,9 +470,7 @@ describe('RewardPenaltyService', () => {
   describe('update (DRAFT only)', () => {
     it('rejects editing non-DRAFT slip (APPROVED) with 409 Conflict', async () => {
       const { service, tx } = createHarness();
-      tx.rewardPenaltySlip.findUnique.mockResolvedValue(
-        makeSlipRecord({ status: 'APPROVED' }),
-      );
+      tx.rewardPenaltySlip.findUnique.mockResolvedValue(makeSlipRecord({ status: 'APPROVED' }));
 
       await expect(
         service.update('slip-1', { reason: 'Sửa sau duyệt' }, hrUser, auditCtx),
@@ -564,7 +562,12 @@ describe('RewardPenaltyService', () => {
         makeSlipRecord({ status: 'PENDING_REVIEW' }),
       );
 
-      const submitted = await service.submit('slip-1', { note: 'Gửi duyệt' }, managerBranchA, auditCtx);
+      const submitted = await service.submit(
+        'slip-1',
+        { note: 'Gửi duyệt' },
+        managerBranchA,
+        auditCtx,
+      );
       expect(submitted.status).toBe('PENDING_REVIEW');
 
       // 2. Return (PENDING_REVIEW -> DRAFT)
@@ -613,7 +616,12 @@ describe('RewardPenaltyService', () => {
         }),
       );
 
-      const approved = await service.approve('slip-1', { note: 'Duyệt luôn' }, managerBranchA, auditCtx);
+      const approved = await service.approve(
+        'slip-1',
+        { note: 'Duyệt luôn' },
+        managerBranchA,
+        auditCtx,
+      );
       expect(approved.status).toBe('APPROVED');
       expect(approved.displayStatus).toBe('PENDING_COLLECTION');
       expect(tx.rewardPenaltyLine.updateMany).toHaveBeenCalledWith(
@@ -714,9 +722,9 @@ describe('RewardPenaltyService', () => {
         status: 'APPROVED',
         lines: [{ id: 'line-1', settlementStatus: 'NONE' }],
       });
-      await expect(
-        service.cancel('slip-1', { reason: 'ab' }, adminUser, auditCtx),
-      ).rejects.toThrow(BadRequestException);
+      await expect(service.cancel('slip-1', { reason: 'ab' }, adminUser, auditCtx)).rejects.toThrow(
+        BadRequestException,
+      );
 
       // Admin canceling APPROVED with a SETTLED line -> 409
       tx.rewardPenaltySlip.findUnique.mockResolvedValueOnce({
@@ -767,9 +775,9 @@ describe('RewardPenaltyService', () => {
       const { service, prisma } = createHarness();
 
       // Reject requesting another employeeId
-      await expect(
-        service.list({ employeeId: 'emp-2' }, employeeSelfUser),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.list({ employeeId: 'emp-2' }, employeeSelfUser)).rejects.toThrow(
+        ForbiddenException,
+      );
 
       const slip = makeSlipRecord({
         status: 'APPROVED',
@@ -1021,10 +1029,7 @@ describe('RewardPenaltyService', () => {
         { fileName: 'evidence photo.png', mimeType: 'image/png', sizeBytes: 1024 * 500 },
         hrUser,
       );
-      expect(storage.buildKey).toHaveBeenCalledWith(
-        'payroll/reward-penalty',
-        'evidence_photo.png',
-      );
+      expect(storage.buildKey).toHaveBeenCalledWith('payroll/reward-penalty', 'evidence_photo.png');
       expect(storage.presignedUpload).toHaveBeenCalledTimes(1);
       expect(res.storageUploadId).toBe('upl-100');
       expect(res.maxAttachmentsPerSlip).toBe(5);
@@ -1076,9 +1081,7 @@ describe('RewardPenaltyService', () => {
       ]);
       tx.storageUpload.updateMany.mockResolvedValueOnce({ count: 1 });
       tx.rewardPenaltySlip.create.mockResolvedValueOnce({ id: 'slip-att' });
-      prisma.rewardPenaltySlip.findUnique.mockResolvedValueOnce(
-        makeSlipRecord({ id: 'slip-att' }),
-      );
+      prisma.rewardPenaltySlip.findUnique.mockResolvedValueOnce(makeSlipRecord({ id: 'slip-att' }));
 
       await service.create(
         {
@@ -1110,10 +1113,12 @@ describe('RewardPenaltyService', () => {
         },
         data: { claimedAt: expect.any(Date), lockedAt: null },
       });
-      expect(tx.rewardPenaltySlip.create.mock.calls[0][0].data.attachments.create[0]).toMatchObject({
-        storageKey: 'payroll/reward-penalty/fresh-1.jpg',
-        storageUploadId: 'upl-fresh-1',
-      });
+      expect(tx.rewardPenaltySlip.create.mock.calls[0][0].data.attachments.create[0]).toMatchObject(
+        {
+          storageKey: 'payroll/reward-penalty/fresh-1.jpg',
+          storageUploadId: 'upl-fresh-1',
+        },
+      );
 
       // 2. Reuse storageKey already claimed by another slip -> 409 Conflict
       tx.$queryRaw.mockResolvedValueOnce([{ lastSeq: 3 }]);
@@ -1474,12 +1479,7 @@ describe('RewardPenaltyService', () => {
         }),
       );
 
-      await service.returnToDraft(
-        'slip-1',
-        { reason: 'Thiếu ảnh hóa đơn' },
-        hrUser,
-        auditCtx,
-      );
+      await service.returnToDraft('slip-1', { reason: 'Thiếu ảnh hóa đơn' }, hrUser, auditCtx);
 
       expect(notifications.notifyUser).toHaveBeenCalledTimes(1);
       expect(notifications.notifyUser).toHaveBeenCalledWith(
@@ -1616,7 +1616,9 @@ describe('RewardPenaltyService', () => {
       prisma.rewardPenaltySlip.findUnique.mockResolvedValueOnce(bonusBase);
 
       await service.approve('slip-2', {}, hrUser, auditCtx);
-      const bonusEmpNotif = notifications.notifyUser.mock.calls.find(([uid]) => uid === 'user-emp-1')?.[1];
+      const bonusEmpNotif = notifications.notifyUser.mock.calls.find(
+        ([uid]) => uid === 'user-emp-1',
+      )?.[1];
       expect(bonusEmpNotif.title).toBe('Phiếu thưởng RP-202612-0002 đã được duyệt');
       expect(bonusEmpNotif.body).toBe('Phiếu thưởng RP-202612-0002 đã được duyệt.');
       expect(bonusEmpNotif.body).not.toContain('Vượt KPI');
@@ -1690,7 +1692,9 @@ describe('RewardPenaltyService', () => {
       const notifiedIds = notifications.notifyUser.mock.calls.map(([uid]) => uid);
       expect(notifiedIds).toHaveLength(2);
       expect(new Set(notifiedIds)).toEqual(new Set(['user-emp-1', 'user-emp-2']));
-      const emp1Cancel = notifications.notifyUser.mock.calls.find(([uid]) => uid === 'user-emp-1')?.[1];
+      const emp1Cancel = notifications.notifyUser.mock.calls.find(
+        ([uid]) => uid === 'user-emp-1',
+      )?.[1];
       expect(emp1Cancel.title).toBe('Phiếu phạt RP-202612-0001 đã bị hủy');
       expect(emp1Cancel.body).toBe('Phiếu phạt RP-202612-0001 của bạn đã bị hủy.');
       expect(emp1Cancel.body).not.toContain('150.000');
@@ -1752,14 +1756,13 @@ describe('RewardPenaltyService', () => {
         new ConflictException('Phiếu lương tháng 2026-12 đã chốt xác nhận công'),
       );
 
-      await expect(
-        service.approve('slip-1', { note: 'Duyệt' }, hrUser, auditCtx),
-      ).rejects.toThrow(ConflictException);
-
-      expect(payslipSync.assertPayrollMonthEditableForEmployees).toHaveBeenCalledWith(
-        '2026-12',
-        ['emp-1'],
+      await expect(service.approve('slip-1', { note: 'Duyệt' }, hrUser, auditCtx)).rejects.toThrow(
+        ConflictException,
       );
+
+      expect(payslipSync.assertPayrollMonthEditableForEmployees).toHaveBeenCalledWith('2026-12', [
+        'emp-1',
+      ]);
       expect(tx.rewardPenaltySlip.updateMany).not.toHaveBeenCalled();
     });
 
@@ -1772,9 +1775,7 @@ describe('RewardPenaltyService', () => {
         payrollMonth: '2026-12',
         handling: 'PAYROLL_ADJUSTMENT',
         status: 'APPROVED',
-        lines: [
-          { id: 'line-1', employeeId: 'emp-1', handling: null, settlementStatus: 'NONE' },
-        ],
+        lines: [{ id: 'line-1', employeeId: 'emp-1', handling: null, settlementStatus: 'NONE' }],
         attachments: [],
       });
       payslipSync.assertPayrollMonthEditableForEmployees.mockRejectedValueOnce(
@@ -1785,10 +1786,9 @@ describe('RewardPenaltyService', () => {
         service.cancel('slip-1', { reason: 'Hủy sai sót' }, adminUser, auditCtx),
       ).rejects.toThrow(ConflictException);
 
-      expect(payslipSync.assertPayrollMonthEditableForEmployees).toHaveBeenCalledWith(
-        '2026-12',
-        ['emp-1'],
-      );
+      expect(payslipSync.assertPayrollMonthEditableForEmployees).toHaveBeenCalledWith('2026-12', [
+        'emp-1',
+      ]);
       expect(tx.rewardPenaltySlip.updateMany).not.toHaveBeenCalled();
     });
 
@@ -1834,9 +1834,7 @@ describe('RewardPenaltyService', () => {
         payrollMonth: '2026-12',
         handling: 'PAYROLL_ADJUSTMENT',
         status: 'APPROVED',
-        lines: [
-          { id: 'line-1', employeeId: 'emp-1', handling: null, settlementStatus: 'NONE' },
-        ],
+        lines: [{ id: 'line-1', employeeId: 'emp-1', handling: null, settlementStatus: 'NONE' }],
         attachments: [],
       });
       tx.rewardPenaltySlip.updateMany.mockResolvedValueOnce({ count: 1 });
@@ -1845,12 +1843,7 @@ describe('RewardPenaltyService', () => {
       );
       payslipSync.markNeedsRecalc.mockRejectedValueOnce(new Error('DB hiccup'));
 
-      const result = await service.cancel(
-        'slip-1',
-        { reason: 'Sai số tiền' },
-        adminUser,
-        auditCtx,
-      );
+      const result = await service.cancel('slip-1', { reason: 'Sai số tiền' }, adminUser, auditCtx);
 
       expect(result.status).toBe('CANCELED');
       expect(payslipSync.markNeedsRecalc).toHaveBeenCalledWith(

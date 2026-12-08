@@ -8,10 +8,7 @@ import {
   workDateFromIsoDate,
 } from '../../../common/utils/company-time';
 import { PrismaService } from '../../../core/prisma/prisma.service';
-import {
-  buildCarryoverAutoReason,
-  computePreviousPeriodCarryover,
-} from './payslip-carryover.util';
+import { buildCarryoverAutoReason, computePreviousPeriodCarryover } from './payslip-carryover.util';
 import type {
   PayslipCompensationSliceSnapshot,
   PayslipCompensationSnapshot,
@@ -82,10 +79,7 @@ export class PayslipSyncService {
     let y = startYear;
     let m = startM;
 
-    while (
-      (y < endYear || (y === endYear && m <= endM)) &&
-      months.length < MAX_RANGE_MONTHS
-    ) {
+    while ((y < endYear || (y === endYear && m <= endM)) && months.length < MAX_RANGE_MONTHS) {
       months.push(`${y}-${String(m).padStart(2, '0')}`);
       m += 1;
       if (m > 12) {
@@ -132,69 +126,67 @@ export class PayslipSyncService {
         return { created: false, payslipId: existing.id, markedDirty: false };
       }
 
-      const { monthDays, monthEndIso, previousMonth } =
-        this.getMonthBoundaries(payrollMonth);
+      const { monthDays, monthEndIso, previousMonth } = this.getMonthBoundaries(payrollMonth);
       const monthEndDb = workDateFromIsoDate(monthEndIso);
 
-      const [employee, settings, latestComp, previousPayslip, activeAdvances] =
-        await Promise.all([
-          this.prisma.employee.findFirst({
-            where: { id: employeeId, deletedAt: null },
-            select: {
-              id: true,
-              employeeNo: true,
-              fullName: true,
-              employmentType: true,
-              primaryBranchId: true,
-              primaryBranch: { select: { id: true, name: true } },
-            },
-          }),
-          this.prisma.payrollSettings?.findUnique
-            ? this.prisma.payrollSettings.findUnique({
-                where: { id: 'default' },
-                select: {
-                  defaultHoursPerWorkUnit: true,
-                  probationRate: true,
-                  socialInsuranceRate: true,
-                },
-              })
-            : Promise.resolve(null),
-          this.prisma.employeeCompensation?.findFirst
-            ? this.prisma.employeeCompensation.findFirst({
-                where: {
-                  employeeId,
-                  effectiveFrom: { lte: monthEndDb },
-                },
-                orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
-              })
-            : Promise.resolve(null),
-          this.prisma.payslip.findUnique({
-            where: {
-              employeeId_payrollMonth: {
-                employeeId,
-                payrollMonth: previousMonth,
+      const [employee, settings, latestComp, previousPayslip, activeAdvances] = await Promise.all([
+        this.prisma.employee.findFirst({
+          where: { id: employeeId, deletedAt: null },
+          select: {
+            id: true,
+            employeeNo: true,
+            fullName: true,
+            employmentType: true,
+            primaryBranchId: true,
+            primaryBranch: { select: { id: true, name: true } },
+          },
+        }),
+        this.prisma.payrollSettings?.findUnique
+          ? this.prisma.payrollSettings.findUnique({
+              where: { id: 'default' },
+              select: {
+                defaultHoursPerWorkUnit: true,
+                probationRate: true,
+                socialInsuranceRate: true,
               },
+            })
+          : Promise.resolve(null),
+        this.prisma.employeeCompensation?.findFirst
+          ? this.prisma.employeeCompensation.findFirst({
+              where: {
+                employeeId,
+                effectiveFrom: { lte: monthEndDb },
+              },
+              orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
+            })
+          : Promise.resolve(null),
+        this.prisma.payslip.findUnique({
+          where: {
+            employeeId_payrollMonth: {
+              employeeId,
+              payrollMonth: previousMonth,
             },
-            select: { status: true, netPay: true, paidAmount: true },
-          }),
-          this.prisma.salaryAdvance?.findMany
-            ? this.prisma.salaryAdvance.findMany({
-                where: {
-                  employeeId,
-                  payrollMonth,
-                  status: 'ACTIVE',
-                },
-                orderBy: [{ advanceDate: 'asc' }, { createdAt: 'asc' }],
-                select: {
-                  id: true,
-                  amount: true,
-                  reason: true,
-                  advanceDate: true,
-                  createdById: true,
-                },
-              })
-            : Promise.resolve([]),
-        ]);
+          },
+          select: { status: true, netPay: true, paidAmount: true },
+        }),
+        this.prisma.salaryAdvance?.findMany
+          ? this.prisma.salaryAdvance.findMany({
+              where: {
+                employeeId,
+                payrollMonth,
+                status: 'ACTIVE',
+              },
+              orderBy: [{ advanceDate: 'asc' }, { createdAt: 'asc' }],
+              select: {
+                id: true,
+                amount: true,
+                reason: true,
+                advanceDate: true,
+                createdById: true,
+              },
+            })
+          : Promise.resolve([]),
+      ]);
 
       if (!employee) {
         this.logger.warn(
@@ -211,29 +203,20 @@ export class PayslipSyncService {
         latestComp && Number(latestComp.hoursPerWorkUnit) > 0
           ? Number(latestComp.hoursPerWorkUnit)
           : defaultHoursPerWorkUnit;
-      const probationRate = settings
-        ? Number(settings.probationRate)
-        : DEFAULT_PROBATION_RATE;
+      const probationRate = settings ? Number(settings.probationRate) : DEFAULT_PROBATION_RATE;
       const socialInsuranceRate = settings
         ? Number(settings.socialInsuranceRate)
         : DEFAULT_SOCIAL_INSURANCE_RATE;
 
       const hourlyRate = latestComp ? Number(latestComp.hourlyRate) : 0;
       const baseSalary = Math.round(hourlyRate * hoursPerWorkUnit * monthDays);
-      const seniorityAllowance = latestComp
-        ? Number(latestComp.seniorityAllowance)
-        : 0;
-      const responsibilityAllowance = latestComp
-        ? Number(latestComp.responsibilityAllowance)
-        : 0;
-      const totalBaseSalary =
-        baseSalary + seniorityAllowance + responsibilityAllowance;
+      const seniorityAllowance = latestComp ? Number(latestComp.seniorityAllowance) : 0;
+      const responsibilityAllowance = latestComp ? Number(latestComp.responsibilityAllowance) : 0;
+      const totalBaseSalary = baseSalary + seniorityAllowance + responsibilityAllowance;
       const salesBonusRate = latestComp ? Number(latestComp.salesBonusRate) : 0;
       const spaBonusRate = latestComp ? Number(latestComp.spaBonusRate) : 0;
       const socialInsuranceApplies = latestComp?.socialInsuranceApplies ?? false;
-      const socialInsuranceSalary = latestComp
-        ? Number(latestComp.socialInsuranceSalary)
-        : 0;
+      const socialInsuranceSalary = latestComp ? Number(latestComp.socialInsuranceSalary) : 0;
 
       const latestSlice: PayslipCompensationSliceSnapshot | null = latestComp
         ? {
@@ -256,8 +239,7 @@ export class PayslipSyncService {
         segments: [],
       };
 
-      const autoPreviousBalance =
-        computePreviousPeriodCarryover(previousPayslip);
+      const autoPreviousBalance = computePreviousPeriodCarryover(previousPayslip);
       const initialAdvanceDeduction = (activeAdvances ?? []).reduce(
         (sum, adv) => sum + Math.round(Number(adv.amount) || 0),
         0,
@@ -295,8 +277,7 @@ export class PayslipSyncService {
               ? { advanceDeduction: new Prisma.Decimal(initialAdvanceDeduction) }
               : {}),
             previousDebt: new Prisma.Decimal(autoPreviousBalance),
-            compensationSnapshot:
-              compensationSnapshot as unknown as Prisma.InputJsonValue,
+            compensationSnapshot: compensationSnapshot as unknown as Prisma.InputJsonValue,
             needsRecalc: true,
             dirtySince: now,
             recalcUpdatedAt: now,
@@ -308,10 +289,7 @@ export class PayslipSyncService {
                       fieldKey: 'previousDebt',
                       numericValue: new Prisma.Decimal(autoPreviousBalance),
                       source: 'AUTO',
-                      reason: buildCarryoverAutoReason(
-                        autoPreviousBalance,
-                        previousMonth,
-                      ),
+                      reason: buildCarryoverAutoReason(autoPreviousBalance, previousMonth),
                     },
                   },
                 }
@@ -337,15 +315,12 @@ export class PayslipSyncService {
                 action: 'CREATED',
                 fromStatus: null,
                 toStatus: 'DRAFT',
-                reason:
-                  reason ??
-                  'Tự tạo phiếu lương khi phát sinh chấm công đầu tháng',
+                reason: reason ?? 'Tự tạo phiếu lương khi phát sinh chấm công đầu tháng',
                 metadata: {
                   reason: reason ?? null,
                   autoPreviousDebt: autoPreviousBalance,
                   autoPreviousBalance,
-                  previousMonth:
-                    autoPreviousBalance !== 0 ? previousMonth : null,
+                  previousMonth: autoPreviousBalance !== 0 ? previousMonth : null,
                   syncedSalaryAdvanceCount: activeAdvances?.length ?? 0,
                 } as Prisma.InputJsonValue,
               },
@@ -353,11 +328,7 @@ export class PayslipSyncService {
           },
           select: { id: true },
         });
-        if (
-          activeAdvances &&
-          activeAdvances.length > 0 &&
-          this.prisma.salaryAdvance?.updateMany
-        ) {
+        if (activeAdvances && activeAdvances.length > 0 && this.prisma.salaryAdvance?.updateMany) {
           await this.prisma.salaryAdvance.updateMany({
             where: { id: { in: activeAdvances.map((adv) => adv.id) } },
             data: { payslipId: created.id },
@@ -400,9 +371,7 @@ export class PayslipSyncService {
     reason?: string,
   ): Promise<number> {
     const uniqueEmployeeIds = [...new Set(employeeIds.filter(Boolean))];
-    const uniqueMonths = [
-      ...new Set(payrollMonths.filter((m) => PAYROLL_MONTH_REGEX.test(m))),
-    ];
+    const uniqueMonths = [...new Set(payrollMonths.filter((m) => PAYROLL_MONTH_REGEX.test(m)))];
     if (uniqueEmployeeIds.length === 0 || uniqueMonths.length === 0) {
       return 0;
     }
@@ -433,13 +402,8 @@ export class PayslipSyncService {
    * Atomically marks all `DRAFT` payslips dirty for the given payroll months (`YYYY-MM`).
    * Used when company holidays change for specific month(s).
    */
-  async markDraftsForMonths(
-    payrollMonths: string[],
-    reason?: string,
-  ): Promise<number> {
-    const uniqueMonths = [
-      ...new Set(payrollMonths.filter((m) => PAYROLL_MONTH_REGEX.test(m))),
-    ];
+  async markDraftsForMonths(payrollMonths: string[], reason?: string): Promise<number> {
+    const uniqueMonths = [...new Set(payrollMonths.filter((m) => PAYROLL_MONTH_REGEX.test(m)))];
     if (uniqueMonths.length === 0) {
       return 0;
     }
@@ -493,10 +457,7 @@ export class PayslipSyncService {
   /**
    * Atomically marks all `DRAFT` payslips for the given employees dirty.
    */
-  async markDraftsForEmployees(
-    employeeIds: string[],
-    reason?: string,
-  ): Promise<number> {
+  async markDraftsForEmployees(employeeIds: string[], reason?: string): Promise<number> {
     const uniqueEmployeeIds = [...new Set(employeeIds.filter(Boolean))];
     if (uniqueEmployeeIds.length === 0) {
       return 0;
@@ -532,10 +493,7 @@ export class PayslipSyncService {
     reason?: string,
   ): Promise<number> {
     const uniqueEmployeeIds = [...new Set(employeeIds.filter(Boolean))];
-    if (
-      uniqueEmployeeIds.length === 0 ||
-      !PAYROLL_MONTH_REGEX.test(fromPayrollMonth)
-    ) {
+    if (uniqueEmployeeIds.length === 0 || !PAYROLL_MONTH_REGEX.test(fromPayrollMonth)) {
       return 0;
     }
 
@@ -570,10 +528,7 @@ export class PayslipSyncService {
     payrollMonth: string,
     employeeIds: string[],
   ): Promise<void> {
-    await this.assertPayrollMonthsEditableForEmployees(
-      [payrollMonth],
-      employeeIds,
-    );
+    await this.assertPayrollMonthsEditableForEmployees([payrollMonth], employeeIds);
   }
 
   /**
@@ -583,9 +538,7 @@ export class PayslipSyncService {
     payrollMonths: string[],
     employeeIds: string[],
   ): Promise<void> {
-    const uniqueMonths = [
-      ...new Set(payrollMonths.filter((m) => PAYROLL_MONTH_REGEX.test(m))),
-    ];
+    const uniqueMonths = [...new Set(payrollMonths.filter((m) => PAYROLL_MONTH_REGEX.test(m)))];
     const uniqueEmployeeIds = [...new Set(employeeIds.filter(Boolean))];
     if (uniqueMonths.length === 0 || uniqueEmployeeIds.length === 0) {
       return;
@@ -594,8 +547,7 @@ export class PayslipSyncService {
     if (this.prisma.payrollPeriod?.findFirst) {
       const lockedPeriod = await this.prisma.payrollPeriod.findFirst({
         where: {
-          payrollMonth:
-            uniqueMonths.length === 1 ? uniqueMonths[0] : { in: uniqueMonths },
+          payrollMonth: uniqueMonths.length === 1 ? uniqueMonths[0] : { in: uniqueMonths },
           status: 'LOCKED',
         },
         select: { payrollMonth: true },
@@ -609,8 +561,7 @@ export class PayslipSyncService {
 
     const locked = await this.prisma.payslip.findFirst({
       where: {
-        payrollMonth:
-          uniqueMonths.length === 1 ? uniqueMonths[0] : { in: uniqueMonths },
+        payrollMonth: uniqueMonths.length === 1 ? uniqueMonths[0] : { in: uniqueMonths },
         employeeId: { in: uniqueEmployeeIds },
         status: { not: 'DRAFT' },
       },

@@ -1,14 +1,14 @@
-"use client";
+'use client';
 
-import { useMemo, useState } from "react";
-import { Pencil, Plus, Wallet } from "lucide-react";
-import { EmptyState } from "@/components/shared/empty-state";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { useAuthStore } from "@/stores/auth-store";
-import { isAdminOrDirector } from "@/features/settings/permissions";
-import { formatVnDate, vnTodayIso } from "@/lib/vn-time";
+import { useMemo, useState } from 'react';
+import { Pencil, Plus, Wallet } from 'lucide-react';
+import { EmptyState } from '@/components/shared/empty-state';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useAuthStore } from '@/stores/auth-store';
+import { isAdminOrDirector } from '@/features/settings/permissions';
+import { formatVnDate, vnTodayIso } from '@/lib/vn-time';
 import {
   type CompensationEmployee,
   type EmployeeCompensation,
@@ -21,11 +21,11 @@ import {
   usePayrollCalculationSettings,
   useCreateCompensation,
   useUpdateCompensation,
-} from "./api";
-import { CompensationDialog } from "./compensation-dialog";
-import { EmployeePayslipsSection } from "./employee-payslips-section";
-import { PAYSLIP_PERMISSIONS } from "./payslips-api";
-import { EmployeeAdvanceDebtSection } from "./salary-advance-ledger";
+} from './api';
+import { CompensationDialog } from './compensation-dialog';
+import { EmployeePayslipsSection } from './employee-payslips-section';
+import { PAYSLIP_PERMISSIONS } from './payslips-api';
+import { EmployeeAdvanceDebtSection } from './salary-advance-ledger';
 
 export interface EmployeeBankDetails {
   bankName?: string | null;
@@ -43,33 +43,22 @@ export function EmployeeCompensationTab({
   initialPayslipId?: string | null;
 }) {
   const user = useAuthStore((s) => s.user);
-  const isOwnProfile = Boolean(
-    user?.employeeId && user.employeeId === employee.id,
-  );
-  const readScope = getPayrollPermissionScope(user, "payroll:read");
-  const canRead =
-    readScope === "ALL" || (readScope === "SELF" && isOwnProfile);
-  const payslipReadScope = getPayrollPermissionScope(
-    user,
-    PAYSLIP_PERMISSIONS.READ,
-  );
-  const payslipUpdateScope = getPayrollPermissionScope(
-    user,
-    PAYSLIP_PERMISSIONS.UPDATE,
-  );
+  const isOwnProfile = Boolean(user?.employeeId && user.employeeId === employee.id);
+  const readScope = getPayrollPermissionScope(user, 'payroll:read');
+  const canRead = readScope === 'ALL' || (readScope === 'SELF' && isOwnProfile);
+  const payslipReadScope = getPayrollPermissionScope(user, PAYSLIP_PERMISSIONS.READ);
+  const payslipUpdateScope = getPayrollPermissionScope(user, PAYSLIP_PERMISSIONS.UPDATE);
   const canReadPayslips =
-    payslipReadScope === "ALL" ||
-    payslipReadScope === "BRANCH" ||
-    (payslipReadScope === "SELF" && isOwnProfile) ||
-    payslipUpdateScope === "ALL" ||
-    payslipUpdateScope === "BRANCH";
+    payslipReadScope === 'ALL' ||
+    payslipReadScope === 'BRANCH' ||
+    (payslipReadScope === 'SELF' && isOwnProfile) ||
+    payslipUpdateScope === 'ALL' ||
+    payslipUpdateScope === 'BRANCH';
   const canAdjustCompensation = isAdminOrDirector(user);
   const canCreate =
-    canAdjustCompensation &&
-    getPayrollPermissionScope(user, "payroll:create") === "ALL";
+    canAdjustCompensation && getPayrollPermissionScope(user, 'payroll:create') === 'ALL';
   const canUpdate =
-    canAdjustCompensation &&
-    getPayrollPermissionScope(user, "payroll:update") === "ALL";
+    canAdjustCompensation && getPayrollPermissionScope(user, 'payroll:update') === 'ALL';
 
   const todayIso = useMemo(() => vnTodayIso(), []);
   const effectiveQuery = useEffectiveCompensation(employee.id, todayIso, canRead);
@@ -94,19 +83,15 @@ export function EmployeeCompensationTab({
   }, [allCompensationsQuery.data, effective]);
   const shownComp = effective ?? upcomingFallback;
   const isPartTime =
-    (employee.employmentType ?? shownComp?.employee?.employmentType) ===
-    "PART_TIME";
-  const baseSalaryTitle = isPartTime
-    ? "Lương cơ bản (Giờ)"
-    : "Lương cơ bản (Tháng)";
+    (employee.employmentType ?? shownComp?.employee?.employmentType) === 'PART_TIME';
+  const baseSalaryTitle = isPartTime ? 'Lương cơ bản (Giờ)' : 'Lương cơ bản (Tháng)';
   const baseSalaryAmount = shownComp
     ? isPartTime
       ? shownComp.hourlyRate
       : (shownComp.monthlySalary ??
         Math.round(shownComp.hourlyRate * shownComp.hoursPerWorkUnit * 30))
     : 0;
-  const showCompensationSections =
-    canRead && !isForbiddenError(effectiveQuery.error);
+  const showCompensationSections = canRead && !isForbiddenError(effectiveQuery.error);
   const showOwnBankOnly = !showCompensationSections && isOwnProfile;
 
   if (!showCompensationSections && !canReadPayslips && !showOwnBankOnly) {
@@ -124,9 +109,8 @@ export function EmployeeCompensationTab({
                 Mức lương hiện hành
               </h3>
               {shownComp ? (
-                <Badge tone={effective ? "mint" : "purple"}>
-                  {effective ? "Hiệu lực từ" : "Áp dụng từ"}{" "}
-                  {formatVnDate(shownComp.effectiveFrom)}
+                <Badge tone={effective ? 'mint' : 'purple'}>
+                  {effective ? 'Hiệu lực từ' : 'Áp dụng từ'} {formatVnDate(shownComp.effectiveFrom)}
                 </Badge>
               ) : null}
             </div>
@@ -184,7 +168,7 @@ export function EmployeeCompensationTab({
                   <dt className="text-xs text-ink-muted">
                     {shownComp.seniorityYears !== undefined
                       ? `Phụ cấp thâm niên (${shownComp.seniorityYears} năm)`
-                      : "Phụ cấp thâm niên"}
+                      : 'Phụ cấp thâm niên'}
                   </dt>
                   <dd className="mt-1 text-sm font-semibold tabular-nums text-ink">
                     {formatVnd(shownComp.seniorityAllowance)}
@@ -223,7 +207,7 @@ export function EmployeeCompensationTab({
                   <dd className="mt-1 text-sm font-semibold tabular-nums text-ink">
                     {shownComp.socialInsuranceApplies
                       ? formatVnd(shownComp.socialInsuranceSalary)
-                      : "Không áp dụng"}
+                      : 'Không áp dụng'}
                   </dd>
                 </div>
                 {shownComp.note ? (
@@ -252,19 +236,19 @@ export function EmployeeCompensationTab({
               <div className="rounded-xl border border-border bg-canvas/40 p-3">
                 <dt className="text-xs text-ink-muted">Ngân hàng</dt>
                 <dd className="mt-1 text-sm font-medium text-ink">
-                  {bankDetails?.bankName || "—"}
+                  {bankDetails?.bankName || '—'}
                 </dd>
               </div>
               <div className="rounded-xl border border-border bg-canvas/40 p-3">
                 <dt className="text-xs text-ink-muted">STK nhận lương</dt>
                 <dd className="mt-1 font-mono text-sm font-medium text-ink">
-                  {bankDetails?.bankAccount || "—"}
+                  {bankDetails?.bankAccount || '—'}
                 </dd>
               </div>
               <div className="rounded-xl border border-border bg-canvas/40 p-3">
                 <dt className="text-xs text-ink-muted">Mã số thuế</dt>
                 <dd className="mt-1 font-mono text-sm font-medium text-ink">
-                  {bankDetails?.taxCode || "—"}
+                  {bankDetails?.taxCode || '—'}
                 </dd>
               </div>
             </dl>
@@ -279,14 +263,12 @@ export function EmployeeCompensationTab({
           <dl className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-border bg-canvas/40 p-3">
               <dt className="text-xs text-ink-muted">Ngân hàng</dt>
-              <dd className="mt-1 text-sm font-medium text-ink">
-                {bankDetails?.bankName || "—"}
-              </dd>
+              <dd className="mt-1 text-sm font-medium text-ink">{bankDetails?.bankName || '—'}</dd>
             </div>
             <div className="rounded-xl border border-border bg-canvas/40 p-3">
               <dt className="text-xs text-ink-muted">STK nhận lương</dt>
               <dd className="mt-1 font-mono text-sm font-medium text-ink">
-                {bankDetails?.bankAccount || "—"}
+                {bankDetails?.bankAccount || '—'}
               </dd>
             </div>
           </dl>
@@ -295,10 +277,7 @@ export function EmployeeCompensationTab({
 
       {canReadPayslips ? (
         <>
-          <EmployeePayslipsSection
-            employee={employee}
-            initialPayslipId={initialPayslipId}
-          />
+          <EmployeePayslipsSection employee={employee} initialPayslipId={initialPayslipId} />
           <EmployeeAdvanceDebtSection employee={employee} />
         </>
       ) : null}
@@ -315,9 +294,7 @@ export function EmployeeCompensationTab({
         employees={[employee]}
         canReadEmployees
         defaultEmployeeId={employee.id}
-        defaultHoursPerWorkUnit={
-          settingsQuery.data?.defaultHoursPerWorkUnit ?? 5
-        }
+        defaultHoursPerWorkUnit={settingsQuery.data?.defaultHoursPerWorkUnit ?? 5}
         pending={createCompensation.isPending || updateCompensation.isPending}
         onCreate={(payload) => {
           createCompensation.mutate(payload, {

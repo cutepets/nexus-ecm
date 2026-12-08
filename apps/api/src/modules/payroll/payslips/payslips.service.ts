@@ -141,9 +141,7 @@ const LINE_ITEM_TYPE_TO_FIELD_KEY: Record<
   SALARY_ADVANCE: 'advanceDeduction',
 };
 
-const FIELD_KEY_TO_LINE_ITEM_TYPE: Partial<
-  Record<PayslipEditableField, PayslipLineItemType>
-> = {
+const FIELD_KEY_TO_LINE_ITEM_TYPE: Partial<Record<PayslipEditableField, PayslipLineItemType>> = {
   otherBonus: 'OTHER_BONUS',
   otherDeduction: 'OTHER_PENALTY',
   advanceDeduction: 'SALARY_ADVANCE',
@@ -163,6 +161,9 @@ const PAYSLIP_LIST_INCLUDE = {
       fullName: true,
       primaryBranchId: true,
       jobTitle: true,
+      joinDate: true,
+      exitDate: true,
+      terminatedAt: true,
       department: { select: { id: true, name: true } },
       position: { select: { id: true, title: true } },
     },
@@ -254,6 +255,9 @@ const PAYSLIP_DETAIL_INCLUDE = {
       userId: true,
       primaryBranchId: true,
       jobTitle: true,
+      joinDate: true,
+      exitDate: true,
+      terminatedAt: true,
       salaryBankName: true,
       salaryBankAccount: true,
       department: { select: { id: true, name: true } },
@@ -333,10 +337,7 @@ export class PayslipsService {
    * - Supports filtering, sorting, large `pageSize` up to 500 (for list printing),
    *   and computes `summary` over the ENTIRE filtered dataset (not only current page).
    */
-  async listPayslips(
-    query: ListPayslipsQueryDto,
-    user: RequestUser,
-  ): Promise<PayslipListResponse> {
+  async listPayslips(query: ListPayslipsQueryDto, user: RequestUser): Promise<PayslipListResponse> {
     const scope = permissionScope(user, PAYSLIP_PERMISSIONS.READ);
     if (scope === 'NONE') {
       throw new ForbiddenException('Không có quyền xem danh sách phiếu lương');
@@ -387,21 +388,16 @@ export class PayslipsService {
     const items = rows.map((row) => {
       if (
         row.status === 'DRAFT' &&
-        this.hasTodayMissingPunchWarning(row.warnings, todayIso)
+        this.hasOutOfWindowDraftWarnings(row.warnings, todayIso, row.employee)
       ) {
         staleEmployeeIds.push(row.employeeId);
       }
       return this.serializeListItem(row, todayIso);
     });
-    if (
-      staleEmployeeIds.length > 0 &&
-      typeof this.payslipSync?.markNeedsRecalc === 'function'
-    ) {
+    if (staleEmployeeIds.length > 0 && typeof this.payslipSync?.markNeedsRecalc === 'function') {
       const staleMonths = [
         ...new Set(
-          rows
-            .filter((r) => staleEmployeeIds.includes(r.employeeId))
-            .map((r) => r.payrollMonth),
+          rows.filter((r) => staleEmployeeIds.includes(r.employeeId)).map((r) => r.payrollMonth),
         ),
       ];
       void this.payslipSync
@@ -455,14 +451,10 @@ export class PayslipsService {
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'Nexus ECM';
     workbook.created = new Date();
-    const sheetName = query.payrollMonth
-      ? `BangLuong_${query.payrollMonth}`
-      : 'BangLuong';
+    const sheetName = query.payrollMonth ? `BangLuong_${query.payrollMonth}` : 'BangLuong';
     const sheet = workbook.addWorksheet(sheetName.slice(0, 31));
 
-    const hasHolidayBonusColumn = rows.some(
-      (row) => this.toNumber(row.holidayBonus) > 0,
-    );
+    const hasHolidayBonusColumn = rows.some((row) => this.toNumber(row.holidayBonus) > 0);
 
     const columns: Array<Partial<ExcelJS.Column>> = [
       { header: 'STT', key: 'index', width: 6 },
@@ -573,8 +565,7 @@ export class PayslipsService {
         employeeNo: item.employeeNo,
         fullName: item.fullName,
         branchName: item.branchName ?? '',
-        employmentKind:
-          item.employmentKind === 'FULL_TIME' ? 'Full-time' : 'Part-time',
+        employmentKind: item.employmentKind === 'FULL_TIME' ? 'Full-time' : 'Part-time',
         standardWorkUnits: item.standardWorkUnits,
         totalHours: item.totalHours,
         actualWorkUnits: item.actualWorkUnits,
@@ -817,24 +808,21 @@ export class PayslipsService {
     );
 
     const printedAt = new Date();
-    const payrollMonths = [
-      ...new Set(orderedRecords.map((r) => r.payrollMonth)),
-    ].sort();
+    const payrollMonths = [...new Set(orderedRecords.map((r) => r.payrollMonth))].sort();
 
-    const historyRows: Prisma.PayslipHistoryCreateManyInput[] =
-      orderedRecords.map((record) => ({
-        payslipId: record.id,
-        action: 'PRINT_BATCH',
-        fromStatus: record.status,
-        toStatus: record.status,
-        reason: `In hàng loạt ${orderedIds.length} phiếu lương`,
-        metadata: {
-          batchSize: orderedIds.length,
-          payslipIds: orderedIds,
-          printedAt: printedAt.toISOString(),
-        } as Prisma.InputJsonValue,
-        actorId: user.id,
-      }));
+    const historyRows: Prisma.PayslipHistoryCreateManyInput[] = orderedRecords.map((record) => ({
+      payslipId: record.id,
+      action: 'PRINT_BATCH',
+      fromStatus: record.status,
+      toStatus: record.status,
+      reason: `In hàng loạt ${orderedIds.length} phiếu lương`,
+      metadata: {
+        batchSize: orderedIds.length,
+        payslipIds: orderedIds,
+        printedAt: printedAt.toISOString(),
+      } as Prisma.InputJsonValue,
+      actorId: user.id,
+    }));
 
     if (this.prisma.payslipHistory?.createMany) {
       await this.prisma.payslipHistory.createMany({ data: historyRows });
@@ -974,7 +962,7 @@ export class PayslipsService {
       const rawWarnings = this.parseJsonArray<PayslipWarning>(row.warnings);
       const warnings =
         row.status === 'DRAFT'
-          ? this.stripTodayMissingPunchWarning(rawWarnings, todayIso)
+          ? this.stripOutOfWindowDraftWarnings(rawWarnings, todayIso)
           : rawWarnings;
       if (warnings.length !== rawWarnings.length || warnings !== rawWarnings) {
         staleMonths.add(row.payrollMonth);
@@ -1036,16 +1024,9 @@ export class PayslipsService {
       };
     });
 
-    if (
-      staleMonths.size > 0 &&
-      typeof this.payslipSync?.markNeedsRecalc === 'function'
-    ) {
+    if (staleMonths.size > 0 && typeof this.payslipSync?.markNeedsRecalc === 'function') {
       void this.payslipSync
-        .markNeedsRecalc(
-          [user.employeeId],
-          [...staleMonths],
-          'api:self-heal-today-open-shift',
-        )
+        .markNeedsRecalc([user.employeeId], [...staleMonths], 'api:self-heal-today-open-shift')
         .catch(() => undefined);
     }
 
@@ -1064,10 +1045,7 @@ export class PayslipsService {
    * P4 SELF Detail API (`GET /api/v1/payroll/payslips/me/:id`).
    * Strictly verifies `record.employeeId === user.employeeId`.
    */
-  async getMyPayslipDetail(
-    id: string,
-    user: RequestUser,
-  ): Promise<PayslipDetailResponse> {
+  async getMyPayslipDetail(id: string, user: RequestUser): Promise<PayslipDetailResponse> {
     const scope = permissionScope(user, PAYSLIP_PERMISSIONS.READ);
     if (scope === 'NONE') {
       throw new ForbiddenException('Không có quyền xem phiếu lương');
@@ -1125,9 +1103,7 @@ export class PayslipsService {
     }
 
     const employeeBranchWhere: Prisma.EmployeeWhereInput =
-      scopedBranchIds !== null
-        ? { primaryBranchId: { in: scopedBranchIds } }
-        : {};
+      scopedBranchIds !== null ? { primaryBranchId: { in: scopedBranchIds } } : {};
     const payslipBranchWhere: Prisma.PayslipWhereInput =
       scopedBranchIds !== null
         ? {
@@ -1177,10 +1153,7 @@ export class PayslipsService {
               AND: [
                 { OR: [{ exitDate: null }, { exitDate: { gte: monthStartDb } }] },
                 {
-                  OR: [
-                    { terminatedAt: null },
-                    { terminatedAt: { gte: monthStartDb } },
-                  ],
+                  OR: [{ terminatedAt: null }, { terminatedAt: { gte: monthStartDb } }],
                 },
               ],
               ...employeeBranchWhere,
@@ -1190,6 +1163,7 @@ export class PayslipsService {
               employeeNo: true,
               fullName: true,
               employmentType: true,
+              joinDate: true,
               compensations: {
                 where: { effectiveFrom: { lte: monthEndDb } },
                 orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
@@ -1236,7 +1210,7 @@ export class PayslipsService {
               id: true,
               employeeId: true,
               workDate: true,
-              employee: { select: { employeeNo: true, fullName: true } },
+              employee: { select: { employeeNo: true, fullName: true, joinDate: true } },
             },
           })
         : Promise.resolve([]),
@@ -1254,7 +1228,7 @@ export class PayslipsService {
               status: true,
               startDate: true,
               endDate: true,
-              employee: { select: { employeeNo: true, fullName: true } },
+              employee: { select: { employeeNo: true, fullName: true, joinDate: true } },
             },
           })
         : Promise.resolve([]),
@@ -1270,7 +1244,7 @@ export class PayslipsService {
               employeeId: true,
               status: true,
               workDate: true,
-              employee: { select: { employeeNo: true, fullName: true } },
+              employee: { select: { employeeNo: true, fullName: true, joinDate: true } },
             },
           })
         : Promise.resolve([]),
@@ -1309,14 +1283,15 @@ export class PayslipsService {
 
     const periodStatus: PayrollPeriodStatus =
       payrollPeriod?.status === 'LOCKED' ? 'LOCKED' : 'OPEN';
-    const timesheetPeriodStatus: 'NONE' | 'DRAFT' | 'REVIEW' | 'LOCKED' =
-      timesheetPeriods.some((p) => p.status === 'LOCKED')
-        ? 'LOCKED'
-        : timesheetPeriods.some((p) => p.status === 'REVIEW')
-          ? 'REVIEW'
-          : timesheetPeriods.length > 0
-            ? 'DRAFT'
-            : 'NONE';
+    const timesheetPeriodStatus: 'NONE' | 'DRAFT' | 'REVIEW' | 'LOCKED' = timesheetPeriods.some(
+      (p) => p.status === 'LOCKED',
+    )
+      ? 'LOCKED'
+      : timesheetPeriods.some((p) => p.status === 'REVIEW')
+        ? 'REVIEW'
+        : timesheetPeriods.length > 0
+          ? 'DRAFT'
+          : 'NONE';
 
     const warnings: PreLockWarningGroup[] = [];
 
@@ -1343,30 +1318,55 @@ export class PayslipsService {
       });
     }
 
-    // 2. Pending approval requests (attendance / leave / correction)
+    const preLockTimezone = await loadCompanyTimezone(this.prisma);
+    const preLockTodayIso = isoDateInTimeZone(new Date(), preLockTimezone);
+
+    // 2. Pending approval requests (attendance / leave / correction) — exclude pre-join, today, and future dates
     const pendingApprovalItems: PreLockWarningEmployeeItem[] = [];
     for (const row of pendingAttendances) {
+      const workDateIso = this.isoDayFromDate(row.workDate);
+      const joinDateIso = row.employee?.joinDate
+        ? this.isoDayFromDate(row.employee.joinDate)
+        : null;
+      if (workDateIso >= preLockTodayIso || (joinDateIso && workDateIso < joinDateIso)) {
+        continue;
+      }
       pendingApprovalItems.push({
         employeeId: row.employeeId,
         employeeCode: row.employee?.employeeNo ?? null,
         fullName: row.employee?.fullName ?? null,
-        detail: `Chấm công ngày ${this.isoDayFromDate(row.workDate)} đang chờ duyệt (PENDING)`,
+        detail: `Chấm công ngày ${workDateIso} đang chờ duyệt (PENDING)`,
       });
     }
     for (const row of pendingLeaves) {
+      const startIso = this.isoDayFromDate(row.startDate);
+      const endIso = this.isoDayFromDate(row.endDate);
+      const joinDateIso = row.employee?.joinDate
+        ? this.isoDayFromDate(row.employee.joinDate)
+        : null;
+      if (startIso >= preLockTodayIso || (joinDateIso && endIso < joinDateIso)) {
+        continue;
+      }
       pendingApprovalItems.push({
         employeeId: row.employeeId,
         employeeCode: row.employee?.employeeNo ?? null,
         fullName: row.employee?.fullName ?? null,
-        detail: `Đơn nghỉ phép ${this.isoDayFromDate(row.startDate)} → ${this.isoDayFromDate(row.endDate)} (${row.status})`,
+        detail: `Đơn nghỉ phép ${startIso} → ${endIso} (${row.status})`,
       });
     }
     for (const row of pendingCorrections) {
+      const workDateIso = this.isoDayFromDate(row.workDate);
+      const joinDateIso = row.employee?.joinDate
+        ? this.isoDayFromDate(row.employee.joinDate)
+        : null;
+      if (workDateIso >= preLockTodayIso || (joinDateIso && workDateIso < joinDateIso)) {
+        continue;
+      }
       pendingApprovalItems.push({
         employeeId: row.employeeId,
         employeeCode: row.employee?.employeeNo ?? null,
         fullName: row.employee?.fullName ?? null,
-        detail: `Đơn chỉnh công ngày ${this.isoDayFromDate(row.workDate)} (${row.status})`,
+        detail: `Đơn chỉnh công ngày ${workDateIso} (${row.status})`,
       });
     }
     if (pendingApprovalItems.length > 0) {
@@ -1380,13 +1380,14 @@ export class PayslipsService {
       });
     }
 
-    // 3. Active employees missing compensation profile
+    // 3. Active employees missing compensation profile (exclude future/today hires not yet started)
     const missingCompItems: PreLockWarningEmployeeItem[] = [];
     type ActiveEmpWarnRow = {
       id: string;
       employeeNo: string;
       fullName: string;
       employmentType: 'FULL_TIME' | 'PART_TIME';
+      joinDate?: Date | null;
       compensations: Array<{
         id: string;
         hourlyRate: Prisma.Decimal | number;
@@ -1397,10 +1398,12 @@ export class PayslipsService {
       }>;
     };
     const typedActiveEmployees = activeEmployees as ActiveEmpWarnRow[];
-    const empById = new Map<string, ActiveEmpWarnRow>(
-      typedActiveEmployees.map((e) => [e.id, e]),
-    );
+    const empById = new Map<string, ActiveEmpWarnRow>(typedActiveEmployees.map((e) => [e.id, e]));
     for (const emp of typedActiveEmployees) {
+      const joinDateIso = emp.joinDate ? this.isoDayFromDate(emp.joinDate) : null;
+      if (joinDateIso && joinDateIso >= preLockTodayIso) {
+        continue;
+      }
       if (!emp.compensations || emp.compensations.length === 0) {
         missingCompItems.push({
           employeeId: emp.id,
@@ -1471,10 +1474,7 @@ export class PayslipsService {
     for (const [employeeId, info] of advanceTotalsByEmployee.entries()) {
       const slip = payslipByEmployee.get(employeeId);
       let estimatedSalary = slip
-        ? Math.max(
-            this.toNumber(slip.grossPay),
-            this.toNumber(slip.salaryByWorkUnits),
-          )
+        ? Math.max(this.toNumber(slip.grossPay), this.toNumber(slip.salaryByWorkUnits))
         : 0;
       if (estimatedSalary <= 0) {
         const emp = empById.get(employeeId);
@@ -1486,13 +1486,9 @@ export class PayslipsService {
             comp.monthlySalary !== undefined &&
             Number(comp.monthlySalary) > 0
               ? Number(comp.monthlySalary)
-              : Number(comp.hourlyRate) *
-                Number(comp.hoursPerWorkUnit) *
-                monthDays;
+              : Number(comp.hourlyRate) * Number(comp.hoursPerWorkUnit) * monthDays;
           estimatedSalary = Math.round(
-            base +
-              Number(comp.seniorityAllowance) +
-              Number(comp.responsibilityAllowance),
+            base + Number(comp.seniorityAllowance) + Number(comp.responsibilityAllowance),
           );
         }
       }
@@ -1533,11 +1529,7 @@ export class PayslipsService {
     // 6. Unfinalized payslips (DRAFT / PENDING_CONFIRM / CONFIRMED)
     const unfinalizedItems: PreLockWarningEmployeeItem[] = [];
     for (const p of payslips) {
-      if (
-        p.status === 'DRAFT' ||
-        p.status === 'PENDING_CONFIRM' ||
-        p.status === 'CONFIRMED'
-      ) {
+      if (p.status === 'DRAFT' || p.status === 'PENDING_CONFIRM' || p.status === 'CONFIRMED') {
         const label = PAYSLIP_STATUS_LABELS[p.status] ?? p.status;
         unfinalizedItems.push({
           employeeId: p.employeeId,
@@ -1622,9 +1614,7 @@ export class PayslipsService {
           employeeBranchIds.add(assignment.branchId);
         }
       }
-      const inManagedBranch = allowedBranchIds.some((id) =>
-        employeeBranchIds.has(id),
-      );
+      const inManagedBranch = allowedBranchIds.some((id) => employeeBranchIds.has(id));
       if (!inManagedBranch) {
         throw new ForbiddenException(
           'Không có quyền tạo phiếu lương cho nhân viên ngoài chi nhánh quản lý',
@@ -1649,10 +1639,17 @@ export class PayslipsService {
       throw new NotFoundException('Không tìm thấy phiếu lương sau khi khởi tạo');
     }
 
-    if (record.status === 'DRAFT' && (ensured.created || record.needsRecalc || !record.calculatedAt)) {
+    if (
+      record.status === 'DRAFT' &&
+      (ensured.created || record.needsRecalc || !record.calculatedAt)
+    ) {
       return this.recalculate(
         record.id,
-        { reason: ensured.created ? 'Tính phiếu lương ngay sau khi khởi tạo' : 'Đồng bộ tính lại phiếu lương' },
+        {
+          reason: ensured.created
+            ? 'Tính phiếu lương ngay sau khi khởi tạo'
+            : 'Đồng bộ tính lại phiếu lương',
+        },
         user,
         ctx,
       );
@@ -1762,9 +1759,7 @@ export class PayslipsService {
         },
       });
       if (updated.count === 0) {
-        throw new ConflictException(
-          'Phiếu lương đã thay đổi trạng thái, không thể tính lại',
-        );
+        throw new ConflictException('Phiếu lương đã thay đổi trạng thái, không thể tính lại');
       }
 
       if (result.fieldSources.previousDebt === 'AUTO') {
@@ -1845,26 +1840,18 @@ export class PayslipsService {
   ): Promise<PayslipDetailResponse> {
     const existing = await this.loadDetailOrThrow(id);
     this.assertCanWrite(existing, user, PAYSLIP_PERMISSIONS.UPDATE);
-    await this.assertPayslipEditable(
-      existing,
-      'chỉnh sửa tay các khoản trên phiếu lương',
-    );
+    await this.assertPayslipEditable(existing, 'chỉnh sửa tay các khoản trên phiếu lương');
 
     const globalReason = (dto.reason ?? '').trim();
     if (globalReason.length < MIN_REASON_LENGTH) {
-      throw new BadRequestException(
-        `Lý do chỉnh sửa phải có ít nhất ${MIN_REASON_LENGTH} ký tự`,
-      );
+      throw new BadRequestException(`Lý do chỉnh sửa phải có ít nhất ${MIN_REASON_LENGTH} ký tự`);
     }
 
     if (!Array.isArray(dto.inputs) || dto.inputs.length === 0) {
       throw new BadRequestException('Cần truyền ít nhất 1 ô cần cập nhật trong inputs');
     }
 
-    const normalizedEdits = this.validateAndNormalizeInputEdits(
-      dto.inputs,
-      globalReason,
-    );
+    const normalizedEdits = this.validateAndNormalizeInputEdits(dto.inputs, globalReason);
 
     // Build merged overrides map (excluding legacy single-value rows for the 3 line-item fields)
     const overrideMap = new Map<string, PayslipEngineInputOverride>();
@@ -1874,17 +1861,16 @@ export class PayslipsService {
       }
       overrideMap.set(input.fieldKey, {
         fieldKey: input.fieldKey,
-        numericValue:
-          input.numericValue !== null ? this.toNumber(input.numericValue) : null,
+        numericValue: input.numericValue !== null ? this.toNumber(input.numericValue) : null,
         textValue: input.textValue,
         source: input.source,
         reason: input.reason,
       });
     }
 
-    let projectedLineItems: PayslipEngineLineItemInput[] = (
-      existing.lineItems ?? []
-    ).map((item) => this.toEngineLineItem(item));
+    let projectedLineItems: PayslipEngineLineItemInput[] = (existing.lineItems ?? []).map((item) =>
+      this.toEngineLineItem(item),
+    );
 
     const lineItemOps: Array<{
       fieldKey: PayslipEditableField;
@@ -1899,13 +1885,9 @@ export class PayslipsService {
     for (const edit of normalizedEdits) {
       const lineItemType = FIELD_KEY_TO_LINE_ITEM_TYPE[edit.fieldKey];
       if (lineItemType) {
-        projectedLineItems = projectedLineItems.filter(
-          (item) => item.type !== lineItemType,
-        );
+        projectedLineItems = projectedLineItems.filter((item) => item.type !== lineItemType);
         const roundedAmount =
-          !edit.resetToAuto && edit.numericValue !== null
-            ? Math.round(edit.numericValue)
-            : 0;
+          !edit.resetToAuto && edit.numericValue !== null ? Math.round(edit.numericValue) : 0;
         if (roundedAmount > 0) {
           if (roundedAmount > MAX_LINE_ITEM_AMOUNT) {
             throw new BadRequestException(
@@ -1978,9 +1960,7 @@ export class PayslipsService {
     );
     const beforeAudit = this.extractAuditSummary(existing);
     const afterAudit = this.extractResultAuditSummary(result, 'DRAFT');
-    const lineItemOpByField = new Map(
-      lineItemOps.map((op) => [op.fieldKey, op]),
-    );
+    const lineItemOpByField = new Map(lineItemOps.map((op) => [op.fieldKey, op]));
 
     await this.prisma.$transaction(async (tx) => {
       const updated = await tx.payslip.updateMany({
@@ -1996,9 +1976,7 @@ export class PayslipsService {
         },
       });
       if (updated.count === 0) {
-        throw new ConflictException(
-          'Phiếu lương đã thay đổi trạng thái, không thể chỉnh sửa tay',
-        );
+        throw new ConflictException('Phiếu lương đã thay đổi trạng thái, không thể chỉnh sửa tay');
       }
 
       for (const edit of normalizedEdits) {
@@ -2050,9 +2028,7 @@ export class PayslipsService {
             result.previousDebt !== 0 &&
             tx.payslipInput?.upsert
           ) {
-            const prevMonth = this.getPreviousPayrollMonth(
-              existing.payrollMonth,
-            );
+            const prevMonth = this.getPreviousPayrollMonth(existing.payrollMonth);
             await tx.payslipInput.upsert({
               where: {
                 payslipId_fieldKey: {
@@ -2065,18 +2041,12 @@ export class PayslipsService {
                 fieldKey: 'previousDebt',
                 numericValue: new Prisma.Decimal(result.previousDebt),
                 source: 'AUTO',
-                reason: buildCarryoverAutoReason(
-                  result.previousDebt,
-                  prevMonth,
-                ),
+                reason: buildCarryoverAutoReason(result.previousDebt, prevMonth),
               },
               update: {
                 numericValue: new Prisma.Decimal(result.previousDebt),
                 source: 'AUTO',
-                reason: buildCarryoverAutoReason(
-                  result.previousDebt,
-                  prevMonth,
-                ),
+                reason: buildCarryoverAutoReason(result.previousDebt, prevMonth),
               },
             });
           }
@@ -2092,9 +2062,7 @@ export class PayslipsService {
               payslipId: existing.id,
               fieldKey: edit.fieldKey,
               numericValue:
-                edit.numericValue !== null
-                  ? new Prisma.Decimal(edit.numericValue)
-                  : null,
+                edit.numericValue !== null ? new Prisma.Decimal(edit.numericValue) : null,
               textValue: edit.textValue,
               source: 'MANUAL',
               reason: edit.reason,
@@ -2102,9 +2070,7 @@ export class PayslipsService {
             },
             update: {
               numericValue:
-                edit.numericValue !== null
-                  ? new Prisma.Decimal(edit.numericValue)
-                  : null,
+                edit.numericValue !== null ? new Prisma.Decimal(edit.numericValue) : null,
               textValue: edit.textValue,
               source: 'MANUAL',
               reason: edit.reason,
@@ -2133,8 +2099,7 @@ export class PayslipsService {
             changes: [
               {
                 field: edit.fieldKey,
-                label:
-                  PAYSLIP_EDITABLE_FIELD_LABELS[edit.fieldKey] ?? edit.fieldKey,
+                label: PAYSLIP_EDITABLE_FIELD_LABELS[edit.fieldKey] ?? edit.fieldKey,
                 before: beforeValue,
                 after: afterValue,
               },
@@ -2194,9 +2159,7 @@ export class PayslipsService {
     const existingItems = existing.lineItems ?? [];
     const sameTypeItems = existingItems.filter((item) => item.type === dto.type);
     const defaultSortOrder =
-      sameTypeItems.length > 0
-        ? Math.max(...sameTypeItems.map((i) => i.sortOrder)) + 1
-        : 0;
+      sameTypeItems.length > 0 ? Math.max(...sameTypeItems.map((i) => i.sortOrder)) + 1 : 0;
 
     const normalized = this.validateAndNormalizeLineItem(
       {
@@ -2378,9 +2341,7 @@ export class PayslipsService {
       (item) => item.id === itemId && item.payslipId === existing.id,
     );
     if (!targetItem) {
-      throw new NotFoundException(
-        'Không tìm thấy dòng điều chỉnh trên phiếu lương này',
-      );
+      throw new NotFoundException('Không tìm thấy dòng điều chỉnh trên phiếu lương này');
     }
     if (targetItem.salaryAdvanceId) {
       throw new BadRequestException(
@@ -2389,17 +2350,14 @@ export class PayslipsService {
     }
 
     const effectiveType = dto.type ?? targetItem.type;
-    const effectiveAmount =
-      dto.amount !== undefined ? dto.amount : Number(targetItem.amount);
-    const effectiveReason =
-      dto.reason !== undefined ? dto.reason : targetItem.reason;
+    const effectiveAmount = dto.amount !== undefined ? dto.amount : Number(targetItem.amount);
+    const effectiveReason = dto.reason !== undefined ? dto.reason : targetItem.reason;
     const existingAdvanceIso = targetItem.advanceDate
       ? this.isoDayFromDate(targetItem.advanceDate)
       : null;
     const effectiveAdvanceDate =
       dto.advanceDate !== undefined ? dto.advanceDate : existingAdvanceIso;
-    const effectiveSortOrder =
-      dto.sortOrder !== undefined ? dto.sortOrder : targetItem.sortOrder;
+    const effectiveSortOrder = dto.sortOrder !== undefined ? dto.sortOrder : targetItem.sortOrder;
 
     const normalized = this.validateAndNormalizeLineItem(
       {
@@ -2417,18 +2375,17 @@ export class PayslipsService {
     const beforeTotal = this.toNumber(existing[afterFieldKey]);
     const beforeNetPay = this.toNumber(existing.netPay);
 
-    const projectedLineItems: PayslipEngineLineItemInput[] = existingItems.map(
-      (item) =>
-        item.id === targetItem.id
-          ? {
-              id: item.id,
-              type: normalized.type,
-              amount: normalized.amount,
-              reason: normalized.reason,
-              advanceDate: normalized.advanceDateIso,
-              sortOrder: normalized.sortOrder,
-            }
-          : this.toEngineLineItem(item),
+    const projectedLineItems: PayslipEngineLineItemInput[] = existingItems.map((item) =>
+      item.id === targetItem.id
+        ? {
+            id: item.id,
+            type: normalized.type,
+            amount: normalized.amount,
+            reason: normalized.reason,
+            advanceDate: normalized.advanceDateIso,
+            sortOrder: normalized.sortOrder,
+          }
+        : this.toEngineLineItem(item),
     );
 
     const result = await this.engine.calculateForEmployeeMonth(
@@ -2505,9 +2462,7 @@ export class PayslipsService {
         },
       });
       if (itemUpdated.count === 0) {
-        throw new NotFoundException(
-          'Không tìm thấy dòng điều chỉnh trên phiếu lương này',
-        );
+        throw new NotFoundException('Không tìm thấy dòng điều chỉnh trên phiếu lương này');
       }
 
       const typeLabel = PAYSLIP_LINE_ITEM_TYPE_LABELS[normalized.type];
@@ -2590,9 +2545,7 @@ export class PayslipsService {
       (item) => item.id === itemId && item.payslipId === existing.id,
     );
     if (!targetItem) {
-      throw new NotFoundException(
-        'Không tìm thấy dòng điều chỉnh trên phiếu lương này',
-      );
+      throw new NotFoundException('Không tìm thấy dòng điều chỉnh trên phiếu lương này');
     }
     if (targetItem.salaryAdvanceId) {
       throw new BadRequestException(
@@ -2603,9 +2556,7 @@ export class PayslipsService {
     const fieldKey = LINE_ITEM_TYPE_TO_FIELD_KEY[targetItem.type];
     const typeLabel = PAYSLIP_LINE_ITEM_TYPE_LABELS[targetItem.type];
     const beforeTotal = this.toNumber(existing[fieldKey]);
-    const beforeCount = existingItems.filter(
-      (item) => item.type === targetItem.type,
-    ).length;
+    const beforeCount = existingItems.filter((item) => item.type === targetItem.type).length;
     const beforeNetPay = this.toNumber(existing.netPay);
     const targetAdvanceIso = targetItem.advanceDate
       ? this.isoDayFromDate(targetItem.advanceDate)
@@ -2670,9 +2621,7 @@ export class PayslipsService {
         where: { id: targetItem.id, payslipId: existing.id },
       });
       if (deleted.count === 0) {
-        throw new NotFoundException(
-          'Không tìm thấy dòng điều chỉnh trên phiếu lương này',
-        );
+        throw new NotFoundException('Không tìm thấy dòng điều chỉnh trên phiếu lương này');
       }
 
       const detailText = this.formatLineItemDetailForHistory({
@@ -2777,9 +2726,7 @@ export class PayslipsService {
     const normalizedNewItems = dto.items.map((entry, idx) => {
       const effectiveType = entry?.type ?? rootType;
       if (!effectiveType || !LINE_ITEM_TYPE_SET.has(effectiveType)) {
-        throw new BadRequestException(
-          `Dòng thứ ${idx + 1} thiếu loại điều chỉnh hợp lệ (type)`,
-        );
+        throw new BadRequestException(`Dòng thứ ${idx + 1} thiếu loại điều chỉnh hợp lệ (type)`);
       }
       if (rootType && entry?.type && entry.type !== rootType) {
         throw new BadRequestException(
@@ -2800,9 +2747,7 @@ export class PayslipsService {
 
     const existingItems = existing.lineItems ?? [];
     const preservedItems = existingItems.filter(
-      (item) =>
-        Boolean(item.salaryAdvanceId) ||
-        (rootType ? item.type !== rootType : false),
+      (item) => Boolean(item.salaryAdvanceId) || (rootType ? item.type !== rootType : false),
     );
 
     const projectedLineItems: PayslipEngineLineItemInput[] = [
@@ -2834,9 +2779,7 @@ export class PayslipsService {
     const beforeNetPay = this.toNumber(existing.netPay);
     const batchNote = dto.reason?.trim() || null;
 
-    const targetTypes: PayslipLineItemType[] = rootType
-      ? [rootType]
-      : [...PAYSLIP_LINE_ITEM_TYPES];
+    const targetTypes: PayslipLineItemType[] = rootType ? [rootType] : [...PAYSLIP_LINE_ITEM_TYPES];
 
     const typesToLog = rootType
       ? [rootType]
@@ -2885,9 +2828,7 @@ export class PayslipsService {
             type: item.type,
             amount: item.amount,
             reason: item.reason,
-            advanceDate: item.advanceDateIso
-              ? workDateFromIsoDate(item.advanceDateIso)
-              : null,
+            advanceDate: item.advanceDateIso ? workDateFromIsoDate(item.advanceDateIso) : null,
             sortOrder: item.sortOrder,
             createdById: user.id,
             updatedById: user.id,
@@ -2895,8 +2836,7 @@ export class PayslipsService {
         });
       }
 
-      const historyTypes =
-        typesToLog.length > 0 ? typesToLog : [targetTypes[0]];
+      const historyTypes = typesToLog.length > 0 ? typesToLog : [targetTypes[0]];
 
       for (const itemType of historyTypes) {
         const fieldKey = LINE_ITEM_TYPE_TO_FIELD_KEY[itemType];
@@ -2993,10 +2933,7 @@ export class PayslipsService {
   ): Promise<PayslipDetailResponse> {
     const existing = await this.loadDetailOrThrow(id);
     this.assertCanWrite(existing, user, PAYSLIP_PERMISSIONS.CONFIRM);
-    await this.assertPayrollPeriodNotLocked(
-      existing.payrollMonth,
-      'chốt phiếu lương',
-    );
+    await this.assertPayrollPeriodNotLocked(existing.payrollMonth, 'chốt phiếu lương');
 
     if (existing.status !== 'DRAFT') {
       throw new ConflictException(
@@ -3011,7 +2948,12 @@ export class PayslipsService {
     );
 
     let freshResult: PayslipCalculationResult | null = null;
-    if (existing.needsRecalc || existing.calculatedAt === null) {
+    const needsStaleDateRefresh =
+      !existing.needsRecalc &&
+      existing.calculatedAt !== null &&
+      this.recordMayHaveStaleDateBounds(existing) &&
+      (await this.hasStaleDraftDateBoundsAsync(existing));
+    if (existing.needsRecalc || existing.calculatedAt === null || needsStaleDateRefresh) {
       freshResult = await this.engine.calculateForEmployeeMonth(
         existing.employeeId,
         existing.payrollMonth,
@@ -3040,15 +2982,12 @@ export class PayslipsService {
     const autoConfirmDueAt = autoConfirmConfig.autoConfirmEnabled
       ? new Date(now.getTime() + autoConfirmConfig.autoConfirmDays * 86_400_000)
       : null;
-    const finalNetPay = freshResult
-      ? freshResult.netPay
-      : this.toNumber(existing.netPay);
+    const finalNetPay = freshResult ? freshResult.netPay : this.toNumber(existing.netPay);
     const beforeAudit = this.extractAuditSummary(existing);
     const afterAudit = freshResult
       ? this.extractResultAuditSummary(freshResult, 'PENDING_CONFIRM')
       : { ...beforeAudit, status: 'PENDING_CONFIRM' as PayslipStatus };
-    const confirmNote =
-      dto?.note?.trim() || 'Xác nhận công và chốt số liệu phiếu lương';
+    const confirmNote = dto?.note?.trim() || 'Xác nhận công và chốt số liệu phiếu lương';
 
     await this.prisma.$transaction(async (tx) => {
       const computedUpdate = freshResult
@@ -3073,9 +3012,7 @@ export class PayslipsService {
         },
       });
       if (updated.count === 0) {
-        throw new ConflictException(
-          'Phiếu lương không còn ở trạng thái Dự tính (DRAFT)',
-        );
+        throw new ConflictException('Phiếu lương không còn ở trạng thái Dự tính (DRAFT)');
       }
 
       await tx.payslipHistory.create({
@@ -3261,21 +3198,14 @@ export class PayslipsService {
           payslipId: target.id,
           employeeNo: target.employeeNoSnapshot,
           fullName: target.fullNameSnapshot,
-          reason:
-            error instanceof Error
-              ? error.message
-              : 'Không thể chốt phiếu lương',
+          reason: error instanceof Error ? error.message : 'Không thể chốt phiếu lương',
         });
       }
     }
 
-    const singleMonth =
-      dto.payrollMonth ?? (months.length === 1 ? months[0] : null);
+    const singleMonth = dto.payrollMonth ?? (months.length === 1 ? months[0] : null);
     const preLockWarnings = singleMonth
-      ? await this.getPreLockWarnings(
-          { payrollMonth: singleMonth, branchId: dto.branchId },
-          user,
-        )
+      ? await this.getPreLockWarnings({ payrollMonth: singleMonth, branchId: dto.branchId }, user)
       : null;
 
     return {
@@ -3301,10 +3231,7 @@ export class PayslipsService {
     options?: { selfOnly?: boolean },
   ): Promise<PayslipDetailResponse> {
     const existing = await this.loadDetailOrThrow(id);
-    await this.assertPayrollPeriodNotLocked(
-      existing.payrollMonth,
-      'xác nhận phiếu lương',
-    );
+    await this.assertPayrollPeriodNotLocked(existing.payrollMonth, 'xác nhận phiếu lương');
 
     const isOwner = Boolean(user.employeeId && existing.employeeId === user.employeeId);
     const selfOnly = options?.selfOnly === true;
@@ -3342,11 +3269,7 @@ export class PayslipsService {
 
     const now = new Date();
     const confirmReason =
-      rawReason.length > 0
-        ? rawReason
-        : isOnBehalf
-          ? null
-          : 'Nhân viên xác nhận phiếu lương';
+      rawReason.length > 0 ? rawReason : isOnBehalf ? null : 'Nhân viên xác nhận phiếu lương';
     const beforeAudit = this.extractAuditSummary(existing);
     const afterAudit = {
       ...beforeAudit,
@@ -3460,10 +3383,7 @@ export class PayslipsService {
     options?: { selfOnly?: boolean },
   ): Promise<PayslipDetailResponse> {
     const existing = await this.loadDetailOrThrow(id);
-    await this.assertPayrollPeriodNotLocked(
-      existing.payrollMonth,
-      'gửi phản hồi phiếu lương',
-    );
+    await this.assertPayrollPeriodNotLocked(existing.payrollMonth, 'gửi phản hồi phiếu lương');
 
     const isOwner = Boolean(user.employeeId && existing.employeeId === user.employeeId);
     const selfOnly = options?.selfOnly === true;
@@ -3499,9 +3419,7 @@ export class PayslipsService {
 
     const reason = (dto?.reason ?? '').trim();
     if (reason.length < MIN_REASON_LENGTH) {
-      throw new BadRequestException(
-        `Nội dung phản hồi phải có ít nhất ${MIN_REASON_LENGTH} ký tự`,
-      );
+      throw new BadRequestException(`Nội dung phản hồi phải có ít nhất ${MIN_REASON_LENGTH} ký tự`);
     }
 
     const now = new Date();
@@ -3647,16 +3565,11 @@ export class PayslipsService {
   ): Promise<PayslipDetailResponse> {
     const scope = permissionScope(user, PAYSLIP_PERMISSIONS.PAY);
     if (scope !== 'ALL') {
-      throw new ForbiddenException(
-        'Chỉ Admin hoặc Nhân sự (HR) mới có quyền ghi nhận chi lương',
-      );
+      throw new ForbiddenException('Chỉ Admin hoặc Nhân sự (HR) mới có quyền ghi nhận chi lương');
     }
 
     const existing = await this.loadDetailOrThrow(id);
-    await this.assertPayrollPeriodNotLocked(
-      existing.payrollMonth,
-      'ghi nhận chi lương',
-    );
+    await this.assertPayrollPeriodNotLocked(existing.payrollMonth, 'ghi nhận chi lương');
 
     if (existing.status !== 'CONFIRMED') {
       throw new ConflictException(
@@ -3703,9 +3616,7 @@ export class PayslipsService {
     const remainingDebtAmount = isPartialPayment
       ? normalizeSignedAmount(netPay - resolvedPaidAmount)
       : 0;
-    const historyAction: PayslipHistoryAction = isPartialPayment
-      ? 'PARTIAL_PAID'
-      : 'PAID';
+    const historyAction: PayslipHistoryAction = isPartialPayment ? 'PARTIAL_PAID' : 'PAID';
     const payNote =
       dto?.note?.trim() ||
       (isPartialPayment
@@ -3775,9 +3686,7 @@ export class PayslipsService {
         },
       });
       if (updated.count === 0) {
-        throw new ConflictException(
-          'Phiếu lương không còn ở trạng thái Đã xác nhận (CONFIRMED)',
-        );
+        throw new ConflictException('Phiếu lương không còn ở trạng thái Đã xác nhận (CONFIRMED)');
       }
 
       await tx.payslipHistory.create({
@@ -3810,9 +3719,7 @@ export class PayslipsService {
       newStatus: toStatus,
       netPay,
       paidAmount: resolvedPaidAmount,
-      reason: isPartialPayment
-        ? 'payslip:partial-paid-carryover'
-        : 'payslip:paid-carryover',
+      reason: isPartialPayment ? 'payslip:partial-paid-carryover' : 'payslip:paid-carryover',
       actorId: user.id,
     });
 
@@ -3872,10 +3779,7 @@ export class PayslipsService {
     }
 
     const existing = await this.loadDetailOrThrow(id);
-    await this.assertPayrollPeriodNotLocked(
-      existing.payrollMonth,
-      'chốt ghi nợ phiếu lương',
-    );
+    await this.assertPayrollPeriodNotLocked(existing.payrollMonth, 'chốt ghi nợ phiếu lương');
 
     const netPay = this.toNumber(existing.netPay);
     const fromStatus = existing.status;
@@ -3939,9 +3843,7 @@ export class PayslipsService {
           ? `Chốt ghi nợ lương âm (${this.formatVnd(netPay)}) sang kỳ sau`
           : `Chưa chi lương, chuyển dư ${this.formatVnd(remainingDebtAmount)} sang kỳ sau`);
 
-    const historyAction: PayslipHistoryAction = isPartialPayment
-      ? 'PARTIAL_PAID'
-      : 'MARKED_DEBT';
+    const historyAction: PayslipHistoryAction = isPartialPayment ? 'PARTIAL_PAID' : 'MARKED_DEBT';
     const beforeAudit = this.extractAuditSummary(existing);
     const afterAudit = {
       ...beforeAudit,
@@ -4028,9 +3930,7 @@ export class PayslipsService {
       newStatus: 'DEBT',
       netPay,
       paidAmount: resolvedPaidAmount,
-      reason: isPartialPayment
-        ? 'payslip:partial-paid-carryover'
-        : 'payslip:debt-carryover',
+      reason: isPartialPayment ? 'payslip:partial-paid-carryover' : 'payslip:debt-carryover',
       actorId: user.id,
     });
 
@@ -4096,11 +3996,7 @@ export class PayslipsService {
     );
 
     const fromStatus = existing.status;
-    if (
-      fromStatus !== 'DRAFT' &&
-      fromStatus !== 'PENDING_CONFIRM' &&
-      fromStatus !== 'CONFIRMED'
-    ) {
+    if (fromStatus !== 'DRAFT' && fromStatus !== 'PENDING_CONFIRM' && fromStatus !== 'CONFIRMED') {
       throw new ConflictException(
         `Không thể chuyển Không thanh toán từ trạng thái ${PAYSLIP_STATUS_LABELS[fromStatus] ?? fromStatus} (${fromStatus})`,
       );
@@ -4235,9 +4131,7 @@ export class PayslipsService {
   ): Promise<PayslipDetailResponse> {
     const scope = permissionScope(user, PAYSLIP_PERMISSIONS.REOPEN);
     if (scope !== 'ALL') {
-      throw new ForbiddenException(
-        'Chỉ Admin hoặc Nhân sự (HR) mới có quyền mở lại phiếu lương',
-      );
+      throw new ForbiddenException('Chỉ Admin hoặc Nhân sự (HR) mới có quyền mở lại phiếu lương');
     }
 
     const reason = (dto?.reason ?? '').trim();
@@ -4248,10 +4142,7 @@ export class PayslipsService {
     }
 
     const existing = await this.loadDetailOrThrow(id);
-    await this.assertPayrollPeriodNotLocked(
-      existing.payrollMonth,
-      'mở lại phiếu lương',
-    );
+    await this.assertPayrollPeriodNotLocked(existing.payrollMonth, 'mở lại phiếu lương');
 
     if (existing.status === 'DRAFT') {
       throw new ConflictException(
@@ -4260,9 +4151,7 @@ export class PayslipsService {
     }
 
     const isClosedFinalStatus =
-      existing.status === 'PAID' ||
-      existing.status === 'DEBT' ||
-      existing.status === 'NOT_PAID';
+      existing.status === 'PAID' || existing.status === 'DEBT' || existing.status === 'NOT_PAID';
     if (isClosedFinalStatus && !this.isAdminForPaidReopen(user)) {
       throw new ForbiddenException(
         `Chỉ Admin mới có quyền mở lại phiếu lương đã đóng ở trạng thái ${PAYSLIP_STATUS_LABELS[existing.status]} (${existing.status})`,
@@ -4298,12 +4187,8 @@ export class PayslipsService {
         (i) => i.source === 'MANUAL' || i.source === 'API',
       );
       const nextPrevDebt = this.toNumber(nextPayslip.previousDebt);
-      if (
-        currentCarryover !== 0 ||
-        (!nextHasManualOverride && nextPrevDebt !== 0)
-      ) {
-        const nextStatusLabel =
-          PAYSLIP_STATUS_LABELS[nextPayslip.status] ?? nextPayslip.status;
+      if (currentCarryover !== 0 || (!nextHasManualOverride && nextPrevDebt !== 0)) {
+        const nextStatusLabel = PAYSLIP_STATUS_LABELS[nextPayslip.status] ?? nextPayslip.status;
         throw new ConflictException(
           `Không thể mở lại phiếu lương tháng ${this.formatMonthVn(existing.payrollMonth)} vì phiếu lương tháng kế tiếp (${this.formatMonthVn(nextMonth)}) đã chốt (${nextStatusLabel}) dựa trên công nợ kỳ trước mang sang. Vui lòng mở lại phiếu lương tháng ${this.formatMonthVn(nextMonth)} trước.`,
         );
@@ -4422,12 +4307,8 @@ export class PayslipsService {
           changes: changes as unknown as Prisma.InputJsonValue,
           metadata: {
             previousPaidAmount:
-              existing.paidAmount !== null
-                ? this.toNumber(existing.paidAmount)
-                : null,
-            previousRemainingDebtAmount: this.toNumber(
-              existing.remainingDebtAmount,
-            ),
+              existing.paidAmount !== null ? this.toNumber(existing.paidAmount) : null,
+            previousRemainingDebtAmount: this.toNumber(existing.remainingDebtAmount),
             markedNeedsRecalc: movingToDraft,
           } as Prisma.InputJsonValue,
           actorId: user.id,
@@ -4483,11 +4364,7 @@ export class PayslipsService {
     throw new ForbiddenException('Không có quyền xem phiếu lương');
   }
 
-  private assertCanWrite(
-    target: PayslipScopeTarget,
-    user: RequestUser,
-    permission: string,
-  ): void {
+  private assertCanWrite(target: PayslipScopeTarget, user: RequestUser, permission: string): void {
     const scope = permissionScope(user, permission);
     if (scope === 'ALL') return;
 
@@ -4505,19 +4382,13 @@ export class PayslipsService {
     verb: string,
   ): void {
     const allowedBranchIds = this.resolveManagedBranchIds(user, target.payrollMonth);
-    const targetBranchId =
-      target.branchId ?? target.employee?.primaryBranchId ?? null;
+    const targetBranchId = target.branchId ?? target.employee?.primaryBranchId ?? null;
     if (!targetBranchId || !allowedBranchIds.includes(targetBranchId)) {
-      throw new ForbiddenException(
-        `Không có quyền ${verb} phiếu lương ngoài chi nhánh quản lý`,
-      );
+      throw new ForbiddenException(`Không có quyền ${verb} phiếu lương ngoài chi nhánh quản lý`);
     }
   }
 
-  private resolveManagedBranchIds(
-    user: RequestUser,
-    payrollMonth: string,
-  ): string[] {
+  private resolveManagedBranchIds(user: RequestUser, payrollMonth: string): string[] {
     const { monthStartDb, monthEndDb } = this.monthRangeDb(payrollMonth);
     return branchIdsForPeriod(user, monthStartDb, monthEndDb);
   }
@@ -4566,9 +4437,7 @@ export class PayslipsService {
 
       if (query.branchId) {
         if (!allowedBranchIds.includes(query.branchId)) {
-          throw new ForbiddenException(
-            'Không có quyền xem phiếu lương ngoài chi nhánh quản lý',
-          );
+          throw new ForbiddenException('Không có quyền xem phiếu lương ngoài chi nhánh quản lý');
         }
         andConditions.push({
           OR: [
@@ -4638,10 +4507,7 @@ export class PayslipsService {
 
     if (query.hasWarning === true) {
       andConditions.push({
-        AND: [
-          { warnings: { not: Prisma.AnyNull } },
-          { NOT: { warnings: { equals: [] } } },
-        ],
+        AND: [{ warnings: { not: Prisma.AnyNull } }, { NOT: { warnings: { equals: [] } } }],
       });
     } else if (query.hasWarning === false) {
       andConditions.push({
@@ -4663,16 +4529,11 @@ export class PayslipsService {
     return { empty: false, where };
   }
 
-  private buildListOrderBy(
-    query: PayslipFilterQueryDto,
-  ): Prisma.PayslipOrderByWithRelationInput[] {
+  private buildListOrderBy(query: PayslipFilterQueryDto): Prisma.PayslipOrderByWithRelationInput[] {
     const sortBy: PayslipListSortBy = query.sortBy ?? 'employeeNo';
     const sortOrder: Prisma.SortOrder = query.sortOrder ?? 'asc';
 
-    const primaryMap: Record<
-      PayslipListSortBy,
-      Prisma.PayslipOrderByWithRelationInput
-    > = {
+    const primaryMap: Record<PayslipListSortBy, Prisma.PayslipOrderByWithRelationInput> = {
       employeeNo: { employeeNoSnapshot: sortOrder },
       fullName: { fullNameSnapshot: sortOrder },
       netPay: { netPay: sortOrder },
@@ -4683,9 +4544,7 @@ export class PayslipsService {
       payrollMonth: { payrollMonth: sortOrder },
     };
 
-    const orderBy: Prisma.PayslipOrderByWithRelationInput[] = [
-      primaryMap[sortBy],
-    ];
+    const orderBy: Prisma.PayslipOrderByWithRelationInput[] = [primaryMap[sortBy]];
     if (sortBy !== 'payrollMonth') {
       orderBy.push({ payrollMonth: 'desc' });
     }
@@ -4776,51 +4635,151 @@ export class PayslipsService {
     summary.totalPreviousBalance = summary.totalPreviousDebt;
     summary.totalNetPay = this.round2(summary.totalNetPay);
     summary.totalPaidAmount = this.round2(summary.totalPaidAmount);
-    summary.totalRemainingDebtAmount = this.round2(
-      summary.totalRemainingDebtAmount,
-    );
+    summary.totalRemainingDebtAmount = this.round2(summary.totalRemainingDebtAmount);
 
     return summary;
   }
 
-  private hasTodayMissingPunchWarning(
-    rawWarnings: unknown,
-    todayIso: string,
+  private resolveEmployeeDateBounds(
+    employee?: {
+      joinDate?: Date | null;
+      exitDate?: Date | null;
+      terminatedAt?: Date | null;
+    } | null,
+  ): { joinDateIso: string | null; exitDateIso: string | null } {
+    const joinDateIso = employee?.joinDate ? this.isoDayFromDate(employee.joinDate) : null;
+    const rawExit = employee?.exitDate ?? employee?.terminatedAt ?? null;
+    const exitDateIso = rawExit ? this.isoDayFromDate(rawExit) : null;
+    return { joinDateIso, exitDateIso };
+  }
+
+  private isExcludedFaultDateIso(
+    dateIso: string,
+    todayIso: string | undefined,
+    joinDateIso: string | null,
+    exitDateIso: string | null,
   ): boolean {
+    if (joinDateIso && dateIso < joinDateIso) return true;
+    if (exitDateIso && dateIso > exitDateIso) return true;
+    if (todayIso && dateIso >= todayIso) return true;
+    return false;
+  }
+
+  private hasOutOfWindowDraftWarnings(
+    rawWarnings: unknown,
+    todayIso: string | undefined,
+    employee?: {
+      joinDate?: Date | null;
+      exitDate?: Date | null;
+      terminatedAt?: Date | null;
+    } | null,
+  ): boolean {
+    const { joinDateIso, exitDateIso } = this.resolveEmployeeDateBounds(employee);
     const parsed = this.parseJsonArray<PayslipWarning>(rawWarnings);
     return parsed.some(
       (w) =>
-        w.code === 'MISSING_PUNCH' &&
         Array.isArray(w.dates) &&
-        w.dates.includes(todayIso),
+        w.dates.some((d) => this.isExcludedFaultDateIso(d, todayIso, joinDateIso, exitDateIso)),
     );
   }
 
-  private stripTodayMissingPunchWarning(
+  private recordMayHaveStaleDateBounds(record: PayslipDetailRecord): boolean {
+    const warnings = this.parseJsonArray<PayslipWarning>(record.warnings);
+    if (warnings.some((w) => Array.isArray(w.dates) && w.dates.length > 0)) {
+      return true;
+    }
+    const bonusDetail = this.parseAttendanceDetail(record.attendanceBonusDetail);
+    if ((bonusDetail?.missedScheduledWeekendDates?.length ?? 0) > 0) {
+      return true;
+    }
+    const breakdown = this.parseJsonArray<PayslipDailyBreakdownItem>(record.dailyBreakdown);
+    return breakdown.some(
+      (day) =>
+        day.latePenalty > 0 ||
+        (day.earlyLeavePenalty ?? 0) > 0 ||
+        day.missingPunchPenalty > 0 ||
+        day.missingPunch ||
+        day.missedScheduledWeekend ||
+        day.hasPendingAttendance,
+    );
+  }
+
+  private hasStaleDraftDateBounds(record: PayslipDetailRecord, todayIso: string): boolean {
+    const { joinDateIso, exitDateIso } = this.resolveEmployeeDateBounds(record.employee);
+    const isExcluded = (dateIso: string) =>
+      this.isExcludedFaultDateIso(dateIso, todayIso, joinDateIso, exitDateIso);
+
+    const warnings = this.parseJsonArray<PayslipWarning>(record.warnings);
+    if (warnings.some((w) => Array.isArray(w.dates) && w.dates.some(isExcluded))) {
+      return true;
+    }
+
+    const bonusDetail = this.parseAttendanceDetail(record.attendanceBonusDetail);
+    if (bonusDetail?.missedScheduledWeekendDates?.some(isExcluded)) {
+      return true;
+    }
+
+    const breakdown = this.parseJsonArray<PayslipDailyBreakdownItem>(record.dailyBreakdown);
+    return breakdown.some(
+      (day) =>
+        isExcluded(day.date) &&
+        (day.latePenalty > 0 ||
+          (day.earlyLeavePenalty ?? 0) > 0 ||
+          day.missingPunchPenalty > 0 ||
+          day.missingPunch ||
+          day.missedScheduledWeekend ||
+          day.hasPendingAttendance),
+    );
+  }
+
+  private async hasStaleDraftDateBoundsAsync(record: PayslipDetailRecord): Promise<boolean> {
+    const companyTimezone = await loadCompanyTimezone(this.prisma);
+    const todayIso = isoDateInTimeZone(new Date(), companyTimezone);
+    return this.hasStaleDraftDateBounds(record, todayIso);
+  }
+
+  private stripOutOfWindowDraftWarnings(
     warnings: PayslipWarning[],
-    todayIso: string,
+    todayIso: string | undefined,
+    employee?: {
+      joinDate?: Date | null;
+      exitDate?: Date | null;
+      terminatedAt?: Date | null;
+    } | null,
   ): PayslipWarning[] {
+    const { joinDateIso, exitDateIso } = this.resolveEmployeeDateBounds(employee);
     let changed = false;
     const filtered: PayslipWarning[] = [];
     for (const warning of warnings) {
       if (
-        warning.code === 'MISSING_PUNCH' &&
-        Array.isArray(warning.dates) &&
-        warning.dates.includes(todayIso)
+        (warning.code === 'MISSING_PUNCH' ||
+          warning.code === 'MISSING_COMPENSATION' ||
+          warning.code === 'PENDING_ATTENDANCE') &&
+        Array.isArray(warning.dates)
       ) {
-        changed = true;
-        const remainingDates = warning.dates.filter((d) => d < todayIso);
-        if (remainingDates.length > 0) {
-          filtered.push({
-            ...warning,
-            dates: remainingDates,
-            count: remainingDates.length,
-            message: `Phát hiện ${remainingDates.length} ngày quên chấm công`,
-          });
+        const remainingDates = warning.dates.filter(
+          (d) => !this.isExcludedFaultDateIso(d, todayIso, joinDateIso, exitDateIso),
+        );
+        if (remainingDates.length !== warning.dates.length) {
+          changed = true;
+          if (remainingDates.length > 0) {
+            const message =
+              warning.code === 'MISSING_COMPENSATION'
+                ? `Thiếu hồ sơ lương có hiệu lực ở ${remainingDates.length} ngày trong tháng`
+                : warning.code === 'PENDING_ATTENDANCE'
+                  ? `Còn ${remainingDates.length} ngày chấm công đang chờ duyệt (chưa tính vào công)`
+                  : `Phát hiện ${remainingDates.length} ngày quên chấm công`;
+            filtered.push({
+              ...warning,
+              dates: remainingDates,
+              count: remainingDates.length,
+              message,
+            });
+          }
+          continue;
         }
-      } else {
-        filtered.push(warning);
       }
+      filtered.push(warning);
     }
     return changed ? filtered : warnings;
   }
@@ -4828,10 +4787,12 @@ export class PayslipsService {
   private async maybeRefreshDraftTodayMissingPunch(
     record: PayslipDetailRecord,
   ): Promise<PayslipDetailRecord> {
-    if (record.status !== 'DRAFT') return record;
+    if (record.status !== 'DRAFT' || !this.recordMayHaveStaleDateBounds(record)) {
+      return record;
+    }
     const companyTimezone = await loadCompanyTimezone(this.prisma);
     const todayIso = isoDateInTimeZone(new Date(), companyTimezone);
-    if (!this.hasTodayMissingPunchWarning(record.warnings, todayIso)) {
+    if (!this.hasStaleDraftDateBounds(record, todayIso)) {
       return record;
     }
     try {
@@ -4863,34 +4824,23 @@ export class PayslipsService {
       }
     } catch (error) {
       this.logger.warn(
-        `Auto-refresh stale today missingPunch failed for payslip ${record.id}: ${error instanceof Error ? error.message : String(error)}`,
+        `Auto-refresh stale draft payslip date bounds failed for payslip ${record.id}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
     return record;
   }
 
-  private serializeListItem(
-    row: PayslipListRow,
-    todayIso?: string,
-  ): PayslipListItem {
-    const compensationSnapshot = this.parseCompensationSnapshot(
-      row.compensationSnapshot,
-    );
+  private serializeListItem(row: PayslipListRow, todayIso?: string): PayslipListItem {
+    const compensationSnapshot = this.parseCompensationSnapshot(row.compensationSnapshot);
     const segments: PayslipSalarySegment[] = compensationSnapshot?.segments ?? [];
     const rawWarnings = this.parseJsonArray<PayslipWarning>(row.warnings);
     const warnings =
-      row.status === 'DRAFT' && todayIso
-        ? this.stripTodayMissingPunchWarning(rawWarnings, todayIso)
+      row.status === 'DRAFT'
+        ? this.stripOutOfWindowDraftWarnings(rawWarnings, todayIso, row.employee)
         : rawWarnings;
     const grossPay = this.toNumber(row.grossPay);
-    const fieldSources = this.computeFieldSources(
-      row.inputs ?? [],
-      row.lineItems ?? [],
-    );
-    const manualReasons = this.computeManualReasons(
-      row.inputs ?? [],
-      row.lineItems ?? [],
-    );
+    const fieldSources = this.computeFieldSources(row.inputs ?? [], row.lineItems ?? []);
+    const manualReasons = this.computeManualReasons(row.inputs ?? [], row.lineItems ?? []);
     const latestHistoryRow = row.histories?.[0] ?? null;
 
     return {
@@ -4904,8 +4854,7 @@ export class PayslipsService {
       employmentKind: row.employmentTypeSnapshot,
       branchName: row.branchNameSnapshot ?? row.branch?.name ?? null,
       departmentName: row.employee?.department?.name ?? null,
-      positionTitle:
-        row.employee?.position?.title ?? row.employee?.jobTitle ?? null,
+      positionTitle: row.employee?.position?.title ?? row.employee?.jobTitle ?? null,
       status: row.status,
 
       hoursPerWorkUnit: this.toNumber(row.hoursPerWorkUnit),
@@ -4961,9 +4910,7 @@ export class PayslipsService {
       socialInsuranceSalary: this.toNumber(row.socialInsuranceSalary),
       socialInsuranceRate: this.toNumber(row.socialInsuranceRate),
       socialInsuranceDeduction: this.toNumber(row.socialInsuranceDeduction),
-      socialInsuranceEmployerAmount: this.toNumber(
-        row.socialInsuranceEmployerAmount,
-      ),
+      socialInsuranceEmployerAmount: this.toNumber(row.socialInsuranceEmployerAmount),
       otherDeduction: this.toNumber(row.otherDeduction),
       advanceDeduction: this.toNumber(row.advanceDeduction),
       previousDebt: this.toNumber(row.previousDebt),
@@ -4971,8 +4918,7 @@ export class PayslipsService {
       totalDeductions: this.toNumber(row.totalDeductions),
 
       netPay: this.toNumber(row.netPay),
-      paidAmount:
-        row.paidAmount !== null ? this.toNumber(row.paidAmount) : null,
+      paidAmount: row.paidAmount !== null ? this.toNumber(row.paidAmount) : null,
       remainingDebtAmount: this.toNumber(row.remainingDebtAmount),
       isPartialPayment: this.computeIsPartialPayment(row),
       paymentMethod: row.paymentMethod ?? null,
@@ -4992,9 +4938,7 @@ export class PayslipsService {
       hasWarning: warnings.length > 0,
       fieldSources,
       manualReasons,
-      latestHistory: latestHistoryRow
-        ? this.serializeHistory(latestHistoryRow)
-        : null,
+      latestHistory: latestHistoryRow ? this.serializeHistory(latestHistoryRow) : null,
 
       needsRecalc: row.needsRecalc,
       calculatedAt: row.calculatedAt?.toISOString() ?? null,
@@ -5007,13 +4951,8 @@ export class PayslipsService {
 
   private isAdminForPaidReopen(user: RequestUser): boolean {
     if (user.isSuperAdmin) return true;
-    const hasAdminRole = (user.roles ?? []).some(
-      (role) => role.toLowerCase() === 'admin',
-    );
-    return (
-      hasAdminRole &&
-      permissionScope(user, PAYSLIP_PERMISSIONS.REOPEN) === 'ALL'
-    );
+    const hasAdminRole = (user.roles ?? []).some((role) => role.toLowerCase() === 'admin');
+    return hasAdminRole && permissionScope(user, PAYSLIP_PERMISSIONS.REOPEN) === 'ALL';
   }
 
   // ---------------------------------------------------------------------------
@@ -5095,8 +5034,7 @@ export class PayslipsService {
     preloadedRewardPenalties?: PayslipRewardPenaltyLine[],
     preloadedCompanyInfo?: PayslipCompanyInfoDto,
   ): Promise<PayslipDetailResponse> {
-    const companyInfo =
-      preloadedCompanyInfo ?? (await this.loadPayslipCompanyInfo());
+    const companyInfo = preloadedCompanyInfo ?? (await this.loadPayslipCompanyInfo());
     const rewardPenalties =
       preloadedRewardPenalties ??
       (await this.loadApprovedRewardPenalties(
@@ -5105,39 +5043,22 @@ export class PayslipsService {
         companyInfo.timezone,
       ));
 
-    const compensationSnapshot = this.parseCompensationSnapshot(
-      record.compensationSnapshot,
-    );
+    const compensationSnapshot = this.parseCompensationSnapshot(record.compensationSnapshot);
     const segments: PayslipSalarySegment[] = compensationSnapshot?.segments ?? [];
-    const dailyBreakdown = this.parseJsonArray<PayslipDailyBreakdownItem>(
-      record.dailyBreakdown,
-    );
+    const dailyBreakdown = this.parseJsonArray<PayslipDailyBreakdownItem>(record.dailyBreakdown);
     const warnings = this.parseJsonArray<PayslipWarning>(record.warnings);
-    const attendanceDetail = this.parseAttendanceDetail(
-      record.attendanceBonusDetail,
-    );
+    const attendanceDetail = this.parseAttendanceDetail(record.attendanceBonusDetail);
     const rawLineItems = record.lineItems ?? [];
-    const {
-      lineItems,
-      otherBonusItems,
-      otherPenaltyItems,
-      salaryAdvanceItems,
-    } = this.serializeLineItems(rawLineItems);
-    const fieldSources = this.computeFieldSources(
-      record.inputs ?? [],
-      rawLineItems,
-    );
-    const manualReasons = this.computeManualReasons(
-      record.inputs ?? [],
-      rawLineItems,
-    );
+    const { lineItems, otherBonusItems, otherPenaltyItems, salaryAdvanceItems } =
+      this.serializeLineItems(rawLineItems);
+    const fieldSources = this.computeFieldSources(record.inputs ?? [], rawLineItems);
+    const manualReasons = this.computeManualReasons(record.inputs ?? [], rawLineItems);
     const grossPay = this.toNumber(record.grossPay);
 
     const inputs: PayslipInputItem[] = record.inputs.map((input) => ({
       id: input.id,
       fieldKey: input.fieldKey,
-      numericValue:
-        input.numericValue !== null ? this.toNumber(input.numericValue) : null,
+      numericValue: input.numericValue !== null ? this.toNumber(input.numericValue) : null,
       textValue: input.textValue,
       source: input.source,
       reason: input.reason,
@@ -5170,8 +5091,7 @@ export class PayslipsService {
       employmentKind: record.employmentTypeSnapshot,
       branchName: record.branchNameSnapshot ?? record.branch?.name ?? null,
       departmentName: record.employee?.department?.name ?? null,
-      positionTitle:
-        record.employee?.position?.title ?? record.employee?.jobTitle ?? null,
+      positionTitle: record.employee?.position?.title ?? record.employee?.jobTitle ?? null,
       status: record.status,
 
       hoursPerWorkUnit: this.toNumber(record.hoursPerWorkUnit),
@@ -5240,9 +5160,7 @@ export class PayslipsService {
       socialInsuranceSalary: this.toNumber(record.socialInsuranceSalary),
       socialInsuranceRate: this.toNumber(record.socialInsuranceRate),
       socialInsuranceDeduction: this.toNumber(record.socialInsuranceDeduction),
-      socialInsuranceEmployerAmount: this.toNumber(
-        record.socialInsuranceEmployerAmount,
-      ),
+      socialInsuranceEmployerAmount: this.toNumber(record.socialInsuranceEmployerAmount),
       otherDeduction: this.toNumber(record.otherDeduction),
       advanceDeduction: this.toNumber(record.advanceDeduction),
       previousDebt: this.toNumber(record.previousDebt),
@@ -5264,8 +5182,7 @@ export class PayslipsService {
       policySnapshot: this.parsePolicySnapshot(record.policySnapshot),
 
       netPay: this.toNumber(record.netPay),
-      paidAmount:
-        record.paidAmount !== null ? this.toNumber(record.paidAmount) : null,
+      paidAmount: record.paidAmount !== null ? this.toNumber(record.paidAmount) : null,
       remainingDebtAmount: this.toNumber(record.remainingDebtAmount),
       isPartialPayment: this.computeIsPartialPayment(record),
       paymentMethod: record.paymentMethod ?? null,
@@ -5285,19 +5202,17 @@ export class PayslipsService {
       confirmedOnBehalf: Boolean(record.confirmedOnBehalf),
       confirmReason: record.confirmReason ?? null,
       autoConfirmDueAt:
-        (record as { autoConfirmDueAt?: Date | null }).autoConfirmDueAt?.toISOString() ??
-        null,
+        (record as { autoConfirmDueAt?: Date | null }).autoConfirmDueAt?.toISOString() ?? null,
       autoConfirmed: Boolean((record as { autoConfirmed?: boolean }).autoConfirmed),
       lastConfirmReminderAt:
-        (
-          record as { lastConfirmReminderAt?: Date | null }
-        ).lastConfirmReminderAt?.toISOString() ?? null,
+        (record as { lastConfirmReminderAt?: Date | null }).lastConfirmReminderAt?.toISOString() ??
+        null,
       confirmReminderCount: Number(
         (record as { confirmReminderCount?: number }).confirmReminderCount ?? 0,
       ),
       disputeStatus:
-        (record as { disputeStatus?: PayslipDetailResponse['disputeStatus'] })
-          .disputeStatus ?? null,
+        (record as { disputeStatus?: PayslipDetailResponse['disputeStatus'] }).disputeStatus ??
+        null,
       paidAt: record.paidAt?.toISOString() ?? null,
       paidById: record.paidById,
       paidByName: record.paidBy?.fullName ?? null,
@@ -5468,8 +5383,7 @@ export class PayslipsService {
         slipId: line.slip.id,
         code: line.slip.code,
         category: effectiveType,
-        categoryLabel:
-          REWARD_PENALTY_TYPE_LABELS[effectiveType] ?? effectiveType,
+        categoryLabel: REWARD_PENALTY_TYPE_LABELS[effectiveType] ?? effectiveType,
         isBonus: isRewardPenaltyBonusType(effectiveType),
         amount: this.toNumber(line.amount),
         occurredDate: isoDateInTimeZone(line.slip.occurredAt, timeZone),
@@ -5496,9 +5410,7 @@ export class PayslipsService {
         .filter(Boolean)
         .join(', ') || null;
     const rawChanges = (row as { changes?: unknown }).changes;
-    const changes = Array.isArray(rawChanges)
-      ? (rawChanges as PayslipHistoryChangeItem[])
-      : null;
+    const changes = Array.isArray(rawChanges) ? (rawChanges as PayslipHistoryChangeItem[]) : null;
 
     return {
       id: row.id,
@@ -5540,22 +5452,17 @@ export class PayslipsService {
           : null;
       if (meta?.lineItemAction && typeof meta.lineItemType === 'string') {
         const typeLabel =
-          PAYSLIP_LINE_ITEM_TYPE_LABELS[
-            meta.lineItemType as PayslipLineItemType
-          ] ?? meta.lineItemType;
+          PAYSLIP_LINE_ITEM_TYPE_LABELS[meta.lineItemType as PayslipLineItemType] ??
+          meta.lineItemType;
         if (meta.lineItemAction === 'ADD') return `Thêm dòng ${typeLabel}`;
         if (meta.lineItemAction === 'UPDATE') return `Sửa dòng ${typeLabel}`;
         if (meta.lineItemAction === 'DELETE') return `Xóa dòng ${typeLabel}`;
-        if (meta.lineItemAction === 'REPLACE')
-          return `Cập nhật danh sách ${typeLabel}`;
+        if (meta.lineItemAction === 'REPLACE') return `Cập nhật danh sách ${typeLabel}`;
       }
       const fieldLabel =
-        PAYSLIP_EDITABLE_FIELD_LABELS[row.fieldKey as PayslipEditableField] ??
-        row.fieldKey;
+        PAYSLIP_EDITABLE_FIELD_LABELS[row.fieldKey as PayslipEditableField] ?? row.fieldKey;
       const isReset = meta?.resetToAuto === true;
-      return isReset
-        ? `Khôi phục tự động ${fieldLabel}`
-        : `Sửa tay ${fieldLabel}`;
+      return isReset ? `Khôi phục tự động ${fieldLabel}` : `Sửa tay ${fieldLabel}`;
     }
     if (row.action === 'EMPLOYEE_CONFIRMED') {
       return row.isOnBehalf
@@ -5600,14 +5507,11 @@ export class PayslipsService {
         );
       }
       if (seen.has(item.fieldKey)) {
-        throw new BadRequestException(
-          `Trường "${item.fieldKey}" bị trùng lặp trong cùng yêu cầu`,
-        );
+        throw new BadRequestException(`Trường "${item.fieldKey}" bị trùng lặp trong cùng yêu cầu`);
       }
       seen.add(item.fieldKey);
 
-      const itemReason =
-        item.reason !== undefined ? item.reason.trim() : globalReason;
+      const itemReason = item.reason !== undefined ? item.reason.trim() : globalReason;
       if (itemReason.length < MIN_REASON_LENGTH) {
         throw new BadRequestException(
           `Lý do sửa cho trường "${item.fieldKey}" phải có ít nhất ${MIN_REASON_LENGTH} ký tự`,
@@ -5632,9 +5536,7 @@ export class PayslipsService {
         }
         const trimmed = typeof item.value === 'string' ? item.value.trim() : '';
         if (trimmed.length > MAX_NOTE_LENGTH) {
-          throw new BadRequestException(
-            `Ghi chú không được vượt quá ${MAX_NOTE_LENGTH} ký tự`,
-          );
+          throw new BadRequestException(`Ghi chú không được vượt quá ${MAX_NOTE_LENGTH} ký tự`);
         }
         normalized.push({
           fieldKey: 'note',
@@ -5659,10 +5561,7 @@ export class PayslipsService {
             'Giá trị của trường "previousDebt" (Nợ/Dư kỳ trước) phải là số hợp lệ (âm = nợ kỳ trước, dương = dư kỳ trước)',
           );
         }
-        if (
-          numeric < -MAX_SIGNED_PREVIOUS_BALANCE ||
-          numeric > MAX_SIGNED_PREVIOUS_BALANCE
-        ) {
+        if (numeric < -MAX_SIGNED_PREVIOUS_BALANCE || numeric > MAX_SIGNED_PREVIOUS_BALANCE) {
           throw new BadRequestException(
             'Giá trị của trường "previousDebt" (Nợ/Dư kỳ trước) vượt quá giới hạn cho phép (-2.000.000.000 đến +2.000.000.000)',
           );
@@ -5704,15 +5603,7 @@ export class PayslipsService {
     reason: string;
     actorId?: string | null;
   }): Promise<void> {
-    const {
-      employeeId,
-      payrollMonth,
-      newStatus,
-      netPay,
-      paidAmount,
-      reason,
-      actorId,
-    } = params;
+    const { employeeId, payrollMonth, newStatus, netPay, paidAmount, reason, actorId } = params;
     try {
       const nextMonth = this.getNextPayrollMonth(payrollMonth);
       const nextPayslip = await this.prisma.payslip.findUnique({
@@ -5754,8 +5645,7 @@ export class PayslipsService {
       });
 
       const currentPreviousDebt =
-        nextPayslip.previousDebt !== undefined &&
-        nextPayslip.previousDebt !== null
+        nextPayslip.previousDebt !== undefined && nextPayslip.previousDebt !== null
           ? this.toNumber(nextPayslip.previousDebt)
           : null;
       const autoInputMatches =
@@ -5779,10 +5669,7 @@ export class PayslipsService {
       }
 
       if (carriedBalance !== 0) {
-        const autoReason = buildCarryoverAutoReason(
-          carriedBalance,
-          payrollMonth,
-        );
+        const autoReason = buildCarryoverAutoReason(carriedBalance, payrollMonth);
         await this.prisma.payslipInput.upsert({
           where: {
             payslipId_fieldKey: {
@@ -5817,11 +5704,9 @@ export class PayslipsService {
       // totalDeductions, netPay, and warnings reflect the change synchronously.
       let syncedSynchronously = false;
       try {
-        const recalculated = await this.engine.calculateForEmployeeMonth(
-          employeeId,
-          nextMonth,
-          { payslipId: nextPayslip.id },
-        );
+        const recalculated = await this.engine.calculateForEmployeeMonth(employeeId, nextMonth, {
+          payslipId: nextPayslip.id,
+        });
         if (recalculated) {
           const now = new Date();
           const computedData = this.buildComputedUpdateData(recalculated, now, {
@@ -5842,8 +5727,7 @@ export class PayslipsService {
           syncedSynchronously = updated.count > 0;
 
           const beforePrev =
-            nextPayslip.previousDebt !== undefined &&
-            nextPayslip.previousDebt !== null
+            nextPayslip.previousDebt !== undefined && nextPayslip.previousDebt !== null
               ? this.toNumber(nextPayslip.previousDebt)
               : 0;
           const beforeNet =
@@ -5851,16 +5735,14 @@ export class PayslipsService {
               ? this.toNumber(nextPayslip.netPay)
               : 0;
           const beforeDeductions =
-            nextPayslip.totalDeductions !== undefined &&
-            nextPayslip.totalDeductions !== null
+            nextPayslip.totalDeductions !== undefined && nextPayslip.totalDeductions !== null
               ? this.toNumber(nextPayslip.totalDeductions)
               : 0;
 
           if (
             syncedSynchronously &&
             this.prisma.payslipHistory?.create &&
-            (beforePrev !== recalculated.previousDebt ||
-              beforeNet !== recalculated.netPay)
+            (beforePrev !== recalculated.previousDebt || beforeNet !== recalculated.netPay)
           ) {
             await this.prisma.payslipHistory.create({
               data: {
@@ -5967,15 +5849,12 @@ export class PayslipsService {
       hourlyRate: new Prisma.Decimal(result.hourlyRate),
       baseSalary: new Prisma.Decimal(result.baseSalary),
       seniorityAllowance: new Prisma.Decimal(result.seniorityAllowance),
-      responsibilityAllowance: new Prisma.Decimal(
-        result.responsibilityAllowance,
-      ),
+      responsibilityAllowance: new Prisma.Decimal(result.responsibilityAllowance),
       totalBaseSalary: new Prisma.Decimal(result.totalBaseSalary),
       salaryByWorkUnits: new Prisma.Decimal(result.salaryByWorkUnits),
 
       attendanceBonus: new Prisma.Decimal(result.attendanceBonus),
-      attendanceBonusDetail:
-        result.attendanceBonusDetail as unknown as Prisma.InputJsonValue,
+      attendanceBonusDetail: result.attendanceBonusDetail as unknown as Prisma.InputJsonValue,
       pointBonus: new Prisma.Decimal(result.pointBonus),
       salesRevenue: new Prisma.Decimal(result.salesRevenue),
       salesBonusRate: new Prisma.Decimal(result.salesBonusRate),
@@ -5996,18 +5875,12 @@ export class PayslipsService {
       missingPunchCount: result.missingPunchCount,
       missingPunchPenalty: new Prisma.Decimal(result.missingPunchPenalty),
       workPenalty: new Prisma.Decimal(result.workPenalty),
-      workCompensationPenalty: new Prisma.Decimal(
-        result.workCompensationPenalty,
-      ),
+      workCompensationPenalty: new Prisma.Decimal(result.workCompensationPenalty),
       socialInsuranceApplies: result.socialInsuranceApplies,
       socialInsuranceSalary: new Prisma.Decimal(result.socialInsuranceSalary),
       socialInsuranceRate: new Prisma.Decimal(result.socialInsuranceRate),
-      socialInsuranceDeduction: new Prisma.Decimal(
-        result.socialInsuranceDeduction,
-      ),
-      socialInsuranceEmployerAmount: new Prisma.Decimal(
-        result.socialInsuranceEmployerAmount ?? 0,
-      ),
+      socialInsuranceDeduction: new Prisma.Decimal(result.socialInsuranceDeduction),
+      socialInsuranceEmployerAmount: new Prisma.Decimal(result.socialInsuranceEmployerAmount ?? 0),
       otherDeduction: new Prisma.Decimal(result.otherDeduction),
       advanceDeduction: new Prisma.Decimal(result.advanceDeduction),
       previousDebt: new Prisma.Decimal(result.previousDebt),
@@ -6020,10 +5893,8 @@ export class PayslipsService {
           ? { note: result.note }
           : {}),
 
-      compensationSnapshot:
-        result.compensationSnapshot as unknown as Prisma.InputJsonValue,
-      dailyBreakdown:
-        result.dailyBreakdown as unknown as Prisma.InputJsonValue,
+      compensationSnapshot: result.compensationSnapshot as unknown as Prisma.InputJsonValue,
+      dailyBreakdown: result.dailyBreakdown as unknown as Prisma.InputJsonValue,
       warnings: result.warnings as unknown as Prisma.InputJsonValue,
       gracePoolSummary: result.gracePoolSummary
         ? (result.gracePoolSummary as unknown as Prisma.InputJsonValue)
@@ -6040,8 +5911,7 @@ export class PayslipsService {
     actionLabel: string,
   ): Promise<void> {
     if (payslip.status !== 'DRAFT') {
-      const statusLabel =
-        PAYSLIP_STATUS_LABELS[payslip.status] ?? payslip.status;
+      const statusLabel = PAYSLIP_STATUS_LABELS[payslip.status] ?? payslip.status;
       throw new ConflictException(
         `Không thể ${actionLabel} vì phiếu lương đang ở trạng thái ${statusLabel} (${payslip.status}); chỉ được thao tác khi phiếu ở trạng thái Dự tính (DRAFT).`,
       );
@@ -6084,10 +5954,7 @@ export class PayslipsService {
     employeeId: string,
     payrollMonth: string,
   ): Promise<void> {
-    if (
-      !this.prisma.salaryAdvance?.findMany ||
-      !this.prisma.payslipLineItem?.findMany
-    ) {
+    if (!this.prisma.salaryAdvance?.findMany || !this.prisma.payslipLineItem?.findMany) {
       return;
     }
 
@@ -6220,9 +6087,7 @@ export class PayslipsService {
       const payrollMonth = `${query.year}-${String(query.month).padStart(2, '0')}`;
       return { payrollMonth, year: query.year, month: query.month };
     }
-    throw new BadRequestException(
-      'Cần truyền payrollMonth (YYYY-MM) hoặc bộ tham số year & month',
-    );
+    throw new BadRequestException('Cần truyền payrollMonth (YYYY-MM) hoặc bộ tham số year & month');
   }
 
   private computeIsPartialPayment(row: {
@@ -6289,29 +6154,19 @@ export class PayslipsService {
       numericAmount < 1 ||
       numericAmount > MAX_LINE_ITEM_AMOUNT
     ) {
-      throw new BadRequestException(
-        'amount phải là số nguyên dương (VNĐ, từ 1 trở lên)',
-      );
+      throw new BadRequestException('amount phải là số nguyên dương (VNĐ, từ 1 trở lên)');
     }
 
     let sortOrder = fallbackSortOrder;
     if (raw.sortOrder !== undefined && raw.sortOrder !== null) {
-      const parsedOrder =
-        typeof raw.sortOrder === 'number'
-          ? raw.sortOrder
-          : Number(raw.sortOrder);
-      if (
-        !Number.isFinite(parsedOrder) ||
-        !Number.isInteger(parsedOrder) ||
-        parsedOrder < 0
-      ) {
+      const parsedOrder = typeof raw.sortOrder === 'number' ? raw.sortOrder : Number(raw.sortOrder);
+      if (!Number.isFinite(parsedOrder) || !Number.isInteger(parsedOrder) || parsedOrder < 0) {
         throw new BadRequestException('sortOrder phải là số nguyên không âm');
       }
       sortOrder = parsedOrder;
     }
 
-    const trimmedReason =
-      typeof raw.reason === 'string' ? raw.reason.trim() : '';
+    const trimmedReason = typeof raw.reason === 'string' ? raw.reason.trim() : '';
     if (trimmedReason.length > MAX_LINE_ITEM_REASON_LENGTH) {
       throw new BadRequestException(
         `reason không được vượt quá ${MAX_LINE_ITEM_REASON_LENGTH} ký tự`,
@@ -6335,8 +6190,7 @@ export class PayslipsService {
     }
 
     // SALARY_ADVANCE: requires valid YYYY-MM-DD advanceDate; reason optional
-    const rawDate =
-      typeof raw.advanceDate === 'string' ? raw.advanceDate.trim() : '';
+    const rawDate = typeof raw.advanceDate === 'string' ? raw.advanceDate.trim() : '';
     if (!rawDate) {
       throw new BadRequestException(
         'Ngày ứng (advanceDate, định dạng YYYY-MM-DD) là bắt buộc cho dòng Trừ tạm ứng',
@@ -6354,9 +6208,7 @@ export class PayslipsService {
 
   private assertValidIsoDate(value: string, fieldName: string): string {
     if (!ISO_DATE_PATTERN.test(value)) {
-      throw new BadRequestException(
-        `${fieldName} phải đúng định dạng YYYY-MM-DD`,
-      );
+      throw new BadRequestException(`${fieldName} phải đúng định dạng YYYY-MM-DD`);
     }
     const [year, month, day] = value.split('-').map(Number);
     const probe = new Date(Date.UTC(year, month - 1, day));
@@ -6365,9 +6217,7 @@ export class PayslipsService {
       probe.getUTCMonth() + 1 !== month ||
       probe.getUTCDate() !== day
     ) {
-      throw new BadRequestException(
-        `${fieldName} ("${value}") không phải ngày hợp lệ`,
-      );
+      throw new BadRequestException(`${fieldName} ("${value}") không phải ngày hợp lệ`);
     }
     return value;
   }
@@ -6460,16 +6310,10 @@ export class PayslipsService {
       .filter((item) => item.type === 'SALARY_ADVANCE')
       .sort(byAdvanceDate);
 
-    const lineItems = [
-      ...otherBonusItems,
-      ...otherPenaltyItems,
-      ...salaryAdvanceItems,
-    ].sort(
+    const lineItems = [...otherBonusItems, ...otherPenaltyItems, ...salaryAdvanceItems].sort(
       (a, b) =>
         LINE_ITEM_TYPE_ORDER[a.type] - LINE_ITEM_TYPE_ORDER[b.type] ||
-        (a.type === 'SALARY_ADVANCE'
-          ? byAdvanceDate(a, b)
-          : byOrderAndCreated(a, b)),
+        (a.type === 'SALARY_ADVANCE' ? byAdvanceDate(a, b) : byOrderAndCreated(a, b)),
     );
 
     return {
@@ -6559,9 +6403,7 @@ export class PayslipsService {
         .map((item) => {
           const trimmed = item.reason?.trim() ?? '';
           if (type === 'SALARY_ADVANCE') {
-            const dateIso = item.advanceDate
-              ? this.isoDayFromDate(item.advanceDate)
-              : null;
+            const dateIso = item.advanceDate ? this.isoDayFromDate(item.advanceDate) : null;
             if (dateIso && trimmed) return `${dateIso}: ${trimmed}`;
             if (dateIso) return `Ứng ngày ${dateIso}`;
             return trimmed;
@@ -6603,15 +6445,11 @@ export class PayslipsService {
       totalDeductions: this.toNumber(record.totalDeductions),
       previousDebt: this.toNumber(record.previousDebt),
       netPay: this.toNumber(record.netPay),
-      paidAmount:
-        record.paidAmount !== null ? this.toNumber(record.paidAmount) : null,
+      paidAmount: record.paidAmount !== null ? this.toNumber(record.paidAmount) : null,
     };
   }
 
-  private extractResultAuditSummary(
-    result: PayslipCalculationResult,
-    status: PayslipStatus,
-  ) {
+  private extractResultAuditSummary(result: PayslipCalculationResult, status: PayslipStatus) {
     return {
       status,
       totalHours: result.totalHours,
@@ -6652,22 +6490,16 @@ export class PayslipsService {
     const monthStr = String(month).padStart(2, '0');
     return {
       monthStartDb: workDateFromIsoDate(`${year}-${monthStr}-01`),
-      monthEndDb: workDateFromIsoDate(
-        `${year}-${monthStr}-${String(monthDays).padStart(2, '0')}`,
-      ),
+      monthEndDb: workDateFromIsoDate(`${year}-${monthStr}-${String(monthDays).padStart(2, '0')}`),
     };
   }
 
-  private parseCompensationSnapshot(
-    value: unknown,
-  ): PayslipCompensationSnapshot | null {
+  private parseCompensationSnapshot(value: unknown): PayslipCompensationSnapshot | null {
     if (!value || typeof value !== 'object') return null;
     const obj = value as Partial<PayslipCompensationSnapshot>;
     return {
       latest: obj.latest ?? null,
-      effectiveSlices: Array.isArray(obj.effectiveSlices)
-        ? obj.effectiveSlices
-        : [],
+      effectiveSlices: Array.isArray(obj.effectiveSlices) ? obj.effectiveSlices : [],
       segments: Array.isArray(obj.segments) ? obj.segments : [],
     };
   }
@@ -6715,8 +6547,7 @@ export class PayslipsService {
     advanceDeduction: number;
     previousDebt: number;
   }): PayslipDeductionBreakdownItem[] {
-    const previousDebtDeduction =
-      values.previousDebt < 0 ? Math.abs(values.previousDebt) : 0;
+    const previousDebtDeduction = values.previousDebt < 0 ? Math.abs(values.previousDebt) : 0;
     return [
       { code: 'LATE_PENALTY', label: 'Phạt đi muộn', amount: values.latePenalty },
       ...(values.earlyLeavePenalty > 0
@@ -6776,9 +6607,7 @@ export class PayslipsService {
     return value as PayslipPolicySnapshot;
   }
 
-  private parseAttendanceDetail(
-    value: unknown,
-  ): PayslipAttendanceBonusDetail | null {
+  private parseAttendanceDetail(value: unknown): PayslipAttendanceBonusDetail | null {
     if (!value || typeof value !== 'object') return null;
     return value as PayslipAttendanceBonusDetail;
   }
@@ -6810,16 +6639,12 @@ export class PayslipsService {
 
     const resolvedPaidAt = dto?.paidAt ? new Date(dto.paidAt) : new Date();
     if (Number.isNaN(resolvedPaidAt.getTime())) {
-      throw new BadRequestException(
-        'paidAt không đúng định dạng thời gian hợp lệ',
-      );
+      throw new BadRequestException('paidAt không đúng định dạng thời gian hợp lệ');
     }
 
     let targets: PayslipDetailRecord[] = [];
     if (Array.isArray(dto?.payslipIds) && dto.payslipIds.length > 0) {
-      const uniqueIds = [
-        ...new Set(dto.payslipIds.map((id) => id.trim()).filter(Boolean)),
-      ];
+      const uniqueIds = [...new Set(dto.payslipIds.map((id) => id.trim()).filter(Boolean))];
       targets = await this.prisma.payslip.findMany({
         where: { id: { in: uniqueIds } },
         orderBy: [{ employeeNoSnapshot: 'asc' }],
@@ -6886,8 +6711,7 @@ export class PayslipsService {
             payslipId: target.id,
             employeeNo: target.employeeNoSnapshot,
             fullName: target.fullNameSnapshot,
-            reason:
-              'Thực lĩnh <= 0; vui lòng chốt Ghi nợ (DEBT) hoặc bật settleNegativeAsDebt',
+            reason: 'Thực lĩnh <= 0; vui lòng chốt Ghi nợ (DEBT) hoặc bật settleNegativeAsDebt',
           });
           continue;
         }
@@ -6993,8 +6817,7 @@ export class PayslipsService {
       }
 
       const payNote =
-        dto?.note?.trim() ||
-        `Chi lương hàng loạt (${PAYMENT_METHOD_LABELS[paymentMethod]})`;
+        dto?.note?.trim() || `Chi lương hàng loạt (${PAYMENT_METHOD_LABELS[paymentMethod]})`;
       const beforeAudit = this.extractAuditSummary(target);
       const afterAudit = {
         ...beforeAudit,
@@ -7139,9 +6962,7 @@ export class PayslipsService {
   ): Promise<{ buffer: Buffer; filename: string; rowCount: number }> {
     const scope = permissionScope(user, PAYSLIP_PERMISSIONS.EXPORT);
     if (scope === 'NONE' || scope === 'SELF') {
-      throw new ForbiddenException(
-        'Không có quyền xuất file CSV chuyển khoản ngân hàng',
-      );
+      throw new ForbiddenException('Không có quyền xuất file CSV chuyển khoản ngân hàng');
     }
 
     const parsedIds: string[] = [];
@@ -7265,8 +7086,7 @@ export class PayslipsService {
 
     for (const row of rows) {
       const netPay = this.toNumber(row.netPay);
-      const paidAmount =
-        row.paidAmount !== null ? this.toNumber(row.paidAmount) : null;
+      const paidAmount = row.paidAmount !== null ? this.toNumber(row.paidAmount) : null;
       const transferAmount =
         row.status === 'PAID'
           ? Math.round(paidAmount ?? netPay)
@@ -7396,9 +7216,7 @@ export class PayslipsService {
     }
   }
 
-  private async loadPayslipDisputesSafe(
-    payslipId: string,
-  ): Promise<PayslipDisputeRecord[]> {
+  private async loadPayslipDisputesSafe(payslipId: string): Promise<PayslipDisputeRecord[]> {
     if (!this.prisma.payslipDispute?.findMany) {
       return [];
     }
@@ -7482,9 +7300,7 @@ export class PayslipsService {
     }
   }
 
-  private async loadPayrollPeriodStatusSafe(
-    payrollMonth: string,
-  ): Promise<PayrollPeriodStatus> {
+  private async loadPayrollPeriodStatusSafe(payrollMonth: string): Promise<PayrollPeriodStatus> {
     if (!this.prisma.payrollPeriod?.findUnique) {
       return 'OPEN';
     }
@@ -7499,9 +7315,7 @@ export class PayslipsService {
     }
   }
 
-  private async loadLockedPayrollMonthsSafe(
-    months: string[],
-  ): Promise<Set<string>> {
+  private async loadLockedPayrollMonthsSafe(months: string[]): Promise<Set<string>> {
     if (months.length === 0 || !this.prisma.payrollPeriod?.findMany) {
       return new Set<string>();
     }
@@ -7516,9 +7330,7 @@ export class PayslipsService {
     }
   }
 
-  private async loadOpenDisputeCountsSafe(
-    payslipIds: string[],
-  ): Promise<Map<string, number>> {
+  private async loadOpenDisputeCountsSafe(payslipIds: string[]): Promise<Map<string, number>> {
     const map = new Map<string, number>();
     if (payslipIds.length === 0 || !this.prisma.payslipDispute?.findMany) {
       return map;
@@ -7543,10 +7355,7 @@ export class PayslipsService {
   private async loadPersonalAdvanceSummarySafe(
     employeeId: string,
   ): Promise<EmployeeAdvanceDebtSummary | null> {
-    if (
-      !this.prisma.salaryAdvance?.findMany ||
-      !this.prisma.employee?.findUnique
-    ) {
+    if (!this.prisma.salaryAdvance?.findMany || !this.prisma.employee?.findUnique) {
       return null;
     }
     try {

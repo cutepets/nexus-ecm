@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import 'reflect-metadata';
 import {
   BadRequestException,
@@ -17,10 +18,7 @@ import type { AuditContext, AuditService } from '../../core/audit/audit.service'
 import type { NotificationService } from '../../core/notification/notification.service';
 import type { PrismaService } from '../../core/prisma/prisma.service';
 import { PAYSLIP_PERMISSIONS } from './payslips/dto';
-import {
-  computePreviousPeriodCarryover,
-  formatVndAmount,
-} from './payslips/payslip-carryover.util';
+import { computePreviousPeriodCarryover, formatVndAmount } from './payslips/payslip-carryover.util';
 import type { PayslipCalculationEngine } from './payslips/payslip-calculation.engine';
 import type { PayslipSyncService } from './payslips/payslip-sync.service';
 import { PayslipsController } from './payslips/payslips.controller';
@@ -244,12 +242,8 @@ describe('Payroll Stage 2a (Item 216) — State Machine, RBAC, Salary Advances, 
   describe('1. computePreviousPeriodCarryover (all 6 PayslipStatus values) & formatVndAmount', () => {
     it('returns 0 for DRAFT, PENDING_CONFIRM, CONFIRMED, NOT_PAID and carries DEBT / PAID balances accurately', () => {
       // DRAFT / PENDING_CONFIRM / CONFIRMED -> ALWAYS 0 (never phantom company/employee debt before settlement)
-      expect(
-        computePreviousPeriodCarryover({ status: 'DRAFT', netPay: 5000000 }),
-      ).toBe(0);
-      expect(
-        computePreviousPeriodCarryover({ status: 'DRAFT', netPay: -350000 }),
-      ).toBe(0);
+      expect(computePreviousPeriodCarryover({ status: 'DRAFT', netPay: 5000000 })).toBe(0);
+      expect(computePreviousPeriodCarryover({ status: 'DRAFT', netPay: -350000 })).toBe(0);
       expect(
         computePreviousPeriodCarryover({
           status: 'PENDING_CONFIRM',
@@ -262,12 +256,8 @@ describe('Payroll Stage 2a (Item 216) — State Machine, RBAC, Salary Advances, 
           netPay: -350000,
         }),
       ).toBe(0);
-      expect(
-        computePreviousPeriodCarryover({ status: 'CONFIRMED', netPay: 5000000 }),
-      ).toBe(0);
-      expect(
-        computePreviousPeriodCarryover({ status: 'CONFIRMED', netPay: -350000 }),
-      ).toBe(0);
+      expect(computePreviousPeriodCarryover({ status: 'CONFIRMED', netPay: 5000000 })).toBe(0);
+      expect(computePreviousPeriodCarryover({ status: 'CONFIRMED', netPay: -350000 })).toBe(0);
       // DEBT negative netPay -> negative carryover (employee owes company)
       expect(
         computePreviousPeriodCarryover({
@@ -449,9 +439,9 @@ describe('Payroll Stage 2a (Item 216) — State Machine, RBAC, Salary Advances, 
         expect(idx).toBeLessThan(psIdIdx);
       }
 
-      const saMethods = Object.getOwnPropertyNames(
-        SalaryAdvancesController.prototype,
-      ).filter((m) => m !== 'constructor' && m !== 'auditContext');
+      const saMethods = Object.getOwnPropertyNames(SalaryAdvancesController.prototype).filter(
+        (m) => m !== 'constructor' && m !== 'auditContext',
+      );
       const saPaths = saMethods.map((m) =>
         Reflect.getMetadata(
           PATH_METADATA,
@@ -469,28 +459,20 @@ describe('Payroll Stage 2a (Item 216) — State Machine, RBAC, Salary Advances, 
 
     it('allows SELF employee through PermissionsGuard on /me/:id/confirm, /me/:id/feedback, /me/ledger while blocking admin/write endpoints', () => {
       const emp = makeEmployee('emp-1');
-      expect(
-        guard.canActivate(execCtx(PayslipsController, 'getMyPayslipById', emp)),
-      ).toBe(true);
-      expect(
-        guard.canActivate(execCtx(PayslipsController, 'confirmMyPayslip', emp)),
-      ).toBe(true);
-      expect(
-        guard.canActivate(execCtx(PayslipsController, 'feedbackMyPayslip', emp)),
-      ).toBe(true);
-      expect(
-        guard.canActivate(execCtx(SalaryAdvancesController, 'getMyLedger', emp)),
-      ).toBe(true);
+      expect(guard.canActivate(execCtx(PayslipsController, 'getMyPayslipById', emp))).toBe(true);
+      expect(guard.canActivate(execCtx(PayslipsController, 'confirmMyPayslip', emp))).toBe(true);
+      expect(guard.canActivate(execCtx(PayslipsController, 'feedbackMyPayslip', emp))).toBe(true);
+      expect(guard.canActivate(execCtx(SalaryAdvancesController, 'getMyLedger', emp))).toBe(true);
 
-      expect(() =>
-        guard.canActivate(execCtx(PayslipsController, 'markDebt', emp)),
-      ).toThrow(ForbiddenException);
-      expect(() =>
-        guard.canActivate(execCtx(PayslipsController, 'markNotPaid', emp)),
-      ).toThrow(ForbiddenException);
-      expect(() =>
-        guard.canActivate(execCtx(SalaryAdvancesController, 'create', emp)),
-      ).toThrow(ForbiddenException);
+      expect(() => guard.canActivate(execCtx(PayslipsController, 'markDebt', emp))).toThrow(
+        ForbiddenException,
+      );
+      expect(() => guard.canActivate(execCtx(PayslipsController, 'markNotPaid', emp))).toThrow(
+        ForbiddenException,
+      );
+      expect(() => guard.canActivate(execCtx(SalaryAdvancesController, 'create', emp))).toThrow(
+        ForbiddenException,
+      );
     });
   });
 
@@ -498,84 +480,82 @@ describe('Payroll Stage 2a (Item 216) — State Machine, RBAC, Salary Advances, 
     function createPayslipsHarness() {
       const tx = {
         payslip: {
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         payslipHistory: {
-          create: jest.fn().mockResolvedValue({ id: 'hist-1' }),
+          create: vi.fn().mockResolvedValue({ id: 'hist-1' }),
         },
         payslipInput: {
-          upsert: jest.fn(),
-          deleteMany: jest.fn(),
+          upsert: vi.fn(),
+          deleteMany: vi.fn(),
         },
         payslipLineItem: {
-          create: jest.fn(),
-          updateMany: jest.fn(),
-          deleteMany: jest.fn(),
+          create: vi.fn(),
+          updateMany: vi.fn(),
+          deleteMany: vi.fn(),
         },
       };
       const prisma = {
         payslip: {
-          findUnique: jest.fn(),
-          findMany: jest.fn().mockResolvedValue([]),
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          findUnique: vi.fn(),
+          findMany: vi.fn().mockResolvedValue([]),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         payrollPeriod: {
-          findUnique: jest.fn().mockResolvedValue(null),
+          findUnique: vi.fn().mockResolvedValue(null),
         },
         timesheetPeriod: {
-          findFirst: jest.fn().mockResolvedValue(null),
-          findMany: jest.fn().mockResolvedValue([]),
+          findFirst: vi.fn().mockResolvedValue(null),
+          findMany: vi.fn().mockResolvedValue([]),
         },
         payslipInput: {
-          upsert: jest.fn(),
-          deleteMany: jest.fn(),
+          upsert: vi.fn(),
+          deleteMany: vi.fn(),
         },
         payslipHistory: {
-          create: jest.fn(),
-          findMany: jest.fn().mockResolvedValue([]),
+          create: vi.fn(),
+          findMany: vi.fn().mockResolvedValue([]),
         },
         payslipLineItem: {
-          findMany: jest.fn().mockResolvedValue([]),
+          findMany: vi.fn().mockResolvedValue([]),
         },
         salaryAdvance: {
-          findMany: jest.fn().mockResolvedValue([]),
+          findMany: vi.fn().mockResolvedValue([]),
         },
         companySetting: {
-          findUnique: jest.fn().mockResolvedValue(null),
+          findUnique: vi.fn().mockResolvedValue(null),
         },
         rewardPenaltyLine: {
-          findMany: jest.fn().mockResolvedValue([]),
+          findMany: vi.fn().mockResolvedValue([]),
         },
         employee: {
-          findMany: jest.fn().mockResolvedValue([]),
+          findMany: vi.fn().mockResolvedValue([]),
         },
         attendance: {
-          findMany: jest.fn().mockResolvedValue([]),
+          findMany: vi.fn().mockResolvedValue([]),
         },
         leaveRequest: {
-          findMany: jest.fn().mockResolvedValue([]),
+          findMany: vi.fn().mockResolvedValue([]),
         },
         attendanceCorrectionRequest: {
-          findMany: jest.fn().mockResolvedValue([]),
+          findMany: vi.fn().mockResolvedValue([]),
         },
         payrollSettings: {
-          findUnique: jest
+          findUnique: vi
             .fn()
             .mockResolvedValue({ maxSalaryAdvancePercent: new Prisma.Decimal(50) }),
         },
-        $transaction: jest.fn(async (cb: (client: typeof tx) => Promise<unknown>) =>
-          cb(tx),
-        ),
+        $transaction: vi.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
       };
       const engine = {
-        calculateForEmployeeMonth: jest.fn(),
+        calculateForEmployeeMonth: vi.fn(),
       };
       const payslipSync = {
-        ensureDraft: jest.fn(),
-        markNeedsRecalc: jest.fn(),
+        ensureDraft: vi.fn(),
+        markNeedsRecalc: vi.fn(),
       };
-      const audit = { record: jest.fn().mockResolvedValue(undefined) };
-      const notifications = { notifyUser: jest.fn().mockResolvedValue(undefined) };
+      const audit = { record: vi.fn().mockResolvedValue(undefined) };
+      const notifications = { notifyUser: vi.fn().mockResolvedValue(undefined) };
 
       const service = new PayslipsService(
         prisma as unknown as PrismaService,
@@ -643,12 +623,7 @@ describe('Payroll Stage 2a (Item 216) — State Machine, RBAC, Salary Advances, 
         makePayslipRecord({ status: 'PENDING_CONFIRM', branchId: 'branch-1' }),
       );
       await expect(
-        service.employeeConfirm(
-          'ps-1',
-          { reason: 'NV đi công tác' },
-          mgrBranch2,
-          CTX,
-        ),
+        service.employeeConfirm('ps-1', { reason: 'NV đi công tác' }, mgrBranch2, CTX),
       ).rejects.toThrow(ForbiddenException);
 
       // Missing reason -> 400
@@ -813,17 +788,13 @@ describe('Payroll Stage 2a (Item 216) — State Machine, RBAC, Salary Advances, 
       const { service, prisma } = createPayslipsHarness();
 
       // HR on DEBT -> 403
-      prisma.payslip.findUnique.mockResolvedValueOnce(
-        makePayslipRecord({ status: 'DEBT' }),
-      );
+      prisma.payslip.findUnique.mockResolvedValueOnce(makePayslipRecord({ status: 'DEBT' }));
       await expect(
         service.reopen('ps-1', { reason: 'Mở lại ghi nợ' }, makeHr(), CTX),
       ).rejects.toThrow(ForbiddenException);
 
       // HR on NOT_PAID -> 403
-      prisma.payslip.findUnique.mockResolvedValueOnce(
-        makePayslipRecord({ status: 'NOT_PAID' }),
-      );
+      prisma.payslip.findUnique.mockResolvedValueOnce(makePayslipRecord({ status: 'NOT_PAID' }));
       await expect(
         service.reopen('ps-1', { reason: 'Mở lại không chi' }, makeHr(), CTX),
       ).rejects.toThrow(ForbiddenException);
@@ -846,92 +817,90 @@ describe('Payroll Stage 2a (Item 216) — State Machine, RBAC, Salary Advances, 
         });
 
       await expect(
-        service.reopen(
-          'ps-1',
-          { reason: 'Admin muốn mở lại tháng 12' },
-          makeAdmin(),
-          CTX,
-        ),
+        service.reopen('ps-1', { reason: 'Admin muốn mở lại tháng 12' }, makeAdmin(), CTX),
       ).rejects.toThrow(ConflictException);
     });
 
     it('getPreLockWarnings aggregates all 6 warning categories accurately', async () => {
-      const { service, prisma } = createPayslipsHarness();
-      prisma.timesheetPeriod.findMany.mockResolvedValueOnce([
-        { id: 'tp-1', status: 'DRAFT', startDate: new Date(), endDate: new Date() },
-      ]);
-      prisma.employee.findMany.mockResolvedValueOnce([
-        {
-          id: 'emp-no-comp',
-          employeeNo: 'NV099',
-          fullName: 'Thiếu Hồ Sơ Lương',
-          employmentType: 'FULL_TIME',
-          compensations: [],
-        },
-        {
-          id: 'emp-adv',
-          employeeNo: 'NV010',
-          fullName: 'Ứng Vượt Mức',
-          employmentType: 'FULL_TIME',
-          compensations: [
-            {
-              id: 'c1',
-              hourlyRate: new Prisma.Decimal(25000),
-              monthlySalary: new Prisma.Decimal(5000000),
-              hoursPerWorkUnit: new Prisma.Decimal(5),
-              seniorityAllowance: new Prisma.Decimal(0),
-              responsibilityAllowance: new Prisma.Decimal(0),
-            },
-          ],
-        },
-      ]);
-      prisma.payslip.findMany.mockResolvedValueOnce([
-        {
-          id: 'ps-neg',
-          employeeId: 'emp-adv',
-          employeeNoSnapshot: 'NV010',
-          fullNameSnapshot: 'Ứng Vượt Mức',
-          status: 'DRAFT',
-          grossPay: new Prisma.Decimal(5000000),
-          salaryByWorkUnits: new Prisma.Decimal(5000000),
-          netPay: new Prisma.Decimal(-1000000),
-          advanceDeduction: new Prisma.Decimal(6000000),
-        },
-      ]);
-      prisma.attendance.findMany.mockResolvedValueOnce([
-        {
-          id: 'att-1',
-          employeeId: 'emp-adv',
-          workDate: new Date('2026-12-10T00:00:00.000Z'),
-          employee: { employeeNo: 'NV010', fullName: 'Ứng Vượt Mức' },
-        },
-      ]);
-      prisma.salaryAdvance.findMany.mockResolvedValueOnce([
-        {
-          id: 'adv-1',
-          employeeId: 'emp-adv',
-          amount: new Prisma.Decimal(6000000),
-          employee: { employeeNo: 'NV010', fullName: 'Ứng Vượt Mức' },
-        },
-      ]);
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-20T09:00:00.000Z'));
+      try {
+        const { service, prisma } = createPayslipsHarness();
+        prisma.timesheetPeriod.findMany.mockResolvedValueOnce([
+          { id: 'tp-1', status: 'DRAFT', startDate: new Date(), endDate: new Date() },
+        ]);
+        prisma.employee.findMany.mockResolvedValueOnce([
+          {
+            id: 'emp-no-comp',
+            employeeNo: 'NV099',
+            fullName: 'Thiếu Hồ Sơ Lương',
+            employmentType: 'FULL_TIME',
+            compensations: [],
+          },
+          {
+            id: 'emp-adv',
+            employeeNo: 'NV010',
+            fullName: 'Ứng Vượt Mức',
+            employmentType: 'FULL_TIME',
+            compensations: [
+              {
+                id: 'c1',
+                hourlyRate: new Prisma.Decimal(25000),
+                monthlySalary: new Prisma.Decimal(5000000),
+                hoursPerWorkUnit: new Prisma.Decimal(5),
+                seniorityAllowance: new Prisma.Decimal(0),
+                responsibilityAllowance: new Prisma.Decimal(0),
+              },
+            ],
+          },
+        ]);
+        prisma.payslip.findMany.mockResolvedValueOnce([
+          {
+            id: 'ps-neg',
+            employeeId: 'emp-adv',
+            employeeNoSnapshot: 'NV010',
+            fullNameSnapshot: 'Ứng Vượt Mức',
+            status: 'DRAFT',
+            grossPay: new Prisma.Decimal(5000000),
+            salaryByWorkUnits: new Prisma.Decimal(5000000),
+            netPay: new Prisma.Decimal(-1000000),
+            advanceDeduction: new Prisma.Decimal(6000000),
+          },
+        ]);
+        prisma.attendance.findMany.mockResolvedValueOnce([
+          {
+            id: 'att-1',
+            employeeId: 'emp-adv',
+            workDate: new Date('2026-12-01T00:00:00.000Z'),
+            employee: { employeeNo: 'NV010', fullName: 'Ứng Vượt Mức' },
+          },
+        ]);
+        prisma.salaryAdvance.findMany.mockResolvedValueOnce([
+          {
+            id: 'adv-1',
+            employeeId: 'emp-adv',
+            amount: new Prisma.Decimal(6000000),
+            employee: { employeeNo: 'NV010', fullName: 'Ứng Vượt Mức' },
+          },
+        ]);
 
-      const res = await service.getPreLockWarnings(
-        { year: 2026, month: 12 },
-        makeAdmin(),
-      );
-      expect(res.payrollMonth).toBe('2026-12');
-      expect(res.hasWarnings).toBe(true);
-      const codes = res.warnings.map((w) => w.code);
-      expect(codes).toEqual(
-        expect.arrayContaining([
-          'TIMESHEET_NOT_LOCKED',
-          'PENDING_APPROVAL_REQUESTS',
-          'MISSING_COMPENSATION',
-          'NEGATIVE_NET_PAY',
-          'SALARY_ADVANCE_EXCEEDS_LIMIT',
-          'UNFINALIZED_PAYSLIPS',
-        ]),
-      );
+        const res = await service.getPreLockWarnings({ year: 2026, month: 12 }, makeAdmin());
+        expect(res.payrollMonth).toBe('2026-12');
+        expect(res.hasWarnings).toBe(true);
+        const codes = res.warnings.map((w) => w.code);
+        expect(codes).toEqual(
+          expect.arrayContaining([
+            'TIMESHEET_NOT_LOCKED',
+            'PENDING_APPROVAL_REQUESTS',
+            'MISSING_COMPENSATION',
+            'NEGATIVE_NET_PAY',
+            'SALARY_ADVANCE_EXCEEDS_LIMIT',
+            'UNFINALIZED_PAYSLIPS',
+          ]),
+        );
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -939,30 +908,30 @@ describe('Payroll Stage 2a (Item 216) — State Machine, RBAC, Salary Advances, 
     function createAdvancesHarness() {
       const tx = {
         salaryAdvance: {
-          create: jest.fn().mockResolvedValue({ id: 'adv-1' }),
-          update: jest.fn(),
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          create: vi.fn().mockResolvedValue({ id: 'adv-1' }),
+          update: vi.fn(),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         payslipLineItem: {
-          count: jest.fn().mockResolvedValue(0),
-          create: jest.fn().mockResolvedValue({ id: 'li-1' }),
-          findUnique: jest.fn().mockResolvedValue({ id: 'li-1' }),
-          update: jest.fn(),
-          deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+          count: vi.fn().mockResolvedValue(0),
+          create: vi.fn().mockResolvedValue({ id: 'li-1' }),
+          findUnique: vi.fn().mockResolvedValue({ id: 'li-1' }),
+          update: vi.fn(),
+          deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         payslip: {
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         payslipHistory: {
-          create: jest.fn().mockResolvedValue({ id: 'hist-adv' }),
+          create: vi.fn().mockResolvedValue({ id: 'hist-adv' }),
         },
       };
       const prisma = {
         companySetting: {
-          findUnique: jest.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }),
+          findUnique: vi.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }),
         },
         employee: {
-          findFirst: jest.fn().mockResolvedValue({
+          findFirst: vi.fn().mockResolvedValue({
             id: 'emp-1',
             employeeNo: 'NV001',
             fullName: 'Nguyễn Văn A',
@@ -972,41 +941,39 @@ describe('Payroll Stage 2a (Item 216) — State Machine, RBAC, Salary Advances, 
             department: { id: 'd1', name: 'Sales' },
             branchAssignments: [],
           }),
-          findMany: jest.fn().mockResolvedValue([]),
+          findMany: vi.fn().mockResolvedValue([]),
         },
         payrollPeriod: {
-          findUnique: jest.fn().mockResolvedValue(null),
+          findUnique: vi.fn().mockResolvedValue(null),
         },
         payslip: {
-          findUnique: jest.fn(),
-          findMany: jest.fn().mockResolvedValue([]),
+          findUnique: vi.fn(),
+          findMany: vi.fn().mockResolvedValue([]),
         },
         salaryAdvance: {
-          findMany: jest.fn().mockResolvedValue([]),
-          findUnique: jest.fn(),
-          findUniqueOrThrow: jest.fn(),
+          findMany: vi.fn().mockResolvedValue([]),
+          findUnique: vi.fn(),
+          findUniqueOrThrow: vi.fn(),
         },
         employeeCompensation: {
-          findFirst: jest.fn().mockResolvedValue(null),
+          findFirst: vi.fn().mockResolvedValue(null),
         },
         payrollSettings: {
-          findUnique: jest
+          findUnique: vi
             .fn()
             .mockResolvedValue({ maxSalaryAdvancePercent: new Prisma.Decimal(50) }),
         },
-        $transaction: jest.fn(async (cb: (client: typeof tx) => Promise<unknown>) =>
-          cb(tx),
-        ),
+        $transaction: vi.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
       };
       const engine = {
-        calculateForEmployeeMonth: jest.fn().mockResolvedValue({
+        calculateForEmployeeMonth: vi.fn().mockResolvedValue({
           advanceDeduction: 3000000,
           totalDeductions: 3000000,
           netPay: 2000000,
           warnings: [],
         }),
       };
-      const audit = { record: jest.fn().mockResolvedValue(undefined) };
+      const audit = { record: vi.fn().mockResolvedValue(undefined) };
 
       const service = new SalaryAdvancesService(
         prisma as unknown as PrismaService,
@@ -1098,11 +1065,9 @@ describe('Payroll Stage 2a (Item 216) — State Machine, RBAC, Salary Advances, 
           amount: 3000000,
         }),
       });
-      expect(engine.calculateForEmployeeMonth).toHaveBeenCalledWith(
-        'emp-1',
-        '2026-12',
-        { payslipId: 'ps-1' },
-      );
+      expect(engine.calculateForEmployeeMonth).toHaveBeenCalledWith('emp-1', '2026-12', {
+        payslipId: 'ps-1',
+      });
       expect(tx.payslipHistory.create).toHaveBeenCalledWith({
         data: expect.objectContaining({ action: 'SALARY_ADVANCE_SYNC' }),
       });
@@ -1210,12 +1175,7 @@ describe('Payroll Stage 2a (Item 216) — State Machine, RBAC, Salary Advances, 
         cancelledAt: now,
       });
 
-      const res = await service.cancel(
-        'adv-1',
-        { reason: 'NV hoàn tiền mặt' },
-        makeAdmin(),
-        CTX,
-      );
+      const res = await service.cancel('adv-1', { reason: 'NV hoàn tiền mặt' }, makeAdmin(), CTX);
       expect(res.status).toBe('CANCELLED');
       expect(tx.payslipLineItem.deleteMany).toHaveBeenCalledWith({
         where: { salaryAdvanceId: 'adv-1' },
@@ -1229,16 +1189,16 @@ describe('Payroll Stage 2a (Item 216) — State Machine, RBAC, Salary Advances, 
       const now = new Date('2026-12-31T10:00:00.000Z');
       const prisma = {
         payrollPeriod: {
-          findUnique: jest.fn(),
-          upsert: jest.fn(),
-          update: jest.fn(),
-          findMany: jest.fn().mockResolvedValue([]),
+          findUnique: vi.fn(),
+          upsert: vi.fn(),
+          update: vi.fn(),
+          findMany: vi.fn().mockResolvedValue([]),
         },
-        payslip: { findMany: jest.fn().mockResolvedValue([]) },
-        timesheetPeriod: { findMany: jest.fn().mockResolvedValue([]) },
+        payslip: { findMany: vi.fn().mockResolvedValue([]) },
+        timesheetPeriod: { findMany: vi.fn().mockResolvedValue([]) },
       };
       const payslips = {
-        getPreLockWarnings: jest.fn().mockResolvedValue({
+        getPreLockWarnings: vi.fn().mockResolvedValue({
           payrollMonth: '2026-12',
           year: 2026,
           month: 12,
@@ -1250,7 +1210,7 @@ describe('Payroll Stage 2a (Item 216) — State Machine, RBAC, Salary Advances, 
           warnings: [],
         }),
       };
-      const audit = { record: jest.fn().mockResolvedValue(undefined) };
+      const audit = { record: vi.fn().mockResolvedValue(undefined) };
       const service = new PayrollPeriodsService(
         prisma as unknown as PrismaService,
         payslips as unknown as PayslipsService,
@@ -1258,9 +1218,9 @@ describe('Payroll Stage 2a (Item 216) — State Machine, RBAC, Salary Advances, 
       );
 
       // Manager cannot lock -> 403
-      await expect(
-        service.lock('2026-12', {}, makeManager(), CTX),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.lock('2026-12', {}, makeManager(), CTX)).rejects.toThrow(
+        ForbiddenException,
+      );
 
       // HR locks OPEN -> LOCKED
       prisma.payrollPeriod.findUnique.mockResolvedValueOnce(null);
@@ -1282,12 +1242,7 @@ describe('Payroll Stage 2a (Item 216) — State Machine, RBAC, Salary Advances, 
         updatedAt: now,
       });
 
-      const locked = await service.lock(
-        '2026-12',
-        { note: 'Chốt kỳ 12' },
-        makeHr(),
-        CTX,
-      );
+      const locked = await service.lock('2026-12', { note: 'Chốt kỳ 12' }, makeHr(), CTX);
       expect(locked.period.status).toBe('LOCKED');
 
       // HR attempting to unlock -> 403

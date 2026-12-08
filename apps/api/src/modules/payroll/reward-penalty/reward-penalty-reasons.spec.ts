@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import {
   BadRequestException,
   ConflictException,
@@ -179,7 +180,7 @@ function createInMemoryHarness() {
   });
 
   const hydrateSlip = (slip: StoredSlip) => {
-    const template = slip.reasonId ? reasons.get(slip.reasonId) ?? null : null;
+    const template = slip.reasonId ? (reasons.get(slip.reasonId) ?? null) : null;
     return {
       ...slip,
       branch: { id: slip.branchId, code: 'HN1', name: 'Chi nhánh Hà Nội 1' },
@@ -212,11 +213,7 @@ function createInMemoryHarness() {
     };
   };
 
-  const assertUniqueReason = (
-    type: RewardPenaltyType,
-    label: string,
-    excludeId?: string,
-  ) => {
+  const assertUniqueReason = (type: RewardPenaltyType, label: string, excludeId?: string) => {
     const norm = label.trim().toLowerCase();
     for (const item of reasons.values()) {
       if (item.id === excludeId) continue;
@@ -232,36 +229,36 @@ function createInMemoryHarness() {
 
   const prismaMock = {
     rewardPenaltyReason: {
-      findMany: jest.fn(async (args?: {
-        where?: {
-          type?: RewardPenaltyType;
-          isActive?: boolean;
-          id?: { in?: string[] };
-        };
-      }) => {
-        let list = [...reasons.values()];
-        if (args?.where?.type) {
-          list = list.filter((item) => item.type === args.where!.type);
-        }
-        if (args?.where?.isActive !== undefined) {
-          list = list.filter((item) => item.isActive === args.where!.isActive);
-        }
-        if (args?.where?.id?.in) {
-          const set = new Set(args.where.id.in);
-          list = list.filter((item) => set.has(item.id));
-        }
-        list.sort(
-          (a, b) =>
-            a.sortOrder - b.sortOrder ||
-            a.createdAt.getTime() - b.createdAt.getTime(),
-        );
-        return list.map(withCount);
-      }),
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+      findMany: vi.fn(
+        async (args?: {
+          where?: {
+            type?: RewardPenaltyType;
+            isActive?: boolean;
+            id?: { in?: string[] };
+          };
+        }) => {
+          let list = [...reasons.values()];
+          if (args?.where?.type) {
+            list = list.filter((item) => item.type === args.where!.type);
+          }
+          if (args?.where?.isActive !== undefined) {
+            list = list.filter((item) => item.isActive === args.where!.isActive);
+          }
+          if (args?.where?.id?.in) {
+            const set = new Set(args.where.id.in);
+            list = list.filter((item) => set.has(item.id));
+          }
+          list.sort(
+            (a, b) => a.sortOrder - b.sortOrder || a.createdAt.getTime() - b.createdAt.getTime(),
+          );
+          return list.map(withCount);
+        },
+      ),
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         const found = reasons.get(where.id);
         return found ? withCount(found) : null;
       }),
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async ({
           where,
         }: {
@@ -283,22 +280,18 @@ function createInMemoryHarness() {
           return found ? { id: found.id } : null;
         },
       ),
-      aggregate: jest.fn(
-        async ({ where }: { where: { type: RewardPenaltyType } }) => {
-          const list = [...reasons.values()].filter(
-            (item) => item.type === where.type,
-          );
-          if (list.length === 0) {
-            return { _max: { sortOrder: null } };
-          }
-          return {
-            _max: {
-              sortOrder: Math.max(...list.map((item) => item.sortOrder)),
-            },
-          };
-        },
-      ),
-      create: jest.fn(
+      aggregate: vi.fn(async ({ where }: { where: { type: RewardPenaltyType } }) => {
+        const list = [...reasons.values()].filter((item) => item.type === where.type);
+        if (list.length === 0) {
+          return { _max: { sortOrder: null } };
+        }
+        return {
+          _max: {
+            sortOrder: Math.max(...list.map((item) => item.sortOrder)),
+          },
+        };
+      }),
+      create: vi.fn(
         async ({
           data,
         }: {
@@ -328,14 +321,8 @@ function createInMemoryHarness() {
           return withCount(record);
         },
       ),
-      update: jest.fn(
-        async ({
-          where,
-          data,
-        }: {
-          where: { id: string };
-          data: Partial<StoredReason>;
-        }) => {
+      update: vi.fn(
+        async ({ where, data }: { where: { id: string }; data: Partial<StoredReason> }) => {
           const existing = reasons.get(where.id);
           if (!existing) {
             throw new Error('Not found');
@@ -351,21 +338,21 @@ function createInMemoryHarness() {
           return withCount(updated);
         },
       ),
-      delete: jest.fn(async ({ where }: { where: { id: string } }) => {
+      delete: vi.fn(async ({ where }: { where: { id: string } }) => {
         const existing = reasons.get(where.id);
         reasons.delete(where.id);
         return existing;
       }),
     },
     branch: {
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
         where.id === 'branch-a'
           ? { id: 'branch-a', code: 'HN1', name: 'Chi nhánh Hà Nội 1' }
           : null,
       ),
     },
     employee: {
-      findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
         where.id.in.map((empId) => ({
           id: empId,
           employeeNo: 'EMP-001',
@@ -383,10 +370,10 @@ function createInMemoryHarness() {
       ),
     },
     rewardPenaltySequence: {
-      upsert: jest.fn(async () => ({ ym: '202612', lastSeq: slipSeq })),
+      upsert: vi.fn(async () => ({ ym: '202612', lastSeq: slipSeq })),
     },
     rewardPenaltySlip: {
-      create: jest.fn(
+      create: vi.fn(
         async ({
           data,
         }: {
@@ -408,11 +395,7 @@ function createInMemoryHarness() {
                 employeeId: string;
                 amount: { toString(): string } | number;
                 type: RewardPenaltyType | null;
-                handling:
-                  | 'PAYROLL_ADJUSTMENT'
-                  | 'CASH_SETTLEMENT'
-                  | 'WAIVED'
-                  | null;
+                handling: 'PAYROLL_ADJUSTMENT' | 'CASH_SETTLEMENT' | 'WAIVED' | null;
                 note: string | null;
                 settlementStatus: 'NONE';
               }>;
@@ -465,11 +448,11 @@ function createInMemoryHarness() {
           return { id };
         },
       ),
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         const found = slips.get(where.id);
         return found ? hydrateSlip(found) : null;
       }),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -491,20 +474,18 @@ function createInMemoryHarness() {
       ),
     },
     rewardPenaltySlipEvent: {
-      create: jest.fn(async () => ({ id: 'evt-1' })),
+      create: vi.fn(async () => ({ id: 'evt-1' })),
     },
-    $queryRaw: jest.fn(async () => [{ lastSeq: slipSeq }]),
-    $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
-      cb(prismaMock),
-    ),
+    $queryRaw: vi.fn(async () => [{ lastSeq: slipSeq }]),
+    $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prismaMock)),
   };
 
   const auditMock = {
-    record: jest.fn().mockResolvedValue(undefined),
+    record: vi.fn().mockResolvedValue(undefined),
   };
 
   const storageMock = {
-    presignedDownload: jest.fn(async (key: string) => `http://minio/${key}`),
+    presignedDownload: vi.fn(async (key: string) => `http://minio/${key}`),
   };
 
   const reasonsService = new RewardPenaltyReasonsService(
@@ -527,10 +508,7 @@ function createInMemoryHarness() {
   };
 }
 
-function makeExecutionContext(
-  handler: object,
-  user?: RequestUser,
-): ExecutionContext {
+function makeExecutionContext(handler: object, user?: RequestUser): ExecutionContext {
   return {
     getHandler: () => handler,
     getClass: () => RewardPenaltyReasonsController,
@@ -582,11 +560,11 @@ describe('RewardPenaltyReasonsController & RBAC', () => {
 
   function createController() {
     const service = {
-      list: jest.fn().mockResolvedValue({ items: [] }),
-      create: jest.fn().mockResolvedValue({ id: 'r-1' }),
-      reorder: jest.fn().mockResolvedValue({ type: 'POINT_BONUS', items: [] }),
-      update: jest.fn().mockResolvedValue({ id: 'r-1' }),
-      remove: jest.fn().mockResolvedValue({
+      list: vi.fn().mockResolvedValue({ items: [] }),
+      create: vi.fn().mockResolvedValue({ id: 'r-1' }),
+      reorder: vi.fn().mockResolvedValue({ type: 'POINT_BONUS', items: [] }),
+      update: vi.fn().mockResolvedValue({ id: 'r-1' }),
+      remove: vi.fn().mockResolvedValue({
         id: 'r-1',
         action: 'DELETED',
         deleted: true,
@@ -604,9 +582,7 @@ describe('RewardPenaltyReasonsController & RBAC', () => {
 
   it('declares static PUT reorder route before dynamic :id routes', () => {
     const proto = RewardPenaltyReasonsController.prototype;
-    const methodNames = Object.getOwnPropertyNames(proto).filter(
-      (name) => name !== 'constructor',
-    );
+    const methodNames = Object.getOwnPropertyNames(proto).filter((name) => name !== 'constructor');
     const reorderIdx = methodNames.indexOf('reorder');
     const updateIdx = methodNames.indexOf('update');
     const patchIdx = methodNames.indexOf('patch');
@@ -627,9 +603,9 @@ describe('RewardPenaltyReasonsController & RBAC', () => {
     expect(guard.canActivate(makeExecutionContext(listHandler, adminUser))).toBe(true);
     expect(guard.canActivate(makeExecutionContext(listHandler, hrUser))).toBe(true);
     expect(guard.canActivate(makeExecutionContext(listHandler, managerBranchUser))).toBe(true);
-    expect(() =>
-      guard.canActivate(makeExecutionContext(listHandler, noPermUser)),
-    ).toThrow(ForbiddenException);
+    expect(() => guard.canActivate(makeExecutionContext(listHandler, noPermUser))).toThrow(
+      ForbiddenException,
+    );
 
     controller.list({}, adminUser);
     controller.list({}, hrUser);
@@ -644,51 +620,36 @@ describe('RewardPenaltyReasonsController & RBAC', () => {
     const createHandler = RewardPenaltyReasonsController.prototype.create;
 
     // Confirm the known PermissionsGuard allowlist behavior for BRANCH on payroll-adjustment:update
-    expect(
-      guard.canActivate(makeExecutionContext(createHandler, managerBranchUser)),
-    ).toBe(true);
+    expect(guard.canActivate(makeExecutionContext(createHandler, managerBranchUser))).toBe(true);
 
     // Controller MUST explicitly reject BRANCH with 403 on all 5 write endpoints
     expect(() =>
-      controller.create(
-        { type: 'WORK_PENALTY', label: 'Test' },
-        managerBranchUser,
-      ),
+      controller.create({ type: 'WORK_PENALTY', label: 'Test' }, managerBranchUser),
     ).toThrow(ForbiddenException);
     expect(() =>
-      controller.reorder(
-        { type: 'WORK_PENALTY', orderedIds: ['r-1'] },
-        managerBranchUser,
-      ),
+      controller.reorder({ type: 'WORK_PENALTY', orderedIds: ['r-1'] }, managerBranchUser),
     ).toThrow(ForbiddenException);
-    expect(() =>
-      controller.update('r-1', { label: 'Renamed' }, managerBranchUser),
-    ).toThrow(ForbiddenException);
-    expect(() =>
-      controller.patch('r-1', { isActive: false }, managerBranchUser),
-    ).toThrow(ForbiddenException);
-    expect(() => controller.remove('r-1', managerBranchUser)).toThrow(
+    expect(() => controller.update('r-1', { label: 'Renamed' }, managerBranchUser)).toThrow(
       ForbiddenException,
     );
+    expect(() => controller.patch('r-1', { isActive: false }, managerBranchUser)).toThrow(
+      ForbiddenException,
+    );
+    expect(() => controller.remove('r-1', managerBranchUser)).toThrow(ForbiddenException);
 
     // SELF (employee) is rejected both by PermissionsGuard and Controller
+    expect(() => guard.canActivate(makeExecutionContext(createHandler, employeeSelfUser))).toThrow(
+      ForbiddenException,
+    );
     expect(() =>
-      guard.canActivate(makeExecutionContext(createHandler, employeeSelfUser)),
-    ).toThrow(ForbiddenException);
-    expect(() =>
-      controller.create(
-        { type: 'WORK_PENALTY', label: 'Test' },
-        employeeSelfUser,
-      ),
+      controller.create({ type: 'WORK_PENALTY', label: 'Test' }, employeeSelfUser),
     ).toThrow(ForbiddenException);
 
     // HR (ALL) and Admin (SuperAdmin) succeed
     await expect(
       controller.create({ type: 'WORK_PENALTY', label: 'Test' }, hrUser),
     ).resolves.toEqual({ id: 'r-1' });
-    await expect(
-      controller.remove('r-1', adminUser),
-    ).resolves.toMatchObject({ action: 'DELETED' });
+    await expect(controller.remove('r-1', adminUser)).resolves.toMatchObject({ action: 'DELETED' });
   });
 });
 
@@ -708,20 +669,12 @@ describe('RewardPenaltyReasonsService & RewardPenaltyService integration', () =>
 
     // Same type, different case & outer whitespace -> 409 Conflict
     await expect(
-      reasonsService.create(
-        { type: 'WORK_PENALTY', label: '  đi muộn ' },
-        hrUser,
-        auditCtx,
-      ),
+      reasonsService.create({ type: 'WORK_PENALTY', label: '  đi muộn ' }, hrUser, auditCtx),
     ).rejects.toThrow(ConflictException);
 
     // Whitespace-only -> 400 BadRequest
     await expect(
-      reasonsService.create(
-        { type: 'WORK_PENALTY', label: '    ' },
-        hrUser,
-        auditCtx,
-      ),
+      reasonsService.create({ type: 'WORK_PENALTY', label: '    ' }, hrUser, auditCtx),
     ).rejects.toThrow(BadRequestException);
 
     // Different type with same label -> allowed!
@@ -743,10 +696,7 @@ describe('RewardPenaltyReasonsService & RewardPenaltyService integration', () =>
     expect(r2.isActive).toBe(false);
 
     // Default list returns only active items (manager BRANCH can read!)
-    const activeOnly = await reasonsService.list(
-      { type: 'WORK_PENALTY' },
-      managerBranchUser,
-    );
+    const activeOnly = await reasonsService.list({ type: 'WORK_PENALTY' }, managerBranchUser);
     expect(activeOnly.items.map((i) => i.id)).toEqual([r1.id]);
 
     // includeInactive=true returns both active & inactive
@@ -757,9 +707,7 @@ describe('RewardPenaltyReasonsService & RewardPenaltyService integration', () =>
     expect(allWork.items.map((i) => i.id)).toEqual([r1.id, r2.id]);
 
     // Service-level RBAC also blocks SELF on read and BRANCH on write
-    await expect(
-      reasonsService.list({}, employeeSelfUser),
-    ).rejects.toThrow(ForbiddenException);
+    await expect(reasonsService.list({}, employeeSelfUser)).rejects.toThrow(ForbiddenException);
     await expect(
       reasonsService.create(
         { type: 'WORK_PENALTY', label: 'Blocked' },
@@ -779,11 +727,7 @@ describe('RewardPenaltyReasonsService & RewardPenaltyService integration', () =>
     );
 
     await expect(
-      reasonsService.create(
-        { type: 'POINT_BONUS', label: 'Đạt KPI' },
-        adminUser,
-        auditCtx,
-      ),
+      reasonsService.create({ type: 'POINT_BONUS', label: 'Đạt KPI' }, adminUser, auditCtx),
     ).rejects.toThrow(ConflictException);
   });
 
@@ -898,9 +842,7 @@ describe('RewardPenaltyReasonsService & RewardPenaltyService integration', () =>
 
     const reloadedSlip = await slipsService.getById(slip.id, hrUser);
     expect(reloadedSlip.reason).toBe('Đi muộn quá 3 lần — Chi tiết tháng 12');
-    expect(reloadedSlip.reasonTemplate?.label).toBe(
-      'Đi muộn quá quy định (mới)',
-    );
+    expect(reloadedSlip.reasonTemplate?.label).toBe('Đi muộn quá quy định (mới)');
 
     // DELETE unused reason -> hard delete (DELETED)
     const delUnused = await reasonsService.remove(unused.id, hrUser, auditCtx);
@@ -928,9 +870,7 @@ describe('RewardPenaltyReasonsService & RewardPenaltyService integration', () =>
     const slipAfterDeactivate = await slipsService.getById(slip.id, hrUser);
     expect(slipAfterDeactivate.reasonId).toBe(used.id);
     expect(slipAfterDeactivate.reasonTemplate?.isActive).toBe(false);
-    expect(slipAfterDeactivate.reason).toBe(
-      'Đi muộn quá 3 lần — Chi tiết tháng 12',
-    );
+    expect(slipAfterDeactivate.reason).toBe('Đi muộn quá 3 lần — Chi tiết tháng 12');
   });
 
   it('enforces reasonId rules on slip create and DRAFT update (including keeping deactivated reasonId on same DRAFT)', async () => {
@@ -1023,12 +963,7 @@ describe('RewardPenaltyReasonsService & RewardPenaltyService integration', () =>
     );
 
     // Deactivate penaltyReason after slip was created
-    await reasonsService.update(
-      penaltyReason.id,
-      { isActive: false },
-      hrUser,
-      auditCtx,
-    );
+    await reasonsService.update(penaltyReason.id, { isActive: false }, hrUser, auditCtx);
 
     // Keeping the SAME reasonId on DRAFT update MUST SUCCEED even though isActive is now false
     const keptDraft = await slipsService.update(
@@ -1045,12 +980,7 @@ describe('RewardPenaltyReasonsService & RewardPenaltyService integration', () =>
 
     // Switching to a DIFFERENT inactive reasonId -> 400
     await expect(
-      slipsService.update(
-        slip.id,
-        { reasonId: inactivePenaltyReason.id },
-        hrUser,
-        auditCtx,
-      ),
+      slipsService.update(slip.id, { reasonId: inactivePenaltyReason.id }, hrUser, auditCtx),
     ).rejects.toThrow(BadRequestException);
 
     // Changing slip type while keeping penaltyReason -> 400 (type mismatch)

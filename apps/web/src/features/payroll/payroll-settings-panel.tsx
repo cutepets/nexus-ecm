@@ -1,12 +1,12 @@
-"use client";
+'use client';
 
-import { FormEvent, useEffect, useState } from "react";
-import { RotateCcw, Save } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { MoneyInput } from "@/components/ui/money-input";
-import { Select } from "@/components/ui/select";
-import { useAuthStore } from "@/stores/auth-store";
+import { FormEvent, useEffect, useState } from 'react';
+import { RotateCcw, Save } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
+import { Select } from '@/components/ui/select';
+import { useAuthStore } from '@/stores/auth-store';
 import {
   getPayrollPermissionScope,
   isForbiddenError,
@@ -16,13 +16,13 @@ import {
   type UpdatePayrollCalculationSettingsPayload,
   usePayrollCalculationSettings,
   useUpdatePayrollCalculationSettings,
-} from "@/features/payroll/api";
-import { formatVnDateTime } from "@/lib/vn-time";
-import { PAYROLL_MESSAGES } from "./payroll-messages";
+} from '@/features/payroll/api';
+import { formatVnDateTime } from '@/lib/vn-time';
+import { PAYROLL_MESSAGES } from './payroll-messages';
 import {
   validatePayrollAdvanceLimit,
   validatePayrollAutoConfirmSettings,
-} from "./payslip-stage3c-utils";
+} from './payslip-stage3c-utils';
 
 interface SettingsFormState {
   defaultHoursPerWorkUnit: string;
@@ -46,28 +46,28 @@ interface SettingsFormState {
 }
 
 const DEFAULT_FORM: SettingsFormState = {
-  defaultHoursPerWorkUnit: "5",
-  roundingUnit: "1000",
-  roundingMode: "NEAREST",
-  socialInsuranceRate: "10.5",
-  probationRate: "80",
+  defaultHoursPerWorkUnit: '5',
+  roundingUnit: '1000',
+  roundingMode: 'NEAREST',
+  socialInsuranceRate: '10.5',
+  probationRate: '80',
   probationAppliesToAllowances: true,
-  fullTimeAllowedOffDays: "2",
-  fullTimeAttendanceBonus: "0",
-  fullTimeMinShiftRatioForAttendanceDay: "0.5",
-  partTimeStandardHoursPerDay: "4",
-  partTimeAttendanceBonus: "0",
+  fullTimeAllowedOffDays: '2',
+  fullTimeAttendanceBonus: '0',
+  fullTimeMinShiftRatioForAttendanceDay: '0.5',
+  partTimeStandardHoursPerDay: '4',
+  partTimeAttendanceBonus: '0',
   noWeekendOffCondition: true,
   approvedLeaveOnScheduledWeekendLosesBonus: true,
-  maxSalaryAdvancePercent: "50",
+  maxSalaryAdvancePercent: '50',
   autoConfirmEnabled: true,
-  autoConfirmDays: "3",
-  confirmRemindAfterDays: "1",
-  confirmRemindIntervalHours: "24",
+  autoConfirmDays: '3',
+  confirmRemindAfterDays: '1',
+  confirmRemindIntervalHours: '24',
 };
 
 function moneyToInput(value: number): string {
-  if (!Number.isFinite(value)) return "0";
+  if (!Number.isFinite(value)) return '0';
   return String(Math.round(value));
 }
 
@@ -81,18 +81,14 @@ function toFormState(data: PayrollCalculationSettings): SettingsFormState {
     probationAppliesToAllowances: data.probationAppliesToAllowances,
     fullTimeAllowedOffDays: String(data.fullTimeAllowedOffDays),
     fullTimeAttendanceBonus: moneyToInput(data.fullTimeAttendanceBonus),
-    fullTimeMinShiftRatioForAttendanceDay: String(
-      data.fullTimeMinShiftRatioForAttendanceDay,
-    ),
+    fullTimeMinShiftRatioForAttendanceDay: String(data.fullTimeMinShiftRatioForAttendanceDay),
     partTimeStandardHoursPerDay: String(data.partTimeStandardHoursPerDay),
     partTimeAttendanceBonus: moneyToInput(data.partTimeAttendanceBonus),
     noWeekendOffCondition: data.noWeekendOffCondition,
-    approvedLeaveOnScheduledWeekendLosesBonus:
-      data.approvedLeaveOnScheduledWeekendLosesBonus,
+    approvedLeaveOnScheduledWeekendLosesBonus: data.approvedLeaveOnScheduledWeekendLosesBonus,
     maxSalaryAdvancePercent:
-      data.maxSalaryAdvancePercent === null ||
-      data.maxSalaryAdvancePercent === undefined
-        ? ""
+      data.maxSalaryAdvancePercent === null || data.maxSalaryAdvancePercent === undefined
+        ? ''
         : String(data.maxSalaryAdvancePercent),
     autoConfirmEnabled: data.autoConfirmEnabled ?? true,
     autoConfirmDays: String(data.autoConfirmDays ?? 3),
@@ -103,19 +99,19 @@ function toFormState(data: PayrollCalculationSettings): SettingsFormState {
 
 export function PayrollSettingsPanel() {
   const user = useAuthStore((s) => s.user);
-  const canRead = getPayrollPermissionScope(user, "payroll:read") === "ALL";
-  const canUpdate = getPayrollPermissionScope(user, "payroll:update") === "ALL";
+  const canRead = getPayrollPermissionScope(user, 'payroll:read') === 'ALL';
+  const canUpdate = getPayrollPermissionScope(user, 'payroll:update') === 'ALL';
 
   const settingsQuery = usePayrollCalculationSettings(canRead);
   const updateSettings = useUpdatePayrollCalculationSettings();
 
   const [form, setForm] = useState<SettingsFormState>(DEFAULT_FORM);
-  const [validationError, setValidationError] = useState("");
+  const [validationError, setValidationError] = useState('');
 
   useEffect(() => {
     if (settingsQuery.data) {
       setForm(toFormState(settingsQuery.data));
-      setValidationError("");
+      setValidationError('');
     }
   }, [settingsQuery.data]);
 
@@ -123,13 +119,12 @@ export function PayrollSettingsPanel() {
     return null;
   }
 
-  const disabled =
-    !canUpdate || settingsQuery.isLoading || updateSettings.isPending;
+  const disabled = !canUpdate || settingsQuery.isLoading || updateSettings.isPending;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!canUpdate) return;
-    setValidationError("");
+    setValidationError('');
 
     const defaultHoursPerWorkUnit = Number(form.defaultHoursPerWorkUnit);
     const roundingUnit = Number(form.roundingUnit);
@@ -140,9 +135,7 @@ export function PayrollSettingsPanel() {
     const fullTimeMinShiftRatioForAttendanceDay = Number(
       form.fullTimeMinShiftRatioForAttendanceDay,
     );
-    const partTimeStandardHoursPerDay = Number(
-      form.partTimeStandardHoursPerDay,
-    );
+    const partTimeStandardHoursPerDay = Number(form.partTimeStandardHoursPerDay);
     const partTimeAttendanceBonus = Number(form.partTimeAttendanceBonus || 0);
 
     if (
@@ -150,27 +143,17 @@ export function PayrollSettingsPanel() {
       defaultHoursPerWorkUnit < 0.01 ||
       defaultHoursPerWorkUnit > 24
     ) {
-      setValidationError("Giờ/công mặc định phải lớn hơn 0 và tối đa 24");
+      setValidationError('Giờ/công mặc định phải lớn hơn 0 và tối đa 24');
       return;
     }
 
-    if (
-      !Number.isInteger(roundingUnit) ||
-      roundingUnit < 1 ||
-      roundingUnit > 1_000_000
-    ) {
-      setValidationError(
-        "Đơn vị làm tròn phải là số nguyên từ 1 đến 1.000.000 VND",
-      );
+    if (!Number.isInteger(roundingUnit) || roundingUnit < 1 || roundingUnit > 1_000_000) {
+      setValidationError('Đơn vị làm tròn phải là số nguyên từ 1 đến 1.000.000 VND');
       return;
     }
 
-    if (
-      !Number.isFinite(probationRate) ||
-      probationRate < 0 ||
-      probationRate > 100
-    ) {
-      setValidationError("Tỷ lệ lương thử việc phải từ 0 đến 100%");
+    if (!Number.isFinite(probationRate) || probationRate < 0 || probationRate > 100) {
+      setValidationError('Tỷ lệ lương thử việc phải từ 0 đến 100%');
       return;
     }
 
@@ -179,19 +162,12 @@ export function PayrollSettingsPanel() {
       fullTimeAllowedOffDays < 0 ||
       fullTimeAllowedOffDays > 31
     ) {
-      setValidationError(
-        "Số ngày nghỉ cho phép / tháng phải là số nguyên từ 0 đến 31",
-      );
+      setValidationError('Số ngày nghỉ cho phép / tháng phải là số nguyên từ 0 đến 31');
       return;
     }
 
-    if (
-      !Number.isFinite(fullTimeAttendanceBonus) ||
-      fullTimeAttendanceBonus < 0
-    ) {
-      setValidationError(
-        "Tiền thưởng chuyên cần Full-time phải lớn hơn hoặc bằng 0",
-      );
+    if (!Number.isFinite(fullTimeAttendanceBonus) || fullTimeAttendanceBonus < 0) {
+      setValidationError('Tiền thưởng chuyên cần Full-time phải lớn hơn hoặc bằng 0');
       return;
     }
 
@@ -200,9 +176,7 @@ export function PayrollSettingsPanel() {
       fullTimeMinShiftRatioForAttendanceDay < 0.01 ||
       fullTimeMinShiftRatioForAttendanceDay > 1
     ) {
-      setValidationError(
-        "Tỷ lệ ca tối thiểu tính ngày chuyên cần phải lớn hơn 0 và tối đa 1",
-      );
+      setValidationError('Tỷ lệ ca tối thiểu tính ngày chuyên cần phải lớn hơn 0 và tối đa 1');
       return;
     }
 
@@ -211,19 +185,12 @@ export function PayrollSettingsPanel() {
       partTimeStandardHoursPerDay < 0.01 ||
       partTimeStandardHoursPerDay > 24
     ) {
-      setValidationError(
-        "Giờ chuẩn mỗi ngày Part-time phải lớn hơn 0 và tối đa 24",
-      );
+      setValidationError('Giờ chuẩn mỗi ngày Part-time phải lớn hơn 0 và tối đa 24');
       return;
     }
 
-    if (
-      !Number.isFinite(partTimeAttendanceBonus) ||
-      partTimeAttendanceBonus < 0
-    ) {
-      setValidationError(
-        "Tiền thưởng chuyên cần Part-time phải lớn hơn hoặc bằng 0",
-      );
+    if (!Number.isFinite(partTimeAttendanceBonus) || partTimeAttendanceBonus < 0) {
+      setValidationError('Tiền thưởng chuyên cần Part-time phải lớn hơn hoặc bằng 0');
       return;
     }
 
@@ -232,13 +199,11 @@ export function PayrollSettingsPanel() {
       socialInsuranceRate < 0 ||
       socialInsuranceRate > 100
     ) {
-      setValidationError("Tỷ lệ BHXH phải từ 0 đến 100%");
+      setValidationError('Tỷ lệ BHXH phải từ 0 đến 100%');
       return;
     }
 
-    const advanceLimitCheck = validatePayrollAdvanceLimit(
-      form.maxSalaryAdvancePercent,
-    );
+    const advanceLimitCheck = validatePayrollAdvanceLimit(form.maxSalaryAdvancePercent);
     if (!advanceLimitCheck.ok) {
       setValidationError(advanceLimitCheck.error);
       return;
@@ -268,8 +233,7 @@ export function PayrollSettingsPanel() {
       partTimeStandardHoursPerDay,
       partTimeAttendanceBonus,
       noWeekendOffCondition: form.noWeekendOffCondition,
-      approvedLeaveOnScheduledWeekendLosesBonus:
-        form.approvedLeaveOnScheduledWeekendLosesBonus,
+      approvedLeaveOnScheduledWeekendLosesBonus: form.approvedLeaveOnScheduledWeekendLosesBonus,
       maxSalaryAdvancePercent: advanceLimitCheck.value,
       ...autoConfirmCheck.payload,
     };
@@ -295,9 +259,7 @@ export function PayrollSettingsPanel() {
         <h3 className="text-sm font-semibold text-ink">Giờ công & làm tròn</h3>
         <div className="grid gap-4 sm:grid-cols-3">
           <label className="space-y-1.5">
-            <span className="text-sm font-medium text-ink">
-              Giờ / công mặc định
-            </span>
+            <span className="text-sm font-medium text-ink">Giờ / công mặc định</span>
             <Input
               type="number"
               step="0.01"
@@ -315,16 +277,12 @@ export function PayrollSettingsPanel() {
             />
           </label>
           <label className="space-y-1.5">
-            <span className="text-sm font-medium text-ink">
-              Đơn vị làm tròn (VND)
-            </span>
+            <span className="text-sm font-medium text-ink">Đơn vị làm tròn (VND)</span>
             <MoneyInput
               required
               disabled={disabled}
               value={form.roundingUnit}
-              onValueChange={(value) =>
-                setForm({ ...form, roundingUnit: value })
-              }
+              onValueChange={(value) => setForm({ ...form, roundingUnit: value })}
             />
           </label>
           <label className="space-y-1.5">
@@ -353,9 +311,7 @@ export function PayrollSettingsPanel() {
         <h3 className="text-sm font-semibold text-ink">Lương thử việc</h3>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="space-y-1.5">
-            <span className="text-sm font-medium text-ink">
-              Tỷ lệ lương thử việc (%)
-            </span>
+            <span className="text-sm font-medium text-ink">Tỷ lệ lương thử việc (%)</span>
             <Input
               type="number"
               step="0.01"
@@ -364,9 +320,7 @@ export function PayrollSettingsPanel() {
               required
               disabled={disabled}
               value={form.probationRate}
-              onChange={(event) =>
-                setForm({ ...form, probationRate: event.target.value })
-              }
+              onChange={(event) => setForm({ ...form, probationRate: event.target.value })}
             />
           </label>
           <label className="flex items-center gap-2.5 self-end rounded-xl border border-border px-3 py-2.5 text-sm text-ink">
@@ -388,14 +342,10 @@ export function PayrollSettingsPanel() {
       </section>
 
       <section className="space-y-3 border-t border-border pt-5">
-        <h3 className="text-sm font-semibold text-ink">
-          Chuyên cần Full-time
-        </h3>
+        <h3 className="text-sm font-semibold text-ink">Chuyên cần Full-time</h3>
         <div className="grid gap-4 sm:grid-cols-3">
           <label className="space-y-1.5">
-            <span className="text-sm font-medium text-ink">
-              Số ngày nghỉ cho phép / tháng
-            </span>
+            <span className="text-sm font-medium text-ink">Số ngày nghỉ cho phép / tháng</span>
             <Input
               type="number"
               step="1"
@@ -419,9 +369,7 @@ export function PayrollSettingsPanel() {
             <MoneyInput
               disabled={disabled}
               value={form.fullTimeAttendanceBonus}
-              onValueChange={(value) =>
-                setForm({ ...form, fullTimeAttendanceBonus: value })
-              }
+              onValueChange={(value) => setForm({ ...form, fullTimeAttendanceBonus: value })}
             />
           </label>
           <label className="space-y-1.5">
@@ -451,14 +399,10 @@ export function PayrollSettingsPanel() {
       </section>
 
       <section className="space-y-3 border-t border-border pt-5">
-        <h3 className="text-sm font-semibold text-ink">
-          Chuyên cần Part-time
-        </h3>
+        <h3 className="text-sm font-semibold text-ink">Chuyên cần Part-time</h3>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="space-y-1.5">
-            <span className="text-sm font-medium text-ink">
-              Giờ chuẩn mỗi ngày
-            </span>
+            <span className="text-sm font-medium text-ink">Giờ chuẩn mỗi ngày</span>
             <Input
               type="number"
               step="0.01"
@@ -482,18 +426,14 @@ export function PayrollSettingsPanel() {
             <MoneyInput
               disabled={disabled}
               value={form.partTimeAttendanceBonus}
-              onValueChange={(value) =>
-                setForm({ ...form, partTimeAttendanceBonus: value })
-              }
+              onValueChange={(value) => setForm({ ...form, partTimeAttendanceBonus: value })}
             />
           </label>
         </div>
       </section>
 
       <section className="space-y-3 border-t border-border pt-5">
-        <h3 className="text-sm font-semibold text-ink">
-          Điều kiện cuối tuần &amp; BHXH
-        </h3>
+        <h3 className="text-sm font-semibold text-ink">Điều kiện cuối tuần &amp; BHXH</h3>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="flex items-center gap-2.5 rounded-xl border border-border px-3 py-2.5 text-sm text-ink">
             <input
@@ -519,14 +459,11 @@ export function PayrollSettingsPanel() {
               onChange={(event) =>
                 setForm({
                   ...form,
-                  approvedLeaveOnScheduledWeekendLosesBonus:
-                    event.target.checked,
+                  approvedLeaveOnScheduledWeekendLosesBonus: event.target.checked,
                 })
               }
             />
-            <span>
-              Nghỉ phép đã duyệt vào T7/CN có xếp ca vẫn mất chuyên cần
-            </span>
+            <span>Nghỉ phép đã duyệt vào T7/CN có xếp ca vẫn mất chuyên cần</span>
           </label>
           <label className="space-y-1.5">
             <span className="text-sm font-medium text-ink">
@@ -540,9 +477,7 @@ export function PayrollSettingsPanel() {
               required
               disabled={disabled}
               value={form.socialInsuranceRate}
-              onChange={(event) =>
-                setForm({ ...form, socialInsuranceRate: event.target.value })
-              }
+              onChange={(event) => setForm({ ...form, socialInsuranceRate: event.target.value })}
             />
           </label>
           <label className="space-y-1.5">
@@ -603,9 +538,7 @@ export function PayrollSettingsPanel() {
               required
               disabled={disabled}
               value={form.autoConfirmDays}
-              onChange={(event) =>
-                setForm({ ...form, autoConfirmDays: event.target.value })
-              }
+              onChange={(event) => setForm({ ...form, autoConfirmDays: event.target.value })}
             />
           </label>
           <label className="space-y-1.5">
@@ -651,9 +584,7 @@ export function PayrollSettingsPanel() {
         </div>
       </section>
 
-      {validationError ? (
-        <p className="text-sm text-rose-600">{validationError}</p>
-      ) : null}
+      {validationError ? <p className="text-sm text-rose-600">{validationError}</p> : null}
 
       {canUpdate ? (
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
@@ -665,13 +596,13 @@ export function PayrollSettingsPanel() {
             onClick={() => {
               if (!settingsQuery.data) return;
               setForm(toFormState(settingsQuery.data));
-              setValidationError("");
+              setValidationError('');
             }}
           >
             <RotateCcw /> Đặt lại
           </Button>
           <Button type="submit" className="min-h-11" disabled={disabled}>
-            <Save /> {updateSettings.isPending ? "Đang lưu…" : "Lưu"}
+            <Save /> {updateSettings.isPending ? 'Đang lưu…' : 'Lưu'}
           </Button>
         </div>
       ) : null}

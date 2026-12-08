@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import { plainToInstance } from 'class-transformer';
@@ -33,25 +34,19 @@ function makeHarness() {
 
   const prisma = {
     payrollSettings: {
-      upsert: jest.fn(async () => ({ ...state })),
-      update: jest.fn(
-        async ({
-          data,
-        }: {
-          data: Partial<typeof state>;
-        }) => {
-          state = {
-            ...state,
-            ...data,
-            updatedAt: new Date('2026-12-04T01:00:00.000Z'),
-          };
-          return { ...state };
-        },
-      ),
+      upsert: vi.fn(async () => ({ ...state })),
+      update: vi.fn(async ({ data }: { data: Partial<typeof state> }) => {
+        state = {
+          ...state,
+          ...data,
+          updatedAt: new Date('2026-12-04T01:00:00.000Z'),
+        };
+        return { ...state };
+      }),
     },
   };
 
-  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const service = new PayrollSettingsService(
     prisma as unknown as PrismaService,
     audit as unknown as AuditService,
@@ -199,9 +194,9 @@ describe('PayrollSettingsService', () => {
     );
     await expect(service.update({ roundingUnit: 0 }, ctx)).rejects.toThrow(BadRequestException);
     await expect(service.update({ roundingUnit: 10.5 }, ctx)).rejects.toThrow(BadRequestException);
-    await expect(
-      service.update({ roundingMode: 'INVALID' as never }, ctx),
-    ).rejects.toThrow(BadRequestException);
+    await expect(service.update({ roundingMode: 'INVALID' as never }, ctx)).rejects.toThrow(
+      BadRequestException,
+    );
     await expect(service.update({ probationRate: -0.01 }, ctx)).rejects.toThrow(
       BadRequestException,
     );
@@ -220,9 +215,9 @@ describe('PayrollSettingsService', () => {
     await expect(service.update({ fullTimeAttendanceBonus: -1 }, ctx)).rejects.toThrow(
       BadRequestException,
     );
-    await expect(
-      service.update({ fullTimeMinShiftRatioForAttendanceDay: 0 }, ctx),
-    ).rejects.toThrow(BadRequestException);
+    await expect(service.update({ fullTimeMinShiftRatioForAttendanceDay: 0 }, ctx)).rejects.toThrow(
+      BadRequestException,
+    );
     await expect(
       service.update({ fullTimeMinShiftRatioForAttendanceDay: 1.01 }, ctx),
     ).rejects.toThrow(BadRequestException);
@@ -238,9 +233,9 @@ describe('PayrollSettingsService', () => {
     await expect(
       service.update({ probationAppliesToAllowances: 'yes' as never }, ctx),
     ).rejects.toThrow(BadRequestException);
-    await expect(
-      service.update({ noWeekendOffCondition: 1 as never }, ctx),
-    ).rejects.toThrow(BadRequestException);
+    await expect(service.update({ noWeekendOffCondition: 1 as never }, ctx)).rejects.toThrow(
+      BadRequestException,
+    );
     await expect(
       service.update({ approvedLeaveOnScheduledWeekendLosesBonus: 'true' as never }, ctx),
     ).rejects.toThrow(BadRequestException);

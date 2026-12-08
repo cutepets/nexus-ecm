@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { RequestUser } from '../../../common/decorators/current-user.decorator';
@@ -24,8 +25,8 @@ describe('PayrollSettingsController permissions & authorization', () => {
 
   function createController() {
     const service = {
-      get: jest.fn().mockResolvedValue({ id: 'default', socialInsuranceRate: 10.5 }),
-      update: jest.fn().mockResolvedValue({ id: 'default', socialInsuranceRate: 8 }),
+      get: vi.fn().mockResolvedValue({ id: 'default', socialInsuranceRate: 10.5 }),
+      update: vi.fn().mockResolvedValue({ id: 'default', socialInsuranceRate: 8 }),
     };
     const controller = new PayrollSettingsController(service as unknown as PayrollSettingsService);
     return { controller, service };

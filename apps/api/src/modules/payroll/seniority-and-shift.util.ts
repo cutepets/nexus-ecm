@@ -33,10 +33,7 @@ export function computeWorkScheduleHours(
   if (!schedule) return null;
   let totalMinutes = segmentDurationMinutes(schedule.startTime, schedule.endTime);
   if (schedule.secondStartTime && schedule.secondEndTime) {
-    totalMinutes += segmentDurationMinutes(
-      schedule.secondStartTime,
-      schedule.secondEndTime,
-    );
+    totalMinutes += segmentDurationMinutes(schedule.secondStartTime, schedule.secondEndTime);
   }
   if (totalMinutes <= 0) return null;
   return Math.round((totalMinutes / 60) * 100) / 100;
@@ -186,7 +183,11 @@ export function computeSeniorityFromPaidMonths(
     }
   }
 
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(joinIso) || !/^\d{4}-\d{2}-\d{2}$/.test(endIso) || endIso < joinIso) {
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(joinIso) ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(endIso) ||
+    endIso < joinIso
+  ) {
     return { paidMonths: 0, completedYears: 0, seniorityAllowance: 0 };
   }
 
@@ -276,7 +277,8 @@ const CP1252_UNICODE_TO_BYTE: ReadonlyMap<number, number> = new Map([
   [0x0178, 0x9f],
 ]);
 
-const MOJIBAKE_PATTERN = /(?:Ã[\u0080-\u00BF€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]|Ä[\u0080-\u00BF€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]|Æ[\u0080-\u00BF€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]|á»|áº)/;
+const MOJIBAKE_PATTERN =
+  /(?:Ã[\u0080-\u00BF€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]|Ä[\u0080-\u00BF€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]|Æ[\u0080-\u00BF€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]|á»|áº)/;
 
 /**
  * Repairs UTF-8 strings that were accidentally decoded as Windows-1252 / Latin-1.

@@ -190,11 +190,7 @@ export class PayslipDisputesService {
       'mở khiếu nại phiếu lương',
     );
 
-    if (
-      payslip.status === 'PAID' ||
-      payslip.status === 'DEBT' ||
-      payslip.status === 'NOT_PAID'
-    ) {
+    if (payslip.status === 'PAID' || payslip.status === 'DEBT' || payslip.status === 'NOT_PAID') {
       throw new ConflictException(
         'Phiếu lương đã chốt thanh toán/đóng; vui lòng yêu cầu Admin mở lại phiếu trước khi tạo khiếu nại mới',
       );
@@ -219,8 +215,7 @@ export class PayslipDisputesService {
     }
 
     const subject =
-      dto?.subject?.trim() ||
-      (content.length > 120 ? `${content.slice(0, 117)}...` : content);
+      dto?.subject?.trim() || (content.length > 120 ? `${content.slice(0, 117)}...` : content);
     const shouldRevertToDraft =
       payslip.status === 'PENDING_CONFIRM' && dto?.revertToDraft !== false;
     const senderRole = isOwner ? 'EMPLOYEE' : 'MANAGER';
@@ -312,10 +307,7 @@ export class PayslipDisputesService {
     });
 
     if (shouldRevertToDraft) {
-      await this.clearNextMonthAutoCarryoverIfDraft(
-        payslip.employeeId,
-        payslip.payrollMonth,
-      );
+      await this.clearNextMonthAutoCarryoverIfDraft(payslip.employeeId, payslip.payrollMonth);
     }
 
     const fullDispute = await this.prisma.payslipDispute.findUniqueOrThrow({
@@ -398,9 +390,7 @@ export class PayslipDisputesService {
       throw new NotFoundException('Không tìm thấy luồng khiếu nại của phiếu lương này');
     }
     if (dispute.status === 'CLOSED') {
-      throw new ConflictException(
-        'Khiếu nại đã đóng; không thể gửi thêm tin nhắn trao đổi',
-      );
+      throw new ConflictException('Khiếu nại đã đóng; không thể gửi thêm tin nhắn trao đổi');
     }
 
     const content = (dto?.content ?? '').trim();
@@ -417,12 +407,8 @@ export class PayslipDisputesService {
     }
 
     const lastMessageTs =
-      dispute.lastMessageAt instanceof Date
-        ? dispute.lastMessageAt.getTime()
-        : 0;
-    const now = new Date(
-      Math.max(Date.now(), lastMessageTs > 0 ? lastMessageTs + 1 : 0),
-    );
+      dispute.lastMessageAt instanceof Date ? dispute.lastMessageAt.getTime() : 0;
+    const now = new Date(Math.max(Date.now(), lastMessageTs > 0 ? lastMessageTs + 1 : 0));
     const changes: PayslipHistoryChangeItem[] = [];
     if (nextStatus !== dispute.status) {
       changes.push({
@@ -467,9 +453,7 @@ export class PayslipDisputesService {
           toStatus: payslip.status,
           reason: content,
           note: content,
-          ...(changes.length > 0
-            ? { changes: changes as unknown as Prisma.InputJsonValue }
-            : {}),
+          ...(changes.length > 0 ? { changes: changes as unknown as Prisma.InputJsonValue } : {}),
           metadata: {
             disputeId: dispute.id,
             senderRole,
@@ -545,8 +529,10 @@ export class PayslipDisputesService {
     const updateScope = permissionScope(user, PAYSLIP_PERMISSIONS.UPDATE);
     const confirmScope = permissionScope(user, PAYSLIP_PERMISSIONS.CONFIRM);
     const hasManagerRight =
-      (updateScope === 'ALL' || updateScope === 'BRANCH') ||
-      (confirmScope === 'ALL' || confirmScope === 'BRANCH');
+      updateScope === 'ALL' ||
+      updateScope === 'BRANCH' ||
+      confirmScope === 'ALL' ||
+      confirmScope === 'BRANCH';
     if (!hasManagerRight) {
       throw new ForbiddenException(
         'Chỉ quản lý, Nhân sự hoặc Admin mới có quyền cập nhật trạng thái khiếu nại phiếu lương',
@@ -554,11 +540,7 @@ export class PayslipDisputesService {
     }
     const hasAllScope = updateScope === 'ALL' || confirmScope === 'ALL';
     if (!hasAllScope) {
-      this.assertWithinManagedBranch(
-        payslip,
-        user,
-        'cập nhật trạng thái khiếu nại',
-      );
+      this.assertWithinManagedBranch(payslip, user, 'cập nhật trạng thái khiếu nại');
     }
 
     const dispute = await this.prisma.payslipDispute.findFirst({
@@ -597,9 +579,7 @@ export class PayslipDisputesService {
     }
 
     const now = new Date();
-    const toPayslipStatus: PayslipStatus = shouldRevertToDraft
-      ? 'DRAFT'
-      : payslip.status;
+    const toPayslipStatus: PayslipStatus = shouldRevertToDraft ? 'DRAFT' : payslip.status;
     const changes: PayslipHistoryChangeItem[] = [
       {
         field: 'disputeStatus',
@@ -628,12 +608,8 @@ export class PayslipDisputesService {
           status: nextStatus,
           revertedToDraft: dispute.revertedToDraft || shouldRevertToDraft,
           ...(resolutionNote !== null ? { resolutionNote } : {}),
-          ...(nextStatus === 'RESOLVED'
-            ? { resolvedAt: now, resolvedById: user.id }
-            : {}),
-          ...(nextStatus === 'CLOSED'
-            ? { closedAt: now, closedById: user.id }
-            : {}),
+          ...(nextStatus === 'RESOLVED' ? { resolvedAt: now, resolvedById: user.id } : {}),
+          ...(nextStatus === 'CLOSED' ? { closedAt: now, closedById: user.id } : {}),
           lastMessageAt: now,
         },
       });
@@ -685,10 +661,7 @@ export class PayslipDisputesService {
     });
 
     if (shouldRevertToDraft) {
-      await this.clearNextMonthAutoCarryoverIfDraft(
-        payslip.employeeId,
-        payslip.payrollMonth,
-      );
+      await this.clearNextMonthAutoCarryoverIfDraft(payslip.employeeId, payslip.payrollMonth);
     }
 
     const refreshed = await this.prisma.payslipDispute.findUniqueOrThrow({
@@ -752,14 +725,9 @@ export class PayslipDisputesService {
       const senderRole = params.isOwner ? 'EMPLOYEE' : 'MANAGER';
       if (active) {
         const lastMessageTs =
-          active.lastMessageAt instanceof Date
-            ? active.lastMessageAt.getTime()
-            : 0;
+          active.lastMessageAt instanceof Date ? active.lastMessageAt.getTime() : 0;
         const msgTime = new Date(
-          Math.max(
-            params.now.getTime(),
-            lastMessageTs > 0 ? lastMessageTs + 1 : 0,
-          ),
+          Math.max(params.now.getTime(), lastMessageTs > 0 ? lastMessageTs + 1 : 0),
         );
         await this.prisma.payslipDisputeMessage.create({
           data: {
@@ -779,9 +747,7 @@ export class PayslipDisputesService {
         });
       } else {
         const subject =
-          params.reason.length > 120
-            ? `${params.reason.slice(0, 117)}...`
-            : params.reason;
+          params.reason.length > 120 ? `${params.reason.slice(0, 117)}...` : params.reason;
         await this.prisma.payslipDispute.create({
           data: {
             payslipId: params.payslipId,
@@ -842,10 +808,7 @@ export class PayslipDisputesService {
     return payslip;
   }
 
-  private async assertPeriodNotLocked(
-    payrollMonth: string,
-    actionLabel: string,
-  ): Promise<void> {
+  private async assertPeriodNotLocked(payrollMonth: string, actionLabel: string): Promise<void> {
     const period = await this.prisma.payrollPeriod?.findUnique?.({
       where: { payrollMonth },
       select: { status: true },
@@ -933,8 +896,7 @@ export class PayslipDisputesService {
     actionLabel: string,
   ): void {
     const managedIds = this.resolveManagedBranchIds(user, payslip.payrollMonth);
-    const targetBranch =
-      payslip.branchId ?? payslip.employee?.primaryBranchId ?? null;
+    const targetBranch = payslip.branchId ?? payslip.employee?.primaryBranchId ?? null;
     if (!targetBranch || !managedIds.includes(targetBranch)) {
       throw new ForbiddenException(
         `Không có quyền ${actionLabel} cho nhân viên ngoài chi nhánh quản lý`,
@@ -942,10 +904,7 @@ export class PayslipDisputesService {
     }
   }
 
-  private resolveManagedBranchIds(
-    user: RequestUser,
-    payrollMonth?: string,
-  ): string[] {
+  private resolveManagedBranchIds(user: RequestUser, payrollMonth?: string): string[] {
     if (payrollMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(payrollMonth)) {
       const [year, month] = payrollMonth.split('-').map(Number);
       const start = new Date(Date.UTC(year, month - 1, 1));
@@ -1033,8 +992,7 @@ export class PayslipDisputesService {
         recipientIds.add(payslip.timesheetConfirmedById);
       }
 
-      const targetBranchId =
-        payslip.branchId ?? payslip.employee?.primaryBranchId ?? null;
+      const targetBranchId = payslip.branchId ?? payslip.employee?.primaryBranchId ?? null;
       if (this.prisma.user?.findMany) {
         const managers = await this.prisma.user.findMany({
           where: {
@@ -1051,10 +1009,7 @@ export class PayslipDisputesService {
                           scope: 'ALL',
                           permission: {
                             key: {
-                              in: [
-                                PAYSLIP_PERMISSIONS.CONFIRM,
-                                PAYSLIP_PERMISSIONS.PAY,
-                              ],
+                              in: [PAYSLIP_PERMISSIONS.CONFIRM, PAYSLIP_PERMISSIONS.PAY],
                             },
                           },
                         },
@@ -1129,9 +1084,7 @@ export class PayslipDisputesService {
           if (targetBranchId) {
             const branchMatches =
               u.employee?.primaryBranchId === targetBranchId ||
-              u.employee?.branchAssignments.some(
-                (a) => a.branchId === targetBranchId,
-              );
+              u.employee?.branchAssignments.some((a) => a.branchId === targetBranchId);
             if (branchMatches) {
               recipientIds.add(u.id);
             }
@@ -1160,8 +1113,7 @@ export class PayslipDisputesService {
     const messages = [...(row.messages ?? [])]
       .sort(
         (a, b) =>
-          a.createdAt.getTime() - b.createdAt.getTime() ||
-          (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+          a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
       )
       .map((m) => ({
         id: m.id,

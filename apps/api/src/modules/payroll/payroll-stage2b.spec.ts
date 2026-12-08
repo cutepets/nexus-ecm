@@ -1,9 +1,6 @@
+import { vi } from 'vitest';
 import 'reflect-metadata';
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { PATH_METADATA } from '@nestjs/common/constants';
 import { Prisma } from '@nexus/database';
 import type { RequestUser } from '../../common/decorators/current-user.decorator';
@@ -33,11 +30,7 @@ function makeAdmin(): RequestUser {
     id: 'user-admin',
     email: 'admin@nexus.local',
     roles: ['admin'],
-    permissions: [
-      ...Object.values(PAYSLIP_PERMISSIONS),
-      'payroll:read',
-      'payroll:update',
-    ],
+    permissions: [...Object.values(PAYSLIP_PERMISSIONS), 'payroll:read', 'payroll:update'],
     permissionScopes: {
       [PAYSLIP_PERMISSIONS.READ]: 'ALL',
       [PAYSLIP_PERMISSIONS.UPDATE]: 'ALL',
@@ -254,33 +247,33 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
   describe('1. Auto-Confirm Settings & Automation Worker', () => {
     it('enforces scope === ALL on PUT /payroll/settings and validates autoConfirmDays (1..30)', async () => {
       const mockService = {
-        get: jest.fn(),
-        update: jest.fn(),
+        get: vi.fn(),
+        update: vi.fn(),
       } as unknown as PayrollSettingsService;
       const controller = new PayrollSettingsController(mockService);
 
-      expect(() =>
-        controller.update({ autoConfirmDays: 5 }, makeManager()),
-      ).toThrow(ForbiddenException);
+      expect(() => controller.update({ autoConfirmDays: 5 }, makeManager())).toThrow(
+        ForbiddenException,
+      );
 
       const prisma = {
         payrollSettings: {
-          upsert: jest.fn(),
-          update: jest.fn(),
+          upsert: vi.fn(),
+          update: vi.fn(),
         },
       } as unknown as PrismaService;
-      const audit = { record: jest.fn() } as unknown as AuditService;
+      const audit = { record: vi.fn() } as unknown as AuditService;
       const settingsService = new PayrollSettingsService(prisma, audit);
 
-      await expect(
-        settingsService.update({ autoConfirmDays: 0 }, CTX),
-      ).rejects.toThrow(BadRequestException);
-      await expect(
-        settingsService.update({ autoConfirmDays: 31 }, CTX),
-      ).rejects.toThrow(BadRequestException);
-      await expect(
-        settingsService.update({ confirmRemindIntervalHours: 0 }, CTX),
-      ).rejects.toThrow(BadRequestException);
+      await expect(settingsService.update({ autoConfirmDays: 0 }, CTX)).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(settingsService.update({ autoConfirmDays: 31 }, CTX)).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(settingsService.update({ confirmRemindIntervalHours: 0 }, CTX)).rejects.toThrow(
+        BadRequestException,
+      );
     });
 
     it('auto-confirms overdue PENDING_CONFIRM payslips, skips locked/disputed, records AUTO_CONFIRMED history & notifies employee', async () => {
@@ -290,7 +283,7 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
 
       const prisma = {
         payrollSettings: {
-          findUnique: jest.fn().mockResolvedValue({
+          findUnique: vi.fn().mockResolvedValue({
             autoConfirmEnabled: true,
             autoConfirmDays: 3,
             confirmRemindAfterDays: 1,
@@ -298,13 +291,13 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
           }),
         },
         companySetting: {
-          findUnique: jest.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }),
+          findUnique: vi.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }),
         },
         payrollPeriod: {
-          findMany: jest.fn().mockResolvedValue([{ payrollMonth: '2026-11' }]),
+          findMany: vi.fn().mockResolvedValue([{ payrollMonth: '2026-11' }]),
         },
         payslip: {
-          findMany: jest
+          findMany: vi
             .fn()
             .mockResolvedValueOnce([
               {
@@ -351,25 +344,21 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
               },
             ])
             .mockResolvedValueOnce([]),
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         payslipHistory: {
-          create: jest.fn().mockImplementation(({ data }) => {
+          create: vi.fn().mockImplementation(({ data }) => {
             createdHistories.push(data);
             return Promise.resolve({ id: 'h-1', ...data });
           }),
         },
-        $transaction: jest.fn().mockImplementation(async (cb) => cb(prisma)),
+        $transaction: vi.fn().mockImplementation(async (cb) => cb(prisma)),
       } as unknown as PrismaService;
 
-      const audit = { record: jest.fn() } as unknown as AuditService;
-      const notifications = { notifyUser: jest.fn() } as unknown as NotificationService;
+      const audit = { record: vi.fn() } as unknown as AuditService;
+      const notifications = { notifyUser: vi.fn() } as unknown as NotificationService;
 
-      const worker = new PayslipConfirmationAutomationService(
-        prisma,
-        audit,
-        notifications,
-      );
+      const worker = new PayslipConfirmationAutomationService(prisma, audit, notifications);
 
       const res = await worker.runOnce(now);
 
@@ -396,7 +385,7 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
       const now = new Date('2026-12-08T10:00:00.000Z');
       const prisma = {
         payrollSettings: {
-          findUnique: jest.fn().mockResolvedValue({
+          findUnique: vi.fn().mockResolvedValue({
             autoConfirmEnabled: true,
             autoConfirmDays: 3,
             confirmRemindAfterDays: 1,
@@ -404,13 +393,13 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
           }),
         },
         companySetting: {
-          findUnique: jest.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }),
+          findUnique: vi.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }),
         },
         payrollPeriod: {
-          findMany: jest.fn().mockResolvedValue([]),
+          findMany: vi.fn().mockResolvedValue([]),
         },
         payslip: {
-          findMany: jest.fn().mockResolvedValue([
+          findMany: vi.fn().mockResolvedValue([
             {
               id: 'ps-recent',
               idLabel: '2612.NV001',
@@ -442,19 +431,15 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
               employee: { userId: 'user-emp-2', primaryBranchId: 'branch-1' },
             },
           ]),
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
-        payslipHistory: { create: jest.fn().mockResolvedValue({ id: 'h-rem' }) },
-        $transaction: jest.fn().mockImplementation(async (cb) => cb(prisma)),
+        payslipHistory: { create: vi.fn().mockResolvedValue({ id: 'h-rem' }) },
+        $transaction: vi.fn().mockImplementation(async (cb) => cb(prisma)),
       } as unknown as PrismaService;
 
-      const audit = { record: jest.fn() } as unknown as AuditService;
-      const notifications = { notifyUser: jest.fn() } as unknown as NotificationService;
-      const worker = new PayslipConfirmationAutomationService(
-        prisma,
-        audit,
-        notifications,
-      );
+      const audit = { record: vi.fn() } as unknown as AuditService;
+      const notifications = { notifyUser: vi.fn() } as unknown as NotificationService;
+      const worker = new PayslipConfirmationAutomationService(prisma, audit, notifications);
 
       await expect(
         worker.remindPendingConfirmations(
@@ -500,10 +485,10 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
 
       const prisma = {
         payrollPeriod: {
-          findUnique: jest.fn().mockResolvedValue(null),
+          findUnique: vi.fn().mockResolvedValue(null),
         },
         payslip: {
-          findUnique: jest.fn().mockImplementation(async ({ where }) => {
+          findUnique: vi.fn().mockImplementation(async ({ where }) => {
             if (where.employeeId_payrollMonth) return null;
             return {
               id: 'ps-1',
@@ -523,13 +508,13 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
               },
             };
           }),
-          update: jest.fn().mockImplementation(async ({ data }) => {
+          update: vi.fn().mockImplementation(async ({ data }) => {
             if (data.status) payslipStatus = data.status;
             return { id: 'ps-1' };
           }),
         },
         payslipDispute: {
-          findFirst: jest.fn().mockImplementation(async ({ where }) => {
+          findFirst: vi.fn().mockImplementation(async ({ where }) => {
             if (where.id === 'disp-1') {
               return {
                 id: 'disp-1',
@@ -541,7 +526,7 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
             }
             return null;
           }),
-          create: jest.fn().mockImplementation(async ({ data }) => {
+          create: vi.fn().mockImplementation(async ({ data }) => {
             messages.push({
               id: 'msg-1',
               disputeId: 'disp-1',
@@ -553,11 +538,11 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
             });
             return { id: 'disp-1' };
           }),
-          update: jest.fn().mockImplementation(async ({ data }) => {
+          update: vi.fn().mockImplementation(async ({ data }) => {
             if (data.status) disputeState = data.status;
             return { id: 'disp-1' };
           }),
-          findUniqueOrThrow: jest.fn().mockImplementation(async () => ({
+          findUniqueOrThrow: vi.fn().mockImplementation(async () => ({
             id: 'disp-1',
             payslipId: 'ps-1',
             employeeId: 'emp-1',
@@ -568,16 +553,12 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
             openedBy: { id: 'user-emp-1', fullName: 'Nguyễn Văn An' },
             resolvedById: disputeState === 'RESOLVED' ? 'user-mgr' : null,
             resolvedBy:
-              disputeState === 'RESOLVED'
-                ? { id: 'user-mgr', fullName: 'Trần Quản Lý' }
-                : null,
+              disputeState === 'RESOLVED' ? { id: 'user-mgr', fullName: 'Trần Quản Lý' } : null,
             resolvedAt: disputeState === 'RESOLVED' ? now : null,
             resolutionNote: disputeState === 'CLOSED' ? 'Đã chốt xong' : null,
             closedById: disputeState === 'CLOSED' ? 'user-mgr' : null,
             closedBy:
-              disputeState === 'CLOSED'
-                ? { id: 'user-mgr', fullName: 'Trần Quản Lý' }
-                : null,
+              disputeState === 'CLOSED' ? { id: 'user-mgr', fullName: 'Trần Quản Lý' } : null,
             closedAt: disputeState === 'CLOSED' ? now : null,
             lastMessageAt: now,
             createdAt: now,
@@ -599,7 +580,7 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
           })),
         },
         payslipDisputeMessage: {
-          create: jest.fn().mockImplementation(async ({ data }) => {
+          create: vi.fn().mockImplementation(async ({ data }) => {
             messages.push({
               id: `msg-${messages.length + 1}`,
               disputeId: data.disputeId,
@@ -609,31 +590,26 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
               createdAt: now,
               sender: {
                 id: data.senderId,
-                fullName:
-                  data.senderRole === 'MANAGER' ? 'Trần Quản Lý' : 'Nguyễn Văn An',
+                fullName: data.senderRole === 'MANAGER' ? 'Trần Quản Lý' : 'Nguyễn Văn An',
               },
             });
             return { id: `msg-${messages.length}` };
           }),
         },
-        payslipHistory: { create: jest.fn().mockResolvedValue({ id: 'h-1' }) },
-        user: { findMany: jest.fn().mockResolvedValue([]) },
-        $transaction: jest.fn().mockImplementation(async (cb) => cb(prisma)),
+        payslipHistory: { create: vi.fn().mockResolvedValue({ id: 'h-1' }) },
+        user: { findMany: vi.fn().mockResolvedValue([]) },
+        $transaction: vi.fn().mockImplementation(async (cb) => cb(prisma)),
       } as unknown as PrismaService;
 
-      const audit = { record: jest.fn() } as unknown as AuditService;
-      const notifications = { notifyUser: jest.fn() } as unknown as NotificationService;
+      const audit = { record: vi.fn() } as unknown as AuditService;
+      const notifications = { notifyUser: vi.fn() } as unknown as NotificationService;
       const service = new PayslipDisputesService(prisma, audit, notifications);
 
       // 1. Another employee cannot open dispute on emp-1 payslip
       await expect(
-        service.createDispute(
-          'ps-1',
-          { content: 'Test sai' },
-          makeEmployee('emp-other'),
-          CTX,
-          { selfOnly: true },
-        ),
+        service.createDispute('ps-1', { content: 'Test sai' }, makeEmployee('emp-other'), CTX, {
+          selfOnly: true,
+        }),
       ).rejects.toThrow(ForbiddenException);
 
       // 2. Owner employee opens dispute -> reverts PENDING_CONFIRM to DRAFT
@@ -703,7 +679,7 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
 
     it('orders same-second dispute queries and messages deterministically with id: asc tie-breaker and monotonic timestamps', async () => {
       const sameTime = new Date('2026-12-07T14:53:00.000Z');
-      const findManyMock = jest.fn().mockResolvedValue([
+      const findManyMock = vi.fn().mockResolvedValue([
         {
           id: 'disp-1',
           payslipId: 'ps-1',
@@ -771,7 +747,7 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
 
       const prisma = {
         payslip: {
-          findUnique: jest.fn().mockResolvedValue({
+          findUnique: vi.fn().mockResolvedValue({
             id: 'ps-1',
             idLabel: '2612.NV001',
             payrollMonth: '2026-12',
@@ -786,12 +762,12 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
           }),
         },
         payslipDispute: {
-          count: jest.fn().mockResolvedValue(1),
+          count: vi.fn().mockResolvedValue(1),
           findMany: findManyMock,
         },
       } as unknown as PrismaService;
 
-      const audit = { record: jest.fn() } as unknown as AuditService;
+      const audit = { record: vi.fn() } as unknown as AuditService;
       const service = new PayslipDisputesService(prisma, audit);
 
       // Manager with only primaryBranchId (no branchAssignments rows) should NOT get 403
@@ -815,11 +791,7 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
           }),
         }),
       );
-      expect(listRes.items[0].messages.map((m) => m.id)).toEqual([
-        'msg-01',
-        'msg-02',
-        'msg-03',
-      ]);
+      expect(listRes.items[0].messages.map((m) => m.id)).toEqual(['msg-01', 'msg-02', 'msg-03']);
 
       const forSlip = await service.listForPayslip('ps-1', mgrPrimaryOnly);
       expect(findManyMock).toHaveBeenLastCalledWith(
@@ -827,11 +799,7 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
           orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         }),
       );
-      expect(forSlip[0].messages.map((m) => m.id)).toEqual([
-        'msg-01',
-        'msg-02',
-        'msg-03',
-      ]);
+      expect(forSlip[0].messages.map((m) => m.id)).toEqual(['msg-01', 'msg-02', 'msg-03']);
     });
   });
 
@@ -863,18 +831,18 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
       });
 
       const prisma = {
-        payrollPeriod: { findUnique: jest.fn().mockResolvedValue(null) },
+        payrollPeriod: { findUnique: vi.fn().mockResolvedValue(null) },
         payslip: {
-          findMany: jest.fn().mockResolvedValue([psOk, psDraft, psNeg]),
-          findUnique: jest.fn().mockResolvedValue(null),
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          findMany: vi.fn().mockResolvedValue([psOk, psDraft, psNeg]),
+          findUnique: vi.fn().mockResolvedValue(null),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
-        payslipHistory: { create: jest.fn().mockResolvedValue({ id: 'h-pay' }) },
-        $transaction: jest.fn().mockImplementation(async (cb) => cb(prisma)),
+        payslipHistory: { create: vi.fn().mockResolvedValue({ id: 'h-pay' }) },
+        $transaction: vi.fn().mockImplementation(async (cb) => cb(prisma)),
       } as unknown as PrismaService;
 
-      const audit = { record: jest.fn() } as unknown as AuditService;
-      const notifications = { notifyUser: jest.fn() } as unknown as NotificationService;
+      const audit = { record: vi.fn() } as unknown as AuditService;
+      const notifications = { notifyUser: vi.fn() } as unknown as NotificationService;
       const service = new PayslipsService(
         prisma,
         {} as PayslipCalculationEngine,
@@ -919,10 +887,10 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
     it('exports UTF-8 BOM bank transfer CSV with CSV injection neutralization and missing bank warnings', async () => {
       const prisma = {
         companySetting: {
-          findUnique: jest.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }),
+          findUnique: vi.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }),
         },
         payslip: {
-          findMany: jest.fn().mockResolvedValue([
+          findMany: vi.fn().mockResolvedValue([
             {
               id: 'ps-1',
               idLabel: '2612.NV001',
@@ -963,7 +931,7 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
         },
       } as unknown as PrismaService;
 
-      const audit = { record: jest.fn() } as unknown as AuditService;
+      const audit = { record: vi.fn() } as unknown as AuditService;
       const service = new PayslipsService(
         prisma,
         {} as PayslipCalculationEngine,
@@ -998,10 +966,10 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
     it('computes month-over-month comparison, branch breakdown, and outstanding advance/debt stats; forbids SELF & out-of-branch', async () => {
       const prisma = {
         companySetting: {
-          findUnique: jest.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }),
+          findUnique: vi.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }),
         },
         payslip: {
-          findMany: jest
+          findMany: vi
             .fn()
             .mockResolvedValueOnce([
               {
@@ -1058,7 +1026,7 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
             ]),
         },
         employee: {
-          findMany: jest.fn().mockResolvedValue([
+          findMany: vi.fn().mockResolvedValue([
             {
               id: 'emp-1',
               employeeNo: 'NV001',
@@ -1069,7 +1037,7 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
           ]),
         },
         salaryAdvance: {
-          findMany: jest.fn().mockResolvedValue([
+          findMany: vi.fn().mockResolvedValue([
             {
               employeeId: 'emp-1',
               payrollMonth: '2026-12',
@@ -1118,7 +1086,7 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
       const row = makePayslipRow();
       const prisma = {
         companySetting: {
-          findUnique: jest.fn().mockResolvedValue({
+          findUnique: vi.fn().mockResolvedValue({
             companyName: 'Công ty TNHH Thú Cưng Hà Nội',
             taxCode: '0109876543',
             address: '123 Cầu Giấy, Hà Nội',
@@ -1130,16 +1098,16 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
           }),
         },
         payslip: {
-          findUnique: jest.fn().mockResolvedValue(row),
+          findUnique: vi.fn().mockResolvedValue(row),
         },
-        rewardPenaltyLine: { findMany: jest.fn().mockResolvedValue([]) },
-        payslipDispute: { findMany: jest.fn().mockResolvedValue([]) },
-        payrollPeriod: { findUnique: jest.fn().mockResolvedValue(null) },
-        salaryAdvance: { findMany: jest.fn().mockResolvedValue([]) },
-        employee: { findUnique: jest.fn().mockResolvedValue(null) },
+        rewardPenaltyLine: { findMany: vi.fn().mockResolvedValue([]) },
+        payslipDispute: { findMany: vi.fn().mockResolvedValue([]) },
+        payrollPeriod: { findUnique: vi.fn().mockResolvedValue(null) },
+        salaryAdvance: { findMany: vi.fn().mockResolvedValue([]) },
+        employee: { findUnique: vi.fn().mockResolvedValue(null) },
       } as unknown as PrismaService;
 
-      const audit = { record: jest.fn() } as unknown as AuditService;
+      const audit = { record: vi.fn() } as unknown as AuditService;
       const service = new PayslipsService(
         prisma,
         {} as PayslipCalculationEngine,
@@ -1174,15 +1142,15 @@ describe('Payroll Stage 2b — Auto-Confirm, Disputes, Batch Pay, CSV, Fund Repo
     it('declares all Stage 2b static routes BEFORE dynamic :id routes in PayslipsController', () => {
       const proto = PayslipsController.prototype;
       const methodNames = Object.getOwnPropertyNames(proto).filter(
-        (name) => name !== 'constructor' && typeof proto[name as keyof PayslipsController] === 'function',
+        (name) =>
+          name !== 'constructor' && typeof proto[name as keyof PayslipsController] === 'function',
       );
       const routes = methodNames
         .map((name) => ({
           name,
-          path: Reflect.getMetadata(
-            PATH_METADATA,
-            proto[name as keyof PayslipsController],
-          ) as string | undefined,
+          path: Reflect.getMetadata(PATH_METADATA, proto[name as keyof PayslipsController]) as
+            | string
+            | undefined,
         }))
         .filter((r): r is { name: string; path: string } => typeof r.path === 'string');
 

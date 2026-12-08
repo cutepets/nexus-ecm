@@ -1,12 +1,7 @@
-"use client";
+'use client';
 
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
-import { toast } from "sonner";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import {
   SALARY_ADVANCE_STATUSES,
   SALARY_ADVANCE_STATUS_LABELS,
@@ -27,20 +22,12 @@ import {
   type SalaryAdvanceWarning,
   type SalaryAdvanceWarningCode,
   type UpdateSalaryAdvancePayload,
-} from "@nexus/shared";
-import { api } from "@/lib/api-client";
-import { isForbiddenError } from "./api";
-import {
-  getApiErrorStatus,
-  getPayslipErrorMessage,
-  payslipKeys,
-} from "./payslips-api";
+} from '@nexus/shared';
+import { api } from '@/lib/api-client';
+import { isForbiddenError } from './api';
+import { getApiErrorStatus, getPayslipErrorMessage, payslipKeys } from './payslips-api';
 
-export {
-  SALARY_ADVANCE_STATUSES,
-  SALARY_ADVANCE_STATUS_LABELS,
-  SALARY_ADVANCE_WARNING_CODES,
-};
+export { SALARY_ADVANCE_STATUSES, SALARY_ADVANCE_STATUS_LABELS, SALARY_ADVANCE_WARNING_CODES };
 
 export type {
   AdvanceDebtLedgerListQuery,
@@ -62,18 +49,15 @@ export type {
 };
 
 export const salaryAdvanceKeys = {
-  all: ["payroll", "salary-advances"] as const,
-  list: (params: SalaryAdvanceListQuery) =>
-    ["payroll", "salary-advances", "list", params] as const,
-  me: (params: SalaryAdvanceListQuery) =>
-    ["payroll", "salary-advances", "me", params] as const,
-  detail: (id: string) => ["payroll", "salary-advances", "detail", id] as const,
+  all: ['payroll', 'salary-advances'] as const,
+  list: (params: SalaryAdvanceListQuery) => ['payroll', 'salary-advances', 'list', params] as const,
+  me: (params: SalaryAdvanceListQuery) => ['payroll', 'salary-advances', 'me', params] as const,
+  detail: (id: string) => ['payroll', 'salary-advances', 'detail', id] as const,
   ledger: (params: AdvanceDebtLedgerListQuery) =>
-    ["payroll", "salary-advances", "ledger", params] as const,
+    ['payroll', 'salary-advances', 'ledger', params] as const,
   employeeLedger: (employeeId: string, year?: number) =>
-    ["payroll", "salary-advances", "employee-ledger", employeeId, year ?? "all"] as const,
-  myLedger: (year?: number) =>
-    ["payroll", "salary-advances", "my-ledger", year ?? "all"] as const,
+    ['payroll', 'salary-advances', 'employee-ledger', employeeId, year ?? 'all'] as const,
+  myLedger: (year?: number) => ['payroll', 'salary-advances', 'my-ledger', year ?? 'all'] as const,
 };
 
 function shouldRetryQuery(failureCount: number, error: unknown): boolean {
@@ -82,9 +66,7 @@ function shouldRetryQuery(failureCount: number, error: unknown): boolean {
   return !isForbiddenError(error) && failureCount < 1;
 }
 
-function buildAdvanceListQuery(
-  params: SalaryAdvanceListQuery,
-): Record<string, string | number> {
+function buildAdvanceListQuery(params: SalaryAdvanceListQuery): Record<string, string | number> {
   const query: Record<string, string | number> = {};
   if (params.payrollMonth) {
     query.payrollMonth = params.payrollMonth;
@@ -108,7 +90,7 @@ function buildLedgerQuery(
   if (params.employeeId) query.employeeId = params.employeeId;
   if (params.branchId) query.branchId = params.branchId;
   if (params.year) query.year = params.year;
-  if (typeof params.onlyWithBalance === "boolean") {
+  if (typeof params.onlyWithBalance === 'boolean') {
     query.onlyWithBalance = params.onlyWithBalance;
   }
   if (params.search?.trim()) query.search = params.search.trim();
@@ -120,29 +102,23 @@ function buildLedgerQuery(
 export async function fetchSalaryAdvances(
   params: SalaryAdvanceListQuery = {},
 ): Promise<SalaryAdvanceListResponse> {
-  const { data } = await api.get<SalaryAdvanceListResponse>(
-    "/payroll/salary-advances",
-    { params: buildAdvanceListQuery(params) },
-  );
+  const { data } = await api.get<SalaryAdvanceListResponse>('/payroll/salary-advances', {
+    params: buildAdvanceListQuery(params),
+  });
   return data;
 }
 
 export async function fetchMySalaryAdvances(
   params: SalaryAdvanceListQuery = {},
 ): Promise<SalaryAdvanceListResponse> {
-  const { data } = await api.get<SalaryAdvanceListResponse>(
-    "/payroll/salary-advances/me",
-    { params: buildAdvanceListQuery(params) },
-  );
+  const { data } = await api.get<SalaryAdvanceListResponse>('/payroll/salary-advances/me', {
+    params: buildAdvanceListQuery(params),
+  });
   return data;
 }
 
-export async function fetchSalaryAdvanceDetail(
-  id: string,
-): Promise<SalaryAdvanceRecord> {
-  const { data } = await api.get<SalaryAdvanceRecord>(
-    `/payroll/salary-advances/${id}`,
-  );
+export async function fetchSalaryAdvanceDetail(id: string): Promise<SalaryAdvanceRecord> {
+  const { data } = await api.get<SalaryAdvanceRecord>(`/payroll/salary-advances/${id}`);
   return data;
 }
 
@@ -150,7 +126,7 @@ export async function createSalaryAdvance(
   payload: CreateSalaryAdvancePayload,
 ): Promise<SalaryAdvanceMutationResponse> {
   const { data } = await api.post<SalaryAdvanceMutationResponse>(
-    "/payroll/salary-advances",
+    '/payroll/salary-advances',
     payload,
   );
   return data;
@@ -181,10 +157,9 @@ export async function cancelSalaryAdvance(
 export async function fetchAdvanceDebtLedger(
   params: AdvanceDebtLedgerListQuery = {},
 ): Promise<AdvanceDebtLedgerListResponse> {
-  const { data } = await api.get<AdvanceDebtLedgerListResponse>(
-    "/payroll/salary-advances/ledger",
-    { params: buildLedgerQuery(params) },
-  );
+  const { data } = await api.get<AdvanceDebtLedgerListResponse>('/payroll/salary-advances/ledger', {
+    params: buildLedgerQuery(params),
+  });
   return data;
 }
 
@@ -203,16 +178,13 @@ export async function fetchMyAdvanceDebtLedger(
   year?: number,
 ): Promise<EmployeeAdvanceDebtLedgerResponse> {
   const { data } = await api.get<EmployeeAdvanceDebtLedgerResponse>(
-    "/payroll/salary-advances/me/ledger",
+    '/payroll/salary-advances/me/ledger',
     { params: year ? { year } : undefined },
   );
   return data;
 }
 
-export function useSalaryAdvances(
-  params: SalaryAdvanceListQuery = {},
-  enabled = true,
-) {
+export function useSalaryAdvances(params: SalaryAdvanceListQuery = {}, enabled = true) {
   return useQuery({
     queryKey: salaryAdvanceKeys.list(params),
     queryFn: () => fetchSalaryAdvances(params),
@@ -222,10 +194,7 @@ export function useSalaryAdvances(
   });
 }
 
-export function useMySalaryAdvances(
-  params: SalaryAdvanceListQuery = {},
-  enabled = true,
-) {
+export function useMySalaryAdvances(params: SalaryAdvanceListQuery = {}, enabled = true) {
   return useQuery({
     queryKey: salaryAdvanceKeys.me(params),
     queryFn: () => fetchMySalaryAdvances(params),
@@ -235,10 +204,7 @@ export function useMySalaryAdvances(
   });
 }
 
-export function useAdvanceDebtLedger(
-  params: AdvanceDebtLedgerListQuery = {},
-  enabled = true,
-) {
+export function useAdvanceDebtLedger(params: AdvanceDebtLedgerListQuery = {}, enabled = true) {
   return useQuery({
     queryKey: salaryAdvanceKeys.ledger(params),
     queryFn: () => fetchAdvanceDebtLedger(params),
@@ -254,7 +220,7 @@ export function useEmployeeAdvanceDebtLedger(
   enabled = true,
 ) {
   return useQuery({
-    queryKey: salaryAdvanceKeys.employeeLedger(employeeId ?? "", year),
+    queryKey: salaryAdvanceKeys.employeeLedger(employeeId ?? '', year),
     queryFn: () => fetchEmployeeAdvanceDebtLedger(employeeId!, year),
     enabled: enabled && Boolean(employeeId),
     retry: shouldRetryQuery,
@@ -274,19 +240,18 @@ function invalidateAfterAdvanceMutation(qc: ReturnType<typeof useQueryClient>) {
   void Promise.all([
     qc.invalidateQueries({ queryKey: salaryAdvanceKeys.all }),
     qc.invalidateQueries({ queryKey: payslipKeys.all }),
-    qc.invalidateQueries({ queryKey: ["payroll", "periods"] }),
-    qc.invalidateQueries({ queryKey: ["payroll", "pre-lock-warnings"] }),
+    qc.invalidateQueries({ queryKey: ['payroll', 'periods'] }),
+    qc.invalidateQueries({ queryKey: ['payroll', 'pre-lock-warnings'] }),
   ]);
 }
 
 export function useCreateSalaryAdvance() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: CreateSalaryAdvancePayload) =>
-      createSalaryAdvance(payload),
+    mutationFn: (payload: CreateSalaryAdvancePayload) => createSalaryAdvance(payload),
     onSuccess: (created) => {
       invalidateAfterAdvanceMutation(qc);
-      toast.success("Đã ghi nhận ứng lương");
+      toast.success('Đã ghi nhận ứng lương');
       if (created.warnings?.length) {
         for (const warning of created.warnings) {
           toast.warning(warning.message);
@@ -294,9 +259,7 @@ export function useCreateSalaryAdvance() {
       }
     },
     onError: (error) => {
-      toast.error(
-        getPayslipErrorMessage(error, "Không thể ghi nhận khoản ứng lương"),
-      );
+      toast.error(getPayslipErrorMessage(error, 'Không thể ghi nhận khoản ứng lương'));
     },
   });
 }
@@ -304,16 +267,11 @@ export function useCreateSalaryAdvance() {
 export function useUpdateSalaryAdvance() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      id,
-      payload,
-    }: {
-      id: string;
-      payload: UpdateSalaryAdvancePayload;
-    }) => updateSalaryAdvance(id, payload),
+    mutationFn: ({ id, payload }: { id: string; payload: UpdateSalaryAdvancePayload }) =>
+      updateSalaryAdvance(id, payload),
     onSuccess: (updated) => {
       invalidateAfterAdvanceMutation(qc);
-      toast.success("Đã cập nhật khoản ứng lương");
+      toast.success('Đã cập nhật khoản ứng lương');
       if (updated.warnings?.length) {
         for (const warning of updated.warnings) {
           toast.warning(warning.message);
@@ -321,9 +279,7 @@ export function useUpdateSalaryAdvance() {
       }
     },
     onError: (error) => {
-      toast.error(
-        getPayslipErrorMessage(error, "Không thể cập nhật khoản ứng lương"),
-      );
+      toast.error(getPayslipErrorMessage(error, 'Không thể cập nhật khoản ứng lương'));
     },
   });
 }
@@ -331,21 +287,14 @@ export function useUpdateSalaryAdvance() {
 export function useCancelSalaryAdvance() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      id,
-      payload,
-    }: {
-      id: string;
-      payload: CancelSalaryAdvancePayload;
-    }) => cancelSalaryAdvance(id, payload),
+    mutationFn: ({ id, payload }: { id: string; payload: CancelSalaryAdvancePayload }) =>
+      cancelSalaryAdvance(id, payload),
     onSuccess: () => {
       invalidateAfterAdvanceMutation(qc);
-      toast.success("Đã hủy khoản ứng lương");
+      toast.success('Đã hủy khoản ứng lương');
     },
     onError: (error) => {
-      toast.error(
-        getPayslipErrorMessage(error, "Không thể hủy khoản ứng lương"),
-      );
+      toast.error(getPayslipErrorMessage(error, 'Không thể hủy khoản ứng lương'));
     },
   });
 }
@@ -353,4 +302,4 @@ export function useCancelSalaryAdvance() {
 export {
   evaluateSalaryAdvanceLimit,
   type AdvanceLimitPreviewResult,
-} from "./salary-advance-limit";
+} from './salary-advance-limit';

@@ -4,10 +4,7 @@ export type GraceExcessRule = 'EXCESS_ONLY' | 'FULL_MINUTES';
 export type WorkRoundingStepMinutes = 0 | 5 | 10 | 15 | 30 | 60;
 export type PayrollRoundingMode = 'NEAREST' | 'UP' | 'DOWN';
 export type PenaltyCalculationMode = 'PER_MINUTE' | 'FIXED_PER_OCCURRENCE';
-export type SocialInsuranceBaseMode =
-  | 'COMPENSATION_SI_SALARY'
-  | 'BASE_SALARY'
-  | 'FIXED_AMOUNT';
+export type SocialInsuranceBaseMode = 'COMPENSATION_SI_SALARY' | 'BASE_SALARY' | 'FIXED_AMOUNT';
 
 export interface GracePoolSummary {
   mode: GracePeriodMode;
@@ -248,9 +245,7 @@ export function defaultEmploymentTypePolicy(
     attendanceBonusAmount: isPartTime
       ? toFiniteNumber(payroll?.partTimeAttendanceBonus, 0)
       : toFiniteNumber(payroll?.fullTimeAttendanceBonus, 0),
-    allowedOffDaysPerMonth: isPartTime
-      ? 0
-      : toFiniteNumber(payroll?.fullTimeAllowedOffDays, 2),
+    allowedOffDaysPerMonth: isPartTime ? 0 : toFiniteNumber(payroll?.fullTimeAllowedOffDays, 2),
     minShiftRatioForAttendanceDay: isPartTime
       ? 0.5
       : toFiniteNumber(payroll?.fullTimeMinShiftRatioForAttendanceDay, 0.5),
@@ -281,8 +276,7 @@ export function defaultEmploymentTypePolicy(
 export function serializeEmploymentTypePolicyRecord(
   record: Record<string, unknown>,
 ): ResolvedEmploymentTypePolicy {
-  const employmentType =
-    record.employmentType === 'PART_TIME' ? 'PART_TIME' : 'FULL_TIME';
+  const employmentType = record.employmentType === 'PART_TIME' ? 'PART_TIME' : 'FULL_TIME';
   return {
     employmentType,
     workUnitMode: record.workUnitMode === 'HOURLY' ? 'HOURLY' : 'DAILY',
@@ -295,8 +289,7 @@ export function serializeEmploymentTypePolicyRecord(
       Math.trunc(toFiniteNumber(record.minBillableMinutesPerShift, 0)),
     ),
     graceMode: record.graceMode === 'MONTHLY_POOL' ? 'MONTHLY_POOL' : 'PER_SHIFT',
-    graceExcessRule:
-      record.graceExcessRule === 'FULL_MINUTES' ? 'FULL_MINUTES' : 'EXCESS_ONLY',
+    graceExcessRule: record.graceExcessRule === 'FULL_MINUTES' ? 'FULL_MINUTES' : 'EXCESS_ONLY',
     lateGraceMinutesPerShift: Math.max(
       0,
       Math.trunc(toFiniteNumber(record.lateGraceMinutesPerShift, 0)),
@@ -309,8 +302,7 @@ export function serializeEmploymentTypePolicyRecord(
       0,
       Math.trunc(toFiniteNumber(record.monthlyGracePoolMinutes, 0)),
     ),
-    monthlyGraceIncludesEarlyLeave:
-      record.monthlyGraceIncludesEarlyLeave !== false,
+    monthlyGraceIncludesEarlyLeave: record.monthlyGraceIncludesEarlyLeave !== false,
     workRoundingStepMinutes: Math.max(
       0,
       Math.trunc(toFiniteNumber(record.workRoundingStepMinutes, 0)),
@@ -334,33 +326,21 @@ export function serializeEmploymentTypePolicyRecord(
         : 'NEAREST',
     probationRate: toFiniteNumber(record.probationRate, 80),
     probationAppliesToAllowances: record.probationAppliesToAllowances !== false,
-    seniorityAllowancePerYear: Math.max(
-      0,
-      toFiniteNumber(record.seniorityAllowancePerYear, 0),
-    ),
+    seniorityAllowancePerYear: Math.max(0, toFiniteNumber(record.seniorityAllowancePerYear, 0)),
     attendanceBonusAmount: toFiniteNumber(record.attendanceBonusAmount, 0),
     allowedOffDaysPerMonth: Math.max(
       0,
       Math.trunc(toFiniteNumber(record.allowedOffDaysPerMonth, 2)),
     ),
-    minShiftRatioForAttendanceDay: toFiniteNumber(
-      record.minShiftRatioForAttendanceDay,
-      0.5,
-    ),
+    minShiftRatioForAttendanceDay: toFiniteNumber(record.minShiftRatioForAttendanceDay, 0.5),
     minMonthlyHoursForBonus: toNullableNumber(record.minMonthlyHoursForBonus),
     noWeekendOffCondition: record.noWeekendOffCondition !== false,
     approvedLeaveOnScheduledWeekendLosesBonus:
       record.approvedLeaveOnScheduledWeekendLosesBonus !== false,
 
     socialInsuranceDefaultEnabled: Boolean(record.socialInsuranceDefaultEnabled),
-    socialInsuranceEmployeeRate: toFiniteNumber(
-      record.socialInsuranceEmployeeRate,
-      10.5,
-    ),
-    socialInsuranceEmployerRate: toFiniteNumber(
-      record.socialInsuranceEmployerRate,
-      21.5,
-    ),
+    socialInsuranceEmployeeRate: toFiniteNumber(record.socialInsuranceEmployeeRate, 10.5),
+    socialInsuranceEmployerRate: toFiniteNumber(record.socialInsuranceEmployerRate, 21.5),
     socialInsuranceBaseMode:
       record.socialInsuranceBaseMode === 'BASE_SALARY' ||
       record.socialInsuranceBaseMode === 'FIXED_AMOUNT'
@@ -368,14 +348,10 @@ export function serializeEmploymentTypePolicyRecord(
         : 'COMPENSATION_SI_SALARY',
     socialInsuranceFixedBase: toFiniteNumber(record.socialInsuranceFixedBase, 0),
     socialInsuranceApplyProbation: record.socialInsuranceApplyProbation !== false,
-    socialInsuranceMinMonthlyHours: toNullableNumber(
-      record.socialInsuranceMinMonthlyHours,
-    ),
+    socialInsuranceMinMonthlyHours: toNullableNumber(record.socialInsuranceMinMonthlyHours),
 
     latePenaltyMode:
-      record.latePenaltyMode === 'FIXED_PER_OCCURRENCE'
-        ? 'FIXED_PER_OCCURRENCE'
-        : 'PER_MINUTE',
+      record.latePenaltyMode === 'FIXED_PER_OCCURRENCE' ? 'FIXED_PER_OCCURRENCE' : 'PER_MINUTE',
     latePenaltyAmount: toFiniteNumber(record.latePenaltyAmount, 0),
     latePenaltyMaxPerShift: toNullableNumber(record.latePenaltyMaxPerShift),
     earlyLeavePenaltyMode:
@@ -383,9 +359,7 @@ export function serializeEmploymentTypePolicyRecord(
         ? 'FIXED_PER_OCCURRENCE'
         : 'PER_MINUTE',
     earlyLeavePenaltyAmount: toFiniteNumber(record.earlyLeavePenaltyAmount, 0),
-    earlyLeavePenaltyMaxPerShift: toNullableNumber(
-      record.earlyLeavePenaltyMaxPerShift,
-    ),
+    earlyLeavePenaltyMaxPerShift: toNullableNumber(record.earlyLeavePenaltyMaxPerShift),
     missingPunchPenalty: toFiniteNumber(record.missingPunchPenalty, 0),
     freeMissingPunchesPerMonth: Math.max(
       0,
@@ -431,8 +405,7 @@ export function computePenaltyAmount(
   if (effectiveMinutes <= 0 || !Number.isFinite(amount) || amount <= 0) {
     return 0;
   }
-  const raw =
-    mode === 'FIXED_PER_OCCURRENCE' ? amount : effectiveMinutes * amount;
+  const raw = mode === 'FIXED_PER_OCCURRENCE' ? amount : effectiveMinutes * amount;
   const capped =
     maxPerShift !== null && Number.isFinite(maxPerShift) && maxPerShift >= 0
       ? Math.min(raw, maxPerShift)
@@ -440,10 +413,7 @@ export function computePenaltyAmount(
   return Math.round(capped);
 }
 
-export function isWeekendDay(
-  dayOfWeek: number,
-  weekendDays?: readonly number[] | null,
-): boolean {
+export function isWeekendDay(dayOfWeek: number, weekendDays?: readonly number[] | null): boolean {
   const list = Array.isArray(weekendDays) ? weekendDays : DEFAULT_WEEKEND_DAYS;
   return list.includes(dayOfWeek);
 }

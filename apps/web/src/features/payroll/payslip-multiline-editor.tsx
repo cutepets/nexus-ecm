@@ -1,22 +1,13 @@
-"use client";
+'use client';
 
-import {
-  Banknote,
-  Calendar,
-  Check,
-  Loader2,
-  Pencil,
-  Plus,
-  Trash2,
-  X,
-} from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { MoneyInput } from "@/components/ui/money-input";
-import { formatVnd } from "@/features/payroll/api";
-import { formatVnDate } from "@/lib/vn-time";
-import { cn } from "@/lib/utils";
+import { Banknote, Calendar, Check, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
+import { formatVnd } from '@/features/payroll/api';
+import { formatVnDate } from '@/lib/vn-time';
+import { cn } from '@/lib/utils';
 import {
   createLineItemId,
   parseLineAmount,
@@ -24,12 +15,12 @@ import {
   sumReasonAmountLines,
   type EditableAdvanceLine,
   type EditableReasonAmountLine,
-} from "./payslip-line-items-draft";
+} from './payslip-line-items-draft';
 
 export interface ReasonAmountLineListBlockProps {
   title: string;
   totalLabel: string;
-  tone: "bonus" | "deduction";
+  tone: 'bonus' | 'deduction';
   items: EditableReasonAmountLine[];
   approvedBaseAmount?: number;
   editable: boolean;
@@ -63,8 +54,8 @@ export function ReasonAmountLineListBlock({
   previewNetPay,
   error = null,
   rowErrors = {},
-  reasonPlaceholder = "Nhập lý do...",
-  emptyText = "Chưa có dòng nào.",
+  reasonPlaceholder = 'Nhập lý do...',
+  emptyText = 'Chưa có dòng nào.',
   draftNotice,
   onStartEdit,
   onChange,
@@ -78,36 +69,34 @@ export function ReasonAmountLineListBlock({
   const approvedBreakdownNote =
     approvedAmount > 0
       ? manualTotalAmount > 0
-        ? `Gồm ${tone === "bonus" ? "+" : ""}${formatVnd(approvedAmount)} từ phiếu thưởng/phạt đã duyệt + ${formatVnd(manualTotalAmount)} dòng nhập thêm`
-        : `Gồm ${tone === "bonus" ? "+" : ""}${formatVnd(approvedAmount)} từ phiếu thưởng/phạt đã duyệt`
+        ? `Gồm ${tone === 'bonus' ? '+' : ''}${formatVnd(approvedAmount)} từ phiếu thưởng/phạt đã duyệt + ${formatVnd(manualTotalAmount)} dòng nhập thêm`
+        : `Gồm ${tone === 'bonus' ? '+' : ''}${formatVnd(approvedAmount)} từ phiếu thưởng/phạt đã duyệt`
       : null;
   const amountColorClass =
     totalAmount > 0
-      ? tone === "bonus"
-        ? "font-semibold text-emerald-700"
-        : "font-medium text-rose-700"
-      : "font-medium text-ink";
+      ? tone === 'bonus'
+        ? 'font-semibold text-emerald-700'
+        : 'font-medium text-rose-700'
+      : 'font-medium text-ink';
 
   const handleAddRow = () => {
     if (!showEditor || disabled) return;
     onChange([
       ...items,
       {
-        id: createLineItemId(tone === "bonus" ? "ob" : "od"),
-        reason: "",
-        amount: "",
+        id: createLineItemId(tone === 'bonus' ? 'ob' : 'od'),
+        reason: '',
+        amount: '',
       },
     ]);
   };
 
   const handleUpdateRow = (
     id: string,
-    patch: Partial<Pick<EditableReasonAmountLine, "reason" | "amount">>,
+    patch: Partial<Pick<EditableReasonAmountLine, 'reason' | 'amount'>>,
   ) => {
     if (!showEditor || disabled) return;
-    onChange(
-      items.map((row) => (row.id === id ? { ...row, ...patch } : row)),
-    );
+    onChange(items.map((row) => (row.id === id ? { ...row, ...patch } : row)));
   };
 
   const handleRemoveRow = (id: string) => {
@@ -133,18 +122,14 @@ export function ReasonAmountLineListBlock({
             ) : null}
           </div>
           {approvedBreakdownNote ? (
-            <p className="mt-0.5 text-xs text-ink-subtle">
-              {approvedBreakdownNote}
-            </p>
+            <p className="mt-0.5 text-xs text-ink-subtle">{approvedBreakdownNote}</p>
           ) : !showEditor && items.length === 0 ? (
             <p className="mt-0.5 text-xs text-ink-subtle">{emptyText}</p>
           ) : null}
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <span
-            className={cn("text-right text-sm tabular-nums", amountColorClass)}
-          >
+          <span className={cn('text-right text-sm tabular-nums', amountColorClass)}>
             {formatVnd(totalAmount)}
           </span>
           {editable && !showEditor ? (
@@ -185,8 +170,8 @@ export function ReasonAmountLineListBlock({
                           })
                         }
                         className={cn(
-                          "h-9 flex-1 bg-card text-sm",
-                          rowError && "border-red-300 focus-visible:ring-red-400",
+                          'h-9 flex-1 bg-card text-sm',
+                          rowError && 'border-red-300 focus-visible:ring-red-400',
                         )}
                       />
                       <div className="flex items-center gap-1.5 sm:w-auto">
@@ -195,13 +180,10 @@ export function ReasonAmountLineListBlock({
                           disabled={disabled}
                           placeholder="Số tiền (VNĐ)"
                           aria-label={`Số tiền ${title} dòng ${index + 1}`}
-                          onValueChange={(value) =>
-                            handleUpdateRow(row.id, { amount: value })
-                          }
+                          onValueChange={(value) => handleUpdateRow(row.id, { amount: value })}
                           className={cn(
-                            "h-9 flex-1 bg-card text-right text-sm tabular-nums sm:w-36 sm:flex-none",
-                            rowError &&
-                              "border-red-300 focus-visible:ring-red-400",
+                            'h-9 flex-1 bg-card text-right text-sm tabular-nums sm:w-36 sm:flex-none',
+                            rowError && 'border-red-300 focus-visible:ring-red-400',
                           )}
                         />
                         <Button
@@ -219,9 +201,7 @@ export function ReasonAmountLineListBlock({
                       </div>
                     </div>
                     {rowError ? (
-                      <p className="text-xs font-medium text-red-600">
-                        {rowError}
-                      </p>
+                      <p className="text-xs font-medium text-red-600">{rowError}</p>
                     ) : null}
                   </div>
                 );
@@ -239,18 +219,18 @@ export function ReasonAmountLineListBlock({
 
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-card/90 px-2.5 py-1.5 text-xs">
             <span className="text-ink-muted">
-              {totalLabel}:{" "}
-              <strong className={cn("tabular-nums", amountColorClass)}>
+              {totalLabel}:{' '}
+              <strong className={cn('tabular-nums', amountColorClass)}>
                 {formatVnd(totalAmount)}
               </strong>
             </span>
-            {typeof previewNetPay === "number" ? (
+            {typeof previewNetPay === 'number' ? (
               <span className="text-ink-muted">
-                Thực nhận (xem trước):{" "}
+                Thực nhận (xem trước):{' '}
                 <strong
                   className={cn(
-                    "tabular-nums",
-                    previewNetPay < 0 ? "text-red-700" : "text-emerald-700",
+                    'tabular-nums',
+                    previewNetPay < 0 ? 'text-red-700' : 'text-emerald-700',
                   )}
                 >
                   {formatVnd(previewNetPay)}
@@ -305,9 +285,7 @@ export function ReasonAmountLineListBlock({
             </div>
           </div>
 
-          {draftNotice ? (
-            <p className="text-[11px] text-ink-subtle">{draftNotice}</p>
-          ) : null}
+          {draftNotice ? <p className="text-[11px] text-ink-subtle">{draftNotice}</p> : null}
         </div>
       ) : items.length > 0 ? (
         <ul className="mt-2 space-y-1.5 rounded-xl border border-border/70 bg-canvas/40 px-3 py-2">
@@ -318,16 +296,14 @@ export function ReasonAmountLineListBlock({
                 key={row.id}
                 className="flex items-start justify-between gap-3 border-b border-border/50 pb-1.5 text-xs last:border-b-0 last:pb-0"
               >
-                <span className="min-w-0 flex-1 text-ink">
-                  {row.reason.trim() || title}
-                </span>
+                <span className="min-w-0 flex-1 text-ink">{row.reason.trim() || title}</span>
                 <span
                   className={cn(
-                    "shrink-0 font-medium tabular-nums",
-                    tone === "bonus" ? "text-emerald-700" : "text-rose-700",
+                    'shrink-0 font-medium tabular-nums',
+                    tone === 'bonus' ? 'text-emerald-700' : 'text-rose-700',
                   )}
                 >
-                  {tone === "bonus" ? "+" : "-"}
+                  {tone === 'bonus' ? '+' : '-'}
                   {formatVnd(amount)}
                 </span>
               </li>
@@ -361,8 +337,8 @@ export interface AdvanceLineListBlockProps {
 }
 
 export function AdvanceLineListBlock({
-  title = "Trừ tạm ứng",
-  totalLabel = "Tổng tạm ứng",
+  title = 'Trừ tạm ứng',
+  totalLabel = 'Tổng tạm ứng',
   items,
   editable,
   isEditing,
@@ -372,7 +348,7 @@ export function AdvanceLineListBlock({
   previewNetPay,
   error = null,
   rowErrors = {},
-  emptyText = "Chưa có lần tạm ứng nào.",
+  emptyText = 'Chưa có lần tạm ứng nào.',
   draftNotice,
   onStartEdit,
   onCreateSalaryAdvance,
@@ -384,34 +360,27 @@ export function AdvanceLineListBlock({
   const canInlineEdit = editable && !hasLinkedAdvances;
   const showEditor = canInlineEdit && isEditing;
   const totalAmount = sumAdvanceLines(items);
-  const amountColorClass =
-    totalAmount > 0
-      ? "font-medium text-rose-700"
-      : "font-medium text-ink";
+  const amountColorClass = totalAmount > 0 ? 'font-medium text-rose-700' : 'font-medium text-ink';
 
   const handleAddRow = () => {
     if (!showEditor || disabled) return;
     onChange([
       ...items,
       {
-        id: createLineItemId("adv"),
-        advanceDate: "",
-        amount: "",
-        reason: "",
+        id: createLineItemId('adv'),
+        advanceDate: '',
+        amount: '',
+        reason: '',
       },
     ]);
   };
 
   const handleUpdateRow = (
     id: string,
-    patch: Partial<
-      Pick<EditableAdvanceLine, "advanceDate" | "amount" | "reason">
-    >,
+    patch: Partial<Pick<EditableAdvanceLine, 'advanceDate' | 'amount' | 'reason'>>,
   ) => {
     if (!showEditor || disabled) return;
-    onChange(
-      items.map((row) => (row.id === id ? { ...row, ...patch } : row)),
-    );
+    onChange(items.map((row) => (row.id === id ? { ...row, ...patch } : row)));
   };
 
   const handleRemoveRow = (id: string) => {
@@ -442,9 +411,7 @@ export function AdvanceLineListBlock({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <span
-            className={cn("text-right text-sm tabular-nums", amountColorClass)}
-          >
+          <span className={cn('text-right text-sm tabular-nums', amountColorClass)}>
             {formatVnd(totalAmount)}
           </span>
           {editable && onCreateSalaryAdvance && !showEditor ? (
@@ -483,9 +450,7 @@ export function AdvanceLineListBlock({
             <div className="space-y-2">
               {items.map((row, index) => {
                 const rowError = rowErrors[row.id];
-                const formattedVnDate = row.advanceDate
-                  ? formatVnDate(row.advanceDate)
-                  : "";
+                const formattedVnDate = row.advanceDate ? formatVnDate(row.advanceDate) : '';
                 return (
                   <div key={row.id} className="space-y-1">
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -501,13 +466,12 @@ export function AdvanceLineListBlock({
                             })
                           }
                           className={cn(
-                            "h-9 w-40 shrink-0 bg-card text-sm tabular-nums",
-                            rowError &&
-                              "border-red-300 focus-visible:ring-red-400",
+                            'h-9 w-40 shrink-0 bg-card text-sm tabular-nums',
+                            rowError && 'border-red-300 focus-visible:ring-red-400',
                           )}
                         />
                         <Input
-                          value={row.reason ?? ""}
+                          value={row.reason ?? ''}
                           disabled={disabled}
                           maxLength={500}
                           placeholder="Ghi chú (tùy chọn)"
@@ -520,11 +484,8 @@ export function AdvanceLineListBlock({
                           className="h-9 min-w-[140px] flex-1 bg-card text-sm"
                         />
                         <span className="hidden shrink-0 items-center gap-1 text-xs tabular-nums text-ink-muted lg:inline-flex">
-                          <Calendar
-                            className="size-3.5 text-ink-subtle"
-                            aria-hidden="true"
-                          />
-                          {formattedVnDate || "Chọn ngày"}
+                          <Calendar className="size-3.5 text-ink-subtle" aria-hidden="true" />
+                          {formattedVnDate || 'Chọn ngày'}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 sm:w-auto">
@@ -533,13 +494,10 @@ export function AdvanceLineListBlock({
                           disabled={disabled}
                           placeholder="Số tiền (VNĐ)"
                           aria-label={`Số tiền tạm ứng lần ${index + 1}`}
-                          onValueChange={(value) =>
-                            handleUpdateRow(row.id, { amount: value })
-                          }
+                          onValueChange={(value) => handleUpdateRow(row.id, { amount: value })}
                           className={cn(
-                            "h-9 flex-1 bg-card text-right text-sm tabular-nums sm:w-36 sm:flex-none",
-                            rowError &&
-                              "border-red-300 focus-visible:ring-red-400",
+                            'h-9 flex-1 bg-card text-right text-sm tabular-nums sm:w-36 sm:flex-none',
+                            rowError && 'border-red-300 focus-visible:ring-red-400',
                           )}
                         />
                         <Button
@@ -557,9 +515,7 @@ export function AdvanceLineListBlock({
                       </div>
                     </div>
                     {rowError ? (
-                      <p className="text-xs font-medium text-red-600">
-                        {rowError}
-                      </p>
+                      <p className="text-xs font-medium text-red-600">{rowError}</p>
                     ) : null}
                   </div>
                 );
@@ -577,18 +533,18 @@ export function AdvanceLineListBlock({
 
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-card/90 px-2.5 py-1.5 text-xs">
             <span className="text-ink-muted">
-              {totalLabel}:{" "}
-              <strong className={cn("tabular-nums", amountColorClass)}>
+              {totalLabel}:{' '}
+              <strong className={cn('tabular-nums', amountColorClass)}>
                 {formatVnd(totalAmount)}
               </strong>
             </span>
-            {typeof previewNetPay === "number" ? (
+            {typeof previewNetPay === 'number' ? (
               <span className="text-ink-muted">
-                Thực nhận (xem trước):{" "}
+                Thực nhận (xem trước):{' '}
                 <strong
                   className={cn(
-                    "tabular-nums",
-                    previewNetPay < 0 ? "text-red-700" : "text-emerald-700",
+                    'tabular-nums',
+                    previewNetPay < 0 ? 'text-red-700' : 'text-emerald-700',
                   )}
                 >
                   {formatVnd(previewNetPay)}
@@ -643,9 +599,7 @@ export function AdvanceLineListBlock({
             </div>
           </div>
 
-          {draftNotice ? (
-            <p className="text-[11px] text-ink-subtle">{draftNotice}</p>
-          ) : null}
+          {draftNotice ? <p className="text-[11px] text-ink-subtle">{draftNotice}</p> : null}
         </div>
       ) : items.length > 0 ? (
         <ul className="mt-2 space-y-1.5 rounded-xl border border-border/70 bg-canvas/40 px-3 py-2">
@@ -653,8 +607,8 @@ export function AdvanceLineListBlock({
             const amount = parseLineAmount(row.amount);
             const dateLabel = row.advanceDate
               ? `Ngày ứng: ${formatVnDate(row.advanceDate)}`
-              : "Chưa rõ ngày ứng";
-            const reasonText = row.reason?.trim() ?? "";
+              : 'Chưa rõ ngày ứng';
+            const reasonText = row.reason?.trim() ?? '';
             return (
               <li
                 key={row.id}
@@ -663,10 +617,7 @@ export function AdvanceLineListBlock({
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="inline-flex items-center gap-1.5 tabular-nums text-ink">
-                      <Calendar
-                        className="size-3.5 shrink-0 text-ink-subtle"
-                        aria-hidden="true"
-                      />
+                      <Calendar className="size-3.5 shrink-0 text-ink-subtle" aria-hidden="true" />
                       {dateLabel}
                     </span>
                     {row.salaryAdvanceId ? (
@@ -675,9 +626,7 @@ export function AdvanceLineListBlock({
                       </Badge>
                     ) : null}
                   </div>
-                  {reasonText ? (
-                    <p className="mt-0.5 pl-5 text-ink-muted">{reasonText}</p>
-                  ) : null}
+                  {reasonText ? <p className="mt-0.5 pl-5 text-ink-muted">{reasonText}</p> : null}
                 </div>
                 <span className="shrink-0 font-medium tabular-nums text-rose-700">
                   -{formatVnd(amount)}

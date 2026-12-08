@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { RequestUser } from '../../../common/decorators/current-user.decorator';
@@ -24,26 +25,26 @@ describe('RewardPenaltyController & PermissionsGuard', () => {
 
   function createController() {
     const service = {
-      list: jest.fn().mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20, totalPages: 0 }),
-      create: jest.fn().mockResolvedValue({ id: 'slip-1' }),
-      summarizeForPayroll: jest.fn().mockResolvedValue({ payrollMonth: '2026-12', items: [] }),
-      presignUpload: jest.fn().mockResolvedValue({
+      list: vi
+        .fn()
+        .mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20, totalPages: 0 }),
+      create: vi.fn().mockResolvedValue({ id: 'slip-1' }),
+      summarizeForPayroll: vi.fn().mockResolvedValue({ payrollMonth: '2026-12', items: [] }),
+      presignUpload: vi.fn().mockResolvedValue({
         uploadUrl: 'http://localhost:4100/api/v1/storage/upload?key=k',
         storageKey: 'payroll/reward-penalty/a.jpg',
         storageUploadId: 'upl-1',
         expiresIn: 300,
       }),
-      getById: jest.fn().mockResolvedValue({ id: 'slip-1' }),
-      update: jest.fn().mockResolvedValue({ id: 'slip-1' }),
-      submit: jest.fn().mockResolvedValue({ id: 'slip-1', status: 'PENDING_REVIEW' }),
-      returnToDraft: jest.fn().mockResolvedValue({ id: 'slip-1', status: 'DRAFT' }),
-      approve: jest.fn().mockResolvedValue({ id: 'slip-1', status: 'APPROVED' }),
-      cancel: jest.fn().mockResolvedValue({ id: 'slip-1', status: 'CANCELED' }),
-      markLineCollected: jest.fn().mockResolvedValue({ id: 'slip-1', status: 'APPROVED' }),
+      getById: vi.fn().mockResolvedValue({ id: 'slip-1' }),
+      update: vi.fn().mockResolvedValue({ id: 'slip-1' }),
+      submit: vi.fn().mockResolvedValue({ id: 'slip-1', status: 'PENDING_REVIEW' }),
+      returnToDraft: vi.fn().mockResolvedValue({ id: 'slip-1', status: 'DRAFT' }),
+      approve: vi.fn().mockResolvedValue({ id: 'slip-1', status: 'APPROVED' }),
+      cancel: vi.fn().mockResolvedValue({ id: 'slip-1', status: 'CANCELED' }),
+      markLineCollected: vi.fn().mockResolvedValue({ id: 'slip-1', status: 'APPROVED' }),
     };
-    const controller = new RewardPenaltyController(
-      service as unknown as RewardPenaltyService,
-    );
+    const controller = new RewardPenaltyController(service as unknown as RewardPenaltyService);
     return { controller, service };
   }
 
@@ -138,9 +139,7 @@ describe('RewardPenaltyController & PermissionsGuard', () => {
 
     for (const actor of [superAdmin, hrUser, managerBranchUser]) {
       for (const handler of handlers) {
-        expect(
-          guard.canActivate(makeExecutionContext(handler as never, actor)),
-        ).toBe(true);
+        expect(guard.canActivate(makeExecutionContext(handler as never, actor))).toBe(true);
       }
     }
   });
@@ -152,9 +151,9 @@ describe('RewardPenaltyController & PermissionsGuard', () => {
       RewardPenaltyController.prototype.getById,
     ];
     for (const handler of allowedHandlers) {
-      expect(
-        guard.canActivate(makeExecutionContext(handler as never, employeeSelfUser)),
-      ).toBe(true);
+      expect(guard.canActivate(makeExecutionContext(handler as never, employeeSelfUser))).toBe(
+        true,
+      );
     }
 
     const blockedHandlers = [

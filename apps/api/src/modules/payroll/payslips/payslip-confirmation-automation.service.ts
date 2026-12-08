@@ -13,10 +13,7 @@ import {
   permissionScope,
   type RequestUser,
 } from '../../../common/decorators/current-user.decorator';
-import {
-  isoDateInTimeZone,
-  loadCompanyTimezone,
-} from '../../../common/utils/company-time';
+import { isoDateInTimeZone, loadCompanyTimezone } from '../../../common/utils/company-time';
 import { AuditContext, AuditService } from '../../../core/audit/audit.service';
 import { NotificationService } from '../../../core/notification/notification.service';
 import { PrismaService } from '../../../core/prisma/prisma.service';
@@ -44,12 +41,8 @@ interface AutoConfirmPolicyConfig {
 }
 
 @Injectable()
-export class PayslipConfirmationAutomationService
-  implements OnModuleInit, OnModuleDestroy
-{
-  private readonly logger = new Logger(
-    PayslipConfirmationAutomationService.name,
-  );
+export class PayslipConfirmationAutomationService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(PayslipConfirmationAutomationService.name);
   private timer?: NodeJS.Timeout;
   private running = false;
 
@@ -70,13 +63,9 @@ export class PayslipConfirmationAutomationService
       return;
     }
 
-    const configured = Number(
-      process.env.PAYSLIP_AUTO_CONFIRM_INTERVAL_MS ?? DEFAULT_INTERVAL_MS,
-    );
+    const configured = Number(process.env.PAYSLIP_AUTO_CONFIRM_INTERVAL_MS ?? DEFAULT_INTERVAL_MS);
     const intervalMs =
-      Number.isFinite(configured) && configured >= 60_000
-        ? configured
-        : DEFAULT_INTERVAL_MS;
+      Number.isFinite(configured) && configured >= 60_000 ? configured : DEFAULT_INTERVAL_MS;
 
     void this.runOnce().catch((error: unknown) => {
       this.logger.warn(
@@ -93,9 +82,7 @@ export class PayslipConfirmationAutomationService
     }, intervalMs);
     this.timer.unref();
 
-    this.logger.log(
-      `PayslipConfirmationAutomationService started (interval=${intervalMs}ms)`,
-    );
+    this.logger.log(`PayslipConfirmationAutomationService started (interval=${intervalMs}ms)`);
   }
 
   onModuleDestroy() {
@@ -119,18 +106,8 @@ export class PayslipConfirmationAutomationService
       return {
         autoConfirmEnabled: record?.autoConfirmEnabled ?? true,
         autoConfirmDays: this.clampInt(record?.autoConfirmDays, 1, 30, 3),
-        confirmRemindAfterDays: this.clampInt(
-          record?.confirmRemindAfterDays,
-          0,
-          29,
-          1,
-        ),
-        confirmRemindIntervalHours: this.clampInt(
-          record?.confirmRemindIntervalHours,
-          1,
-          168,
-          24,
-        ),
+        confirmRemindAfterDays: this.clampInt(record?.confirmRemindAfterDays, 0, 29, 1),
+        confirmRemindIntervalHours: this.clampInt(record?.confirmRemindIntervalHours, 1, 168, 24),
       };
     } catch {
       return {
@@ -147,10 +124,7 @@ export class PayslipConfirmationAutomationService
    * 1. Auto-confirms PENDING_CONFIRM payslips past `autoConfirmDueAt` (or `timesheetConfirmedAt + autoConfirmDays`).
    * 2. Sends anti-spam confirmation reminders for remaining PENDING_CONFIRM payslips past `confirmRemindAfterDays`.
    */
-  async runOnce(
-    now = new Date(),
-    ctx?: AuditContext,
-  ): Promise<AutoConfirmRunResponse> {
+  async runOnce(now = new Date(), ctx?: AuditContext): Promise<AutoConfirmRunResponse> {
     if (this.running) {
       const config = await this.loadPolicyConfig();
       return {
@@ -183,9 +157,7 @@ export class PayslipConfirmationAutomationService
       const tz = await loadCompanyTimezone(this.prisma);
 
       if (config.autoConfirmEnabled) {
-        const fallbackCutoff = new Date(
-          now.getTime() - config.autoConfirmDays * MS_PER_DAY,
-        );
+        const fallbackCutoff = new Date(now.getTime() - config.autoConfirmDays * MS_PER_DAY);
         const dueCandidates = await this.prisma.payslip.findMany({
           where: {
             status: 'PENDING_CONFIRM',
@@ -287,10 +259,8 @@ export class PayslipConfirmationAutomationService
                 metadata: {
                   autoConfirmed: true,
                   autoConfirmDays: config.autoConfirmDays,
-                  autoConfirmDueAt:
-                    candidate.autoConfirmDueAt?.toISOString() ?? null,
-                  timesheetConfirmedAt:
-                    candidate.timesheetConfirmedAt?.toISOString() ?? null,
+                  autoConfirmDueAt: candidate.autoConfirmDueAt?.toISOString() ?? null,
+                  timesheetConfirmedAt: candidate.timesheetConfirmedAt?.toISOString() ?? null,
                 } as Prisma.InputJsonValue,
                 actorId: null,
               },
@@ -334,9 +304,7 @@ export class PayslipConfirmationAutomationService
 
       // Periodic reminders for remaining PENDING_CONFIRM payslips past `confirmRemindAfterDays`
       const remindedIds: string[] = [];
-      const remindThreshold = new Date(
-        now.getTime() - config.confirmRemindAfterDays * MS_PER_DAY,
-      );
+      const remindThreshold = new Date(now.getTime() - config.confirmRemindAfterDays * MS_PER_DAY);
       const cooldownThreshold = new Date(
         now.getTime() - config.confirmRemindIntervalHours * MS_PER_HOUR,
       );
@@ -370,10 +338,7 @@ export class PayslipConfirmationAutomationService
 
       for (const candidate of reminderCandidates) {
         if (lockedMonths.has(candidate.payrollMonth)) continue;
-        if (
-          candidate.disputeStatus === 'OPEN' ||
-          candidate.disputeStatus === 'IN_PROGRESS'
-        ) {
+        if (candidate.disputeStatus === 'OPEN' || candidate.disputeStatus === 'IN_PROGRESS') {
           continue;
         }
         const ok = await this.dispatchReminderForPayslip({
@@ -418,9 +383,7 @@ export class PayslipConfirmationAutomationService
   ): Promise<RemindConfirmPayslipsResponse> {
     const scope = permissionScope(user, PAYSLIP_PERMISSIONS.CONFIRM);
     if (scope === 'NONE' || scope === 'SELF') {
-      throw new ForbiddenException(
-        'Không có quyền gửi nhắc nhân viên xác nhận phiếu lương',
-      );
+      throw new ForbiddenException('Không có quyền gửi nhắc nhân viên xác nhận phiếu lương');
     }
 
     const force = dto?.force === true;
@@ -453,9 +416,7 @@ export class PayslipConfirmationAutomationService
     }> = [];
 
     if (Array.isArray(dto?.payslipIds) && dto.payslipIds.length > 0) {
-      const uniqueIds = [
-        ...new Set(dto.payslipIds.map((id) => id.trim()).filter(Boolean)),
-      ];
+      const uniqueIds = [...new Set(dto.payslipIds.map((id) => id.trim()).filter(Boolean))];
       targets = await this.prisma.payslip.findMany({
         where: { id: { in: uniqueIds } },
         select: {
@@ -481,9 +442,7 @@ export class PayslipConfirmationAutomationService
       }
     } else if (dto?.payrollMonth) {
       if (!PAYROLL_MONTH_PATTERN.test(dto.payrollMonth)) {
-        throw new BadRequestException(
-          'payrollMonth phải có định dạng YYYY-MM (ví dụ 2026-12)',
-        );
+        throw new BadRequestException('payrollMonth phải có định dạng YYYY-MM (ví dụ 2026-12)');
       }
       const where: Prisma.PayslipWhereInput = {
         payrollMonth: dto.payrollMonth,
@@ -742,10 +701,7 @@ export class PayslipConfirmationAutomationService
     }
   }
 
-  private resolveManagedBranchIds(
-    user: RequestUser,
-    payrollMonth: string,
-  ): string[] {
+  private resolveManagedBranchIds(user: RequestUser, payrollMonth: string): string[] {
     const [year, month] = payrollMonth.split('-').map(Number);
     const start = new Date(Date.UTC(year, month - 1, 1));
     const end = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
@@ -761,8 +717,7 @@ export class PayslipConfirmationAutomationService
     user: RequestUser,
   ): void {
     const managed = this.resolveManagedBranchIds(user, target.payrollMonth);
-    const effectiveBranch =
-      target.branchId ?? target.employee?.primaryBranchId ?? null;
+    const effectiveBranch = target.branchId ?? target.employee?.primaryBranchId ?? null;
     if (!effectiveBranch || !managed.includes(effectiveBranch)) {
       throw new ForbiddenException(
         'Không có quyền gửi nhắc xác nhận cho nhân viên ngoài chi nhánh quản lý',

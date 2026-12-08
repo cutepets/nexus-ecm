@@ -1,0 +1,165 @@
+# Nhật ký việc nexus-ecm theo bot (trích từ journal, 2026-12-04..07)
+
+## Neon (50 mục)
+
+- 2026-12-04 | item #40 | done | nexus-ecm lương GĐ1: backend hồ sơ lương & settings
+- 2026-12-04 | item #43 | done | nexus-ecm: gộp payroll-p1 vào integration/pilot-1 và smoke test
+- 2026-12-04 | item #29 | done | nexus-ecm: frontend và chạy thử (DEV-NEXT)
+- 2026-12-04 | item #44 | done | nexus-ecm: sửa 2 lỗi tích hợp & UI lương GĐ1
+- 2026-12-04 | item #50 | done | nexus-ecm apps/web: chuyển UI lương GĐ1, chi tiết bảng công, Việt hóa & UI thưởng phạt GĐ2
+- 2026-12-04 | item #53 | done | nexus-ecm: đổi 21 route tiếng Indonesia sang tiếng Việt kèm redirect 308
+- 2026-12-04 | item #54 | done | nexus-ecm GĐ2: UI phiếu thưởng phạt (F, G, H, I)
+- 2026-12-04 | item #58 | done | nexus-ecm GĐ2 Chặng J: nghiệm thu đa vai trò thưởng phạt
+- 2026-12-04 | item #59 | done | nexus-ecm GĐ2: sửa 3 lỗi UX nhỏ thưởng phạt sau Chặng J
+- 2026-12-04 | item #63 | done | nexus-ecm GĐ2: chạy lại nghiệm thu vai HR (tiêu chí 4, 6)
+- 2026-12-04 | item #65 | done | nexus-ecm: kiểm kê Lịch sử & Bảng công, đề xuất hợp nhất (chỉ đọc)
+- 2026-12-04 | item #61 | done | nexus-ecm GĐ3 Chặng 1: phác thảo UI Bảng lương (dữ liệu mẫu)
+- 2026-12-04 | item #66 | done | nexus-ecm thưởng phạt: sửa ô tháng, cửa sổ lập/chi tiết & phác thảo cài đặt lý do
+- 2026-12-04 | item #68 | done | nexus-ecm Bảng lương: In phiếu lương 3 mức & bỏ nhãn AUTO/MANUAL
+- 2026-12-04 | item #69 | done | nexus-ecm GĐ3 P1: nối UI cài đặt lương, Lương BHXH & officialDate vào API thật
+- 2026-12-04 | item #67 | done | nexus-ecm: hợp nhất Lịch sử & Bảng công (Phương án A, kỳ tháng dương lịch)
+- 2026-12-05 | item #70 | done | nexus-ecm GĐ3 P3 & P4: nối Chi tiết phiếu lương & Phiếu lương cá nhân vào API thật
+- 2026-12-05 | item #79 | done | nexus-ecm Thưởng phạt: rút gọn tên nút (1-3 từ)
+- 2026-12-05 | item #78 | done | nexus-ecm GĐ3: nhiều dòng Thưởng khác, Phạt khác và Tạm ứng (giao diện)
+- 2026-12-05 | item #89 | done | nexus-ecm GĐ3: đổi nhãn & dấu Nợ/Dư kỳ trước (giao diện)
+- 2026-12-05 | item #83 | done | nexus-ecm Chấm công & Phiếu duyệt: sửa bố cục Ca 2, ô giờ, bù công, gộp bảng, rà lý do
+- 2026-12-05 | item #90 | done | nexus-ecm Phiếu lương: icon bút để sửa Thưởng/Phạt khác và Tạm ứng
+- 2026-12-05 | item #92 | done | nexus-ecm GĐ2: nối API thật Danh mục lý do mẫu Thưởng/Phạt (Cài đặt & Form lập phiếu)
+- 2026-12-05 | item #94 | done | nexus-ecm: khảo sát gộp Phiếu duyệt và Xin duyệt công
+- 2026-12-05 | item #97 | done | nexus-ecm QA GĐ2 UI: link thông báo Topbar REWARD_PENALTY_*, tách nguồn Phiếu lương & nav Cài đặt
+- 2026-12-05 | item #98 | done | nexus-ecm Xin duyệt công: bỏ chọn tay nhóm Sự cố chấm công
+- 2026-12-05 | item #95 | done | nexus-ecm: gộp Phiếu duyệt và Xin duyệt công về /dashboard/phe-duyet
+- 2026-12-05 | item #99 | done | nexus-ecm Chấm công: gợi ý mở đơn Xin duyệt công điền sẵn sau 3 lần lỗi
+- 2026-12-05 | item #104 | done | nexus-ecm QA Phiếu duyệt: sửa scheduled:*, nút Rút đơn ATTENDANCE, quyền HR/Manager & redirect
+- 2026-12-05 | item #111 | done | Cài đặt (/dashboard/cai-dat): kiểm kê và đề xuất bố cục mới
+- 2026-12-05 | item #113 | done | Cài đặt Pha 1: phác thảo giao diện PC & Mobile
+- 2026-12-05 | item #115 | done | Sửa phác thảo Cài đặt theo 7 góp ý chủ nhân
+- 2026-12-05 | item #117 | done | Cài đặt Pha 1 (làm thật): nối API, quyền Orc, Âm thanh hồ sơ & dòng Thưởng ngày lễ
+- 2026-12-05 | item #120 | done | Cài đặt Pha 2 — Chặng 1 (UI): Ngày nghỉ lễ, Quy tắc công FT/PT & đồng bộ Phiếu lương
+- 2026-12-05 | item #122 | done | Cài đặt Pha 2 — Chặng 2 (UI): Thông tin công ty mở rộng & companyInfo in phiếu lương
+- 2026-12-05 | item #124 | done | Cài đặt Pha 2 — Chặng 3 (UI): Tham số lương 2 nhánh FT/PT (/payroll/settings/policies)
+- 2026-12-05 | item #126 | done | Cài đặt Pha 2 — Chặng 4 (UI): BHXH & Phạt chấm công 2 nhánh FT/PT
+- 2026-12-05 | item #128 | done | Cài đặt Pha 2 — Chặng 5/5 (UI): Chốt công & Chốt lương (chỉ nhắc, không tự khóa)
+- 2026-12-05 | item #131 | done | Cài đặt Pha 3 — Chặng 1/6 (UI): Phiên đăng nhập & Chính sách mật khẩu
+- 2026-12-05 | item #134 | done | Cài đặt Pha 3 — Chặng 2/6 (UI): Loại nghỉ phép & Số ngày thử việc mặc định
+- 2026-12-05 | item #139 | done | Cài đặt Pha 3 — Chặng 3/6 (UI): Kênh & mẫu thông báo (notification-channels)
+- 2026-12-05 | item #142 | done | Cài đặt Pha 3 — Chặng 4/6 (UI): Sao lưu & Xuất nhập cấu hình (backup-maintenance)
+- 2026-12-05 | item #145 | done | Cài đặt Pha 3 — Chặng 5/6 (UI): Ngưỡng chặn IP/GeoIP & Ngưỡng sự cố chấm công
+- 2026-12-05 | item #147 | done | Cài đặt Pha 3 — Chặng 6/6 (UI): API Key, Webhook & Trusted Web Origins (chặng cuối)
+- 2026-12-05 | item #161 | done | Item 160 Chặng 1: Phác thảo giao diện Phân quyền và Sửa đơn xin duyệt (cổng 3100)
+- 2026-12-06 | item #165 | done | Item 160 Chặng 2 (Bước 2b): Nối UI Phân quyền và Sửa đơn vào API thật
+- 2026-12-07 | item #218 | done | nexus-ecm lương: nối Bảng lương vào API thật (chặng 3a)
+- 2026-12-07 | item #220 | done | nexus-ecm lương: giao diện trạng thái mới + Ứng lương (item 216, chặng 3b)
+- 2026-12-07 | item #222 | done | nexus-ecm lương: giao diện chặng 3c (item 216)
+- 2026-12-07 | item #224 | done | nexus-ecm lương: sửa bản in + gỡ nhãn Bản phác thảo (item 216)
+
+## Carbon Orc (35 mục)
+
+- 2026-12-04 | item #39 | canceled | nexus-ecm lương GĐ1: backend hồ sơ lương và cài đặt lương (nhánh orc/payroll-p1)
+- 2026-12-04 | item #42 | done | nexus-ecm: commit 5 nhánh và gộp vào integration/pilot-1
+- 2026-12-04 | item #30 | done | nexus-ecm: phụ codex - test, seed giả, tài liệu bằng chứng
+- 2026-12-04 | item #33 | done | nexus-ecm: thêm lệnh pnpm admin:unblock-ip (nhánh orc/admin-unblock-ip)
+- 2026-12-04 | item #47 | done | nexus-ecm: đưa main lên integration/pilot-1, chuẩn bị chạy 3100/4100 và dọn worktree
+- 2026-12-04 | item #51 | done | nexus-ecm backend: chi tiết dòng bảng công, sửa gốc LeaveType, phiếu thưởng phạt GĐ2
+- 2026-12-04 | item #57 | done | nexus-ecm: sửa liên kết cũ ở API, URL tải ảnh cổng 4100 & chuỗi Không được phép
+- 2026-12-04 | item #60 | done | nexus-ecm: sửa quyền nền chỉ-đọc cho role hr (lỗi nghiệm thu Chặng J)
+- 2026-12-05 | item #62 | done | nexus-ecm GĐ3 Bảng lương: khảo sát chỉ-đọc A0 & dây chuyền backend P1–P4
+- 2026-12-05 | item #80 | done | nexus-ecm GĐ3: backend nhiều dòng thưởng/phạt khác và tạm ứng trên phiếu lương
+- 2026-12-05 | item #82 | done | nexus-ecm GĐ3: nhãn và logic Nợ/Dư kỳ trước (carry-over âm/dương)
+- 2026-12-05 | item #88 | done | nexus-ecm chấm công: backend Xin duyệt công (gộp Bù công + Xin phép, ca, chi nhánh làm hộ, ca 2)
+- 2026-12-05 | item #71 | done | nexus-ecm thưởng phạt: backend danh mục lý do mẫu (RewardPenaltyReason)
+- 2026-12-05 | item #93 | done | nexus-ecm GĐ2 Chặng 4: kiểm thử toàn diện Thưởng phạt & Cài đặt lý do (4 vai + ca biên)
+- 2026-12-05 | item #96 | done | nexus-ecm phê duyệt: backend gộp Phiếu duyệt 3 nguồn (BE-1..BE-6)
+- 2026-12-05 | item #100 | done | nexus-ecm chấm công: backend gợi ý đơn Xin duyệt công sau 3 lần sự cố trong ngày
+- 2026-12-05 | item #102 | done | nexus-ecm Chặng 4 QA: kiểm thử toàn diện Phiếu duyệt gộp, Xin duyệt công, Bảng công & Sự cố 3 lần
+- 2026-12-05 | item #108 | done | nexus-ecm rà soát xác minh 4 việc Waiting: Item 48, 52, 32, 34
+- 2026-12-05 | item #114 | done | nexus-ecm Cài đặt Pha 1: vá lỗi lệch quyền FE/BE & kiểm thử 4 vai
+- 2026-12-05 | item #116 | done | nexus-ecm Cài đặt Pha 2: khảo sát & thiết kế dữ liệu (FT/PT, ngày lễ, ân hạn, BHXH, mức phạt)
+- 2026-12-05 | item #118 | done | nexus-ecm Cài đặt Pha 2 — Chặng 1: Migration #99, employment_type_policies, attendance-rules, ngày lễ & dòng Thưởng ngày
+- 2026-12-05 | item #119 | done | nexus-ecm Cài đặt Pha 2 — Chặng 2: Mở rộng Thông tin công ty (MST, địa chỉ, SĐT, email, timezone động) & thông tin in ph
+- 2026-12-05 | item #121 | done | nexus-ecm Cài đặt Pha 2 — Chặng 3: Tham số lương 2 nhánh FT/PT (payroll/settings/policies) & Engine tính lương theo nhán
+- 2026-12-05 | item #123 | done | nexus-ecm Cài đặt Pha 2 — Chặng 4: Tách riêng 2 mục BHXH (social-insurance) & Mức phạt chấm công (attendance-penalties)
+- 2026-12-05 | item #125 | done | nexus-ecm Cài đặt Pha 2 — Chặng 5/5: Hạn Chốt công & Chốt lương (chỉ nhắc thông báo, không tự khóa), AuditLog & Hồi quy
+- 2026-12-05 | item #129 | done | nexus-ecm Cài đặt Pha 3 — Chặng 1/6: Phiên đăng nhập (sessions) & Chính sách mật khẩu (password-policy) an toàn không kh
+- 2026-12-05 | item #130 | done | nexus-ecm Cài đặt Pha 3 — Chặng 2/6: Quản lý Loại nghỉ phép (leave-types CRUD, ẩn mềm) & Số ngày thử việc mặc định
+- 2026-12-05 | item #135 | done | Tạo skill riêng skills/nexus-ecm-backend/SKILL.md và báo mức context phiên hiện tại
+- 2026-12-05 | item #133 | done | nexus-ecm Cài đặt Pha 3 — Chặng 3/6: Kênh & mẫu thông báo (notification-channels, SMTP mã hóa, biến mẫu sự kiện)
+- 2026-12-05 | item #138 | done | nexus-ecm Cài đặt Pha 3 — Chặng 4/6: Sao lưu / Xuất & Nhập cấu hình hệ thống có xem trước diff (backup-maintenance)
+- 2026-12-05 | item #141 | done | nexus-ecm Cài đặt Pha 3 — Chặng 5/6: Ngưỡng chặn IP brute-force & GeoIP (ip-security) + Ngưỡng sự cố chấm công & Hạn đơn
+- 2026-12-05 | item #144 | done | nexus-ecm Cài đặt Pha 3 — Chặng 6/6 (Chặng cuối): Hoàn thiện API Key / Webhook / Trusted Web Origins (integration) & Hồi
+- 2026-12-07 | item #217 | done | nexus-ecm Bảng lương Chặng 2a: backend trạng thái mới, Ứng lương & sổ công nợ (Item 216)
+- 2026-12-07 | item #221 | done | nexus-ecm Bảng lương Chặng 2b: thông báo/tự xác nhận, khiếu nại trao đổi, chi hàng loạt CSV, báo cáo quỹ lương & PDF mob
+- 2026-12-07 | item #225 | done | nexus-ecm Bảng lương: sửa 3 lỗi backend sau QA (Item 216)
+
+## hydrogen (30 mục)
+
+- 2026-12-04 | item #72 | done | Sửa cảnh báo ESLint ở apps/web (file sạch)
+- 2026-12-05 | item #73 | done | Điều tra lỗi 403 trên /dashboard/ho-so-ca-nhan
+- 2026-12-05 | item #77 | done | Sửa thông báo phiếu thưởng phạt (bỏ chi tiết)
+- 2026-12-05 | item #81 | done | Khảo sát danh sách chặn IP & đề xuất danh sách trắng
+- 2026-12-05 | item #85 | done | Hồ sơ nhân viên: gộp lương, bảng quá trình làm việc, bỏ lập phiếu thưởng phạt
+- 2026-12-05 | item #87 | done | Thưởng phạt trong hồ sơ NV: bỏ lọc tháng
+- 2026-12-05 | item #91 | done | Điện thoại LAN đăng nhập không tới API
+- 2026-12-05 | item #84 | done | Làm tính năng Danh sách trắng IP (ưu tiên + nghiêm ngặt)
+- 2026-12-05 | item #105 | done | Siết phạm vi quyền vai mẫu employee/manager
+- 2026-12-05 | item #106 | done | Map GitNexus và commit/push nexus-ecm
+- 2026-12-05 | item #109 | done | Rút ngắn nút và nhãn tab Bảo mật IP
+- 2026-12-05 | item #112 | done | Dọn chuỗi tiếng Indonesia còn sót
+- 2026-12-05 | item #127 | done | Truy cập qua Tailscale (CORS, tường lửa)
+- 2026-12-05 | item #132 | done | Sửa upload/xem ảnh ở Xin duyệt công và Phiếu duyệt
+- 2026-12-05 | item #137 | done | Tạo skill nexus-ecm-hydrogen và báo mức context
+- 2026-12-05 | item #140 | done | Điều tra và sửa tận gốc lỗi ảnh bằng trình duyệt thật
+- 2026-12-05 | item #143 | done | Gom một nút Thêm ảnh và sửa lỗi chọn ảnh iPhone
+- 2026-12-05 | item #146 | done | Sửa lỗi 429 đăng nhập và xác định IP thật 172.20.0.1
+- 2026-12-05 | item #149 | done | Thiết kế lại giới hạn đăng nhập theo tài khoản và chống chặn nhầm cửa hàng dùng chung IP
+- 2026-12-05 | item #150 | done | Chặng 4: kiểm thử UI toàn bộ Cài đặt đa vai trò
+- 2026-12-05 | item #152 | done | Commit và push nexus-ecm lên GitHub main
+- 2026-12-05 | item #154 | done | Lập kế hoạch deploy nexus-ecm (c1097ac) lên VPS
+- 2026-12-05 | item #155 | done | Deploy nexus-ecm c1097ac lên VPS (Bước A-E)
+- 2026-12-05 | item #158 | done | Sửa lỗi Internal server error chấm công VPS sau c1097ac
+- 2026-12-05 | item #159 | done | Commit, push và deploy hotfix chấm công/Drive lên VPS
+- 2026-12-05 | item #163 | done | Khảo sát chỉ-đọc Tạo nhân viên: mật khẩu mặc định & ảnh/quét QR CCCD
+- 2026-12-06 | item #164 | done | Triển khai Item 162: sửa mật khẩu mặc định và ảnh/quét QR CCCD tạo nhân viên
+- 2026-12-06 | item #166 | done | Sửa 2 lỗi Chi tiết nhân viên: tỷ lệ ảnh CCCD và dòng Chuyển chính thức sai
+- 2026-12-06 | item #168 | done | Commit, push Item 160 & 162 lên GitHub và deploy migration #104 lên VPS
+- 2026-12-07 | item #223 | done | QA Bảng lương nexus-ecm (item 216)
+
+## claude (37 mục)
+
+- 2026-12-04 | item #31 | done | nexus-ecm local (3101): gỡ chặn IP đăng nhập an toàn
+- 2026-12-04 | item #38 | canceled | nexus-ecm local: mở chặn IPv6 ::1 để chạy smoke test
+- 2026-12-04 | item #46 | done | nexus-ecm: chuyển làm việc về thư mục dự án (đưa main lên integration/pilot-1)
+- 2026-12-04 | item #41 | done | nexus-ecm: commit 5 nhánh và gộp vào nhánh tích hợp để kiểm thử
+- 2026-12-04 | item #55 | done | nexus-ecm lương: nguồn dữ liệu lương duy nhất (Lương cơ bản cũ và hồ sơ lương mới)
+- 2026-12-04 | item #37 | done | nexus-ecm lương GĐ1: màn hồ sơ lương và cài đặt lương (UI, Gemini)
+- 2026-12-05 | item #64 | done | nexus-ecm: hợp nhất Lịch sử chấm công và Bảng công thành một mục Bảng công
+- 2026-12-05 | item #75 | done | nexus-ecm: cho điện thoại cùng wifi vào test web
+- 2026-12-05 | item #45 | done | nexus-ecm lương GĐ2: chốt danh mục phiếu thưởng phạt
+- 2026-12-05 | item #86 | done | nexus-ecm: bù công, gộp bảng vào Bảng công, bố cục các lý do phiếu
+- 2026-12-05 | item #103 | done | nexus-ecm: siết phạm vi quyền xem chấm công/nghỉ phép của vai mẫu
+- 2026-12-05 | item #74 | done | nexus-ecm: dọn cảnh báo ESLint và 403 thừa ở hồ sơ cá nhân (hydrogen)
+- 2026-12-05 | item #26 | done | nexus-ecm: backend test và tài liệu phụ (Carbon Orc)
+- 2026-12-05 | item #49 | done | nexus-ecm: chi tiết dòng bảng công (bấm vào xem)
+- 2026-12-05 | item #28 | canceled | nexus-ecm: kiểm duyệt và báo cáo (claude)
+- 2026-12-05 | item #25 | canceled | nexus-ecm: backend pilot (codex)
+- 2026-12-05 | item #56 | done | nexus-ecm GĐ3: Bảng lương tự tạo theo chấm công (kế hoạch chi tiết)
+- 2026-12-05 | item #35 | done | nexus-ecm: kế hoạch bảng lương và bảng thưởng phạt
+- 2026-12-05 | item #107 | done | nexus-ecm: commit và push lên GitHub
+- 2026-12-05 | item #36 | done | nexus-ecm lương GĐ1: hồ sơ lương và cài đặt lương (backend, Orc)
+- 2026-12-05 | item #34 | done | nexus-ecm: hệ số tăng ca (overtimeMultiplier) tính ở bảng công hay lương
+- 2026-12-05 | item #27 | done | nexus-ecm: frontend và chạy thử (Gemini)
+- 2026-12-05 | item #48 | done | nexus-ecm: LeaveType tên tiếng Indonesia và trùng 45 dòng (sửa gốc)
+- 2026-12-05 | item #52 | done | nexus-ecm: đổi đường dẫn tiếng Indonesia sang tiếng Việt (21 route)
+- 2026-12-05 | item #32 | done | nexus-ecm: thông báo 'Có yêu cầu chấm công mới' bị gửi 2 lần
+- 2026-12-05 | item #136 | done | nexus-ecm: sửa upload và xem ảnh ở Xin duyệt công, Phiếu duyệt
+- 2026-12-05 | item #148 | done | nexus-ecm: đăng nhập không chặn nhầm cả cửa hàng dùng chung IP
+- 2026-12-05 | item #110 | done | nexus-ecm: tối ưu bố cục Cài đặt (PC, mobile) và bổ sung cài đặt cần thiết
+- 2026-12-05 | item #151 | done | nexus-ecm: commit và push lần 2 lên GitHub
+- 2026-12-05 | item #153 | done | nexus-ecm: deploy bản mới nhất lên VPS
+- 2026-12-05 | item #157 | done | nexus-ecm: chấm công trên VPS báo Internal server error sau deploy
+- 2026-12-06 | item #76 | done | nexus-ecm: giới hạn truy cập theo IP (danh sách trắng)
+- 2026-12-06 | item #160 | done | nexus-ecm: phân quyền xem nhân viên và sửa đơn xin duyệt cho quản lý
+- 2026-12-06 | item #162 | done | nexus-ecm: sửa lỗi mật khẩu mặc định và nâng cấp ảnh/quét QR căn cước khi tạo nhân viên
+- 2026-12-06 | item #167 | done | nexus-ecm: commit, push lên GitHub và cập nhật bản mới nhất lên VPS
+- 2026-12-06 | item #169 | done | Cô đọng tài liệu sơ đồ & vận hành nexus-ecm, dọn bỏ lịch sử lỗi và làm sạch context cả team sang dự án mới
+- 2026-12-07 | item #216 | done | nexus-ecm: hoàn thiện Bảng lương để dùng thực tế

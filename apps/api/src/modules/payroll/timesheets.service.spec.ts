@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import { RequestUser } from '../../common/decorators/current-user.decorator';
@@ -100,30 +101,34 @@ function makeHarness(config?: {
   const entry = config && 'entry' in config ? config.entry : makeBaseEntry();
   const prisma = {
     timesheetEntry: {
-      findUnique: jest.fn().mockResolvedValue(entry),
+      findUnique: vi.fn().mockResolvedValue(entry),
     },
     attendance: {
-      findUnique: jest.fn(async ({ where }: { where: { id?: string; employeeId_workDate?: unknown } }) => {
-        if (where.id) return config?.attendanceById ?? null;
-        return config?.attendanceByKey ?? null;
-      }),
+      findUnique: vi.fn(
+        async ({ where }: { where: { id?: string; employeeId_workDate?: unknown } }) => {
+          if (where.id) return config?.attendanceById ?? null;
+          return config?.attendanceByKey ?? null;
+        },
+      ),
     },
     attendanceCorrectionRequest: {
-      findMany: jest.fn().mockResolvedValue(config?.correctionRequests ?? []),
+      findMany: vi.fn().mockResolvedValue(config?.correctionRequests ?? []),
     },
     branchLocation: {
-      findMany: jest.fn().mockResolvedValue(config?.locations ?? []),
+      findMany: vi.fn().mockResolvedValue(config?.locations ?? []),
     },
     user: {
-      findMany: jest.fn().mockResolvedValue(config?.users ?? []),
+      findMany: vi.fn().mockResolvedValue(config?.users ?? []),
     },
     auditLog: {
-      findMany: jest.fn().mockResolvedValue(config?.auditLogs ?? []),
+      findMany: vi.fn().mockResolvedValue(config?.auditLogs ?? []),
     },
   };
-  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const storage = {
-    presignedDownload: jest.fn(async (key: string) => `https://signed.local/download?key=${encodeURIComponent(key)}`),
+    presignedDownload: vi.fn(
+      async (key: string) => `https://signed.local/download?key=${encodeURIComponent(key)}`,
+    ),
   };
   const service = new TimesheetsService(
     prisma as unknown as PrismaService,
@@ -367,9 +372,7 @@ describe('TimesheetsService.getEntryDetail', () => {
         name: 'Chi nhánh Quận 1',
       },
     });
-    expect(result.entry.sourceSnapshot).toEqual(
-      expect.objectContaining({ attendanceId: 'att-1' }),
-    );
+    expect(result.entry.sourceSnapshot).toEqual(expect.objectContaining({ attendanceId: 'att-1' }));
     expect(result.entry.penaltyNote).toContain('Miễn phạt đi muộn do mưa lớn');
 
     // Attendance assertions
@@ -377,10 +380,8 @@ describe('TimesheetsService.getEntryDetail', () => {
     expect(result.attendance).toMatchObject({
       id: 'att-1',
       status: 'LATE',
-      checkInPhoto:
-        'https://signed.local/download?key=attendance%2Femp-1%2Fin%2Fphoto-1.jpg',
-      checkOutPhoto:
-        'https://signed.local/download?key=attendance%2Femp-1%2Fout%2Fphoto-2.jpg',
+      checkInPhoto: 'https://signed.local/download?key=attendance%2Femp-1%2Fin%2Fphoto-1.jpg',
+      checkOutPhoto: 'https://signed.local/download?key=attendance%2Femp-1%2Fout%2Fphoto-2.jpg',
       checkInLat: 10.7769,
       checkInLng: 106.7009,
       checkInDistanceMeters: 18.2,
@@ -431,8 +432,7 @@ describe('TimesheetsService.getEntryDetail', () => {
       id: 'corr-1',
       reason: 'Quên bấm chấm ra khi bàn giao ca',
       status: 'APPROVED',
-      evidencePhoto:
-        'https://signed.local/download?key=attendance%2Femp-1%2Fcorrection%2Fev-1.jpg',
+      evidencePhoto: 'https://signed.local/download?key=attendance%2Femp-1%2Fcorrection%2Fev-1.jpg',
       evidencePhotos: [
         'https://signed.local/download?key=attendance%2Femp-1%2Fcorrection%2Fev-1.jpg',
         'https://signed.local/download?key=attendance%2Femp-1%2Fcorrection%2Fev-2.jpg',
@@ -580,8 +580,7 @@ describe('TimesheetsService.getEntryDetail', () => {
     expect(result.workDate).toBe('2026-12-04');
 
     // Verify Prisma query uses exact UTC bounds for 2026-12-04 Asia/Ho_Chi_Minh
-    const correctionWhere =
-      prisma.attendanceCorrectionRequest.findMany.mock.calls[0][0].where;
+    const correctionWhere = prisma.attendanceCorrectionRequest.findMany.mock.calls[0][0].where;
     expect(correctionWhere).toEqual({
       employeeId: 'emp-1',
       OR: [
@@ -651,9 +650,9 @@ describe('TimesheetsService.getEntryDetail', () => {
   it('throws 404 NotFoundException when entryId does not exist', async () => {
     const { service } = makeHarness({ entry: null });
 
-    await expect(
-      service.getEntryDetail('non-existent-id', adminUser),
-    ).rejects.toThrow(NotFoundException);
+    await expect(service.getEntryDetail('non-existent-id', adminUser)).rejects.toThrow(
+      NotFoundException,
+    );
   });
 
   it('enforces SELF and BRANCH scopes and throws 403 ForbiddenException when out of scope', async () => {
@@ -709,9 +708,9 @@ describe('TimesheetsService.getEntryDetail', () => {
       ],
       employeeId: 'emp-bm-hn',
     };
-    await expect(
-      service.getEntryDetail('entry-1', otherBranchManager),
-    ).rejects.toThrow(ForbiddenException);
+    await expect(service.getEntryDetail('entry-1', otherBranchManager)).rejects.toThrow(
+      ForbiddenException,
+    );
 
     // BRANCH scope for matching branch -> 200
     const matchingBranchManager: RequestUser = {
@@ -725,10 +724,7 @@ describe('TimesheetsService.getEntryDetail', () => {
         },
       ],
     };
-    const branchResult = await service.getEntryDetail(
-      'entry-1',
-      matchingBranchManager,
-    );
+    const branchResult = await service.getEntryDetail('entry-1', matchingBranchManager);
     expect(branchResult.entry.id).toBe('entry-1');
   });
 });

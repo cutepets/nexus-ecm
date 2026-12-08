@@ -16,21 +16,18 @@ export function evaluateSalaryAdvanceLimit(input: {
   estimatedSalary: number | null | undefined;
   maxAdvancePercent: number | null | undefined;
 }): AdvanceLimitPreviewResult {
-  const safeAmount =
-    Number.isFinite(input.amount) && input.amount > 0 ? input.amount : 0;
+  const safeAmount = Number.isFinite(input.amount) && input.amount > 0 ? input.amount : 0;
   const safeExisting =
-    Number.isFinite(input.existingActiveAdvance) &&
-    input.existingActiveAdvance > 0
+    Number.isFinite(input.existingActiveAdvance) && input.existingActiveAdvance > 0
       ? input.existingActiveAdvance
       : 0;
   const projectedTotal = safeExisting + safeAmount;
   const estimated =
-    typeof input.estimatedSalary === "number" &&
-    Number.isFinite(input.estimatedSalary)
+    typeof input.estimatedSalary === 'number' && Number.isFinite(input.estimatedSalary)
       ? input.estimatedSalary
       : null;
   const percent =
-    typeof input.maxAdvancePercent === "number" &&
+    typeof input.maxAdvancePercent === 'number' &&
     Number.isFinite(input.maxAdvancePercent) &&
     input.maxAdvancePercent > 0
       ? input.maxAdvancePercent
@@ -56,11 +53,9 @@ export function evaluateSalaryAdvanceLimit(input: {
     };
   }
 
-  const limitAmount =
-    percent !== null ? Math.round((estimated * percent) / 100) : null;
+  const limitAmount = percent !== null ? Math.round((estimated * percent) / 100) : null;
   const exceedsEstimatedSalary = projectedTotal > estimated;
-  const exceedsPercentLimit =
-    limitAmount !== null && projectedTotal > limitAmount;
+  const exceedsPercentLimit = limitAmount !== null && projectedTotal > limitAmount;
 
   return {
     projectedTotal,

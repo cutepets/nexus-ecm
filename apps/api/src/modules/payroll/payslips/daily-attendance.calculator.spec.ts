@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { Prisma } from '@nexus/database';
 import { PrismaService } from '../../../core/prisma/prisma.service';
 import { ScheduleResolverService } from '../../attendance/schedule-resolver.service';
@@ -29,10 +30,14 @@ function createPrismaMock(overrides?: {
   scheduleAssignments?: Array<Record<string, unknown>>;
   approvedLeaves?: Array<Record<string, unknown>>;
   manualWorkSchedules?: Array<Record<string, unknown>>;
+  employees?: Array<Record<string, unknown>>;
 }) {
   return {
+    employee: {
+      findMany: vi.fn().mockResolvedValue(overrides?.employees ?? []),
+    },
     companySetting: {
-      findUnique: jest.fn().mockResolvedValue(
+      findUnique: vi.fn().mockResolvedValue(
         overrides && 'companySetting' in overrides
           ? overrides.companySetting
           : {
@@ -44,29 +49,29 @@ function createPrismaMock(overrides?: {
       ),
     },
     attendance: {
-      findMany: jest.fn().mockResolvedValue(overrides?.attendances ?? []),
+      findMany: vi.fn().mockResolvedValue(overrides?.attendances ?? []),
     },
     workRosterMonth: {
-      findMany: jest.fn().mockResolvedValue(overrides?.rosterMonths ?? []),
-      findUnique: jest.fn().mockResolvedValue(overrides?.rosterMonths?.[0] ?? null),
+      findMany: vi.fn().mockResolvedValue(overrides?.rosterMonths ?? []),
+      findUnique: vi.fn().mockResolvedValue(overrides?.rosterMonths?.[0] ?? null),
     },
     employeeDailySchedule: {
-      findMany: jest.fn().mockResolvedValue(overrides?.dailySchedules ?? []),
-      findUnique: jest.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue(overrides?.dailySchedules ?? []),
+      findUnique: vi.fn().mockResolvedValue(null),
     },
     employeeScheduleOverride: {
-      findMany: jest.fn().mockResolvedValue(overrides?.scheduleOverrides ?? []),
-      findUnique: jest.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue(overrides?.scheduleOverrides ?? []),
+      findUnique: vi.fn().mockResolvedValue(null),
     },
     employeeWorkScheduleAssignment: {
-      findMany: jest.fn().mockResolvedValue(overrides?.scheduleAssignments ?? []),
-      findFirst: jest.fn().mockResolvedValue(overrides?.scheduleAssignments?.[0] ?? null),
+      findMany: vi.fn().mockResolvedValue(overrides?.scheduleAssignments ?? []),
+      findFirst: vi.fn().mockResolvedValue(overrides?.scheduleAssignments?.[0] ?? null),
     },
     leaveRequest: {
-      findMany: jest.fn().mockResolvedValue(overrides?.approvedLeaves ?? []),
+      findMany: vi.fn().mockResolvedValue(overrides?.approvedLeaves ?? []),
     },
     workSchedule: {
-      findMany: jest.fn().mockResolvedValue(overrides?.manualWorkSchedules ?? []),
+      findMany: vi.fn().mockResolvedValue(overrides?.manualWorkSchedules ?? []),
     },
   };
 }
@@ -133,7 +138,9 @@ describe('DailyAttendanceCalculator', () => {
             manualLatePenalty: 35000,
             manualReward: 200000,
           },
-          sessions: [{ checkInAt: vnTime('2026-12-01', '08:15'), checkOutAt: vnTime('2026-12-01', '13:00') }],
+          sessions: [
+            { checkInAt: vnTime('2026-12-01', '08:15'), checkOutAt: vnTime('2026-12-01', '13:00') },
+          ],
         },
         // Day 2: latePenaltyWaived = true overrides manualLatePenalty & per-minute penalty -> 0
         {
@@ -145,7 +152,9 @@ describe('DailyAttendanceCalculator', () => {
           approvalUpdate: {
             manualLatePenalty: 40000,
           },
-          sessions: [{ checkInAt: vnTime('2026-12-02', '08:20'), checkOutAt: vnTime('2026-12-02', '13:00') }],
+          sessions: [
+            { checkInAt: vnTime('2026-12-02', '08:20'), checkOutAt: vnTime('2026-12-02', '13:00') },
+          ],
         },
         // Day 3: MISSED_PUNCH item-level manualLatePenalty = 25,000 & missingPunchPenalty = 15,000
         {
@@ -256,14 +265,18 @@ describe('DailyAttendanceCalculator', () => {
           employeeId: 'emp-1',
           workDate: utcDate('2026-12-01'),
           approvalStatus: 'PENDING',
-          sessions: [{ checkInAt: vnTime('2026-12-01', '08:00'), checkOutAt: vnTime('2026-12-01', '13:00') }],
+          sessions: [
+            { checkInAt: vnTime('2026-12-01', '08:00'), checkOutAt: vnTime('2026-12-01', '13:00') },
+          ],
         },
         {
           id: 'att-rejected',
           employeeId: 'emp-1',
           workDate: utcDate('2026-12-02'),
           approvalStatus: 'REJECTED',
-          sessions: [{ checkInAt: vnTime('2026-12-02', '08:00'), checkOutAt: vnTime('2026-12-02', '13:00') }],
+          sessions: [
+            { checkInAt: vnTime('2026-12-02', '08:00'), checkOutAt: vnTime('2026-12-02', '13:00') },
+          ],
         },
       ],
     });
@@ -342,9 +355,7 @@ describe('DailyAttendanceCalculator', () => {
       dailySchedules: [],
       scheduleAssignments: [assignmentEveryDay],
     });
-    const calcNoRoster = new DailyAttendanceCalculator(
-      prismaNoRoster as unknown as PrismaService,
-    );
+    const calcNoRoster = new DailyAttendanceCalculator(prismaNoRoster as unknown as PrismaService);
     const daysNoRoster = (
       await calcNoRoster.calculateRange({
         employeeIds: ['emp-1'],
@@ -461,9 +472,7 @@ describe('DailyAttendanceCalculator', () => {
       ],
     });
 
-    const calculator = new DailyAttendanceCalculator(
-      prisma as unknown as PrismaService,
-    );
+    const calculator = new DailyAttendanceCalculator(prisma as unknown as PrismaService);
 
     // 1. During 2026-12-08 (even early morning 02:15 ICT when UTC is still 2026-12-07, or 09:33 ICT):
     const duringTodayEarly = (
@@ -503,5 +512,125 @@ describe('DailyAttendanceCalculator', () => {
     ).get('emp-1')!;
     expect(nextDay[1].missingPunch).toBe(true);
     expect(nextDay[1].missingPunchPenalty).toBe(50000);
+  });
+
+  it('excludes latePenalty, earlyLeavePenalty, and missingPunchPenalty on pre-joinDate, today, and future days', async () => {
+    const prisma = createPrismaMock({
+      dailySchedules: [
+        {
+          employeeId: 'emp-new',
+          workDate: utcDate('2026-12-06'),
+          scheduleName: 'Ca sáng',
+          workSchedule: {
+            id: 'sched-1',
+            name: 'Ca sáng',
+            startTime: '08:00',
+            endTime: '17:00',
+            secondStartTime: null,
+            secondEndTime: null,
+          },
+          segments: [{ sequence: 1, startTime: '08:00', endTime: '17:00' }],
+        },
+        {
+          employeeId: 'emp-new',
+          workDate: utcDate('2026-12-07'),
+          scheduleName: 'Ca sáng',
+          workSchedule: {
+            id: 'sched-1',
+            name: 'Ca sáng',
+            startTime: '08:00',
+            endTime: '17:00',
+            secondStartTime: null,
+            secondEndTime: null,
+          },
+          segments: [{ sequence: 1, startTime: '08:00', endTime: '17:00' }],
+        },
+        {
+          employeeId: 'emp-new',
+          workDate: utcDate('2026-12-08'),
+          scheduleName: 'Ca sáng',
+          workSchedule: {
+            id: 'sched-1',
+            name: 'Ca sáng',
+            startTime: '08:00',
+            endTime: '17:00',
+            secondStartTime: null,
+            secondEndTime: null,
+          },
+          segments: [{ sequence: 1, startTime: '08:00', endTime: '17:00' }],
+        },
+      ],
+      attendances: [
+        // Pre-join date (2026-12-06, joinDate = 2026-12-07)
+        {
+          id: 'att-pre',
+          employeeId: 'emp-new',
+          workDate: utcDate('2026-12-06'),
+          approvalStatus: 'APPROVED',
+          sessions: [{ sequence: 1, checkInAt: vnTime('2026-12-06', '08:30'), checkOutAt: null }],
+        },
+        // Yesterday active day (2026-12-07): checked in 30m late, checked out 17:00
+        {
+          id: 'att-dec7',
+          employeeId: 'emp-new',
+          workDate: utcDate('2026-12-07'),
+          approvalStatus: 'APPROVED',
+          sessions: [
+            {
+              sequence: 1,
+              checkInAt: vnTime('2026-12-07', '08:30'),
+              checkOutAt: vnTime('2026-12-07', '17:00'),
+            },
+          ],
+        },
+        // Today (2026-12-08): checked in 30m late, still working (checkOutAt = null)
+        {
+          id: 'att-today',
+          employeeId: 'emp-new',
+          workDate: utcDate('2026-12-08'),
+          approvalStatus: 'APPROVED',
+          sessions: [{ sequence: 1, checkInAt: vnTime('2026-12-08', '08:30'), checkOutAt: null }],
+        },
+      ],
+    });
+    prisma.employee.findMany.mockResolvedValue([
+      {
+        id: 'emp-new',
+        employmentType: 'PART_TIME',
+        joinDate: utcDate('2026-12-07'),
+        exitDate: null,
+        terminatedAt: null,
+      },
+    ]);
+
+    const calculator = new DailyAttendanceCalculator(prisma as unknown as PrismaService);
+    const days = (
+      await calculator.calculateRange({
+        employeeIds: ['emp-new'],
+        startDate: '2026-12-06',
+        endDate: '2026-12-09',
+        timezone: 'Asia/Ho_Chi_Minh',
+        asOfDate: new Date('2026-12-08T11:30:00+07:00'),
+        latePenaltyPerMinute: 2000,
+        missingPunchPenalty: 50000,
+      })
+    ).get('emp-new')!;
+
+    // 2026-12-06 (< joinDate 2026-12-07) -> 0 penalties
+    expect(days[0].date).toBe('2026-12-06');
+    expect(days[0].latePenalty).toBe(0);
+    expect(days[0].missingPunch).toBe(false);
+    expect(days[0].missingPunchPenalty).toBe(0);
+
+    // 2026-12-07 (past active day) -> late penalty applies normally
+    expect(days[1].date).toBe('2026-12-07');
+    expect(days[1].latePenalty).toBeGreaterThan(0);
+
+    // 2026-12-08 (today, still open) -> 0 latePenalty & 0 missingPunchPenalty
+    expect(days[2].date).toBe('2026-12-08');
+    expect(days[2].lateMinutes).toBe(0);
+    expect(days[2].latePenalty).toBe(0);
+    expect(days[2].missingPunch).toBe(false);
+    expect(days[2].missingPunchPenalty).toBe(0);
   });
 });

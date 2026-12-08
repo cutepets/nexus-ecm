@@ -9,10 +9,7 @@ import {
 import { Prisma } from '@nexus/database';
 import { AuditContext, AuditService } from '../../../core/audit/audit.service';
 import { PrismaService } from '../../../core/prisma/prisma.service';
-import {
-  loadCompanyTimezone,
-  workDateInTimeZone,
-} from '../../../common/utils/company-time';
+import { loadCompanyTimezone, workDateInTimeZone } from '../../../common/utils/company-time';
 import { PayslipSyncService } from '../payslips/payslip-sync.service';
 import {
   computeSeniorityFromPaidMonths,
@@ -104,7 +101,10 @@ export class CompensationService {
     if (!dto.employeeId?.trim()) {
       throw new BadRequestException('employeeId là bắt buộc');
     }
-    if (dto.hourlyRate === undefined && (dto.monthlySalary === undefined || dto.monthlySalary === null)) {
+    if (
+      dto.hourlyRate === undefined &&
+      (dto.monthlySalary === undefined || dto.monthlySalary === null)
+    ) {
       throw new BadRequestException('Cần nhập Lương cơ bản (Giờ) hoặc Lương cơ bản (Tháng)');
     }
     const effectiveFrom = this.parseIsoDate(dto.effectiveFrom, 'effectiveFrom');
@@ -134,28 +134,25 @@ export class CompensationService {
       throw new ConflictException('Nhân viên đã có hồ sơ lương có hiệu lực từ ngày này');
     }
 
-    const [fixedShiftHours, defaultHours, socialInsuranceApplies, autoSeniority] = await Promise.all([
-      this.resolveEmployeeFixedShiftHours(dto.employeeId),
-      dto.hoursPerWorkUnit !== undefined
-        ? Promise.resolve(dto.hoursPerWorkUnit)
-        : this.resolveDefaultHoursPerWorkUnit(),
-      dto.socialInsuranceApplies !== undefined
-        ? Promise.resolve(dto.socialInsuranceApplies)
-        : this.resolveDefaultSocialInsuranceEnabled(employee.employmentType),
-      this.resolveAutoSeniority(dto.employeeId, dto.effectiveFrom),
-    ]);
+    const [fixedShiftHours, defaultHours, socialInsuranceApplies, autoSeniority] =
+      await Promise.all([
+        this.resolveEmployeeFixedShiftHours(dto.employeeId),
+        dto.hoursPerWorkUnit !== undefined
+          ? Promise.resolve(dto.hoursPerWorkUnit)
+          : this.resolveDefaultHoursPerWorkUnit(),
+        dto.socialInsuranceApplies !== undefined
+          ? Promise.resolve(dto.socialInsuranceApplies)
+          : this.resolveDefaultSocialInsuranceEnabled(employee.employmentType),
+        this.resolveAutoSeniority(dto.employeeId, dto.effectiveFrom),
+      ]);
     const hoursPerWorkUnit = fixedShiftHours ?? defaultHours;
     const resolvedSeniorityAllowance =
-      autoSeniority !== null
-        ? autoSeniority.seniorityAllowance
-        : (dto.seniorityAllowance ?? 0);
+      autoSeniority !== null ? autoSeniority.seniorityAllowance : (dto.seniorityAllowance ?? 0);
     const cleanedNote = repairUtf8Mojibake(dto.note)?.trim() || null;
 
     const hasMonthlyInput = dto.monthlySalary !== undefined && dto.monthlySalary !== null;
     const resolvedMonthlySalary =
-      employee.employmentType === 'FULL_TIME' && hasMonthlyInput
-        ? dto.monthlySalary!
-        : null;
+      employee.employmentType === 'FULL_TIME' && hasMonthlyInput ? dto.monthlySalary! : null;
     const resolvedHourlyRate =
       dto.hourlyRate !== undefined
         ? dto.hourlyRate
@@ -182,7 +179,9 @@ export class CompensationService {
           createdBy: ctx.actorId ?? null,
         },
         include: {
-          employee: { select: { id: true, employeeNo: true, fullName: true, employmentType: true } },
+          employee: {
+            select: { id: true, employeeNo: true, fullName: true, employmentType: true },
+          },
         },
       });
     } catch (error) {
@@ -274,9 +273,7 @@ export class CompensationService {
         ? dto.hoursPerWorkUnit
         : Number(existing.hoursPerWorkUnit));
     const computedHourlyFromMonthly =
-      dto.hourlyRate === undefined &&
-      dto.monthlySalary !== undefined &&
-      dto.monthlySalary !== null
+      dto.hourlyRate === undefined && dto.monthlySalary !== undefined && dto.monthlySalary !== null
         ? Math.round((dto.monthlySalary / (30 * nextHoursPerWorkUnit)) * 100) / 100
         : undefined;
     const effectiveHourlyRate = dto.hourlyRate ?? computedHourlyFromMonthly;
@@ -321,12 +318,12 @@ export class CompensationService {
           ...(dto.socialInsuranceSalary !== undefined
             ? { socialInsuranceSalary: new Prisma.Decimal(dto.socialInsuranceSalary) }
             : {}),
-          ...(dto.note !== undefined
-            ? { note: repairUtf8Mojibake(dto.note)?.trim() || null }
-            : {}),
+          ...(dto.note !== undefined ? { note: repairUtf8Mojibake(dto.note)?.trim() || null } : {}),
         },
         include: {
-          employee: { select: { id: true, employeeNo: true, fullName: true, employmentType: true } },
+          employee: {
+            select: { id: true, employeeNo: true, fullName: true, employmentType: true },
+          },
         },
       });
     } catch (error) {
@@ -391,11 +388,7 @@ export class CompensationService {
     const targetIso = this.isoDay(targetDate);
     let serialized: SerializedCompensation | null = record ? this.serialize(record) : null;
     if (serialized) {
-      const [enriched] = await this.enrichWithAutoFields(
-        employeeId,
-        [serialized],
-        targetIso,
-      );
+      const [enriched] = await this.enrichWithAutoFields(employeeId, [serialized], targetIso);
       serialized = enriched;
     }
 
@@ -418,8 +411,7 @@ export class CompensationService {
     }
     return {
       id: employee.id,
-      employmentType:
-        employee.employmentType === 'PART_TIME' ? 'PART_TIME' : 'FULL_TIME',
+      employmentType: employee.employmentType === 'PART_TIME' ? 'PART_TIME' : 'FULL_TIME',
     };
   }
 
@@ -587,8 +579,7 @@ export class CompensationService {
       return null;
     }
 
-    const employmentType =
-      employee.employmentType === 'PART_TIME' ? 'PART_TIME' : 'FULL_TIME';
+    const employmentType = employee.employmentType === 'PART_TIME' ? 'PART_TIME' : 'FULL_TIME';
     const policyRow =
       typeof this.prisma.employmentTypePolicy?.findUnique === 'function'
         ? await this.prisma.employmentTypePolicy.findUnique({
@@ -601,9 +592,7 @@ export class CompensationService {
     const effectiveTargetIso =
       targetDateIso && /^\d{4}-\d{2}-\d{2}$/.test(targetDateIso)
         ? targetDateIso
-        : this.isoDay(
-            workDateInTimeZone(new Date(), await loadCompanyTimezone(this.prisma)),
-          );
+        : this.isoDay(workDateInTimeZone(new Date(), await loadCompanyTimezone(this.prisma)));
 
     const [historyRows, payslipRows] = await Promise.all([
       typeof this.prisma.employmentHistory?.findMany === 'function'
@@ -614,44 +603,35 @@ export class CompensationService {
           })
         : Promise.resolve([]),
       typeof this.prisma.payslip?.findMany === 'function'
-          ? this.prisma.payslip.findMany({
-              where: {
-                employeeId,
-                status: { not: 'DRAFT' },
-                payrollMonth: { lt: effectiveTargetIso.slice(0, 7) },
-              },
-              select: {
-                payrollMonth: true,
-                actualWorkUnits: true,
-                totalHours: true,
-                netPay: true,
-              },
-            })
-          : Promise.resolve([]),
-      ]);
+        ? this.prisma.payslip.findMany({
+            where: {
+              employeeId,
+              status: { not: 'DRAFT' },
+              payrollMonth: { lt: effectiveTargetIso.slice(0, 7) },
+            },
+            select: {
+              payrollMonth: true,
+              actualWorkUnits: true,
+              totalHours: true,
+              netPay: true,
+            },
+          })
+        : Promise.resolve([]),
+    ]);
 
-      const onLeaveIntervals = extractOnLeaveIntervalsFromHistory(
-        historyRows,
-        employee.workStatus,
-      );
-      const unpaidPayslipMonths = new Set<string>();
-      for (const p of payslipRows) {
-        if (
-          Number(p.actualWorkUnits) <= 0 &&
-          Number(p.totalHours) <= 0 &&
-          Number(p.netPay) <= 0
-        ) {
-          unpaidPayslipMonths.add(p.payrollMonth);
-        }
+    const onLeaveIntervals = extractOnLeaveIntervalsFromHistory(historyRows, employee.workStatus);
+    const unpaidPayslipMonths = new Set<string>();
+    for (const p of payslipRows) {
+      if (Number(p.actualWorkUnits) <= 0 && Number(p.totalHours) <= 0 && Number(p.netPay) <= 0) {
+        unpaidPayslipMonths.add(p.payrollMonth);
       }
+    }
 
     return computeSeniorityFromPaidMonths({
       joinDateIso: this.isoDay(employee.joinDate),
       targetDateIso: effectiveTargetIso,
       exitDateIso: employee.exitDate ? this.isoDay(employee.exitDate) : null,
-      terminatedAtIso: employee.terminatedAt
-        ? this.isoDay(employee.terminatedAt)
-        : null,
+      terminatedAtIso: employee.terminatedAt ? this.isoDay(employee.terminatedAt) : null,
       onLeaveIntervals,
       unpaidPayslipMonths,
       seniorityAllowancePerYear:
@@ -711,11 +691,7 @@ export class CompensationService {
   ): Promise<void> {
     if (!this.payslipSync) return;
     try {
-      await this.payslipSync.markDraftsFromMonth(
-        [employeeId],
-        fromPayrollMonth,
-        reason,
-      );
+      await this.payslipSync.markDraftsFromMonth([employeeId], fromPayrollMonth, reason);
     } catch (error) {
       this.logger.warn(
         `CompensationService payslip sync failed (${reason}): ${error instanceof Error ? error.message : String(error)}`,

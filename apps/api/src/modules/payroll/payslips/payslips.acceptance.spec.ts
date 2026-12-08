@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import 'reflect-metadata';
 import {
   BadRequestException,
@@ -165,8 +166,7 @@ function buildMonthDays(
     const partial = builder(d, dateIso, dayOfWeek);
     const regularWorkedMinutes = partial.regularWorkedMinutes ?? 0;
     const overtimeApprovedMinutes = partial.overtimeApprovedMinutes ?? 0;
-    const workedMinutes =
-      partial.workedMinutes ?? regularWorkedMinutes + overtimeApprovedMinutes;
+    const workedMinutes = partial.workedMinutes ?? regularWorkedMinutes + overtimeApprovedMinutes;
 
     result.push({
       employeeId,
@@ -242,22 +242,8 @@ interface StoredHistory {
     | 'REOPENED'
     | 'PRINT_BATCH'
     | 'SALARY_ADVANCE_SYNC';
-  fromStatus:
-    | 'DRAFT'
-    | 'PENDING_CONFIRM'
-    | 'CONFIRMED'
-    | 'PAID'
-    | 'DEBT'
-    | 'NOT_PAID'
-    | null;
-  toStatus:
-    | 'DRAFT'
-    | 'PENDING_CONFIRM'
-    | 'CONFIRMED'
-    | 'PAID'
-    | 'DEBT'
-    | 'NOT_PAID'
-    | null;
+  fromStatus: 'DRAFT' | 'PENDING_CONFIRM' | 'CONFIRMED' | 'PAID' | 'DEBT' | 'NOT_PAID' | null;
+  toStatus: 'DRAFT' | 'PENDING_CONFIRM' | 'CONFIRMED' | 'PAID' | 'DEBT' | 'NOT_PAID' | null;
   fieldKey: string | null;
   beforeValue: unknown;
   afterValue: unknown;
@@ -628,9 +614,7 @@ function sortRows(
       if (av instanceof Prisma.Decimal || bv instanceof Prisma.Decimal) {
         cmp = Number(av ?? 0) - Number(bv ?? 0);
       } else if (av instanceof Date || bv instanceof Date) {
-        cmp =
-          (av instanceof Date ? av.getTime() : 0) -
-          (bv instanceof Date ? bv.getTime() : 0);
+        cmp = (av instanceof Date ? av.getTime() : 0) - (bv instanceof Date ? bv.getTime() : 0);
       } else if (typeof av === 'number' && typeof bv === 'number') {
         cmp = av - bv;
       } else {
@@ -681,35 +665,21 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
     timesheetConfirmedBy: row.timesheetConfirmedById
       ? { id: row.timesheetConfirmedById, fullName: row.timesheetConfirmedById }
       : null,
-    paidBy: row.paidById
-      ? { id: row.paidById, fullName: row.paidById }
-      : null,
-    reopenedBy: row.reopenedById
-      ? { id: row.reopenedById, fullName: row.reopenedById }
-      : null,
+    paidBy: row.paidById ? { id: row.paidById, fullName: row.paidById } : null,
+    reopenedBy: row.reopenedById ? { id: row.reopenedById, fullName: row.reopenedById } : null,
     inputs: [...(inputs.get(row.id) ?? [])],
     lineItems: [...(lineItems.get(row.id) ?? [])].sort(
-      (a, b) =>
-        a.sortOrder - b.sortOrder ||
-        a.createdAt.getTime() - b.createdAt.getTime(),
+      (a, b) => a.sortOrder - b.sortOrder || a.createdAt.getTime() - b.createdAt.getTime(),
     ),
     histories: [...(histories.get(row.id) ?? [])].sort(
       (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
     ),
   });
 
-  const applyUpdateData = (
-    row: StoredPayslip,
-    data: Record<string, unknown>,
-  ) => {
+  const applyUpdateData = (row: StoredPayslip, data: Record<string, unknown>) => {
     for (const [k, v] of Object.entries(data)) {
       if (v === undefined) continue;
-      if (
-        k === 'recalcVersion' &&
-        typeof v === 'object' &&
-        v !== null &&
-        'increment' in v
-      ) {
+      if (k === 'recalcVersion' && typeof v === 'object' && v !== null && 'increment' in v) {
         row.recalcVersion += Number((v as { increment: number }).increment);
       } else {
         (row as unknown as Record<string, unknown>)[k] = v;
@@ -720,7 +690,7 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
 
   const prisma = {
     payslip: {
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async (args: {
           where: {
             id?: string;
@@ -741,22 +711,18 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
           return null;
         },
       ),
-      findFirst: jest.fn(async (args?: { where?: Record<string, unknown> }) => {
-        const found = [...payslips.values()].find((p) =>
-          matchesWhere(p, args?.where),
-        );
+      findFirst: vi.fn(async (args?: { where?: Record<string, unknown> }) => {
+        const found = [...payslips.values()].find((p) => matchesWhere(p, args?.where));
         return found ? hydrate(found) : null;
       }),
-      findMany: jest.fn(
+      findMany: vi.fn(
         async (args?: {
           where?: Record<string, unknown>;
           orderBy?: Array<Record<string, 'asc' | 'desc'>>;
           skip?: number;
           take?: number;
         }) => {
-          let list = [...payslips.values()].filter((p) =>
-            matchesWhere(p, args?.where),
-          );
+          let list = [...payslips.values()].filter((p) => matchesWhere(p, args?.where));
           list = sortRows(list, args?.orderBy);
           const start = args?.skip ?? 0;
           const sliced =
@@ -764,14 +730,11 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
           return sliced.map((row) => hydrate(row));
         },
       ),
-      count: jest.fn(async (args?: { where?: Record<string, unknown> }) => {
+      count: vi.fn(async (args?: { where?: Record<string, unknown> }) => {
         return [...payslips.values()].filter((p) => matchesWhere(p, args?.where)).length;
       }),
-      updateMany: jest.fn(
-        async (args: {
-          where: Record<string, unknown>;
-          data: Record<string, unknown>;
-        }) => {
+      updateMany: vi.fn(
+        async (args: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
           let count = 0;
           for (const row of payslips.values()) {
             if (matchesWhere(row, args.where)) {
@@ -784,7 +747,7 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
       ),
     },
     payslipInput: {
-      upsert: jest.fn(
+      upsert: vi.fn(
         async (args: {
           where: { payslipId_fieldKey: { payslipId: string; fieldKey: string } };
           create: Record<string, unknown>;
@@ -797,16 +760,11 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
           if (idx >= 0) {
             bucket[idx] = {
               ...bucket[idx],
-              numericValue:
-                (args.update.numericValue as Prisma.Decimal | null | undefined) ??
-                null,
+              numericValue: (args.update.numericValue as Prisma.Decimal | null | undefined) ?? null,
               textValue: (args.update.textValue as string | null | undefined) ?? null,
-              source:
-                (args.update.source as 'AUTO' | 'MANUAL' | 'API') ??
-                bucket[idx].source,
+              source: (args.update.source as 'AUTO' | 'MANUAL' | 'API') ?? bucket[idx].source,
               reason: (args.update.reason as string | null | undefined) ?? null,
-              updatedById:
-                (args.update.updatedById as string | null | undefined) ?? null,
+              updatedById: (args.update.updatedById as string | null | undefined) ?? null,
               updatedAt: now,
             };
           } else {
@@ -814,14 +772,11 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
               id: `inp-${seq++}`,
               payslipId,
               fieldKey,
-              numericValue:
-                (args.create.numericValue as Prisma.Decimal | null | undefined) ??
-                null,
+              numericValue: (args.create.numericValue as Prisma.Decimal | null | undefined) ?? null,
               textValue: (args.create.textValue as string | null | undefined) ?? null,
               source: (args.create.source as 'AUTO' | 'MANUAL' | 'API') ?? 'MANUAL',
               reason: (args.create.reason as string | null | undefined) ?? null,
-              updatedById:
-                (args.create.updatedById as string | null | undefined) ?? null,
+              updatedById: (args.create.updatedById as string | null | undefined) ?? null,
               updatedBy: args.create.updatedById
                 ? {
                     id: String(args.create.updatedById),
@@ -836,7 +791,7 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
           return bucket[bucket.length - 1];
         },
       ),
-      deleteMany: jest.fn(
+      deleteMany: vi.fn(
         async (args: {
           where: {
             payslipId: string;
@@ -867,7 +822,7 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
       ),
     },
     payslipLineItem: {
-      create: jest.fn(async (args: { data: Record<string, unknown> }) => {
+      create: vi.fn(async (args: { data: Record<string, unknown> }) => {
         const payslipId = String(args.data.payslipId);
         const now = new Date(Date.now() + seq);
         const createdById = (args.data.createdById as string | null) ?? null;
@@ -880,9 +835,7 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
           advanceDate: (args.data.advanceDate as Date | null) ?? null,
           sortOrder: Number(args.data.sortOrder ?? 0),
           createdById,
-          createdBy: createdById
-            ? { id: createdById, fullName: createdById }
-            : null,
+          createdBy: createdById ? { id: createdById, fullName: createdById } : null,
           updatedById: (args.data.updatedById as string | null) ?? null,
           createdAt: now,
           updatedAt: now,
@@ -892,7 +845,7 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
         lineItems.set(payslipId, bucket);
         return entry;
       }),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async (args: {
           where: { id: string; payslipId: string };
           data: Record<string, unknown>;
@@ -900,20 +853,14 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
           const bucket = lineItems.get(args.where.payslipId) ?? [];
           let count = 0;
           for (const item of bucket) {
-            if (
-              item.id === args.where.id &&
-              item.payslipId === args.where.payslipId
-            ) {
-              if (args.data.type !== undefined)
-                item.type = args.data.type as PayslipLineItemType;
-              if (args.data.amount !== undefined)
-                item.amount = Number(args.data.amount);
+            if (item.id === args.where.id && item.payslipId === args.where.payslipId) {
+              if (args.data.type !== undefined) item.type = args.data.type as PayslipLineItemType;
+              if (args.data.amount !== undefined) item.amount = Number(args.data.amount);
               if (args.data.reason !== undefined)
                 item.reason = (args.data.reason as string | null) ?? null;
               if (args.data.advanceDate !== undefined)
                 item.advanceDate = (args.data.advanceDate as Date | null) ?? null;
-              if (args.data.sortOrder !== undefined)
-                item.sortOrder = Number(args.data.sortOrder);
+              if (args.data.sortOrder !== undefined) item.sortOrder = Number(args.data.sortOrder);
               if (args.data.updatedById !== undefined)
                 item.updatedById = (args.data.updatedById as string | null) ?? null;
               item.updatedAt = new Date();
@@ -923,10 +870,8 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
           return { count };
         },
       ),
-      deleteMany: jest.fn(
-        async (args: {
-          where: { id?: string; payslipId: string; type?: PayslipLineItemType };
-        }) => {
+      deleteMany: vi.fn(
+        async (args: { where: { id?: string; payslipId: string; type?: PayslipLineItemType } }) => {
           const bucket = lineItems.get(args.where.payslipId) ?? [];
           const kept = bucket.filter((item) => {
             if (args.where.id && item.id !== args.where.id) return true;
@@ -940,7 +885,7 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
       ),
     },
     timesheetPeriod: {
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async (args?: {
           where?: {
             status?: string;
@@ -952,10 +897,8 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
           return (
             timesheetPeriods.find((tp) => {
               if (where?.status && tp.status !== where.status) return false;
-              if (where?.startDate?.lte && tp.startDate > where.startDate.lte)
-                return false;
-              if (where?.endDate?.gte && tp.endDate < where.endDate.gte)
-                return false;
+              if (where?.startDate?.lte && tp.startDate > where.startDate.lte) return false;
+              if (where?.endDate?.gte && tp.endDate < where.endDate.gte) return false;
               return true;
             }) ?? null
           );
@@ -963,12 +906,12 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
       ),
     },
     payslipHistory: {
-      findMany: jest.fn(async (args: { where: { payslipId: string } }) => {
+      findMany: vi.fn(async (args: { where: { payslipId: string } }) => {
         return [...(histories.get(args.where.payslipId) ?? [])].sort(
           (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
         );
       }),
-      create: jest.fn(async (args: { data: Record<string, unknown> }) => {
+      create: vi.fn(async (args: { data: Record<string, unknown> }) => {
         const payslipId = String(args.data.payslipId);
         const entry: StoredHistory = {
           id: `hist-${seq++}`,
@@ -993,7 +936,7 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
         histories.set(payslipId, bucket);
         return entry;
       }),
-      createMany: jest.fn(async (args: { data: Array<Record<string, unknown>> }) => {
+      createMany: vi.fn(async (args: { data: Array<Record<string, unknown>> }) => {
         for (const item of args.data) {
           await prisma.payslipHistory.create({ data: item });
         }
@@ -1001,19 +944,15 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
       }),
     },
     rewardPenaltyLine: {
-      findMany: jest.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     employee: {
-      findFirst: jest.fn(async (args: { where: { id: string } }) => {
-        const found = [...payslips.values()].find(
-          (p) => p.employeeId === args.where.id,
-        );
+      findFirst: vi.fn(async (args: { where: { id: string } }): Promise<unknown> => {
+        const found = [...payslips.values()].find((p) => p.employeeId === args.where.id);
         return found?.employee ?? null;
       }),
     },
-    $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) =>
-      fn(prisma),
-    ),
+    $transaction: vi.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(prisma)),
   };
 
   const realEngine = new PayslipCalculationEngine(
@@ -1046,7 +985,7 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
   >();
 
   const engineAdapter = {
-    calculateForEmployeeMonth: jest.fn(
+    calculateForEmployeeMonth: vi.fn(
       async (
         employeeId: string,
         payrollMonth: string,
@@ -1067,7 +1006,7 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
             );
         const storedInputs: PayslipEngineInputOverride[] =
           options?.manualInputsOverride ??
-          (ps ? inputs.get(ps.id) ?? [] : []).map((i) => ({
+          (ps ? (inputs.get(ps.id) ?? []) : []).map((i) => ({
             fieldKey: i.fieldKey,
             numericValue: i.numericValue !== null ? Number(i.numericValue) : null,
             textValue: i.textValue,
@@ -1076,14 +1015,12 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
           }));
         const storedLineItems: PayslipEngineLineItemInput[] =
           options?.lineItemsOverride ??
-          (ps ? lineItems.get(ps.id) ?? [] : []).map((item) => ({
+          (ps ? (lineItems.get(ps.id) ?? []) : []).map((item) => ({
             id: item.id,
             type: item.type,
             amount: item.amount,
             reason: item.reason,
-            advanceDate: item.advanceDate
-              ? item.advanceDate.toISOString().slice(0, 10)
-              : null,
+            advanceDate: item.advanceDate ? item.advanceDate.toISOString().slice(0, 10) : null,
             sortOrder: item.sortOrder,
           }));
 
@@ -1115,8 +1052,9 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
   };
 
   const realSync = new PayslipSyncService(prisma as unknown as PrismaService);
-  const ensureDraftSpy = jest.spyOn(realSync, 'ensureDraft').mockImplementation(
-    async (employeeId: string, payrollMonth: string) => {
+  const ensureDraftSpy = vi
+    .spyOn(realSync, 'ensureDraft')
+    .mockImplementation(async (employeeId: string, payrollMonth: string) => {
       const existing = [...payslips.values()].find(
         (p) => p.employeeId === employeeId && p.payrollMonth === payrollMonth,
       );
@@ -1148,9 +1086,8 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
       lineItems.set(id, []);
       histories.set(id, []);
       return { created: true, payslipId: id, markedDirty: true };
-    },
-  );
-  const markNeedsRecalcSpy = jest
+    });
+  const markNeedsRecalcSpy = vi
     .spyOn(realSync, 'markNeedsRecalc')
     .mockImplementation(async (employeeIds: string[], months: string[]) => {
       let count = 0;
@@ -1168,13 +1105,13 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
     });
 
   const audit = {
-    record: jest.fn(async (entry: Record<string, unknown>) => {
+    record: vi.fn(async (entry: Record<string, unknown>) => {
       auditLogs.push(entry);
     }),
   };
 
   const notificationService = {
-    notifyUser: jest.fn(async (userId: string, payload: Record<string, unknown>) => {
+    notifyUser: vi.fn(async (userId: string, payload: Record<string, unknown>) => {
       notifications.push({ userId, ...payload });
     }),
   };
@@ -1210,10 +1147,7 @@ function createStatefulAcceptanceHarness(initialPayslips: StoredPayslip[] = []) 
   };
 }
 
-function makeExecCtx(
-  handlerName: keyof PayslipsController,
-  user: RequestUser,
-): ExecutionContext {
+function makeExecCtx(handlerName: keyof PayslipsController, user: RequestUser): ExecutionContext {
   return {
     getHandler: () => PayslipsController.prototype[handlerName],
     getClass: () => PayslipsController,
@@ -1327,9 +1261,7 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     expect(decComputed.previousBalance).toBe(-222000);
     expect(decComputed.totalDeductions).toBe(5747000);
     expect(decComputed.netPay).toBe(-652000);
-    expect(decComputed.warnings.some((w) => w.code === 'NEGATIVE_NET_PAY')).toBe(
-      true,
-    );
+    expect(decComputed.warnings.some((w) => w.code === 'NEGATIVE_NET_PAY')).toBe(true);
 
     // Prepare 2027-01 DRAFT payslip (31 days * 5h = 155h = 31/31 work units, no extra penalties)
     h.engineInputs.set('emp-10::2027-01', {
@@ -1383,15 +1315,10 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     );
     expect(decMarkedDebt.status).toBe('DEBT');
 
-    const janImmediatelyAfterDebt = await h.service.getDetailById(
-      janDraftBeforeConfirm.id,
-      admin,
-    );
+    const janImmediatelyAfterDebt = await h.service.getDetailById(janDraftBeforeConfirm.id, admin);
     expect(janImmediatelyAfterDebt.previousDebt).toBe(-652000);
     expect(janImmediatelyAfterDebt.previousBalance).toBe(-652000);
-    expect(janImmediatelyAfterDebt.netPay).toBe(
-      janDraftBeforeConfirm.netPay - 652000,
-    );
+    expect(janImmediatelyAfterDebt.netPay).toBe(janDraftBeforeConfirm.netPay - 652000);
 
     // Explicit recalculate on 2027-01 DRAFT keeps exact same signed carry-over
     const janAfterCarryover = await h.service.recalculate(
@@ -1402,9 +1329,7 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     );
     expect(janAfterCarryover.previousDebt).toBe(-652000);
     expect(janAfterCarryover.previousBalance).toBe(-652000);
-    expect(janAfterCarryover.netPay).toBe(
-      janDraftBeforeConfirm.netPay - 652000,
-    );
+    expect(janAfterCarryover.netPay).toBe(janDraftBeforeConfirm.netPay - 652000);
   });
 
   it('2. Full lifecycle: ensure -> MANUAL PATCH -> recalculate preserves MANUAL -> confirm -> 409 edit-lock -> pay -> reopen RBAC (HR PENDING_CONFIRM pass, HR PAID 403, Admin PAID pass)', async () => {
@@ -1517,9 +1442,9 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     ).rejects.toThrow(ConflictException);
 
     // Also blocks recalculation or manual edits while PENDING_CONFIRM
-    await expect(
-      h.service.recalculate(ensured.id, {}, admin, AUDIT_CTX),
-    ).rejects.toThrow(ConflictException);
+    await expect(h.service.recalculate(ensured.id, {}, admin, AUDIT_CTX)).rejects.toThrow(
+      ConflictException,
+    );
     await expect(
       h.service.updateInputs(
         ensured.id,
@@ -1552,12 +1477,7 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
 
     // Step G: pay (CONFIRMED -> PAID); manager is 403, HR succeeds
     await expect(
-      h.service.markPaid(
-        ensured.id,
-        { paymentMethod: 'BANK_TRANSFER' },
-        manager,
-        AUDIT_CTX,
-      ),
+      h.service.markPaid(ensured.id, { paymentMethod: 'BANK_TRANSFER' }, manager, AUDIT_CTX),
     ).rejects.toThrow(ForbiddenException);
 
     const paid = await h.service.markPaid(
@@ -1575,12 +1495,7 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
 
     // Step H: Reopen PAID -> HR gets 403 Forbidden, Admin succeeds (-> DRAFT default or explicit PENDING_CONFIRM)
     await expect(
-      h.service.reopen(
-        ensured.id,
-        { reason: 'HR thử mở lại phiếu đã trả' },
-        hr,
-        AUDIT_CTX,
-      ),
+      h.service.reopen(ensured.id, { reason: 'HR thử mở lại phiếu đã trả' }, hr, AUDIT_CTX),
     ).rejects.toThrow(ForbiddenException);
 
     const adminReopenedPaid = await h.service.reopen(
@@ -1749,12 +1664,12 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     const employee = makeEmployeeUser('emp-1');
 
     // Guard blocks manager & employee
-    expect(() =>
-      h.guard.canActivate(makeExecCtx('exportExcel', manager)),
-    ).toThrow(ForbiddenException);
-    expect(() =>
-      h.guard.canActivate(makeExecCtx('exportExcel', employee)),
-    ).toThrow(ForbiddenException);
+    expect(() => h.guard.canActivate(makeExecCtx('exportExcel', manager))).toThrow(
+      ForbiddenException,
+    );
+    expect(() => h.guard.canActivate(makeExecCtx('exportExcel', employee))).toThrow(
+      ForbiddenException,
+    );
 
     // Service defense-in-depth also blocks manager & employee
     await expect(
@@ -1766,16 +1681,13 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
 
     // Admin & HR succeed with valid XLSX buffer (PK\x03\x04)
     for (const actor of [admin, hr]) {
-      const exported = await h.service.exportExcel(
-        { payrollMonth: '2026-12' },
-        actor,
-        { ...AUDIT_CTX, actorId: actor.id },
+      const exported = await h.service.exportExcel({ payrollMonth: '2026-12' }, actor, {
+        ...AUDIT_CTX,
+        actorId: actor.id,
+      });
+      expect(exported.buffer.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))).toBe(
+        true,
       );
-      expect(
-        exported.buffer
-          .subarray(0, 4)
-          .equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])),
-      ).toBe(true);
 
       const wb = new ExcelJS.Workbook();
       await wb.xlsx.load(exported.buffer as unknown as ArrayBuffer);
@@ -1786,9 +1698,7 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     }
 
     const exportAudits = h.auditLogs.filter(
-      (a) =>
-        a.action === 'EXPORT' &&
-        (a.after as { action?: string })?.action === 'payslip.export',
+      (a) => a.action === 'EXPORT' && (a.after as { action?: string })?.action === 'payslip.export',
     );
     expect(exportAudits).toHaveLength(2);
   });
@@ -1822,9 +1732,9 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     const emp1 = makeEmployeeUser('emp-1');
 
     // Empty -> 400; 101 IDs -> 400; nonexistent -> 404
-    await expect(
-      h.service.printBatch({ payslipIds: [] }, admin, AUDIT_CTX),
-    ).rejects.toThrow(BadRequestException);
+    await expect(h.service.printBatch({ payslipIds: [] }, admin, AUDIT_CTX)).rejects.toThrow(
+      BadRequestException,
+    );
     await expect(
       h.service.printBatch(
         { payslipIds: Array.from({ length: 101 }, (_, i) => `id-${i}`) },
@@ -1844,12 +1754,8 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     );
     expect(hrBatch.total).toBe(2);
     expect(hrBatch.items.map((i) => i.id)).toEqual(['ps-cg-1', 'ps-hk-1']);
-    expect(
-      (h.histories.get('ps-cg-1') ?? []).some((e) => e.action === 'PRINT_BATCH'),
-    ).toBe(true);
-    expect(
-      (h.histories.get('ps-hk-1') ?? []).some((e) => e.action === 'PRINT_BATCH'),
-    ).toBe(true);
+    expect((h.histories.get('ps-cg-1') ?? []).some((e) => e.action === 'PRINT_BATCH')).toBe(true);
+    expect((h.histories.get('ps-hk-1') ?? []).some((e) => e.action === 'PRINT_BATCH')).toBe(true);
     expect(
       h.auditLogs.some(
         (a) =>
@@ -1859,29 +1765,26 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     ).toBe(true);
 
     // Manager (branch-hk): own-branch batch passes; mixing 1 branch-cg payslip -> 403 Forbidden (zero history added!)
-    const mgrOk = await h.service.printBatch(
-      { payslipIds: ['ps-hk-1', 'ps-hk-2'] },
-      managerHk,
-      { ...AUDIT_CTX, actorId: managerHk.id },
-    );
+    const mgrOk = await h.service.printBatch({ payslipIds: ['ps-hk-1', 'ps-hk-2'] }, managerHk, {
+      ...AUDIT_CTX,
+      actorId: managerHk.id,
+    });
     expect(mgrOk.total).toBe(2);
 
     const historyCountBefore = (h.histories.get('ps-hk-1') ?? []).length;
     await expect(
-      h.service.printBatch(
-        { payslipIds: ['ps-hk-1', 'ps-cg-1'] },
-        managerHk,
-        { ...AUDIT_CTX, actorId: managerHk.id },
-      ),
+      h.service.printBatch({ payslipIds: ['ps-hk-1', 'ps-cg-1'] }, managerHk, {
+        ...AUDIT_CTX,
+        actorId: managerHk.id,
+      }),
     ).rejects.toThrow(ForbiddenException);
     expect((h.histories.get('ps-hk-1') ?? []).length).toBe(historyCountBefore);
 
     // Employee SELF (emp-1): own payslip passes; mixing colleague ps-hk-2 -> 403 Forbidden!
-    const empOk = await h.service.printBatch(
-      { payslipIds: ['ps-hk-1'] },
-      emp1,
-      { ...AUDIT_CTX, actorId: emp1.id },
-    );
+    const empOk = await h.service.printBatch({ payslipIds: ['ps-hk-1'] }, emp1, {
+      ...AUDIT_CTX,
+      actorId: emp1.id,
+    });
     expect(empOk.total).toBe(1);
     expect(empOk.items[0].employeeId).toBe('emp-1');
 
@@ -1926,25 +1829,21 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     expect(selfList.summary.totalCount).toBe(1);
 
     // SELF (emp-1): passing colleague employeeId -> 403
-    await expect(
-      h.service.listPayslips({ employeeId: 'emp-2' }, emp1),
-    ).rejects.toThrow(ForbiddenException);
+    await expect(h.service.listPayslips({ employeeId: 'emp-2' }, emp1)).rejects.toThrow(
+      ForbiddenException,
+    );
 
     // SELF (emp-1): detail / history / printBatch on colleague -> 403
-    await expect(h.service.getDetailById('ps-hk-2', emp1)).rejects.toThrow(
-      ForbiddenException,
-    );
-    await expect(h.service.getHistory('ps-hk-2', emp1)).rejects.toThrow(
-      ForbiddenException,
-    );
+    await expect(h.service.getDetailById('ps-hk-2', emp1)).rejects.toThrow(ForbiddenException);
+    await expect(h.service.getHistory('ps-hk-2', emp1)).rejects.toThrow(ForbiddenException);
     await expect(
       h.service.printBatch({ payslipIds: ['ps-hk-2'] }, emp1, AUDIT_CTX),
     ).rejects.toThrow(ForbiddenException);
 
     // SELF (emp-1): all write & export routes blocked with 403
-    await expect(
-      h.service.recalculate('ps-hk-1', {}, emp1, AUDIT_CTX),
-    ).rejects.toThrow(ForbiddenException);
+    await expect(h.service.recalculate('ps-hk-1', {}, emp1, AUDIT_CTX)).rejects.toThrow(
+      ForbiddenException,
+    );
     await expect(
       h.service.updateInputs(
         'ps-hk-1',
@@ -1957,22 +1856,14 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
       ForbiddenException,
     );
     await expect(
-      h.service.markPaid(
-        'ps-hk-1',
-        { paymentMethod: 'BANK_TRANSFER' },
-        emp1,
-        AUDIT_CTX,
-      ),
+      h.service.markPaid('ps-hk-1', { paymentMethod: 'BANK_TRANSFER' }, emp1, AUDIT_CTX),
     ).rejects.toThrow(ForbiddenException);
-    await expect(
-      h.service.reopen('ps-hk-1', { reason: 'Tự mở' }, emp1, AUDIT_CTX),
-    ).rejects.toThrow(ForbiddenException);
+    await expect(h.service.reopen('ps-hk-1', { reason: 'Tự mở' }, emp1, AUDIT_CTX)).rejects.toThrow(
+      ForbiddenException,
+    );
 
     // BRANCH (manager-hk): listPayslips returns ONLY branch-hk (11,000,000 total, never branch-cg's 9,000,000!)
-    const mgrList = await h.service.listPayslips(
-      { payrollMonth: '2026-12' },
-      managerHk,
-    );
+    const mgrList = await h.service.listPayslips({ payrollMonth: '2026-12' }, managerHk);
     expect(mgrList.items.map((i) => i.id).sort()).toEqual(['ps-hk-1', 'ps-hk-2']);
     expect(mgrList.summary.totalNetPay).toBe(11000000);
 
@@ -1980,15 +1871,11 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     await expect(
       h.service.listPayslips({ payrollMonth: '2026-12', branchId: 'branch-cg' }, managerHk),
     ).rejects.toThrow(ForbiddenException);
-    await expect(h.service.getDetailById('ps-cg-3', managerHk)).rejects.toThrow(
+    await expect(h.service.getDetailById('ps-cg-3', managerHk)).rejects.toThrow(ForbiddenException);
+    await expect(h.service.getHistory('ps-cg-3', managerHk)).rejects.toThrow(ForbiddenException);
+    await expect(h.service.confirm('ps-cg-3', {}, managerHk, AUDIT_CTX)).rejects.toThrow(
       ForbiddenException,
     );
-    await expect(h.service.getHistory('ps-cg-3', managerHk)).rejects.toThrow(
-      ForbiddenException,
-    );
-    await expect(
-      h.service.confirm('ps-cg-3', {}, managerHk, AUDIT_CTX),
-    ).rejects.toThrow(ForbiddenException);
     await expect(
       h.service.printBatch({ payslipIds: ['ps-cg-3'] }, managerHk, AUDIT_CTX),
     ).rejects.toThrow(ForbiddenException);
@@ -2125,9 +2012,7 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     expect(afterAllAdds.grossTotal).toBe(4000000);
     expect(afterAllAdds.totalDeductions).toBe(4700000); // 200k + 4,500k
     expect(afterAllAdds.netPay).toBe(-700000);
-    expect(
-      afterAllAdds.warnings.some((w) => w.code === 'NEGATIVE_NET_PAY'),
-    ).toBe(true);
+    expect(afterAllAdds.warnings.some((w) => w.code === 'NEGATIVE_NET_PAY')).toBe(true);
     expect(afterAllAdds.lineItems).toHaveLength(6);
     expect(afterAllAdds.otherBonusItems).toHaveLength(2);
     expect(afterAllAdds.otherPenaltyItems).toHaveLength(2);
@@ -2188,12 +2073,7 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
 
     // 5) Delete last OTHER_PENALTY item -> total drops to 0 & source returns to AUTO
     const penaltyId = afterReplace.otherPenaltyItems[0].id;
-    const afterDeleteLast = await h.service.deleteLineItem(
-      'ps-ml-1',
-      penaltyId,
-      admin,
-      AUDIT_CTX,
-    );
+    const afterDeleteLast = await h.service.deleteLineItem('ps-ml-1', penaltyId, admin, AUDIT_CTX);
     expect(afterDeleteLast.otherPenaltyItems).toHaveLength(0);
     expect(afterDeleteLast.otherDeduction).toBe(0);
     expect(afterDeleteLast.fieldSources.otherDeduction).toBe('AUTO');
@@ -2262,9 +2142,9 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
         AUDIT_CTX,
       ),
     ).rejects.toThrow(ConflictException);
-    await expect(
-      h.service.recalculate('ps-ml-1', {}, admin, AUDIT_CTX),
-    ).rejects.toThrow(ConflictException);
+    await expect(h.service.recalculate('ps-ml-1', {}, admin, AUDIT_CTX)).rejects.toThrow(
+      ConflictException,
+    );
 
     // Unlock period, confirm payslip -> PENDING_CONFIRM -> 409 on line-item mutations
     h.timesheetPeriods[0].status = 'DRAFT';
@@ -2288,20 +2168,12 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
 
     // 9) Verify PayslipHistory & AuditLog recorded all operations
     const historyResp = await h.service.getHistory('ps-ml-1', admin);
-    expect(
-      historyResp.items.some((entry) => entry.label === 'Thêm dòng Thưởng khác'),
-    ).toBe(true);
-    expect(
-      historyResp.items.some((entry) => entry.label === 'Sửa dòng Thưởng khác'),
-    ).toBe(true);
-    expect(
-      historyResp.items.some((entry) => entry.label === 'Xóa dòng Phạt khác'),
-    ).toBe(true);
-    expect(
-      historyResp.items.some(
-        (entry) => entry.label === 'Cập nhật danh sách Phạt khác',
-      ),
-    ).toBe(true);
+    expect(historyResp.items.some((entry) => entry.label === 'Thêm dòng Thưởng khác')).toBe(true);
+    expect(historyResp.items.some((entry) => entry.label === 'Sửa dòng Thưởng khác')).toBe(true);
+    expect(historyResp.items.some((entry) => entry.label === 'Xóa dòng Phạt khác')).toBe(true);
+    expect(historyResp.items.some((entry) => entry.label === 'Cập nhật danh sách Phạt khác')).toBe(
+      true,
+    );
     expect(h.auditLogs.length).toBeGreaterThanOrEqual(10);
   });
 
@@ -2561,9 +2433,9 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
     expect(dec83ManualNeg.totalDeductions).toBe(300000);
     expect(dec83ManualNeg.netPay).toBe(700000);
     expect(dec83ManualNeg.fieldSources.previousDebt).toBe('MANUAL');
-    expect(
-      dec83ManualNeg.histories.some((entry) => entry.label === 'Sửa tay Nợ/Dư kỳ trước'),
-    ).toBe(true);
+    expect(dec83ManualNeg.histories.some((entry) => entry.label === 'Sửa tay Nợ/Dư kỳ trước')).toBe(
+      true,
+    );
 
     const dec83ManualPos = await h.service.updateInputs(
       dec83.id,
@@ -2614,11 +2486,7 @@ describe('Phase 3 Acceptance Suite — Sections 10 & 18 (End-to-End)', () => {
       admin,
       AUDIT_CTX,
     );
-    const exported = await h.service.exportExcel(
-      { payrollMonth: '2026-12' },
-      hr,
-      AUDIT_CTX,
-    );
+    const exported = await h.service.exportExcel({ payrollMonth: '2026-12' }, hr, AUDIT_CTX);
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(exported.buffer as unknown as ArrayBuffer);
     const sheet = wb.worksheets[0];

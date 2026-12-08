@@ -402,7 +402,8 @@ export class CancelRewardPenaltySlipDto {
   @ApiPropertyOptional({
     example: 'Nhập nhầm số tiền, hủy để lập phiếu mới',
     maxLength: 1000,
-    description: 'Lý do hủy phiếu (bắt buộc >= 3 ký tự khi hủy phiếu đã APPROVED, chỉ admin được hủy phiếu đã APPROVED)',
+    description:
+      'Lý do hủy phiếu (bắt buộc >= 3 ký tự khi hủy phiếu đã APPROVED, chỉ admin được hủy phiếu đã APPROVED)',
   })
   @IsOptional()
   @IsString()

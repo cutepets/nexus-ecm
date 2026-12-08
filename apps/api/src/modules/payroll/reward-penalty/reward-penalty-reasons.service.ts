@@ -6,10 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
-import {
-  permissionScope,
-  RequestUser,
-} from '../../../common/decorators/current-user.decorator';
+import { permissionScope, RequestUser } from '../../../common/decorators/current-user.decorator';
 import { AuditContext, AuditService } from '../../../core/audit/audit.service';
 import { PrismaService } from '../../../core/prisma/prisma.service';
 import {
@@ -107,9 +104,7 @@ export class RewardPenaltyReasonsService {
       });
     } catch (error) {
       if (this.isUniqueConstraintError(error)) {
-        throw new ConflictException(
-          'Lý do mẫu này đã tồn tại trong cùng loại thưởng/phạt',
-        );
+        throw new ConflictException('Lý do mẫu này đã tồn tại trong cùng loại thưởng/phạt');
       }
       throw error;
     }
@@ -161,9 +156,7 @@ export class RewardPenaltyReasonsService {
       });
     } catch (error) {
       if (this.isUniqueConstraintError(error)) {
-        throw new ConflictException(
-          'Lý do mẫu này đã tồn tại trong cùng loại thưởng/phạt',
-        );
+        throw new ConflictException('Lý do mẫu này đã tồn tại trong cùng loại thưởng/phạt');
       }
       throw error;
     }
@@ -196,14 +189,10 @@ export class RewardPenaltyReasonsService {
       );
     }
     if (hasOrderedIds && hasItems) {
-      throw new BadRequestException(
-        'Chỉ truyền một trong hai trường orderedIds hoặc items',
-      );
+      throw new BadRequestException('Chỉ truyền một trong hai trường orderedIds hoặc items');
     }
 
-    const requestedIds = hasOrderedIds
-      ? dto.orderedIds!
-      : dto.items!.map((item) => item.id);
+    const requestedIds = hasOrderedIds ? dto.orderedIds! : dto.items!.map((item) => item.id);
 
     const uniqueRequestedIds = new Set(requestedIds);
     if (uniqueRequestedIds.size !== requestedIds.length) {
@@ -226,9 +215,7 @@ export class RewardPenaltyReasonsService {
       if (otherRecords.length !== missingFromType.length) {
         throw new NotFoundException('Không tìm thấy một hoặc nhiều lý do mẫu');
       }
-      throw new BadRequestException(
-        'Một hoặc nhiều lý do mẫu không thuộc loại phiếu đang sắp xếp',
-      );
+      throw new BadRequestException('Một hoặc nhiều lý do mẫu không thuộc loại phiếu đang sắp xếp');
     }
 
     const updates: Array<{ id: string; sortOrder: number }> = [];
@@ -371,9 +358,7 @@ export class RewardPenaltyReasonsService {
   private assertCanRead(user: RequestUser): void {
     const scope = permissionScope(user, PAYROLL_ADJUSTMENT_PERMISSIONS.READ);
     if (scope !== 'ALL' && scope !== 'BRANCH') {
-      throw new ForbiddenException(
-        'Không có quyền xem danh mục lý do thưởng phạt',
-      );
+      throw new ForbiddenException('Không có quyền xem danh mục lý do thưởng phạt');
     }
   }
 
@@ -392,9 +377,7 @@ export class RewardPenaltyReasonsService {
       throw new BadRequestException('Nội dung lý do mẫu không được để trống');
     }
     if (trimmed.length > MAX_LABEL_LENGTH) {
-      throw new BadRequestException(
-        `Nội dung lý do mẫu tối đa ${MAX_LABEL_LENGTH} ký tự`,
-      );
+      throw new BadRequestException(`Nội dung lý do mẫu tối đa ${MAX_LABEL_LENGTH} ký tự`);
     }
     return trimmed;
   }
@@ -416,9 +399,7 @@ export class RewardPenaltyReasonsService {
       select: { id: true },
     });
     if (duplicate) {
-      throw new ConflictException(
-        'Lý do mẫu này đã tồn tại trong cùng loại thưởng/phạt',
-      );
+      throw new ConflictException('Lý do mẫu này đã tồn tại trong cùng loại thưởng/phạt');
     }
   }
 

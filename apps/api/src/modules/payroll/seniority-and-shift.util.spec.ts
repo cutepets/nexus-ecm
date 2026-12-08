@@ -82,8 +82,6 @@ describe('seniority-and-shift.util', () => {
     expect(repairUtf8Mojibake(garbled)).toBe(
       'Hồ sơ lương thử nghiệm GĐ3 (Part-time đang Thử việc 80% đến 2026-12-10)',
     );
-    expect(repairUtf8Mojibake('Khởi tạo từ hồ sơ nhân viên')).toBe(
-      'Khởi tạo từ hồ sơ nhân viên',
-    );
+    expect(repairUtf8Mojibake('Khởi tạo từ hồ sơ nhân viên')).toBe('Khởi tạo từ hồ sơ nhân viên');
   });
 });

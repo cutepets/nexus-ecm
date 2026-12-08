@@ -220,7 +220,9 @@ export class RewardPenaltyService {
       const allowedBranchIds = this.resolveManagedBranchIds(user, query.payrollMonth);
       if (query.branchId) {
         if (!allowedBranchIds.includes(query.branchId)) {
-          throw new ForbiddenException('Không có quyền xem phiếu của chi nhánh ngoài phạm vi quản lý');
+          throw new ForbiddenException(
+            'Không có quyền xem phiếu của chi nhánh ngoài phạm vi quản lý',
+          );
         }
         andConditions.push({ branchId: query.branchId });
       } else {
@@ -401,10 +403,7 @@ export class RewardPenaltyService {
     };
   }
 
-  async getById(
-    id: string,
-    user: RequestUser,
-  ): Promise<RewardPenaltySlipDetailResponse> {
+  async getById(id: string, user: RequestUser): Promise<RewardPenaltySlipDetailResponse> {
     const scope = permissionScope(user, PAYROLL_ADJUSTMENT_PERMISSIONS.READ);
     if (scope === 'NONE') {
       throw new ForbiddenException('Không có quyền xem chi tiết phiếu thưởng phạt');
@@ -438,9 +437,7 @@ export class RewardPenaltyService {
       return this.serializeDetailSelf(slip, myLine);
     }
 
-    const warnings = this.buildInactiveEmployeeWarnings(
-      slip.lines.map((line) => line.employee),
-    );
+    const warnings = this.buildInactiveEmployeeWarnings(slip.lines.map((line) => line.employee));
     return this.serializeDetailFull(slip, warnings);
   }
 
@@ -483,10 +480,7 @@ export class RewardPenaltyService {
       dto.lines,
     );
     if (payrollAdjustmentEmployeeIds.length > 0) {
-      await this.assertPayrollMonthOpen(
-        dto.payrollMonth,
-        payrollAdjustmentEmployeeIds,
-      );
+      await this.assertPayrollMonthOpen(dto.payrollMonth, payrollAdjustmentEmployeeIds);
     }
 
     const warnings = this.buildInactiveEmployeeWarnings(employees);
@@ -595,7 +589,9 @@ export class RewardPenaltyService {
       this.assertValidPayrollMonth(dto.payrollMonth);
     }
     const parsedOccurredAt =
-      dto.occurredAt !== undefined ? this.parseIsoDateTime(dto.occurredAt, 'occurredAt') : undefined;
+      dto.occurredAt !== undefined
+        ? this.parseIsoDateTime(dto.occurredAt, 'occurredAt')
+        : undefined;
     if (dto.reason !== undefined && !dto.reason.trim()) {
       throw new BadRequestException('Lý do không được để trống');
     }
@@ -613,239 +609,248 @@ export class RewardPenaltyService {
     };
     try {
       txResult = await this.prisma.$transaction(async (tx) => {
-      const existing = await tx.rewardPenaltySlip.findUnique({
-        where: { id },
-        include: {
-          lines: true,
-          attachments: true,
-        },
-      });
-      if (!existing) {
-        throw new NotFoundException('Không tìm thấy phiếu thưởng phạt');
-      }
+        const existing = await tx.rewardPenaltySlip.findUnique({
+          where: { id },
+          include: {
+            lines: true,
+            attachments: true,
+          },
+        });
+        if (!existing) {
+          throw new NotFoundException('Không tìm thấy phiếu thưởng phạt');
+        }
 
-      const nextBranchId = dto.branchId ?? existing.branchId;
-      const nextOccurredAt = parsedOccurredAt ?? existing.occurredAt;
+        const nextBranchId = dto.branchId ?? existing.branchId;
+        const nextOccurredAt = parsedOccurredAt ?? existing.occurredAt;
 
-      if (scope === 'BRANCH') {
-        this.assertUserManagesBranchAt(
-          user,
-          existing.branchId,
-          existing.occurredAt,
-          'Không có quyền sửa phiếu của chi nhánh ngoài phạm vi quản lý',
-        );
-        if (nextBranchId !== existing.branchId || parsedOccurredAt !== undefined) {
+        if (scope === 'BRANCH') {
           this.assertUserManagesBranchAt(
             user,
-            nextBranchId,
-            nextOccurredAt,
-            'Quản lý chỉ được chuyển phiếu sang chi nhánh thuộc phạm vi phụ trách',
+            existing.branchId,
+            existing.occurredAt,
+            'Không có quyền sửa phiếu của chi nhánh ngoài phạm vi quản lý',
           );
-        }
-      }
-
-      if (existing.status !== 'DRAFT') {
-        throw new ConflictException('Chỉ được chỉnh sửa phiếu ở trạng thái Nháp');
-      }
-
-      if (dto.branchId !== undefined && dto.branchId !== existing.branchId) {
-        const branch = await tx.branch.findUnique({
-          where: { id: dto.branchId },
-          select: { id: true },
-        });
-        if (!branch) {
-          throw new NotFoundException('Không tìm thấy chi nhánh');
-        }
-      }
-
-      const nextType = dto.type ?? existing.type;
-      const nextPayrollMonth = dto.payrollMonth ?? existing.payrollMonth;
-      const nextHandling = dto.handling ?? existing.handling;
-      const nextLinesForLock = dto.lines ?? existing.lines;
-      const nextPayrollAdjustmentEmployeeIds =
-        this.extractPayrollAdjustmentEmployeeIds(nextHandling, nextLinesForLock);
-      if (nextPayrollAdjustmentEmployeeIds.length > 0) {
-        await this.assertPayrollMonthOpen(
-          nextPayrollMonth,
-          nextPayrollAdjustmentEmployeeIds,
-          tx,
-        );
-      }
-
-      const reasonIdUpdate = await this.resolveReasonIdForUpdate(
-        tx,
-        { type: existing.type, reasonId: existing.reasonId ?? null },
-        dto.reasonId,
-        nextType,
-      );
-
-      let employeesForWarnings: EmployeeWithBranches[] = [];
-      if (dto.lines !== undefined) {
-        const existingLinesById = new Map(existing.lines.map((line) => [line.id, line]));
-        for (const line of dto.lines) {
-          if (line.id) {
-            const current = existingLinesById.get(line.id);
-            if (!current) {
-              throw new BadRequestException(`Dòng thưởng phạt (${line.id}) không thuộc phiếu này`);
-            }
-            if (current.employeeId !== line.employeeId) {
-              throw new BadRequestException(
-                'Không được đổi nhân viên trên dòng đã tồn tại; hãy xóa dòng cũ và thêm dòng mới',
-              );
-            }
+          if (nextBranchId !== existing.branchId || parsedOccurredAt !== undefined) {
+            this.assertUserManagesBranchAt(
+              user,
+              nextBranchId,
+              nextOccurredAt,
+              'Quản lý chỉ được chuyển phiếu sang chi nhánh thuộc phạm vi phụ trách',
+            );
           }
         }
-        employeesForWarnings = await this.loadEmployeesOrThrow(
-          dto.lines.map((line) => line.employeeId),
-          tx,
-        );
-        if (scope === 'BRANCH') {
-          this.assertAllEmployeesBelongToBranch(employeesForWarnings, nextBranchId, nextOccurredAt);
+
+        if (existing.status !== 'DRAFT') {
+          throw new ConflictException('Chỉ được chỉnh sửa phiếu ở trạng thái Nháp');
         }
-      } else {
-        employeesForWarnings = await this.loadEmployeesOrThrow(
-          existing.lines.map((line) => line.employeeId),
-          tx,
-        );
-        if (scope === 'BRANCH' && (dto.branchId !== undefined || parsedOccurredAt !== undefined)) {
-          this.assertAllEmployeesBelongToBranch(employeesForWarnings, nextBranchId, nextOccurredAt);
-        }
-      }
 
-      const updatedSlip = await tx.rewardPenaltySlip.updateMany({
-        where: { id, status: 'DRAFT' },
-        data: {
-          ...(dto.branchId !== undefined ? { branchId: dto.branchId } : {}),
-          ...(parsedOccurredAt !== undefined ? { occurredAt: parsedOccurredAt } : {}),
-          ...(dto.payrollMonth !== undefined ? { payrollMonth: dto.payrollMonth } : {}),
-          ...(dto.type !== undefined ? { type: dto.type } : {}),
-          ...(dto.handling !== undefined ? { handling: dto.handling } : {}),
-          ...(dto.orderCode !== undefined ? { orderCode: dto.orderCode?.trim() || null } : {}),
-          ...(reasonIdUpdate.shouldUpdate ? { reasonId: reasonIdUpdate.value } : {}),
-          ...(dto.reason !== undefined ? { reason: dto.reason.trim() } : {}),
-          updatedAt: now,
-        },
-      });
-      if (updatedSlip.count === 0) {
-        throw new ConflictException('Phiếu đã thay đổi trạng thái, không thể chỉnh sửa');
-      }
-
-      if (dto.lines !== undefined) {
-        const keptIds = new Set(
-          dto.lines.map((line) => line.id).filter((lineId): lineId is string => Boolean(lineId)),
-        );
-        await tx.rewardPenaltyLine.deleteMany({
-          where: {
-            slipId: id,
-            ...(keptIds.size > 0 ? { id: { notIn: [...keptIds] } } : {}),
-          },
-        });
-
-        for (const line of dto.lines) {
-          if (line.id) {
-            await tx.rewardPenaltyLine.update({
-              where: { id: line.id },
-              data: {
-                amount: new Prisma.Decimal(line.amount),
-                type: line.type ?? null,
-                handling: line.handling ?? null,
-                note: line.note?.trim() || null,
-                updatedAt: now,
-              },
-            });
-          } else {
-            await tx.rewardPenaltyLine.create({
-              data: {
-                slipId: id,
-                employeeId: line.employeeId,
-                amount: new Prisma.Decimal(line.amount),
-                type: line.type ?? null,
-                handling: line.handling ?? null,
-                note: line.note?.trim() || null,
-                settlementStatus: 'NONE',
-              },
-            });
-          }
-        }
-      }
-
-      let removedAttachmentKeys: string[] = [];
-      if (nextAttachments !== undefined) {
-        const existingByKey = new Map(
-          existing.attachments.map((att) => [att.storageKey, att]),
-        );
-        const nextKeySet = new Set(nextAttachments.map((att) => att.storageKey));
-        removedAttachmentKeys = existing.attachments
-          .filter((att) => !nextKeySet.has(att.storageKey))
-          .map((att) => att.storageKey);
-
-        if (removedAttachmentKeys.length > 0) {
-          await tx.rewardPenaltyAttachment.deleteMany({
-            where: { slipId: id, storageKey: { in: removedAttachmentKeys } },
+        if (dto.branchId !== undefined && dto.branchId !== existing.branchId) {
+          const branch = await tx.branch.findUnique({
+            where: { id: dto.branchId },
+            select: { id: true },
           });
-        }
-
-        const newlyAddedKeys = nextAttachments
-          .filter((att) => !existingByKey.has(att.storageKey))
-          .map((att) => att.storageKey);
-        const uploadIdByKey = await this.claimStorageUploads(tx, newlyAddedKeys, now);
-
-        for (let idx = 0; idx < nextAttachments.length; idx += 1) {
-          const item = nextAttachments[idx];
-          const existingAtt = existingByKey.get(item.storageKey);
-          if (existingAtt) {
-            await tx.rewardPenaltyAttachment.update({
-              where: { id: existingAtt.id },
-              data: {
-                fileName: item.fileName.trim(),
-                sortOrder: item.sortOrder ?? idx,
-              },
-            });
-          } else {
-            await tx.rewardPenaltyAttachment.create({
-              data: {
-                slipId: id,
-                storageKey: item.storageKey,
-                storageUploadId: uploadIdByKey.get(item.storageKey) ?? null,
-                fileName: item.fileName.trim(),
-                mimeType: item.mimeType,
-                sizeBytes: item.sizeBytes,
-                sortOrder: item.sortOrder ?? idx,
-                uploadedById: user.id,
-              },
-            });
+          if (!branch) {
+            throw new NotFoundException('Không tìm thấy chi nhánh');
           }
         }
-      }
 
-      await tx.rewardPenaltySlipEvent.create({
-        data: {
-          slipId: id,
-          action: 'UPDATED',
-          fromStatus: 'DRAFT',
-          toStatus: 'DRAFT',
-          actorId: user.id,
-          metadata: {
-            payrollMonth: dto.payrollMonth ?? existing.payrollMonth,
-            updatedFields: Object.keys(dto),
+        const nextType = dto.type ?? existing.type;
+        const nextPayrollMonth = dto.payrollMonth ?? existing.payrollMonth;
+        const nextHandling = dto.handling ?? existing.handling;
+        const nextLinesForLock = dto.lines ?? existing.lines;
+        const nextPayrollAdjustmentEmployeeIds = this.extractPayrollAdjustmentEmployeeIds(
+          nextHandling,
+          nextLinesForLock,
+        );
+        if (nextPayrollAdjustmentEmployeeIds.length > 0) {
+          await this.assertPayrollMonthOpen(nextPayrollMonth, nextPayrollAdjustmentEmployeeIds, tx);
+        }
+
+        const reasonIdUpdate = await this.resolveReasonIdForUpdate(
+          tx,
+          { type: existing.type, reasonId: existing.reasonId ?? null },
+          dto.reasonId,
+          nextType,
+        );
+
+        let employeesForWarnings: EmployeeWithBranches[] = [];
+        if (dto.lines !== undefined) {
+          const existingLinesById = new Map(existing.lines.map((line) => [line.id, line]));
+          for (const line of dto.lines) {
+            if (line.id) {
+              const current = existingLinesById.get(line.id);
+              if (!current) {
+                throw new BadRequestException(
+                  `Dòng thưởng phạt (${line.id}) không thuộc phiếu này`,
+                );
+              }
+              if (current.employeeId !== line.employeeId) {
+                throw new BadRequestException(
+                  'Không được đổi nhân viên trên dòng đã tồn tại; hãy xóa dòng cũ và thêm dòng mới',
+                );
+              }
+            }
+          }
+          employeesForWarnings = await this.loadEmployeesOrThrow(
+            dto.lines.map((line) => line.employeeId),
+            tx,
+          );
+          if (scope === 'BRANCH') {
+            this.assertAllEmployeesBelongToBranch(
+              employeesForWarnings,
+              nextBranchId,
+              nextOccurredAt,
+            );
+          }
+        } else {
+          employeesForWarnings = await this.loadEmployeesOrThrow(
+            existing.lines.map((line) => line.employeeId),
+            tx,
+          );
+          if (
+            scope === 'BRANCH' &&
+            (dto.branchId !== undefined || parsedOccurredAt !== undefined)
+          ) {
+            this.assertAllEmployeesBelongToBranch(
+              employeesForWarnings,
+              nextBranchId,
+              nextOccurredAt,
+            );
+          }
+        }
+
+        const updatedSlip = await tx.rewardPenaltySlip.updateMany({
+          where: { id, status: 'DRAFT' },
+          data: {
+            ...(dto.branchId !== undefined ? { branchId: dto.branchId } : {}),
+            ...(parsedOccurredAt !== undefined ? { occurredAt: parsedOccurredAt } : {}),
+            ...(dto.payrollMonth !== undefined ? { payrollMonth: dto.payrollMonth } : {}),
+            ...(dto.type !== undefined ? { type: dto.type } : {}),
+            ...(dto.handling !== undefined ? { handling: dto.handling } : {}),
+            ...(dto.orderCode !== undefined ? { orderCode: dto.orderCode?.trim() || null } : {}),
+            ...(reasonIdUpdate.shouldUpdate ? { reasonId: reasonIdUpdate.value } : {}),
+            ...(dto.reason !== undefined ? { reason: dto.reason.trim() } : {}),
+            updatedAt: now,
           },
-        },
-      });
+        });
+        if (updatedSlip.count === 0) {
+          throw new ConflictException('Phiếu đã thay đổi trạng thái, không thể chỉnh sửa');
+        }
 
-      return {
-        before: {
-          code: existing.code,
-          branchId: existing.branchId,
-          payrollMonth: existing.payrollMonth,
-          type: existing.type,
-          handling: existing.handling,
-          status: existing.status,
-          lineCount: existing.lines.length,
-        },
-        warnings: this.buildInactiveEmployeeWarnings(employeesForWarnings),
-        removedAttachmentKeys,
-      };
-    });
+        if (dto.lines !== undefined) {
+          const keptIds = new Set(
+            dto.lines.map((line) => line.id).filter((lineId): lineId is string => Boolean(lineId)),
+          );
+          await tx.rewardPenaltyLine.deleteMany({
+            where: {
+              slipId: id,
+              ...(keptIds.size > 0 ? { id: { notIn: [...keptIds] } } : {}),
+            },
+          });
+
+          for (const line of dto.lines) {
+            if (line.id) {
+              await tx.rewardPenaltyLine.update({
+                where: { id: line.id },
+                data: {
+                  amount: new Prisma.Decimal(line.amount),
+                  type: line.type ?? null,
+                  handling: line.handling ?? null,
+                  note: line.note?.trim() || null,
+                  updatedAt: now,
+                },
+              });
+            } else {
+              await tx.rewardPenaltyLine.create({
+                data: {
+                  slipId: id,
+                  employeeId: line.employeeId,
+                  amount: new Prisma.Decimal(line.amount),
+                  type: line.type ?? null,
+                  handling: line.handling ?? null,
+                  note: line.note?.trim() || null,
+                  settlementStatus: 'NONE',
+                },
+              });
+            }
+          }
+        }
+
+        let removedAttachmentKeys: string[] = [];
+        if (nextAttachments !== undefined) {
+          const existingByKey = new Map(existing.attachments.map((att) => [att.storageKey, att]));
+          const nextKeySet = new Set(nextAttachments.map((att) => att.storageKey));
+          removedAttachmentKeys = existing.attachments
+            .filter((att) => !nextKeySet.has(att.storageKey))
+            .map((att) => att.storageKey);
+
+          if (removedAttachmentKeys.length > 0) {
+            await tx.rewardPenaltyAttachment.deleteMany({
+              where: { slipId: id, storageKey: { in: removedAttachmentKeys } },
+            });
+          }
+
+          const newlyAddedKeys = nextAttachments
+            .filter((att) => !existingByKey.has(att.storageKey))
+            .map((att) => att.storageKey);
+          const uploadIdByKey = await this.claimStorageUploads(tx, newlyAddedKeys, now);
+
+          for (let idx = 0; idx < nextAttachments.length; idx += 1) {
+            const item = nextAttachments[idx];
+            const existingAtt = existingByKey.get(item.storageKey);
+            if (existingAtt) {
+              await tx.rewardPenaltyAttachment.update({
+                where: { id: existingAtt.id },
+                data: {
+                  fileName: item.fileName.trim(),
+                  sortOrder: item.sortOrder ?? idx,
+                },
+              });
+            } else {
+              await tx.rewardPenaltyAttachment.create({
+                data: {
+                  slipId: id,
+                  storageKey: item.storageKey,
+                  storageUploadId: uploadIdByKey.get(item.storageKey) ?? null,
+                  fileName: item.fileName.trim(),
+                  mimeType: item.mimeType,
+                  sizeBytes: item.sizeBytes,
+                  sortOrder: item.sortOrder ?? idx,
+                  uploadedById: user.id,
+                },
+              });
+            }
+          }
+        }
+
+        await tx.rewardPenaltySlipEvent.create({
+          data: {
+            slipId: id,
+            action: 'UPDATED',
+            fromStatus: 'DRAFT',
+            toStatus: 'DRAFT',
+            actorId: user.id,
+            metadata: {
+              payrollMonth: dto.payrollMonth ?? existing.payrollMonth,
+              updatedFields: Object.keys(dto),
+            },
+          },
+        });
+
+        return {
+          before: {
+            code: existing.code,
+            branchId: existing.branchId,
+            payrollMonth: existing.payrollMonth,
+            type: existing.type,
+            handling: existing.handling,
+            status: existing.status,
+            lineCount: existing.lines.length,
+          },
+          warnings: this.buildInactiveEmployeeWarnings(employeesForWarnings),
+          removedAttachmentKeys,
+        };
+      });
     } catch (error) {
       if (this.isUniqueConstraintError(error)) {
         throw new ConflictException('Tệp đính kèm bị trùng lặp hoặc đã gắn vào phiếu khác');
@@ -923,14 +928,12 @@ export class RewardPenaltyService {
       }
 
       if (slip.payrollMonth && Array.isArray(slip.lines) && slip.lines.length > 0) {
-        const payrollAdjustmentEmployeeIds =
-          this.extractPayrollAdjustmentEmployeeIds(slip.handling, slip.lines);
+        const payrollAdjustmentEmployeeIds = this.extractPayrollAdjustmentEmployeeIds(
+          slip.handling,
+          slip.lines,
+        );
         if (payrollAdjustmentEmployeeIds.length > 0) {
-          await this.assertPayrollMonthOpen(
-            slip.payrollMonth,
-            payrollAdjustmentEmployeeIds,
-            tx,
-          );
+          await this.assertPayrollMonthOpen(slip.payrollMonth, payrollAdjustmentEmployeeIds, tx);
         }
       }
 
@@ -1084,14 +1087,12 @@ export class RewardPenaltyService {
         throw new ConflictException('Chỉ có thể duyệt phiếu đang ở trạng thái Chờ kiểm tra');
       }
 
-      const payrollAdjustmentEmployeeIds =
-        this.extractPayrollAdjustmentEmployeeIds(slip.handling, slip.lines);
-
-      await this.assertPayrollMonthOpen(
-        slip.payrollMonth,
-        payrollAdjustmentEmployeeIds,
-        tx,
+      const payrollAdjustmentEmployeeIds = this.extractPayrollAdjustmentEmployeeIds(
+        slip.handling,
+        slip.lines,
       );
+
+      await this.assertPayrollMonthOpen(slip.payrollMonth, payrollAdjustmentEmployeeIds, tx);
 
       const updated = await tx.rewardPenaltySlip.updateMany({
         where: { id, status: 'PENDING_REVIEW' },
@@ -1234,11 +1235,7 @@ export class RewardPenaltyService {
           );
         }
         if (payrollAdjustmentEmployeeIds.length > 0) {
-          await this.assertPayrollMonthOpen(
-            slip.payrollMonth,
-            payrollAdjustmentEmployeeIds,
-            tx,
-          );
+          await this.assertPayrollMonthOpen(slip.payrollMonth, payrollAdjustmentEmployeeIds, tx);
         }
       } else {
         if (draftCancelScope !== 'ALL' && draftCancelScope !== 'BRANCH') {
@@ -1330,12 +1327,7 @@ export class RewardPenaltyService {
         'reward-penalty:cancel-approved',
       );
     }
-    await this.notifyAfterCancel(
-      slipRecord,
-      detail,
-      cancelTxResult.previousStatus,
-      user.id,
-    );
+    await this.notifyAfterCancel(slipRecord, detail, cancelTxResult.previousStatus, user.id);
     return detail;
   }
 
@@ -1619,7 +1611,11 @@ export class RewardPenaltyService {
     }
 
     const ext = MIME_TO_EXTENSION[dto.mimeType] ?? '.jpg';
-    const baseName = fileName.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'evidence';
+    const baseName =
+      fileName
+        .replace(/\.[^.]+$/, '')
+        .replace(/[^a-zA-Z0-9._-]/g, '_')
+        .slice(0, 80) || 'evidence';
     const storageKey = this.storage.buildKey(
       REWARD_PENALTY_UPLOAD_LIMITS.STORAGE_PREFIX,
       `${baseName}${ext}`,
@@ -1684,10 +1680,7 @@ export class RewardPenaltyService {
     }
 
     if (this.payslipSync) {
-      await this.payslipSync.assertPayrollMonthEditableForEmployees(
-        payrollMonth,
-        employeeIds,
-      );
+      await this.payslipSync.assertPayrollMonthEditableForEmployees(payrollMonth, employeeIds);
     }
   }
 
@@ -1764,9 +1757,7 @@ export class RewardPenaltyService {
             target.workPenalty = this.roundMoney(target.workPenalty + amount);
             break;
           case 'DAMAGE_SHIP_COMPENSATION':
-            target.damageShipCompensation = this.roundMoney(
-              target.damageShipCompensation + amount,
-            );
+            target.damageShipCompensation = this.roundMoney(target.damageShipCompensation + amount);
             break;
           case 'OTHER_DEDUCTION':
             target.otherDeduction = this.roundMoney(target.otherDeduction + amount);
@@ -1809,8 +1800,7 @@ export class RewardPenaltyService {
     }
 
     return [...byEmployee.values()].sort(
-      (a, b) =>
-        a.employeeNo.localeCompare(b.employeeNo) || a.fullName.localeCompare(b.fullName),
+      (a, b) => a.employeeNo.localeCompare(b.employeeNo) || a.fullName.localeCompare(b.fullName),
     );
   }
 
@@ -1867,10 +1857,7 @@ export class RewardPenaltyService {
   private isAdminForApprovedCancel(user: RequestUser): boolean {
     if (user.isSuperAdmin) return true;
     const hasAdminRole = (user.roles ?? []).some((role) => role.toLowerCase() === 'admin');
-    return (
-      hasAdminRole &&
-      permissionScope(user, PAYROLL_ADJUSTMENT_PERMISSIONS.APPROVE) === 'ALL'
-    );
+    return hasAdminRole && permissionScope(user, PAYROLL_ADJUSTMENT_PERMISSIONS.APPROVE) === 'ALL';
   }
 
   private resolveManagedBranchIds(user: RequestUser, payrollMonth?: string): string[] {
@@ -1972,10 +1959,7 @@ export class RewardPenaltyService {
     return warnings;
   }
 
-  private async generateNextCode(
-    tx: Prisma.TransactionClient,
-    now: Date,
-  ): Promise<string> {
+  private async generateNextCode(tx: Prisma.TransactionClient, now: Date): Promise<string> {
     const { year, month } = zonedDateParts(now, VIETNAM_TIMEZONE);
     const ym = `${year}${String(month).padStart(2, '0')}`;
     const rows = await tx.$queryRaw<Array<{ lastSeq: number }>>`
@@ -2009,9 +1993,7 @@ export class RewardPenaltyService {
     for (const key of uniqueKeys) {
       const upload = uploadByKey.get(key);
       if (!upload || upload.deletedAt !== null) {
-        throw new BadRequestException(
-          'Tệp ảnh đính kèm chưa được tải lên hợp lệ hoặc đã hết hạn',
-        );
+        throw new BadRequestException('Tệp ảnh đính kèm chưa được tải lên hợp lệ hoặc đã hết hạn');
       }
       if (upload.claimedAt !== null) {
         throw new ConflictException('Tệp ảnh đính kèm đã được sử dụng cho phiếu khác');
@@ -2292,12 +2274,8 @@ export class RewardPenaltyService {
     for (const candidate of candidates) {
       if (candidate.id === excludeUserId) continue;
       const isSuperAdmin = candidate.employee?.employeeNo?.toUpperCase() === 'ADMIN-001';
-      const hasAdminRole = candidate.roles.some(
-        (ur) => ur.role.code.toLowerCase() === 'admin',
-      );
-      const scopes = candidate.roles.flatMap((ur) =>
-        ur.role.permissions.map((rp) => rp.scope),
-      );
+      const hasAdminRole = candidate.roles.some((ur) => ur.role.code.toLowerCase() === 'admin');
+      const scopes = candidate.roles.flatMap((ur) => ur.role.permissions.map((rp) => rp.scope));
       if (isSuperAdmin || hasAdminRole || scopes.includes('ALL')) {
         reviewerIds.add(candidate.id);
         continue;
@@ -2579,9 +2557,7 @@ export class RewardPenaltyService {
         settlementStatus: line.settlementStatus,
       })),
     );
-    const totalAmount = this.roundMoney(
-      linesPreview.reduce((sum, line) => sum + line.amount, 0),
-    );
+    const totalAmount = this.roundMoney(linesPreview.reduce((sum, line) => sum + line.amount, 0));
 
     const fullItem: RewardPenaltySlipListItemFull = {
       ...base,
@@ -2633,9 +2609,7 @@ export class RewardPenaltyService {
     );
   }
 
-  private serializeEvent(
-    event: SlipDetailRecord['events'][number],
-  ): RewardPenaltySlipEventItem {
+  private serializeEvent(event: SlipDetailRecord['events'][number]): RewardPenaltySlipEventItem {
     return {
       id: event.id,
       action: event.action,
@@ -2662,9 +2636,7 @@ export class RewardPenaltyService {
         settlementStatus: line.settlementStatus,
       })),
     );
-    const totalAmount = this.roundMoney(
-      lines.reduce((sum, line) => sum + line.amount, 0),
-    );
+    const totalAmount = this.roundMoney(lines.reduce((sum, line) => sum + line.amount, 0));
 
     const detail: RewardPenaltySlipDetailFull = {
       id: slip.id,
@@ -2695,9 +2667,7 @@ export class RewardPenaltyService {
         id: slip.reportedBy.id,
         fullName: slip.reportedBy.fullName,
       },
-      reviewer: slip.reviewer
-        ? { id: slip.reviewer.id, fullName: slip.reviewer.fullName }
-        : null,
+      reviewer: slip.reviewer ? { id: slip.reviewer.id, fullName: slip.reviewer.fullName } : null,
       approvedBy: slip.approvedBy
         ? { id: slip.approvedBy.id, fullName: slip.approvedBy.fullName }
         : null,
@@ -2769,9 +2739,7 @@ export class RewardPenaltyService {
         id: slip.reportedBy.id,
         fullName: slip.reportedBy.fullName,
       },
-      reviewer: slip.reviewer
-        ? { id: slip.reviewer.id, fullName: slip.reviewer.fullName }
-        : null,
+      reviewer: slip.reviewer ? { id: slip.reviewer.id, fullName: slip.reviewer.fullName } : null,
       approvedBy: slip.approvedBy
         ? { id: slip.approvedBy.id, fullName: slip.approvedBy.fullName }
         : null,
@@ -2827,14 +2795,10 @@ export class RewardPenaltyService {
       throw new NotFoundException('Không tìm thấy lý do mẫu đã chọn');
     }
     if (template.type !== slipType) {
-      throw new BadRequestException(
-        'Lý do mẫu không khớp với loại phiếu thưởng phạt',
-      );
+      throw new BadRequestException('Lý do mẫu không khớp với loại phiếu thưởng phạt');
     }
     if (!template.isActive) {
-      throw new BadRequestException(
-        'Lý do mẫu đã bị ẩn, không thể chọn cho phiếu mới',
-      );
+      throw new BadRequestException('Lý do mẫu đã bị ẩn, không thể chọn cho phiếu mới');
     }
     return template.id;
   }
@@ -2859,15 +2823,11 @@ export class RewardPenaltyService {
         throw new NotFoundException('Không tìm thấy lý do mẫu đã chọn');
       }
       if (template.type !== nextType) {
-        throw new BadRequestException(
-          'Lý do mẫu không khớp với loại phiếu thưởng phạt',
-        );
+        throw new BadRequestException('Lý do mẫu không khớp với loại phiếu thưởng phạt');
       }
       const isKeepingSameReason = normalized === existing.reasonId;
       if (!isKeepingSameReason && !template.isActive) {
-        throw new BadRequestException(
-          'Lý do mẫu đã bị ẩn, không thể chọn mới cho phiếu',
-        );
+        throw new BadRequestException('Lý do mẫu đã bị ẩn, không thể chọn mới cho phiếu');
       }
       return { shouldUpdate: true, value: template.id };
     }

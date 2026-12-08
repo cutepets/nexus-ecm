@@ -355,6 +355,12 @@ export interface PayslipCalculationInput {
   /** Company standard work weekdays (0=Sun..6=Sat, default [1..6]) */
   standardWorkWeekdays?: number[];
   /**
+   * Reference "today" date (`YYYY-MM-DD`) in company timezone.
+   * Days `>= asOfDateIso` (today & future), `< employee.joinDate` (before start),
+   * and after `exitDate`/`terminatedAt` are excluded from fault warnings and penalties.
+   */
+  asOfDateIso?: string | null;
+  /**
    * Signed carry-over balance from previous month (`Nợ/Dư kỳ trước`):
    * `< 0` = Nợ kỳ trước, `> 0` = Dư kỳ trước, `0` = không có.
    */

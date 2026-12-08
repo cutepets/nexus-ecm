@@ -48,13 +48,21 @@ export class CreateCompensationDto {
   @Matches(ISO_DATE_PATTERN, { message: 'effectiveFrom phải có định dạng YYYY-MM-DD' })
   effectiveFrom!: string;
 
-  @ApiPropertyOptional({ example: 45000, minimum: 0, description: 'Hourly rate in VND (primary for PART_TIME)' })
+  @ApiPropertyOptional({
+    example: 45000,
+    minimum: 0,
+    description: 'Hourly rate in VND (primary for PART_TIME)',
+  })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   hourlyRate?: number;
 
-  @ApiPropertyOptional({ example: 5800000, minimum: 0, description: 'Monthly base salary in VND (primary for FULL_TIME)' })
+  @ApiPropertyOptional({
+    example: 5800000,
+    minimum: 0,
+    description: 'Monthly base salary in VND (primary for FULL_TIME)',
+  })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)

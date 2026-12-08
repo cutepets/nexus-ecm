@@ -1,18 +1,11 @@
-import {
-  BadRequestException,
-  ForbiddenException,
-  Injectable,
-} from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import {
   branchIdsForPeriod,
   permissionScope,
   type RequestUser,
 } from '../../../common/decorators/current-user.decorator';
-import {
-  isoDateInTimeZone,
-  loadCompanyTimezone,
-} from '../../../common/utils/company-time';
+import { isoDateInTimeZone, loadCompanyTimezone } from '../../../common/utils/company-time';
 import { PrismaService } from '../../../core/prisma/prisma.service';
 import {
   PAYSLIP_PERMISSIONS,
@@ -179,8 +172,7 @@ export class PayrollReportsService {
         branchMetaMap.set(key, {
           branchId: row.branchId,
           branchCode: row.branch?.code ?? null,
-          branchName:
-            row.branch?.name ?? row.branchNameSnapshot ?? 'Chưa phân chi nhánh',
+          branchName: row.branch?.name ?? row.branchNameSnapshot ?? 'Chưa phân chi nhánh',
         });
       }
     }
@@ -202,17 +194,11 @@ export class PayrollReportsService {
 
     const byBranch: PayrollFundBranchItem[] = [];
     for (const [key, meta] of branchMetaMap.entries()) {
-      const curBranchRows = currentRows.filter(
-        (r) => branchKey(r.branchId) === key,
-      );
-      const prevBranchRows = previousRows.filter(
-        (r) => branchKey(r.branchId) === key,
-      );
+      const curBranchRows = currentRows.filter((r) => branchKey(r.branchId) === key);
+      const prevBranchRows = previousRows.filter((r) => branchKey(r.branchId) === key);
       const curTotals = this.aggregateTotals(curBranchRows);
       const prevTotals = this.aggregateTotals(prevBranchRows);
-      const netPayDiff = this.round2(
-        curTotals.totalNetPay - prevTotals.totalNetPay,
-      );
+      const netPayDiff = this.round2(curTotals.totalNetPay - prevTotals.totalNetPay);
       const debtInfo = debtByBranchKey.get(key);
       const outstandingAdvanceDebt = this.round2(
         (debtInfo?.employeeOwesAmount ?? 0) + (debtInfo?.pendingDraftAdvance ?? 0),
@@ -266,9 +252,7 @@ export class PayrollReportsService {
   ): Promise<PayrollFundAdvanceDebtSummary> {
     const employeeWhere: Prisma.EmployeeWhereInput = {
       deletedAt: null,
-      ...(scopedBranchIds
-        ? { primaryBranchId: { in: scopedBranchIds } }
-        : {}),
+      ...(scopedBranchIds ? { primaryBranchId: { in: scopedBranchIds } } : {}),
     };
 
     const employees = await this.prisma.employee.findMany({
@@ -398,8 +382,7 @@ export class PayrollReportsService {
         : 0;
       const employeeOwesAmount = carryOverDebt < 0 ? Math.abs(carryOverDebt) : 0;
       const companyOwesAmount = carryOverDebt > 0 ? carryOverDebt : 0;
-      const hasDebt =
-        pendingDraft > 0 || employeeOwesAmount > 0 || companyOwesAmount > 0;
+      const hasDebt = pendingDraft > 0 || employeeOwesAmount > 0 || companyOwesAmount > 0;
 
       totalActiveAdvanceInMonth += activeInMonth;
       totalPendingDraftAdvance += pendingDraft;
@@ -516,12 +499,8 @@ export class PayrollReportsService {
     totals.totalSalaryByWorkUnits = this.round2(totals.totalSalaryByWorkUnits);
     totals.totalBonus = this.round2(totals.totalBonus);
     totals.totalGrossPay = this.round2(totals.totalGrossPay);
-    totals.totalSocialInsuranceEmployee = this.round2(
-      totals.totalSocialInsuranceEmployee,
-    );
-    totals.totalSocialInsuranceEmployer = this.round2(
-      totals.totalSocialInsuranceEmployer,
-    );
+    totals.totalSocialInsuranceEmployee = this.round2(totals.totalSocialInsuranceEmployee);
+    totals.totalSocialInsuranceEmployer = this.round2(totals.totalSocialInsuranceEmployer);
     totals.totalDeductions = this.round2(totals.totalDeductions);
     totals.totalAdvanceDeduction = this.round2(totals.totalAdvanceDeduction);
     totals.totalPreviousDebt = this.round2(totals.totalPreviousDebt);
@@ -572,21 +551,14 @@ export class PayrollReportsService {
         current.totalGrossPay,
         previous.totalGrossPay,
       ),
-      deductionsDiff: this.round2(
-        current.totalDeductions - previous.totalDeductions,
-      ),
+      deductionsDiff: this.round2(current.totalDeductions - previous.totalDeductions),
       deductionsChangePercent: this.computePercentChange(
         current.totalDeductions,
         previous.totalDeductions,
       ),
       netPayDiff: this.round2(current.totalNetPay - previous.totalNetPay),
-      netPayChangePercent: this.computePercentChange(
-        current.totalNetPay,
-        previous.totalNetPay,
-      ),
-      paidAmountDiff: this.round2(
-        current.totalPaidAmount - previous.totalPaidAmount,
-      ),
+      netPayChangePercent: this.computePercentChange(current.totalNetPay, previous.totalNetPay),
+      paidAmountDiff: this.round2(current.totalPaidAmount - previous.totalPaidAmount),
       paidAmountChangePercent: this.computePercentChange(
         current.totalPaidAmount,
         previous.totalPaidAmount,
@@ -594,24 +566,17 @@ export class PayrollReportsService {
     };
   }
 
-  private computePercentChange(
-    currentVal: number,
-    previousVal: number,
-  ): number | null {
+  private computePercentChange(currentVal: number, previousVal: number): number | null {
     if (previousVal === 0) {
       return currentVal === 0 ? 0 : null;
     }
     return Math.round(((currentVal - previousVal) / Math.abs(previousVal)) * 10000) / 100;
   }
 
-  private async resolvePayrollMonth(
-    query: PayrollFundReportQueryDto,
-  ): Promise<string> {
+  private async resolvePayrollMonth(query: PayrollFundReportQueryDto): Promise<string> {
     if (query.payrollMonth) {
       if (!PAYROLL_MONTH_PATTERN.test(query.payrollMonth)) {
-        throw new BadRequestException(
-          'payrollMonth phải có định dạng YYYY-MM (ví dụ 2026-12)',
-        );
+        throw new BadRequestException('payrollMonth phải có định dạng YYYY-MM (ví dụ 2026-12)');
       }
       return query.payrollMonth;
     }
@@ -628,16 +593,11 @@ export class PayrollReportsService {
 
   private shiftMonth(payrollMonth: string, delta: number): string {
     const [yStr, mStr] = payrollMonth.split('-');
-    const shifted = new Date(
-      Date.UTC(Number(yStr), Number(mStr) - 1 + delta, 1),
-    );
+    const shifted = new Date(Date.UTC(Number(yStr), Number(mStr) - 1 + delta, 1));
     return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}`;
   }
 
-  private resolveManagedBranchIds(
-    user: RequestUser,
-    payrollMonth: string,
-  ): string[] {
+  private resolveManagedBranchIds(user: RequestUser, payrollMonth: string): string[] {
     const [year, month] = payrollMonth.split('-').map(Number);
     const start = new Date(Date.UTC(year, month - 1, 1));
     const end = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));

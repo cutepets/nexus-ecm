@@ -1,6 +1,6 @@
-"use client";
+'use client';
 
-import { useMemo, useState } from "react";
+import { useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowDownRight,
@@ -11,30 +11,26 @@ import {
   TrendingUp,
   Users,
   Wallet,
-} from "lucide-react";
-import { EmptyState } from "@/components/shared/empty-state";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
-import { useEmployeeBranches } from "@/features/employees/api";
-import {
-  formatSignedVnd,
-  formatVnd,
-  getPayrollPermissionScope,
-} from "@/features/payroll/api";
-import { MonthSelectPicker } from "@/features/reward-penalty/month-select-picker";
-import { cn } from "@/lib/utils";
-import { useAuthStore } from "@/stores/auth-store";
-import { PAYROLL_MESSAGES } from "./payroll-messages";
-import { PayslipStatusBadge } from "./payslip-print-preview";
-import { formatPercentChange } from "./payslip-stage3c-utils";
+} from 'lucide-react';
+import { EmptyState } from '@/components/shared/empty-state';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useEmployeeBranches } from '@/features/employees/api';
+import { formatSignedVnd, formatVnd, getPayrollPermissionScope } from '@/features/payroll/api';
+import { MonthSelectPicker } from '@/features/reward-penalty/month-select-picker';
+import { cn } from '@/lib/utils';
+import { useAuthStore } from '@/stores/auth-store';
+import { PAYROLL_MESSAGES } from './payroll-messages';
+import { PayslipStatusBadge } from './payslip-print-preview';
+import { formatPercentChange } from './payslip-stage3c-utils';
 import {
   PAYSLIP_PERMISSIONS,
   formatPayrollMonthLabel,
   getPayslipErrorMessage,
   usePayrollFundReport,
-} from "./payslips-api";
+} from './payslips-api';
 
 const TREND_MONTH_OPTIONS = [3, 6, 12] as const;
 
@@ -51,22 +47,14 @@ function ComparisonDelta({
 }) {
   const isPositive = diff > 0;
   const isNegative = diff < 0;
-  const formattedDiff = isCurrency
-    ? formatSignedVnd(diff)
-    : diff > 0
-      ? `+${diff}`
-      : String(diff);
+  const formattedDiff = isCurrency ? formatSignedVnd(diff) : diff > 0 ? `+${diff}` : String(diff);
 
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px] tabular-nums">
       <span
         className={cn(
-          "inline-flex items-center gap-0.5 font-semibold",
-          isPositive
-            ? "text-emerald-700"
-            : isNegative
-              ? "text-rose-700"
-              : "text-ink-subtle",
+          'inline-flex items-center gap-0.5 font-semibold',
+          isPositive ? 'text-emerald-700' : isNegative ? 'text-rose-700' : 'text-ink-subtle',
         )}
       >
         {isPositive ? (
@@ -75,7 +63,7 @@ function ComparisonDelta({
           <ArrowDownRight className="size-3" aria-hidden="true" />
         ) : null}
         {formattedDiff}
-        {percent !== null ? ` (${formatPercentChange(percent)})` : ""}
+        {percent !== null ? ` (${formatPercentChange(percent)})` : ''}
       </span>
       <span className="text-ink-subtle">
         · {PAYROLL_MESSAGES.fundReport.vsPreviousMonth(previousLabel)}
@@ -87,17 +75,14 @@ function ComparisonDelta({
 export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
   const user = useAuthStore((s) => s.user);
   const readScope = getPayrollPermissionScope(user, PAYSLIP_PERMISSIONS.READ);
-  const canReadReport = readScope === "ALL" || readScope === "BRANCH";
+  const canReadReport = readScope === 'ALL' || readScope === 'BRANCH';
 
   const [month, setMonth] = useState(defaultMonth);
-  const [branchId, setBranchId] = useState("");
+  const [branchId, setBranchId] = useState('');
   const [months, setMonths] = useState<number>(6);
 
   const branchesQuery = useEmployeeBranches();
-  const branchOptions = useMemo(
-    () => branchesQuery.data ?? [],
-    [branchesQuery.data],
-  );
+  const branchOptions = useMemo(() => branchesQuery.data ?? [], [branchesQuery.data]);
 
   const reportQuery = usePayrollFundReport(
     {
@@ -109,16 +94,12 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
   );
 
   const report = reportQuery.data ?? null;
-  const previousLabel = report
-    ? formatPayrollMonthLabel(report.previousMonth)
-    : "";
+  const previousLabel = report ? formatPayrollMonthLabel(report.previousMonth) : '';
 
   const maxTrendValue = useMemo(() => {
     if (!report?.monthlyTrend.length) return 1;
     const maxVal = Math.max(
-      ...report.monthlyTrend.map((item) =>
-        Math.max(item.totalNetPay, item.totalPaidAmount, 0),
-      ),
+      ...report.monthlyTrend.map((item) => Math.max(item.totalNetPay, item.totalPaidAmount, 0)),
     );
     return maxVal > 0 ? maxVal : 1;
   }, [report?.monthlyTrend]);
@@ -174,14 +155,8 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
           </Select>
 
           {branchId ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setBranchId("")}
-            >
-              <RotateCcw className="size-3.5" />{" "}
-              {PAYROLL_MESSAGES.actions.clearFilters}
+            <Button type="button" variant="ghost" size="sm" onClick={() => setBranchId('')}>
+              <RotateCcw className="size-3.5" /> {PAYROLL_MESSAGES.actions.clearFilters}
             </Button>
           ) : null}
         </div>
@@ -195,20 +170,12 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
           <div className="flex items-start gap-2.5">
             <AlertCircle className="mt-0.5 size-4 shrink-0 text-red-600" />
             <div className="space-y-1">
-              <p className="font-semibold">
-                {PAYROLL_MESSAGES.fundReport.loadErrorTitle}
-              </p>
-              <p className="text-xs text-red-800">
-                {getPayslipErrorMessage(reportQuery.error)}
-              </p>
+              <p className="font-semibold">{PAYROLL_MESSAGES.fundReport.loadErrorTitle}</p>
+              <p className="text-xs text-red-800">{getPayslipErrorMessage(reportQuery.error)}</p>
             </div>
           </div>
           <div className="mt-3 flex justify-end">
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => void reportQuery.refetch()}
-            >
+            <Button type="button" size="sm" onClick={() => void reportQuery.refetch()}>
               <RefreshCw className="size-3.5" /> {PAYROLL_MESSAGES.actions.retry}
             </Button>
           </div>
@@ -233,9 +200,7 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
           {/* 1. KPI Summary with MoM Comparison */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <div className="rounded-card border border-border bg-card p-3.5 shadow-card">
-              <p className="text-xs text-ink-muted">
-                {PAYROLL_MESSAGES.fundReport.kpiNetPay}
-              </p>
+              <p className="text-xs text-ink-muted">{PAYROLL_MESSAGES.fundReport.kpiNetPay}</p>
               <p className="mt-1 text-lg font-bold tabular-nums text-ink">
                 {formatVnd(report.current.totalNetPay)}
               </p>
@@ -247,9 +212,7 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
             </div>
 
             <div className="rounded-card border border-border bg-card p-3.5 shadow-card">
-              <p className="text-xs text-ink-muted">
-                {PAYROLL_MESSAGES.fundReport.kpiGrossPay}
-              </p>
+              <p className="text-xs text-ink-muted">{PAYROLL_MESSAGES.fundReport.kpiGrossPay}</p>
               <p className="mt-1 text-lg font-bold tabular-nums text-ink">
                 {formatVnd(report.current.totalGrossPay)}
               </p>
@@ -261,9 +224,7 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
             </div>
 
             <div className="rounded-card border border-border bg-card p-3.5 shadow-card">
-              <p className="text-xs text-ink-muted">
-                {PAYROLL_MESSAGES.fundReport.kpiPaidAmount}
-              </p>
+              <p className="text-xs text-ink-muted">{PAYROLL_MESSAGES.fundReport.kpiPaidAmount}</p>
               <p className="mt-1 text-lg font-bold tabular-nums text-emerald-700">
                 {formatVnd(report.current.totalPaidAmount)}
               </p>
@@ -280,9 +241,7 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
             </div>
 
             <div className="rounded-card border border-border bg-card p-3.5 shadow-card">
-              <p className="text-xs text-ink-muted">
-                {PAYROLL_MESSAGES.fundReport.kpiDeductions}
-              </p>
+              <p className="text-xs text-ink-muted">{PAYROLL_MESSAGES.fundReport.kpiDeductions}</p>
               <p className="mt-1 text-lg font-bold tabular-nums text-rose-700">
                 {formatVnd(report.current.totalDeductions)}
               </p>
@@ -330,9 +289,7 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
             </h2>
 
             {report.byBranch.length === 0 ? (
-              <p className="text-xs text-ink-muted">
-                {PAYROLL_MESSAGES.fundReport.emptyBranch}
-              </p>
+              <p className="text-xs text-ink-muted">{PAYROLL_MESSAGES.fundReport.emptyBranch}</p>
             ) : (
               <>
                 {/* Mobile cards */}
@@ -343,12 +300,8 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
                       className="rounded-xl border border-border bg-canvas/40 p-3 text-xs"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-ink">
-                          {b.branchName}
-                        </span>
-                        <Badge tone="neutral">
-                          {b.current.employeeCount} NV
-                        </Badge>
+                        <span className="font-semibold text-ink">{b.branchName}</span>
+                        <Badge tone="neutral">{b.current.employeeCount} NV</Badge>
                       </div>
                       <div className="mt-2 grid grid-cols-2 gap-2 border-t border-border/60 pt-2">
                         <div>
@@ -373,12 +326,12 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
                           </span>
                           <p
                             className={cn(
-                              "font-medium tabular-nums",
+                              'font-medium tabular-nums',
                               b.netPayDiff > 0
-                                ? "text-emerald-700"
+                                ? 'text-emerald-700'
                                 : b.netPayDiff < 0
-                                  ? "text-rose-700"
-                                  : "text-ink-muted",
+                                  ? 'text-rose-700'
+                                  : 'text-ink-muted',
                             )}
                           >
                             {formatSignedVnd(b.netPayDiff)} (
@@ -403,9 +356,7 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
                   <table className="w-full min-w-[780px] border-collapse text-sm">
                     <thead>
                       <tr className="border-b border-border bg-canvas/50 text-left text-xs font-medium text-ink-subtle">
-                        <th className="px-3 py-2.5">
-                          {PAYROLL_MESSAGES.fundReport.colBranch}
-                        </th>
+                        <th className="px-3 py-2.5">{PAYROLL_MESSAGES.fundReport.colBranch}</th>
                         <th className="px-3 py-2.5 text-right">
                           {PAYROLL_MESSAGES.fundReport.colEmployeeCount}
                         </th>
@@ -458,12 +409,12 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
                           </td>
                           <td
                             className={cn(
-                              "whitespace-nowrap px-3 py-2.5 text-right text-xs font-medium tabular-nums",
+                              'whitespace-nowrap px-3 py-2.5 text-right text-xs font-medium tabular-nums',
                               b.netPayDiff > 0
-                                ? "text-emerald-700"
+                                ? 'text-emerald-700'
                                 : b.netPayDiff < 0
-                                  ? "text-rose-700"
-                                  : "text-ink-subtle",
+                                  ? 'text-rose-700'
+                                  : 'text-ink-subtle',
                             )}
                           >
                             {formatSignedVnd(b.netPayDiff)}
@@ -490,10 +441,7 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
           <section className="space-y-3 rounded-card border border-border bg-card p-4 shadow-card">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
-                <TrendingUp
-                  className="size-4 text-ink-muted"
-                  aria-hidden="true"
-                />
+                <TrendingUp className="size-4 text-ink-muted" aria-hidden="true" />
                 {PAYROLL_MESSAGES.fundReport.trendSectionTitle}
               </h2>
               <div className="flex items-center gap-3 text-xs text-ink-muted">
@@ -514,29 +462,21 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
                   {report.monthlyTrend.map((point) => {
                     const netPct = Math.max(
                       0,
-                      Math.min(
-                        100,
-                        Math.round((point.totalNetPay / maxTrendValue) * 100),
-                      ),
+                      Math.min(100, Math.round((point.totalNetPay / maxTrendValue) * 100)),
                     );
                     const paidPct = Math.max(
                       0,
-                      Math.min(
-                        100,
-                        Math.round(
-                          (point.totalPaidAmount / maxTrendValue) * 100,
-                        ),
-                      ),
+                      Math.min(100, Math.round((point.totalPaidAmount / maxTrendValue) * 100)),
                     );
                     const isCurrent = point.payrollMonth === report.payrollMonth;
                     return (
                       <div
                         key={point.payrollMonth}
                         className={cn(
-                          "rounded-xl border p-2.5 text-xs",
+                          'rounded-xl border p-2.5 text-xs',
                           isCurrent
-                            ? "border-purple-300 bg-purple-50/40"
-                            : "border-border/70 bg-canvas/30",
+                            ? 'border-purple-300 bg-purple-50/40'
+                            : 'border-border/70 bg-canvas/30',
                         )}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -551,12 +491,12 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
                               {formatVnd(point.totalNetPay)}
                             </span>
                             <span className="text-emerald-700">
-                              {PAYROLL_MESSAGES.fundReport.colPaid}:{" "}
+                              {PAYROLL_MESSAGES.fundReport.colPaid}:{' '}
                               {formatVnd(point.totalPaidAmount)}
                             </span>
                             {point.totalUnpaidAmount > 0 ? (
                               <span className="text-orange-700">
-                                {PAYROLL_MESSAGES.fundReport.colUnpaid}:{" "}
+                                {PAYROLL_MESSAGES.fundReport.colUnpaid}:{' '}
                                 {formatVnd(point.totalUnpaidAmount)}
                               </span>
                             ) : null}
@@ -604,9 +544,7 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
                   {PAYROLL_MESSAGES.fundReport.debtKpiActiveInMonth}
                 </p>
                 <p className="mt-1 text-base font-bold tabular-nums text-ink">
-                  {formatVnd(
-                    report.advanceDebtSummary.totalActiveAdvanceInMonth,
-                  )}
+                  {formatVnd(report.advanceDebtSummary.totalActiveAdvanceInMonth)}
                 </p>
               </div>
               <div className="rounded-xl border border-border bg-canvas/40 p-3">
@@ -614,9 +552,7 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
                   {PAYROLL_MESSAGES.fundReport.debtKpiPendingDraft}
                 </p>
                 <p className="mt-1 text-base font-bold tabular-nums text-amber-700">
-                  {formatVnd(
-                    report.advanceDebtSummary.totalPendingDraftAdvance,
-                  )}
+                  {formatVnd(report.advanceDebtSummary.totalPendingDraftAdvance)}
                 </p>
               </div>
               <div className="rounded-xl border border-border bg-canvas/40 p-3">
@@ -643,9 +579,7 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
               </h3>
 
               {report.advanceDebtSummary.topDebtors.length === 0 ? (
-                <p className="text-xs text-ink-muted">
-                  {PAYROLL_MESSAGES.fundReport.emptyDebtors}
-                </p>
+                <p className="text-xs text-ink-muted">{PAYROLL_MESSAGES.fundReport.emptyDebtors}</p>
               ) : (
                 <>
                   {/* Mobile cards */}
@@ -657,19 +591,13 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <p className="font-semibold text-ink">
-                              {debtor.fullName}
-                            </p>
+                            <p className="font-semibold text-ink">{debtor.fullName}</p>
                             <p className="text-ink-muted">
-                              {[debtor.employeeNo, debtor.branchName]
-                                .filter(Boolean)
-                                .join(" · ")}
+                              {[debtor.employeeNo, debtor.branchName].filter(Boolean).join(' · ')}
                             </p>
                           </div>
                           {debtor.latestPayslipStatus ? (
-                            <PayslipStatusBadge
-                              status={debtor.latestPayslipStatus}
-                            />
+                            <PayslipStatusBadge status={debtor.latestPayslipStatus} />
                           ) : null}
                         </div>
                         <div className="mt-2 grid grid-cols-2 gap-2 border-t border-border/60 pt-2 tabular-nums">
@@ -687,12 +615,12 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
                             </span>
                             <p
                               className={cn(
-                                "font-bold",
+                                'font-bold',
                                 debtor.carryOverDebt < 0
-                                  ? "text-rose-700"
+                                  ? 'text-rose-700'
                                   : debtor.carryOverDebt > 0
-                                    ? "text-emerald-700"
-                                    : "text-ink-muted",
+                                    ? 'text-emerald-700'
+                                    : 'text-ink-muted',
                               )}
                             >
                               {formatSignedVnd(debtor.carryOverDebt)}
@@ -708,12 +636,8 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
                     <table className="w-full min-w-[680px] border-collapse text-sm">
                       <thead>
                         <tr className="border-b border-border bg-canvas/50 text-left text-xs font-medium text-ink-subtle">
-                          <th className="px-3 py-2.5">
-                            {PAYROLL_MESSAGES.fundReport.colEmployee}
-                          </th>
-                          <th className="px-3 py-2.5">
-                            {PAYROLL_MESSAGES.fundReport.colBranch}
-                          </th>
+                          <th className="px-3 py-2.5">{PAYROLL_MESSAGES.fundReport.colEmployee}</th>
+                          <th className="px-3 py-2.5">{PAYROLL_MESSAGES.fundReport.colBranch}</th>
                           <th className="px-3 py-2.5 text-right">
                             {PAYROLL_MESSAGES.fundReport.colPendingDraft}
                           </th>
@@ -735,12 +659,8 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
                             className="border-b border-border/70 last:border-0 hover:bg-canvas/40"
                           >
                             <td className="whitespace-nowrap px-3 py-2.5">
-                              <div className="font-medium text-ink">
-                                {debtor.fullName}
-                              </div>
-                              <div className="text-xs text-ink-muted">
-                                {debtor.employeeNo}
-                              </div>
+                              <div className="font-medium text-ink">{debtor.fullName}</div>
+                              <div className="text-xs text-ink-muted">{debtor.employeeNo}</div>
                             </td>
                             <td className="whitespace-nowrap px-3 py-2.5 text-ink-muted">
                               {debtor.branchName || PAYROLL_MESSAGES.table.dash}
@@ -758,15 +678,11 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
                               <div className="flex items-center gap-1.5">
                                 <span className="text-xs text-ink-muted">
                                   {debtor.latestPayslipMonth
-                                    ? formatPayrollMonthLabel(
-                                        debtor.latestPayslipMonth,
-                                      )
+                                    ? formatPayrollMonthLabel(debtor.latestPayslipMonth)
                                     : PAYROLL_MESSAGES.table.dash}
                                 </span>
                                 {debtor.latestPayslipStatus ? (
-                                  <PayslipStatusBadge
-                                    status={debtor.latestPayslipStatus}
-                                  />
+                                  <PayslipStatusBadge status={debtor.latestPayslipStatus} />
                                 ) : null}
                               </div>
                             </td>

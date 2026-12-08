@@ -4,9 +4,9 @@ import {
   type PayslipLineItemType,
   type ReplacePayslipLineItemEntryPayload,
   type ReplacePayslipLineItemsPayload,
-} from "@nexus/shared";
-import { formatVnd } from "@/features/payroll/api";
-import { formatVnDate } from "@/lib/vn-time";
+} from '@nexus/shared';
+import { formatVnd } from '@/features/payroll/api';
+import { formatVnDate } from '@/lib/vn-time';
 
 export const MAX_LINE_ITEM_AMOUNT = 2_000_000_000;
 export const MAX_LINE_ITEM_REASON_LENGTH = 500;
@@ -124,7 +124,7 @@ let lineIdCounter = 0;
 
 export function isValidIsoCalendarDate(value: string): boolean {
   if (!ISO_DATE_PATTERN.test(value)) return false;
-  const [yearStr, monthStr, dayStr] = value.split("-");
+  const [yearStr, monthStr, dayStr] = value.split('-');
   const year = Number(yearStr);
   const month = Number(monthStr);
   const day = Number(dayStr);
@@ -153,33 +153,29 @@ export function createLineItemId(prefix: string): string {
 }
 
 export function parseLineAmount(raw: string | number | null | undefined): number {
-  if (typeof raw === "number") {
+  if (typeof raw === 'number') {
     return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
   }
-  if (typeof raw !== "string") return 0;
-  const digits = raw.replace(/\D/g, "");
+  if (typeof raw !== 'string') return 0;
+  const digits = raw.replace(/\D/g, '');
   if (!digits) return 0;
   const parsed = Number(digits);
   return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 0;
 }
 
-export function sumReasonAmountLines(
-  lines: ReadonlyArray<{ amount: string | number }>,
-): number {
+export function sumReasonAmountLines(lines: ReadonlyArray<{ amount: string | number }>): number {
   return lines.reduce((sum, item) => sum + parseLineAmount(item.amount), 0);
 }
 
-export function sumAdvanceLines(
-  lines: ReadonlyArray<{ amount: string | number }>,
-): number {
+export function sumAdvanceLines(lines: ReadonlyArray<{ amount: string | number }>): number {
   return lines.reduce((sum, item) => sum + parseLineAmount(item.amount), 0);
 }
 
 function sanitizeLegacyReason(raw?: string | null): string {
-  if (!raw) return "";
+  if (!raw) return '';
   return raw
-    .replace(/\b(AUTO|MANUAL|API)\b/gi, "")
-    .replace(/\s{2,}/g, " ")
+    .replace(/\b(AUTO|MANUAL|API)\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
     .trim();
 }
 
@@ -191,14 +187,13 @@ function sanitizeReasonAmountArray(
   const result: PayslipReasonAmountLine[] = [];
   for (let i = 0; i < raw.length; i += 1) {
     const item = raw[i];
-    if (!item || typeof item !== "object") continue;
+    if (!item || typeof item !== 'object') continue;
     const record = item as Record<string, unknown>;
     const amount = parseLineAmount(record.amount as string | number);
     if (amount <= 0) continue;
-    const reason =
-      typeof record.reason === "string" ? record.reason.trim() : "";
+    const reason = typeof record.reason === 'string' ? record.reason.trim() : '';
     const id =
-      typeof record.id === "string" && record.id.trim()
+      typeof record.id === 'string' && record.id.trim()
         ? record.id.trim()
         : `${fallbackPrefix}-${i + 1}`;
     result.push({ id, reason, amount });
@@ -206,32 +201,24 @@ function sanitizeReasonAmountArray(
   return result;
 }
 
-function sanitizeAdvanceArray(
-  raw: unknown,
-  fallbackPrefix: string,
-): PayslipAdvanceLine[] | null {
+function sanitizeAdvanceArray(raw: unknown, fallbackPrefix: string): PayslipAdvanceLine[] | null {
   if (!Array.isArray(raw)) return null;
   const result: PayslipAdvanceLine[] = [];
   for (let i = 0; i < raw.length; i += 1) {
     const item = raw[i];
-    if (!item || typeof item !== "object") continue;
+    if (!item || typeof item !== 'object') continue;
     const record = item as Record<string, unknown>;
     const amount = parseLineAmount(record.amount as string | number);
     if (amount <= 0) continue;
-    const advanceDateRaw =
-      typeof record.advanceDate === "string" ? record.advanceDate.trim() : "";
-    const advanceDate = isValidIsoCalendarDate(advanceDateRaw)
-      ? advanceDateRaw
-      : "";
-    const reasonRaw =
-      typeof record.reason === "string" ? record.reason.trim() : "";
+    const advanceDateRaw = typeof record.advanceDate === 'string' ? record.advanceDate.trim() : '';
+    const advanceDate = isValidIsoCalendarDate(advanceDateRaw) ? advanceDateRaw : '';
+    const reasonRaw = typeof record.reason === 'string' ? record.reason.trim() : '';
     const id =
-      typeof record.id === "string" && record.id.trim()
+      typeof record.id === 'string' && record.id.trim()
         ? record.id.trim()
         : `${fallbackPrefix}-${i + 1}`;
     const salaryAdvanceId =
-      typeof record.salaryAdvanceId === "string" &&
-      record.salaryAdvanceId.trim()
+      typeof record.salaryAdvanceId === 'string' && record.salaryAdvanceId.trim()
         ? record.salaryAdvanceId.trim()
         : null;
     result.push({
@@ -261,9 +248,8 @@ export function buildLegacyFallbackBundle(input: {
       otherBonus > 0
         ? [
             {
-              id: "legacy-other-bonus",
-              reason:
-                sanitizeLegacyReason(input.otherBonusReason) || "Thưởng khác",
+              id: 'legacy-other-bonus',
+              reason: sanitizeLegacyReason(input.otherBonusReason) || 'Thưởng khác',
               amount: otherBonus,
             },
           ]
@@ -272,9 +258,8 @@ export function buildLegacyFallbackBundle(input: {
       otherDeduction > 0
         ? [
             {
-              id: "legacy-other-deduction",
-              reason:
-                sanitizeLegacyReason(input.otherDeductionReason) || "Phạt khác",
+              id: 'legacy-other-deduction',
+              reason: sanitizeLegacyReason(input.otherDeductionReason) || 'Phạt khác',
               amount: otherDeduction,
             },
           ]
@@ -283,8 +268,8 @@ export function buildLegacyFallbackBundle(input: {
       advanceDeduction > 0
         ? [
             {
-              id: "legacy-advance",
-              advanceDate: "",
+              id: 'legacy-advance',
+              advanceDate: '',
               amount: advanceDeduction,
             },
           ]
@@ -293,10 +278,8 @@ export function buildLegacyFallbackBundle(input: {
 }
 
 function sumApprovedRewardPenaltyByCategory(
-  rewardPenalties:
-    | ReadonlyArray<{ category: string; amount: number }>
-    | undefined,
-  category: "OTHER_BONUS" | "OTHER_DEDUCTION",
+  rewardPenalties: ReadonlyArray<{ category: string; amount: number }> | undefined,
+  category: 'OTHER_BONUS' | 'OTHER_DEDUCTION',
 ): number {
   if (!Array.isArray(rewardPenalties) || rewardPenalties.length === 0) {
     return 0;
@@ -320,24 +303,18 @@ export function resolvePayslipLineItems(
 ): PayslipLineItemsBundle {
   void _options;
   const serverOtherBonus = Math.max(0, Math.round(source.otherBonus || 0));
-  const serverOtherDeduction = Math.max(
-    0,
-    Math.round(source.otherDeduction || 0),
-  );
+  const serverOtherDeduction = Math.max(0, Math.round(source.otherDeduction || 0));
   const serverAdvance = Math.max(0, Math.round(source.advanceDeduction || 0));
 
   const approvedRewardOtherBonus = sumApprovedRewardPenaltyByCategory(
     source.rewardPenalties,
-    "OTHER_BONUS",
+    'OTHER_BONUS',
   );
   const approvedRewardOtherDeduction = sumApprovedRewardPenaltyByCategory(
     source.rewardPenalties,
-    "OTHER_DEDUCTION",
+    'OTHER_DEDUCTION',
   );
-  const remainingLegacyOtherBonus = Math.max(
-    0,
-    serverOtherBonus - approvedRewardOtherBonus,
-  );
+  const remainingLegacyOtherBonus = Math.max(0, serverOtherBonus - approvedRewardOtherBonus);
   const remainingLegacyOtherDeduction = Math.max(
     0,
     serverOtherDeduction - approvedRewardOtherDeduction,
@@ -351,29 +328,21 @@ export function resolvePayslipLineItems(
     otherDeductionReason: source.manualReasons?.otherDeduction,
   });
 
-  const fallbackBonusFromAll = source.lineItems?.filter(
-    (item) => item.type === "OTHER_BONUS",
-  );
-  const fallbackPenaltyFromAll = source.lineItems?.filter(
-    (item) => item.type === "OTHER_PENALTY",
-  );
-  const fallbackAdvanceFromAll = source.lineItems?.filter(
-    (item) => item.type === "SALARY_ADVANCE",
-  );
+  const fallbackBonusFromAll = source.lineItems?.filter((item) => item.type === 'OTHER_BONUS');
+  const fallbackPenaltyFromAll = source.lineItems?.filter((item) => item.type === 'OTHER_PENALTY');
+  const fallbackAdvanceFromAll = source.lineItems?.filter((item) => item.type === 'SALARY_ADVANCE');
 
   const apiOtherBonus = sanitizeReasonAmountArray(
     source.otherBonusItems ?? fallbackBonusFromAll,
-    "ob",
+    'ob',
   );
   const apiOtherDeduction = sanitizeReasonAmountArray(
-    source.otherPenaltyItems ??
-      source.otherDeductionItems ??
-      fallbackPenaltyFromAll,
-    "od",
+    source.otherPenaltyItems ?? source.otherDeductionItems ?? fallbackPenaltyFromAll,
+    'od',
   );
   const apiAdvance = sanitizeAdvanceArray(
     source.salaryAdvanceItems ?? source.advanceItems ?? fallbackAdvanceFromAll,
-    "adv",
+    'adv',
   );
 
   const otherBonusItems =
@@ -415,21 +384,13 @@ export function resolveApprovedRewardPenaltyTotals(
 ): PayslipApprovedRewardPenaltyTotals {
   const resolved = resolvedLineItems ?? resolvePayslipLineItems(source);
   const savedManualOtherBonus = sumReasonAmountLines(resolved.otherBonusItems);
-  const savedManualOtherDeduction = sumReasonAmountLines(
-    resolved.otherDeductionItems,
-  );
+  const savedManualOtherDeduction = sumReasonAmountLines(resolved.otherDeductionItems);
   const serverOtherBonus = Math.max(0, Math.round(source.otherBonus || 0));
-  const serverOtherDeduction = Math.max(
-    0,
-    Math.round(source.otherDeduction || 0),
-  );
+  const serverOtherDeduction = Math.max(0, Math.round(source.otherDeduction || 0));
 
   return {
     otherBonus: Math.max(0, serverOtherBonus - savedManualOtherBonus),
-    otherDeduction: Math.max(
-      0,
-      serverOtherDeduction - savedManualOtherDeduction,
-    ),
+    otherDeduction: Math.max(0, serverOtherDeduction - savedManualOtherDeduction),
   };
 }
 
@@ -439,7 +400,7 @@ export function toEditableReasonAmountLines(
   return items.map((item) => ({
     id: item.id,
     reason: item.reason,
-    amount: item.amount > 0 ? String(Math.round(item.amount)) : "",
+    amount: item.amount > 0 ? String(Math.round(item.amount)) : '',
   }));
 }
 
@@ -449,8 +410,8 @@ export function toEditableAdvanceLines(
   return items.map((item) => ({
     id: item.id,
     advanceDate: item.advanceDate,
-    amount: item.amount > 0 ? String(Math.round(item.amount)) : "",
-    reason: item.reason ?? "",
+    amount: item.amount > 0 ? String(Math.round(item.amount)) : '',
+    reason: item.reason ?? '',
     ...(item.salaryAdvanceId ? { salaryAdvanceId: item.salaryAdvanceId } : {}),
   }));
 }
@@ -481,7 +442,7 @@ export function areAdvanceListsEqual(
     if (parseLineAmount(editable[i].amount) !== Math.round(saved[i].amount)) {
       return false;
     }
-    if ((editable[i].reason ?? "").trim() !== (saved[i].reason ?? "").trim()) {
+    if ((editable[i].reason ?? '').trim() !== (saved[i].reason ?? '').trim()) {
       return false;
     }
   }
@@ -500,16 +461,15 @@ export function validateReasonAmountLines(
     const amount = parseLineAmount(row.amount);
 
     if (amount <= 0 && !reason) {
-      rowErrors[row.id] =
-        "Nhập lý do và số tiền lớn hơn 0, hoặc bấm Xóa dòng trống.";
+      rowErrors[row.id] = 'Nhập lý do và số tiền lớn hơn 0, hoặc bấm Xóa dòng trống.';
       continue;
     }
     if (amount <= 0) {
-      rowErrors[row.id] = "Số tiền phải lớn hơn 0đ.";
+      rowErrors[row.id] = 'Số tiền phải lớn hơn 0đ.';
       continue;
     }
     if (amount > MAX_LINE_ITEM_AMOUNT) {
-      rowErrors[row.id] = "Số tiền vượt quá giới hạn tối đa cho phép.";
+      rowErrors[row.id] = 'Số tiền vượt quá giới hạn tối đa cho phép.';
       continue;
     }
     if (!reason) {
@@ -550,23 +510,22 @@ export function validateAdvanceLines(
     const advanceDate = row.advanceDate.trim();
     const hasValidDate = isValidIsoCalendarDate(advanceDate);
     const amount = parseLineAmount(row.amount);
-    const reason = (row.reason ?? "").trim();
+    const reason = (row.reason ?? '').trim();
 
     if (amount <= 0 && !hasValidDate) {
-      rowErrors[row.id] =
-        "Chọn ngày ứng và nhập số tiền lớn hơn 0, hoặc bấm Xóa dòng trống.";
+      rowErrors[row.id] = 'Chọn ngày ứng và nhập số tiền lớn hơn 0, hoặc bấm Xóa dòng trống.';
       continue;
     }
     if (!hasValidDate) {
-      rowErrors[row.id] = "Vui lòng chọn ngày ứng hợp lệ.";
+      rowErrors[row.id] = 'Vui lòng chọn ngày ứng hợp lệ.';
       continue;
     }
     if (amount <= 0) {
-      rowErrors[row.id] = "Số tiền tạm ứng phải lớn hơn 0đ.";
+      rowErrors[row.id] = 'Số tiền tạm ứng phải lớn hơn 0đ.';
       continue;
     }
     if (amount > MAX_LINE_ITEM_AMOUNT) {
-      rowErrors[row.id] = "Số tiền vượt quá giới hạn tối đa cho phép.";
+      rowErrors[row.id] = 'Số tiền vượt quá giới hạn tối đa cho phép.';
       continue;
     }
     if (reason.length > MAX_LINE_ITEM_REASON_LENGTH) {
@@ -595,7 +554,7 @@ export function validateAdvanceLines(
 }
 
 export function toReplaceReasonAmountEntries(
-  type: Extract<PayslipLineItemType, "OTHER_BONUS" | "OTHER_PENALTY">,
+  type: Extract<PayslipLineItemType, 'OTHER_BONUS' | 'OTHER_PENALTY'>,
   items: ReadonlyArray<PayslipReasonAmountLine>,
 ): ReplacePayslipLineItemEntryPayload[] {
   return items.map((item, index) => ({
@@ -610,7 +569,7 @@ export function toReplaceAdvanceEntries(
   items: ReadonlyArray<PayslipAdvanceLine>,
 ): ReplacePayslipLineItemEntryPayload[] {
   return items.map((item, index) => ({
-    type: "SALARY_ADVANCE",
+    type: 'SALARY_ADVANCE',
     amount: Math.round(item.amount),
     advanceDate: item.advanceDate.trim(),
     ...(item.reason?.trim() ? { reason: item.reason.trim() } : {}),
@@ -644,8 +603,8 @@ export function buildAllTypesReplacePayload(
 ): ReplacePayslipLineItemsPayload {
   const trimmedReason = reason?.trim();
   const items: ReplacePayslipLineItemEntryPayload[] = [
-    ...toReplaceReasonAmountEntries("OTHER_BONUS", bundle.otherBonusItems),
-    ...toReplaceReasonAmountEntries("OTHER_PENALTY", bundle.otherDeductionItems),
+    ...toReplaceReasonAmountEntries('OTHER_BONUS', bundle.otherBonusItems),
+    ...toReplaceReasonAmountEntries('OTHER_PENALTY', bundle.otherDeductionItems),
     ...toReplaceAdvanceEntries(bundle.advanceItems),
   ];
   return {
@@ -672,28 +631,22 @@ export function formatReasonLinesAuditSummary(
   if (!items.length) {
     return `Xóa toàn bộ các dòng ${sectionLabel}`;
   }
-  const detail = items
-    .map((item) => `${item.reason} (${formatVnd(item.amount)})`)
-    .join("; ");
+  const detail = items.map((item) => `${item.reason} (${formatVnd(item.amount)})`).join('; ');
   const text = `${sectionLabel} (${items.length} dòng): ${detail}`;
   return text.length > 460 ? `${text.slice(0, 457)}...` : text;
 }
 
-export function formatAdvanceLinesAuditSummary(
-  items: ReadonlyArray<PayslipAdvanceLine>,
-): string {
+export function formatAdvanceLinesAuditSummary(items: ReadonlyArray<PayslipAdvanceLine>): string {
   if (!items.length) {
-    return "Xóa toàn bộ các lần trừ tạm ứng";
+    return 'Xóa toàn bộ các lần trừ tạm ứng';
   }
   const detail = items
     .map((item) => {
-      const dateText = item.advanceDate
-        ? formatVnDate(item.advanceDate)
-        : "Chưa rõ ngày";
-      const noteText = item.reason?.trim() ? ` - ${item.reason.trim()}` : "";
+      const dateText = item.advanceDate ? formatVnDate(item.advanceDate) : 'Chưa rõ ngày';
+      const noteText = item.reason?.trim() ? ` - ${item.reason.trim()}` : '';
       return `${dateText}${noteText} (${formatVnd(item.amount)})`;
     })
-    .join("; ");
+    .join('; ');
   const text = `Trừ tạm ứng (${items.length} lần): ${detail}`;
   return text.length > 460 ? `${text.slice(0, 457)}...` : text;
 }
@@ -708,23 +661,12 @@ export function computePayslipLineItemsPreview(
     approvedOtherDeduction?: number;
   },
 ): PayslipPreviewTotals {
-  const approvedOtherBonus = Math.max(
-    0,
-    Math.round(draftTotals.approvedOtherBonus ?? 0),
-  );
-  const approvedOtherDeduction = Math.max(
-    0,
-    Math.round(draftTotals.approvedOtherDeduction ?? 0),
-  );
-  const otherBonus =
-    approvedOtherBonus + Math.max(0, Math.round(draftTotals.otherBonus));
+  const approvedOtherBonus = Math.max(0, Math.round(draftTotals.approvedOtherBonus ?? 0));
+  const approvedOtherDeduction = Math.max(0, Math.round(draftTotals.approvedOtherDeduction ?? 0));
+  const otherBonus = approvedOtherBonus + Math.max(0, Math.round(draftTotals.otherBonus));
   const otherDeduction =
-    approvedOtherDeduction +
-    Math.max(0, Math.round(draftTotals.otherDeduction));
-  const advanceDeduction = Math.max(
-    0,
-    Math.round(draftTotals.advanceDeduction),
-  );
+    approvedOtherDeduction + Math.max(0, Math.round(draftTotals.otherDeduction));
+  const advanceDeduction = Math.max(0, Math.round(draftTotals.advanceDeduction));
 
   const deltaBonus = otherBonus - Math.round(base.otherBonus);
   const deltaDeduction =
@@ -740,16 +682,13 @@ export function computePayslipLineItemsPreview(
     const rawNextGross = base.salaryByWorkUnits + totalBonus;
     const origWasThousandRounded =
       Math.round(base.grossTotal) === Math.round(rawOrigGross / 1000) * 1000 &&
-      (rawOrigGross % 1000 === 0 ||
-        Math.round(base.grossTotal) !== Math.round(rawOrigGross));
+      (rawOrigGross % 1000 === 0 || Math.round(base.grossTotal) !== Math.round(rawOrigGross));
     grossTotal = origWasThousandRounded
       ? Math.round(rawNextGross / 1000) * 1000
       : Math.round(base.grossTotal) + deltaBonus;
   }
 
-  const signedPreviousBalance = Math.round(
-    base.previousDebt ?? base.previousBalance ?? 0,
-  );
+  const signedPreviousBalance = Math.round(base.previousDebt ?? base.previousBalance ?? 0);
   const previousCreditCarryover = Math.max(0, signedPreviousBalance);
   const totalDeductions = Math.round(base.totalDeductions) + deltaDeduction;
   const netPay =

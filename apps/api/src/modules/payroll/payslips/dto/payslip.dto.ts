@@ -169,9 +169,7 @@ export class PayslipFilterQueryDto {
   })
   @IsOptional()
   @Transform(({ value }) =>
-    typeof value === 'string' && value.trim() !== ''
-      ? value.trim().toLowerCase()
-      : undefined,
+    typeof value === 'string' && value.trim() !== '' ? value.trim().toLowerCase() : undefined,
   )
   @IsIn(['asc', 'desc'])
   sortOrder?: PayslipListSortOrder;
@@ -864,7 +862,8 @@ export class RemindConfirmPayslipsDto {
 
   @ApiPropertyOptional({
     example: '2026-12',
-    description: 'Nhắc toàn bộ phiếu PENDING_CONFIRM trong kỳ YYYY-MM (khi không truyền payslipIds)',
+    description:
+      'Nhắc toàn bộ phiếu PENDING_CONFIRM trong kỳ YYYY-MM (khi không truyền payslipIds)',
   })
   @IsOptional()
   @Transform(trimOptionalString)
@@ -1034,7 +1033,8 @@ export class PayBatchPayslipsDto {
 
   @ApiPropertyOptional({
     example: '2026-12',
-    description: 'Chi toàn bộ phiếu CONFIRMED (netPay > 0) trong kỳ YYYY-MM (khi không truyền payslipIds)',
+    description:
+      'Chi toàn bộ phiếu CONFIRMED (netPay > 0) trong kỳ YYYY-MM (khi không truyền payslipIds)',
   })
   @IsOptional()
   @Transform(trimOptionalString)
@@ -1122,8 +1122,7 @@ export class ExportBankCsvQueryDto {
   status?: string;
 
   @ApiPropertyOptional({
-    description:
-      'Danh sách ID phiếu lương cụ thể (mảng string hoặc chuỗi phân tách bởi dấu phẩy)',
+    description: 'Danh sách ID phiếu lương cụ thể (mảng string hoặc chuỗi phân tách bởi dấu phẩy)',
   })
   @IsOptional()
   @Allow()

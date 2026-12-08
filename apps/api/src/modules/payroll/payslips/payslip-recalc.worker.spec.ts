@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { Prisma } from '@nexus/database';
 import { PrismaService } from '../../../core/prisma/prisma.service';
 import { PayslipCalculationEngine } from './payslip-calculation.engine';
@@ -112,25 +113,23 @@ function makeCandidate(overrides: Record<string, unknown> = {}) {
 function createHarness() {
   const prisma = {
     payslip: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     payslipHistory: {
-      create: jest.fn().mockResolvedValue({ id: 'hist-1' }),
+      create: vi.fn().mockResolvedValue({ id: 'hist-1' }),
     },
     attendance: {
-      findMany: jest.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
     },
   };
 
   const engine = {
-    calculateForEmployeeMonth: jest
-      .fn()
-      .mockResolvedValue(makeCalculationResult()),
+    calculateForEmployeeMonth: vi.fn().mockResolvedValue(makeCalculationResult()),
   };
 
   const payslipSync = {
-    ensureDraft: jest
+    ensureDraft: vi
       .fn()
       .mockResolvedValue({ created: true, payslipId: 'ps-new', markedDirty: true }),
   };
@@ -153,13 +152,13 @@ describe('PayslipRecalcWorkerService', () => {
     } else {
       process.env.PAYSLIP_WORKER_ENABLED = originalEnabled;
     }
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   describe('lifecycle', () => {
     it('does not schedule timer when PAYSLIP_WORKER_ENABLED=false', () => {
       process.env.PAYSLIP_WORKER_ENABLED = 'false';
-      const setIntervalSpy = jest.spyOn(global, 'setInterval');
+      const setIntervalSpy = vi.spyOn(global, 'setInterval');
       const { worker } = createHarness();
 
       worker.onModuleInit();
@@ -228,11 +227,9 @@ describe('PayslipRecalcWorkerService', () => {
         failed: 0,
         skipped: false,
       });
-      expect(engine.calculateForEmployeeMonth).toHaveBeenCalledWith(
-        'emp-1',
-        '2026-12',
-        { payslipId: 'ps-1' },
-      );
+      expect(engine.calculateForEmployeeMonth).toHaveBeenCalledWith('emp-1', '2026-12', {
+        payslipId: 'ps-1',
+      });
 
       const casCall = prisma.payslip.updateMany.mock.calls[1][0];
       expect(casCall.where).toEqual({
@@ -316,9 +313,7 @@ describe('PayslipRecalcWorkerService', () => {
       prisma.payslip.updateMany
         .mockResolvedValueOnce({ count: 1 }) // claim
         .mockResolvedValueOnce({ count: 1 }); // error release
-      engine.calculateForEmployeeMonth.mockRejectedValueOnce(
-        new Error('Unexpected engine error'),
-      );
+      engine.calculateForEmployeeMonth.mockRejectedValueOnce(new Error('Unexpected engine error'));
 
       const summary = await worker.processOnce();
 
@@ -341,9 +336,7 @@ describe('PayslipRecalcWorkerService', () => {
     it('does not run before 01:00 VN time', async () => {
       const { worker, prisma, payslipSync } = createHarness();
       // 2026-12-04T17:30:00Z == 2026-12-05 00:30:00 Asia/Ho_Chi_Minh
-      const res = await worker.maybeRunNightlySweep(
-        new Date('2026-12-04T17:30:00.000Z'),
-      );
+      const res = await worker.maybeRunNightlySweep(new Date('2026-12-04T17:30:00.000Z'));
 
       expect(res.ran).toBe(false);
       expect(res.dateKey).toBe('2026-12-05');
@@ -369,9 +362,7 @@ describe('PayslipRecalcWorkerService', () => {
         // processOnce candidates
         .mockResolvedValueOnce([]);
 
-      const firstRun = await worker.maybeRunNightlySweep(
-        new Date('2026-12-04T18:05:00.000Z'),
-      );
+      const firstRun = await worker.maybeRunNightlySweep(new Date('2026-12-04T18:05:00.000Z'));
 
       expect(firstRun).toEqual({
         ran: true,
@@ -393,18 +384,14 @@ describe('PayslipRecalcWorkerService', () => {
       );
 
       // Same VN day at 02:30 VN -> must NOT run again
-      const repeatSameDay = await worker.maybeRunNightlySweep(
-        new Date('2026-12-04T19:30:00.000Z'),
-      );
+      const repeatSameDay = await worker.maybeRunNightlySweep(new Date('2026-12-04T19:30:00.000Z'));
       expect(repeatSameDay.ran).toBe(false);
       expect(payslipSync.ensureDraft).toHaveBeenCalledTimes(2);
 
       // Next VN day (day 06) at 01:05 VN -> runs again, scans ONLY current month (day > 5)
       prisma.attendance.findMany.mockResolvedValueOnce([]);
       prisma.payslip.findMany.mockResolvedValueOnce([]);
-      const nextDayRun = await worker.maybeRunNightlySweep(
-        new Date('2026-12-05T18:05:00.000Z'),
-      );
+      const nextDayRun = await worker.maybeRunNightlySweep(new Date('2026-12-05T18:05:00.000Z'));
       expect(nextDayRun.ran).toBe(true);
       expect(nextDayRun.dateKey).toBe('2026-12-06');
       expect(nextDayRun.months).toEqual(['2026-12']);

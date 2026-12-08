@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import { PrismaService } from '../../../core/prisma/prisma.service';
@@ -6,49 +7,41 @@ import { PayslipSyncService } from './payslip-sync.service';
 function createPrismaMock() {
   return {
     payslip: {
-      findUnique: jest.fn(),
-      findFirst: jest.fn(),
-      create: jest.fn(),
+      findUnique: vi.fn(),
+      findFirst: vi.fn(),
+      create: vi.fn(),
     },
     employee: {
-      findFirst: jest.fn(),
+      findFirst: vi.fn(),
     },
     payrollSettings: {
-      findUnique: jest.fn(),
+      findUnique: vi.fn(),
     },
     employeeCompensation: {
-      findFirst: jest.fn(),
+      findFirst: vi.fn(),
     },
-    $executeRaw: jest.fn(),
+    $executeRaw: vi.fn(),
   };
 }
 
 describe('PayslipSyncService', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   describe('date & month helpers', () => {
     it('extracts payrollMonth in Asia/Ho_Chi_Minh timezone across UTC day boundary', () => {
-      const service = new PayslipSyncService(
-        createPrismaMock() as unknown as PrismaService,
-      );
+      const service = new PayslipSyncService(createPrismaMock() as unknown as PrismaService);
 
       // 2026-11-30 17:30 UTC == 2026-12-01 00:30 Asia/Ho_Chi_Minh
-      expect(
-        service.payrollMonthFromDate(new Date('2026-11-30T17:30:00.000Z')),
-      ).toBe('2026-12');
+      expect(service.payrollMonthFromDate(new Date('2026-11-30T17:30:00.000Z'))).toBe('2026-12');
       // @db.Date UTC midnight stays on the same calendar date in VN (+07:00)
-      expect(
-        service.payrollMonthFromDate(new Date('2026-12-31T00:00:00.000Z')),
-      ).toBe('2026-12');
+      expect(service.payrollMonthFromDate(new Date('2026-12-31T00:00:00.000Z'))).toBe('2026-12');
       expect(service.payrollMonthFromDate('2026-12-15')).toBe('2026-12');
     });
 
     it('collects all payrollMonths overlapping a multi-month/cross-year range', () => {
-      const service = new PayslipSyncService(
-        createPrismaMock() as unknown as PrismaService,
-      );
+      const service = new PayslipSyncService(createPrismaMock() as unknown as PrismaService);
 
       expect(
         service.payrollMonthsInRange(
@@ -62,9 +55,7 @@ describe('PayslipSyncService', () => {
   describe('ensureDraft', () => {
     it('creates a new DRAFT payslip with employee/compensation snapshot, previousDebt carryover, dirty flags, and CREATED history', async () => {
       const prisma = createPrismaMock();
-      const service = new PayslipSyncService(
-        prisma as unknown as PrismaService,
-      );
+      const service = new PayslipSyncService(prisma as unknown as PrismaService);
 
       prisma.payslip.findUnique
         // Current month does not exist yet
@@ -103,11 +94,7 @@ describe('PayslipSyncService', () => {
       });
       prisma.payslip.create.mockResolvedValueOnce({ id: 'ps-new-1' });
 
-      const result = await service.ensureDraft(
-        'emp-1',
-        '2026-12',
-        'attendance:check-in',
-      );
+      const result = await service.ensureDraft('emp-1', '2026-12', 'attendance:check-in');
 
       expect(result).toEqual({
         created: true,
@@ -143,17 +130,13 @@ describe('PayslipSyncService', () => {
 
     it('does NOT carry over previousDebt when previous month is still DRAFT or PAID in full', async () => {
       const prisma = createPrismaMock();
-      const service = new PayslipSyncService(
-        prisma as unknown as PrismaService,
-      );
+      const service = new PayslipSyncService(prisma as unknown as PrismaService);
 
-      prisma.payslip.findUnique
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce({
-          status: 'DRAFT',
-          netPay: new Prisma.Decimal(-400000),
-          paidAmount: null,
-        });
+      prisma.payslip.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        status: 'DRAFT',
+        netPay: new Prisma.Decimal(-400000),
+        paidAmount: null,
+      });
       prisma.employee.findFirst.mockResolvedValueOnce({
         id: 'emp-1',
         employeeNo: 'NV001',
@@ -175,18 +158,14 @@ describe('PayslipSyncService', () => {
 
     it('carries over positive unpaid balance (Dư kỳ trước) when previous month is PENDING_CONFIRM or PAID with partial/zero paidAmount', async () => {
       const prisma = createPrismaMock();
-      const service = new PayslipSyncService(
-        prisma as unknown as PrismaService,
-      );
+      const service = new PayslipSyncService(prisma as unknown as PrismaService);
 
       // Case A: previous month PENDING_CONFIRM (+450,000) -> 0 (not settled yet, no phantom carryover)
-      prisma.payslip.findUnique
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce({
-          status: 'PENDING_CONFIRM',
-          netPay: new Prisma.Decimal(450000),
-          paidAmount: null,
-        });
+      prisma.payslip.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        status: 'PENDING_CONFIRM',
+        netPay: new Prisma.Decimal(450000),
+        paidAmount: null,
+      });
       prisma.employee.findFirst.mockResolvedValueOnce({
         id: 'emp-1',
         employeeNo: 'NV001',
@@ -205,13 +184,11 @@ describe('PayslipSyncService', () => {
       expect(createPending.inputs).toBeUndefined();
 
       // Case A2: previous month DEBT (+450,000, paidAmount 0) -> +450,000
-      prisma.payslip.findUnique
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce({
-          status: 'DEBT',
-          netPay: new Prisma.Decimal(450000),
-          paidAmount: new Prisma.Decimal(0),
-        });
+      prisma.payslip.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        status: 'DEBT',
+        netPay: new Prisma.Decimal(450000),
+        paidAmount: new Prisma.Decimal(0),
+      });
       prisma.employee.findFirst.mockResolvedValueOnce({
         id: 'emp-1b',
         employeeNo: 'NV001B',
@@ -231,13 +208,11 @@ describe('PayslipSyncService', () => {
       expect(createDebt.inputs.create.reason).toContain('Dư kỳ trước');
 
       // Case B: previous month PAID partial (netPay 450,000, paidAmount 200,000) -> +250,000
-      prisma.payslip.findUnique
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce({
-          status: 'PAID',
-          netPay: new Prisma.Decimal(450000),
-          paidAmount: new Prisma.Decimal(200000),
-        });
+      prisma.payslip.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        status: 'PAID',
+        netPay: new Prisma.Decimal(450000),
+        paidAmount: new Prisma.Decimal(200000),
+      });
       prisma.employee.findFirst.mockResolvedValueOnce({
         id: 'emp-2',
         employeeNo: 'NV002',
@@ -256,13 +231,11 @@ describe('PayslipSyncService', () => {
       expect(Number(createPartial.inputs.create.numericValue)).toBe(250000);
 
       // Case C: previous month PAID with paidAmount = 0 (netPay 450,000) -> +450,000
-      prisma.payslip.findUnique
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce({
-          status: 'PAID',
-          netPay: new Prisma.Decimal(450000),
-          paidAmount: new Prisma.Decimal(0),
-        });
+      prisma.payslip.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        status: 'PAID',
+        netPay: new Prisma.Decimal(450000),
+        paidAmount: new Prisma.Decimal(0),
+      });
       prisma.employee.findFirst.mockResolvedValueOnce({
         id: 'emp-3',
         employeeNo: 'NV003',
@@ -283,9 +256,7 @@ describe('PayslipSyncService', () => {
 
     it('is idempotent when DRAFT already exists and marks it dirty via markNeedsRecalc', async () => {
       const prisma = createPrismaMock();
-      const service = new PayslipSyncService(
-        prisma as unknown as PrismaService,
-      );
+      const service = new PayslipSyncService(prisma as unknown as PrismaService);
 
       prisma.payslip.findUnique.mockResolvedValueOnce({
         id: 'ps-existing',
@@ -293,11 +264,7 @@ describe('PayslipSyncService', () => {
       });
       prisma.$executeRaw.mockResolvedValueOnce(1);
 
-      const result = await service.ensureDraft(
-        'emp-1',
-        '2026-12',
-        'attendance:check-in',
-      );
+      const result = await service.ensureDraft('emp-1', '2026-12', 'attendance:check-in');
 
       expect(result).toEqual({
         created: false,
@@ -310,9 +277,7 @@ describe('PayslipSyncService', () => {
 
     it('does not touch existing PENDING_CONFIRM or PAID payslip', async () => {
       const prisma = createPrismaMock();
-      const service = new PayslipSyncService(
-        prisma as unknown as PrismaService,
-      );
+      const service = new PayslipSyncService(prisma as unknown as PrismaService);
 
       prisma.payslip.findUnique.mockResolvedValueOnce({
         id: 'ps-confirmed',
@@ -332,9 +297,7 @@ describe('PayslipSyncService', () => {
 
     it('recovers cleanly from concurrent P2002 unique constraint race and marks DRAFT dirty', async () => {
       const prisma = createPrismaMock();
-      const service = new PayslipSyncService(
-        prisma as unknown as PrismaService,
-      );
+      const service = new PayslipSyncService(prisma as unknown as PrismaService);
 
       prisma.payslip.findUnique
         .mockResolvedValueOnce(null) // initial check: not found
@@ -353,11 +316,7 @@ describe('PayslipSyncService', () => {
       prisma.payslip.create.mockRejectedValueOnce({ code: 'P2002' });
       prisma.$executeRaw.mockResolvedValueOnce(1);
 
-      const result = await service.ensureDraft(
-        'emp-1',
-        '2026-12',
-        'attendance:check-in',
-      );
+      const result = await service.ensureDraft('emp-1', '2026-12', 'attendance:check-in');
 
       expect(result).toEqual({
         created: false,
@@ -369,28 +328,24 @@ describe('PayslipSyncService', () => {
 
     it('never throws if database errors occur during ensureDraft', async () => {
       const prisma = createPrismaMock();
-      const service = new PayslipSyncService(
-        prisma as unknown as PrismaService,
-      );
+      const service = new PayslipSyncService(prisma as unknown as PrismaService);
 
       prisma.payslip.findUnique.mockRejectedValueOnce(new Error('DB offline'));
 
-      await expect(
-        service.ensureDraft('emp-1', '2026-12', 'attendance:check-in'),
-      ).resolves.toEqual({
-        created: false,
-        payslipId: null,
-        markedDirty: false,
-      });
+      await expect(service.ensureDraft('emp-1', '2026-12', 'attendance:check-in')).resolves.toEqual(
+        {
+          created: false,
+          payslipId: null,
+          markedDirty: false,
+        },
+      );
     });
   });
 
   describe('markNeedsRecalc & bulk dirty helpers', () => {
     it('atomically increments recalcVersion and preserves dirtySince only for DRAFT payslips', async () => {
       const prisma = createPrismaMock();
-      const service = new PayslipSyncService(
-        prisma as unknown as PrismaService,
-      );
+      const service = new PayslipSyncService(prisma as unknown as PrismaService);
 
       prisma.$executeRaw.mockResolvedValueOnce(2);
 
@@ -414,9 +369,7 @@ describe('PayslipSyncService', () => {
 
     it('skips DB call when employeeIds or valid payrollMonths are empty', async () => {
       const prisma = createPrismaMock();
-      const service = new PayslipSyncService(
-        prisma as unknown as PrismaService,
-      );
+      const service = new PayslipSyncService(prisma as unknown as PrismaService);
 
       expect(await service.markNeedsRecalc([], ['2026-12'])).toBe(0);
       expect(await service.markNeedsRecalc(['emp-1'], ['invalid'])).toBe(0);
@@ -425,13 +378,9 @@ describe('PayslipSyncService', () => {
 
     it('marks all DRAFTs dirty on settings update and swallows DB failures safely', async () => {
       const prisma = createPrismaMock();
-      const service = new PayslipSyncService(
-        prisma as unknown as PrismaService,
-      );
+      const service = new PayslipSyncService(prisma as unknown as PrismaService);
 
-      prisma.$executeRaw
-        .mockResolvedValueOnce(5)
-        .mockRejectedValueOnce(new Error('timeout'));
+      prisma.$executeRaw.mockResolvedValueOnce(5).mockRejectedValueOnce(new Error('timeout'));
 
       expect(await service.markAllDraftsDirty('payroll-settings:update')).toBe(5);
       expect(await service.markAllDraftsDirty('payroll-settings:update')).toBe(0);
@@ -439,9 +388,7 @@ describe('PayslipSyncService', () => {
 
     it('marks DRAFTs from effective month onwards for compensation changes', async () => {
       const prisma = createPrismaMock();
-      const service = new PayslipSyncService(
-        prisma as unknown as PrismaService,
-      );
+      const service = new PayslipSyncService(prisma as unknown as PrismaService);
 
       prisma.$executeRaw.mockResolvedValueOnce(3);
 
@@ -463,9 +410,7 @@ describe('PayslipSyncService', () => {
   describe('assertPayrollMonthEditableForEmployees', () => {
     it('passes when no non-DRAFT payslip exists', async () => {
       const prisma = createPrismaMock();
-      const service = new PayslipSyncService(
-        prisma as unknown as PrismaService,
-      );
+      const service = new PayslipSyncService(prisma as unknown as PrismaService);
 
       prisma.payslip.findFirst.mockResolvedValueOnce(null);
 
@@ -485,9 +430,7 @@ describe('PayslipSyncService', () => {
 
     it('throws ConflictException (409) when an employee payslip is PENDING_CONFIRM', async () => {
       const prisma = createPrismaMock();
-      const service = new PayslipSyncService(
-        prisma as unknown as PrismaService,
-      );
+      const service = new PayslipSyncService(prisma as unknown as PrismaService);
 
       prisma.payslip.findFirst.mockResolvedValueOnce({
         id: 'ps-1',
@@ -504,9 +447,7 @@ describe('PayslipSyncService', () => {
 
     it('throws ConflictException (409) when an employee payslip is PAID', async () => {
       const prisma = createPrismaMock();
-      const service = new PayslipSyncService(
-        prisma as unknown as PrismaService,
-      );
+      const service = new PayslipSyncService(prisma as unknown as PrismaService);
 
       prisma.payslip.findFirst.mockResolvedValueOnce({
         id: 'ps-2',

@@ -228,15 +228,12 @@ export class PayrollSettingsService {
       dto.fullTime?.socialInsuranceEmployeeRate !== undefined &&
       dto.fullTime.socialInsuranceEmployeeRate !== before.fullTime.socialInsuranceEmployeeRate;
 
-    const payrollMirrorPatch: Prisma.PayrollSettingsUncheckedUpdateInput =
-      shouldMirrorEmployeeRate
-        ? {
-            socialInsuranceRate: new Prisma.Decimal(
-              dto.fullTime!.socialInsuranceEmployeeRate!,
-            ),
-            ...(ctx.actorId !== undefined ? { updatedBy: ctx.actorId ?? null } : {}),
-          }
-        : {};
+    const payrollMirrorPatch: Prisma.PayrollSettingsUncheckedUpdateInput = shouldMirrorEmployeeRate
+      ? {
+          socialInsuranceRate: new Prisma.Decimal(dto.fullTime!.socialInsuranceEmployeeRate!),
+          ...(ctx.actorId !== undefined ? { updatedBy: ctx.actorId ?? null } : {}),
+        }
+      : {};
 
     const applyUpdates = async (
       tx: Pick<PrismaService, 'employmentTypePolicy' | 'payrollSettings'>,
@@ -327,18 +324,14 @@ export class PayrollSettingsService {
       dto.fullTime?.latePenaltyAmount !== undefined &&
       dto.fullTime.latePenaltyAmount !== before.fullTime.latePenaltyAmount
     ) {
-      companyMirrorPatch.latePenaltyPerMinute = new Prisma.Decimal(
-        dto.fullTime.latePenaltyAmount,
-      );
+      companyMirrorPatch.latePenaltyPerMinute = new Prisma.Decimal(dto.fullTime.latePenaltyAmount);
     }
     if (
       ftUpdate.changed &&
       dto.fullTime?.missingPunchPenalty !== undefined &&
       dto.fullTime.missingPunchPenalty !== before.fullTime.missingPunchPenalty
     ) {
-      companyMirrorPatch.missingPunchPenalty = new Prisma.Decimal(
-        dto.fullTime.missingPunchPenalty,
-      );
+      companyMirrorPatch.missingPunchPenalty = new Prisma.Decimal(dto.fullTime.missingPunchPenalty);
     }
 
     const applyUpdates = async (
@@ -423,24 +416,15 @@ export class PayrollSettingsService {
       data.payrollCutoffDay = dto.cutoffDay;
       changed = true;
     }
-    if (
-      dto.cutoffTarget !== undefined &&
-      dto.cutoffTarget !== before.cutoffTarget
-    ) {
+    if (dto.cutoffTarget !== undefined && dto.cutoffTarget !== before.cutoffTarget) {
       data.payrollCutoffTarget = dto.cutoffTarget;
       changed = true;
     }
-    if (
-      dto.remindEnabled !== undefined &&
-      dto.remindEnabled !== before.remindEnabled
-    ) {
+    if (dto.remindEnabled !== undefined && dto.remindEnabled !== before.remindEnabled) {
       data.payrollRemindEnabled = dto.remindEnabled;
       changed = true;
     }
-    if (
-      dto.remindDaysBefore !== undefined &&
-      dto.remindDaysBefore !== before.remindDaysBefore
-    ) {
+    if (dto.remindDaysBefore !== undefined && dto.remindDaysBefore !== before.remindDaysBefore) {
       data.payrollRemindDaysBefore = dto.remindDaysBefore;
       changed = true;
     }
@@ -465,10 +449,7 @@ export class PayrollSettingsService {
       data.showCompanyTaxOnPayslip = dto.showCompanyTaxOnPayslip;
       changed = true;
     }
-    if (
-      normalizedFooterNote !== undefined &&
-      normalizedFooterNote !== before.payslipFooterNote
-    ) {
+    if (normalizedFooterNote !== undefined && normalizedFooterNote !== before.payslipFooterNote) {
       data.payslipFooterNote = normalizedFooterNote;
       changed = true;
     }
@@ -516,9 +497,7 @@ export class PayrollSettingsService {
     updatedAt?: Date | string;
   }): PayrollCutoffSettingsResponse {
     const cutoffTarget: CutoffMonthTargetValue =
-      company.payrollCutoffTarget === 'SAME_MONTH'
-        ? 'SAME_MONTH'
-        : 'NEXT_MONTH';
+      company.payrollCutoffTarget === 'SAME_MONTH' ? 'SAME_MONTH' : 'NEXT_MONTH';
     return {
       cutoffDay: company.payrollCutoffDay ?? 25,
       cutoffTarget,
@@ -533,13 +512,9 @@ export class PayrollSettingsService {
     };
   }
 
-  private validatePayrollCutoffDto(
-    dto: UpdatePayrollCutoffSettingsDto,
-  ): string | null | undefined {
+  private validatePayrollCutoffDto(dto: UpdatePayrollCutoffSettingsDto): string | null | undefined {
     if (!dto || typeof dto !== 'object' || Array.isArray(dto)) {
-      throw new BadRequestException(
-        'Dữ liệu cập nhật cài đặt hạn chốt lương không hợp lệ',
-      );
+      throw new BadRequestException('Dữ liệu cập nhật cài đặt hạn chốt lương không hợp lệ');
     }
     if (
       dto.cutoffDay !== undefined &&
@@ -550,18 +525,10 @@ export class PayrollSettingsService {
     ) {
       throw new BadRequestException('cutoffDay phải là số nguyên từ 1 đến 28');
     }
-    if (
-      dto.cutoffTarget !== undefined &&
-      !CUTOFF_MONTH_TARGETS.includes(dto.cutoffTarget)
-    ) {
-      throw new BadRequestException(
-        'cutoffTarget phải là SAME_MONTH hoặc NEXT_MONTH',
-      );
+    if (dto.cutoffTarget !== undefined && !CUTOFF_MONTH_TARGETS.includes(dto.cutoffTarget)) {
+      throw new BadRequestException('cutoffTarget phải là SAME_MONTH hoặc NEXT_MONTH');
     }
-    if (
-      dto.remindEnabled !== undefined &&
-      typeof dto.remindEnabled !== 'boolean'
-    ) {
+    if (dto.remindEnabled !== undefined && typeof dto.remindEnabled !== 'boolean') {
       throw new BadRequestException('remindEnabled phải là kiểu boolean');
     }
     if (
@@ -571,17 +538,10 @@ export class PayrollSettingsService {
         dto.remindDaysBefore < 0 ||
         dto.remindDaysBefore > 14)
     ) {
-      throw new BadRequestException(
-        'remindDaysBefore phải là số nguyên từ 0 đến 14',
-      );
+      throw new BadRequestException('remindDaysBefore phải là số nguyên từ 0 đến 14');
     }
-    if (
-      dto.overdueRemindEnabled !== undefined &&
-      typeof dto.overdueRemindEnabled !== 'boolean'
-    ) {
-      throw new BadRequestException(
-        'overdueRemindEnabled phải là kiểu boolean',
-      );
+    if (dto.overdueRemindEnabled !== undefined && typeof dto.overdueRemindEnabled !== 'boolean') {
+      throw new BadRequestException('overdueRemindEnabled phải là kiểu boolean');
     }
     if (
       dto.employeeConfirmDays !== undefined &&
@@ -590,17 +550,13 @@ export class PayrollSettingsService {
         dto.employeeConfirmDays < 1 ||
         dto.employeeConfirmDays > 15)
     ) {
-      throw new BadRequestException(
-        'employeeConfirmDays phải là số nguyên từ 1 đến 15',
-      );
+      throw new BadRequestException('employeeConfirmDays phải là số nguyên từ 1 đến 15');
     }
     if (
       dto.showCompanyTaxOnPayslip !== undefined &&
       typeof dto.showCompanyTaxOnPayslip !== 'boolean'
     ) {
-      throw new BadRequestException(
-        'showCompanyTaxOnPayslip phải là kiểu boolean',
-      );
+      throw new BadRequestException('showCompanyTaxOnPayslip phải là kiểu boolean');
     }
     if (dto.payslipFooterNote === undefined) {
       return undefined;
@@ -609,18 +565,14 @@ export class PayrollSettingsService {
       return null;
     }
     if (typeof dto.payslipFooterNote !== 'string') {
-      throw new BadRequestException(
-        'payslipFooterNote phải là chuỗi ký tự hợp lệ',
-      );
+      throw new BadRequestException('payslipFooterNote phải là chuỗi ký tự hợp lệ');
     }
     const trimmed = dto.payslipFooterNote.trim();
     if (!trimmed) {
       return null;
     }
     if (trimmed.length > 500) {
-      throw new BadRequestException(
-        'Ghi chú cuối phiếu lương không được vượt quá 500 ký tự',
-      );
+      throw new BadRequestException('Ghi chú cuối phiếu lương không được vượt quá 500 ký tự');
     }
     return trimmed;
   }
@@ -697,9 +649,7 @@ export class PayrollSettingsService {
         ...(dto.autoConfirmEnabled !== undefined
           ? { autoConfirmEnabled: dto.autoConfirmEnabled }
           : {}),
-        ...(dto.autoConfirmDays !== undefined
-          ? { autoConfirmDays: dto.autoConfirmDays }
-          : {}),
+        ...(dto.autoConfirmDays !== undefined ? { autoConfirmDays: dto.autoConfirmDays } : {}),
         ...(dto.confirmRemindAfterDays !== undefined
           ? { confirmRemindAfterDays: dto.confirmRemindAfterDays }
           : {}),
@@ -858,8 +808,7 @@ export class PayrollSettingsService {
           probationAppliesToAllowances: payroll.probationAppliesToAllowances,
           attendanceBonusAmount: payroll.fullTimeAttendanceBonus,
           allowedOffDaysPerMonth: payroll.fullTimeAllowedOffDays,
-          minShiftRatioForAttendanceDay:
-            payroll.fullTimeMinShiftRatioForAttendanceDay,
+          minShiftRatioForAttendanceDay: payroll.fullTimeMinShiftRatioForAttendanceDay,
           noWeekendOffCondition: payroll.noWeekendOffCondition,
           approvedLeaveOnScheduledWeekendLosesBonus:
             payroll.approvedLeaveOnScheduledWeekendLosesBonus,
@@ -905,9 +854,7 @@ export class PayrollSettingsService {
     };
   }
 
-  private serializePolicyBranch(
-    row: EmploymentTypePolicyRow,
-  ): PayrollPolicyBranchDto {
+  private serializePolicyBranch(row: EmploymentTypePolicyRow): PayrollPolicyBranchDto {
     const policy = serializeEmploymentTypePolicyRecord(row);
     const updatedAt = this.resolveUpdatedAtIso(row.updatedAt);
 
@@ -927,15 +874,12 @@ export class PayrollSettingsService {
       minShiftRatioForAttendanceDay: policy.minShiftRatioForAttendanceDay,
       minMonthlyHoursForBonus: policy.minMonthlyHoursForBonus,
       noWeekendOffCondition: policy.noWeekendOffCondition,
-      approvedLeaveOnScheduledWeekendLosesBonus:
-        policy.approvedLeaveOnScheduledWeekendLosesBonus,
+      approvedLeaveOnScheduledWeekendLosesBonus: policy.approvedLeaveOnScheduledWeekendLosesBonus,
       updatedAt,
     };
   }
 
-  private serializeSocialInsuranceBranch(
-    row: EmploymentTypePolicyRow,
-  ): SocialInsuranceBranchDto {
+  private serializeSocialInsuranceBranch(row: EmploymentTypePolicyRow): SocialInsuranceBranchDto {
     const policy = serializeEmploymentTypePolicyRecord(row);
     return {
       employmentType: policy.employmentType,
@@ -989,9 +933,7 @@ export class PayrollSettingsService {
       partTimeRow.updatedAt instanceof Date ? partTimeRow.updatedAt : null,
     ].filter((d): d is Date => d instanceof Date && !Number.isNaN(d.getTime()));
     const latestUpdatedAt =
-      dates.length > 0
-        ? new Date(Math.max(...dates.map((d) => d.getTime())))
-        : payroll.updatedAt;
+      dates.length > 0 ? new Date(Math.max(...dates.map((d) => d.getTime()))) : payroll.updatedAt;
 
     return {
       id: payroll.id,
@@ -1010,11 +952,9 @@ export class PayrollSettingsService {
       partTimeStandardHoursPerDay: pt.standardHoursPerDay,
       partTimeAttendanceBonus: pt.attendanceBonusAmount,
       noWeekendOffCondition: ft.noWeekendOffCondition,
-      approvedLeaveOnScheduledWeekendLosesBonus:
-        ft.approvedLeaveOnScheduledWeekendLosesBonus,
+      approvedLeaveOnScheduledWeekendLosesBonus: ft.approvedLeaveOnScheduledWeekendLosesBonus,
       maxSalaryAdvancePercent:
-        payroll.maxSalaryAdvancePercent !== undefined &&
-        payroll.maxSalaryAdvancePercent !== null
+        payroll.maxSalaryAdvancePercent !== undefined && payroll.maxSalaryAdvancePercent !== null
           ? Number(payroll.maxSalaryAdvancePercent)
           : null,
       autoConfirmEnabled: payroll.autoConfirmEnabled ?? true,
@@ -1066,24 +1006,15 @@ export class PayrollSettingsService {
       data.holidayOtMultiplier = new Prisma.Decimal(dto.holidayOtMultiplier);
       changed = true;
     }
-    if (
-      dto.roundingUnit !== undefined &&
-      dto.roundingUnit !== before.roundingUnit
-    ) {
+    if (dto.roundingUnit !== undefined && dto.roundingUnit !== before.roundingUnit) {
       data.roundingUnit = dto.roundingUnit;
       changed = true;
     }
-    if (
-      dto.roundingMode !== undefined &&
-      dto.roundingMode !== before.roundingMode
-    ) {
+    if (dto.roundingMode !== undefined && dto.roundingMode !== before.roundingMode) {
       data.roundingMode = dto.roundingMode;
       changed = true;
     }
-    if (
-      dto.probationRate !== undefined &&
-      dto.probationRate !== before.probationRate
-    ) {
+    if (dto.probationRate !== undefined && dto.probationRate !== before.probationRate) {
       data.probationRate = new Prisma.Decimal(dto.probationRate);
       changed = true;
     }
@@ -1098,9 +1029,7 @@ export class PayrollSettingsService {
       dto.seniorityAllowancePerYear !== undefined &&
       dto.seniorityAllowancePerYear !== before.seniorityAllowancePerYear
     ) {
-      data.seniorityAllowancePerYear = new Prisma.Decimal(
-        dto.seniorityAllowancePerYear,
-      );
+      data.seniorityAllowancePerYear = new Prisma.Decimal(dto.seniorityAllowancePerYear);
       changed = true;
     }
     if (
@@ -1121,9 +1050,7 @@ export class PayrollSettingsService {
       dto.minShiftRatioForAttendanceDay !== undefined &&
       dto.minShiftRatioForAttendanceDay !== before.minShiftRatioForAttendanceDay
     ) {
-      data.minShiftRatioForAttendanceDay = new Prisma.Decimal(
-        dto.minShiftRatioForAttendanceDay,
-      );
+      data.minShiftRatioForAttendanceDay = new Prisma.Decimal(dto.minShiftRatioForAttendanceDay);
       changed = true;
     }
     if (
@@ -1169,24 +1096,16 @@ export class PayrollSettingsService {
 
     if (fullTime) {
       if (fullTime.standardHoursPerDay !== undefined) {
-        patch.defaultHoursPerWorkUnit = new Prisma.Decimal(
-          fullTime.standardHoursPerDay,
-        );
+        patch.defaultHoursPerWorkUnit = new Prisma.Decimal(fullTime.standardHoursPerDay);
       }
       if (fullTime.weekdayOtMultiplier !== undefined) {
-        patch.weekdayOtMultiplier = new Prisma.Decimal(
-          fullTime.weekdayOtMultiplier,
-        );
+        patch.weekdayOtMultiplier = new Prisma.Decimal(fullTime.weekdayOtMultiplier);
       }
       if (fullTime.weekendOtMultiplier !== undefined) {
-        patch.weekendOtMultiplier = new Prisma.Decimal(
-          fullTime.weekendOtMultiplier,
-        );
+        patch.weekendOtMultiplier = new Prisma.Decimal(fullTime.weekendOtMultiplier);
       }
       if (fullTime.holidayOtMultiplier !== undefined) {
-        patch.holidayOtMultiplier = new Prisma.Decimal(
-          fullTime.holidayOtMultiplier,
-        );
+        patch.holidayOtMultiplier = new Prisma.Decimal(fullTime.holidayOtMultiplier);
       }
       if (fullTime.roundingUnit !== undefined) {
         patch.roundingUnit = fullTime.roundingUnit;
@@ -1198,8 +1117,7 @@ export class PayrollSettingsService {
         patch.probationRate = new Prisma.Decimal(fullTime.probationRate);
       }
       if (fullTime.probationAppliesToAllowances !== undefined) {
-        patch.probationAppliesToAllowances =
-          fullTime.probationAppliesToAllowances;
+        patch.probationAppliesToAllowances = fullTime.probationAppliesToAllowances;
       }
       if (fullTime.seniorityAllowancePerYear !== undefined) {
         patch.fullTimeSeniorityAllowancePerYear = new Prisma.Decimal(
@@ -1207,9 +1125,7 @@ export class PayrollSettingsService {
         );
       }
       if (fullTime.attendanceBonusAmount !== undefined) {
-        patch.fullTimeAttendanceBonus = new Prisma.Decimal(
-          fullTime.attendanceBonusAmount,
-        );
+        patch.fullTimeAttendanceBonus = new Prisma.Decimal(fullTime.attendanceBonusAmount);
       }
       if (fullTime.allowedOffDaysPerMonth !== undefined) {
         patch.fullTimeAllowedOffDays = fullTime.allowedOffDaysPerMonth;
@@ -1230,14 +1146,10 @@ export class PayrollSettingsService {
 
     if (partTime) {
       if (partTime.standardHoursPerDay !== undefined) {
-        patch.partTimeStandardHoursPerDay = new Prisma.Decimal(
-          partTime.standardHoursPerDay,
-        );
+        patch.partTimeStandardHoursPerDay = new Prisma.Decimal(partTime.standardHoursPerDay);
       }
       if (partTime.attendanceBonusAmount !== undefined) {
-        patch.partTimeAttendanceBonus = new Prisma.Decimal(
-          partTime.attendanceBonusAmount,
-        );
+        patch.partTimeAttendanceBonus = new Prisma.Decimal(partTime.attendanceBonusAmount);
       }
       if (partTime.seniorityAllowancePerYear !== undefined) {
         patch.partTimeSeniorityAllowancePerYear = new Prisma.Decimal(
@@ -1305,9 +1217,7 @@ export class PayrollSettingsService {
         value !== undefined &&
         (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > 10)
       ) {
-        throw new BadRequestException(
-          `${branchName}.${field} phải nằm trong khoảng từ 1 đến 10`,
-        );
+        throw new BadRequestException(`${branchName}.${field} phải nằm trong khoảng từ 1 đến 10`);
       }
     }
 
@@ -1323,10 +1233,7 @@ export class PayrollSettingsService {
       );
     }
 
-    if (
-      dto.roundingMode !== undefined &&
-      !PAYROLL_ROUNDING_MODES.includes(dto.roundingMode)
-    ) {
+    if (dto.roundingMode !== undefined && !PAYROLL_ROUNDING_MODES.includes(dto.roundingMode)) {
       throw new BadRequestException(`${branchName}.roundingMode không hợp lệ`);
     }
 
@@ -1368,9 +1275,7 @@ export class PayrollSettingsService {
         !Number.isFinite(dto.attendanceBonusAmount) ||
         dto.attendanceBonusAmount < 0)
     ) {
-      throw new BadRequestException(
-        `${branchName}.attendanceBonusAmount phải lớn hơn hoặc bằng 0`,
-      );
+      throw new BadRequestException(`${branchName}.attendanceBonusAmount phải lớn hơn hoặc bằng 0`);
     }
 
     if (
@@ -1410,13 +1315,8 @@ export class PayrollSettingsService {
       );
     }
 
-    if (
-      dto.noWeekendOffCondition !== undefined &&
-      typeof dto.noWeekendOffCondition !== 'boolean'
-    ) {
-      throw new BadRequestException(
-        `${branchName}.noWeekendOffCondition phải là kiểu boolean`,
-      );
+    if (dto.noWeekendOffCondition !== undefined && typeof dto.noWeekendOffCondition !== 'boolean') {
+      throw new BadRequestException(`${branchName}.noWeekendOffCondition phải là kiểu boolean`);
     }
 
     if (
@@ -1451,18 +1351,14 @@ export class PayrollSettingsService {
       dto.socialInsuranceEmployeeRate !== undefined &&
       dto.socialInsuranceEmployeeRate !== before.socialInsuranceEmployeeRate
     ) {
-      data.socialInsuranceEmployeeRate = new Prisma.Decimal(
-        dto.socialInsuranceEmployeeRate,
-      );
+      data.socialInsuranceEmployeeRate = new Prisma.Decimal(dto.socialInsuranceEmployeeRate);
       changed = true;
     }
     if (
       dto.socialInsuranceEmployerRate !== undefined &&
       dto.socialInsuranceEmployerRate !== before.socialInsuranceEmployerRate
     ) {
-      data.socialInsuranceEmployerRate = new Prisma.Decimal(
-        dto.socialInsuranceEmployerRate,
-      );
+      data.socialInsuranceEmployerRate = new Prisma.Decimal(dto.socialInsuranceEmployerRate);
       changed = true;
     }
     if (
@@ -1476,9 +1372,7 @@ export class PayrollSettingsService {
       dto.socialInsuranceFixedBase !== undefined &&
       dto.socialInsuranceFixedBase !== before.socialInsuranceFixedBase
     ) {
-      data.socialInsuranceFixedBase = new Prisma.Decimal(
-        dto.socialInsuranceFixedBase,
-      );
+      data.socialInsuranceFixedBase = new Prisma.Decimal(dto.socialInsuranceFixedBase);
       changed = true;
     }
     if (
@@ -1573,9 +1467,7 @@ export class PayrollSettingsService {
       dto.socialInsuranceBaseMode !== undefined &&
       !SOCIAL_INSURANCE_BASE_MODES.includes(dto.socialInsuranceBaseMode)
     ) {
-      throw new BadRequestException(
-        `${branchName}.socialInsuranceBaseMode không hợp lệ`,
-      );
+      throw new BadRequestException(`${branchName}.socialInsuranceBaseMode không hợp lệ`);
     }
 
     if (
@@ -1623,17 +1515,11 @@ export class PayrollSettingsService {
     const data: Prisma.EmploymentTypePolicyUncheckedUpdateInput = {};
     let changed = false;
 
-    if (
-      dto.latePenaltyMode !== undefined &&
-      dto.latePenaltyMode !== before.latePenaltyMode
-    ) {
+    if (dto.latePenaltyMode !== undefined && dto.latePenaltyMode !== before.latePenaltyMode) {
       data.latePenaltyMode = dto.latePenaltyMode;
       changed = true;
     }
-    if (
-      dto.latePenaltyAmount !== undefined &&
-      dto.latePenaltyAmount !== before.latePenaltyAmount
-    ) {
+    if (dto.latePenaltyAmount !== undefined && dto.latePenaltyAmount !== before.latePenaltyAmount) {
       data.latePenaltyAmount = new Prisma.Decimal(dto.latePenaltyAmount);
       changed = true;
     }
@@ -1642,9 +1528,7 @@ export class PayrollSettingsService {
       dto.latePenaltyMaxPerShift !== before.latePenaltyMaxPerShift
     ) {
       data.latePenaltyMaxPerShift =
-        dto.latePenaltyMaxPerShift === null
-          ? null
-          : new Prisma.Decimal(dto.latePenaltyMaxPerShift);
+        dto.latePenaltyMaxPerShift === null ? null : new Prisma.Decimal(dto.latePenaltyMaxPerShift);
       changed = true;
     }
     if (
@@ -1658,9 +1542,7 @@ export class PayrollSettingsService {
       dto.earlyLeavePenaltyAmount !== undefined &&
       dto.earlyLeavePenaltyAmount !== before.earlyLeavePenaltyAmount
     ) {
-      data.earlyLeavePenaltyAmount = new Prisma.Decimal(
-        dto.earlyLeavePenaltyAmount,
-      );
+      data.earlyLeavePenaltyAmount = new Prisma.Decimal(dto.earlyLeavePenaltyAmount);
       changed = true;
     }
     if (
@@ -1697,9 +1579,7 @@ export class PayrollSettingsService {
 
   private validateAttendancePenaltiesDto(dto: UpdateAttendancePenaltiesDto) {
     if (!dto || typeof dto !== 'object' || Array.isArray(dto)) {
-      throw new BadRequestException(
-        'Dữ liệu cập nhật mức phạt chấm công không hợp lệ',
-      );
+      throw new BadRequestException('Dữ liệu cập nhật mức phạt chấm công không hợp lệ');
     }
     if (dto.fullTime !== undefined) {
       if (
@@ -1731,9 +1611,7 @@ export class PayrollSettingsService {
       dto.latePenaltyMode !== undefined &&
       !PENALTY_CALCULATION_MODES.includes(dto.latePenaltyMode)
     ) {
-      throw new BadRequestException(
-        `${branchName}.latePenaltyMode không hợp lệ`,
-      );
+      throw new BadRequestException(`${branchName}.latePenaltyMode không hợp lệ`);
     }
 
     if (
@@ -1742,9 +1620,7 @@ export class PayrollSettingsService {
         !Number.isFinite(dto.latePenaltyAmount) ||
         dto.latePenaltyAmount < 0)
     ) {
-      throw new BadRequestException(
-        `${branchName}.latePenaltyAmount phải lớn hơn hoặc bằng 0`,
-      );
+      throw new BadRequestException(`${branchName}.latePenaltyAmount phải lớn hơn hoặc bằng 0`);
     }
 
     if (
@@ -1763,9 +1639,7 @@ export class PayrollSettingsService {
       dto.earlyLeavePenaltyMode !== undefined &&
       !PENALTY_CALCULATION_MODES.includes(dto.earlyLeavePenaltyMode)
     ) {
-      throw new BadRequestException(
-        `${branchName}.earlyLeavePenaltyMode không hợp lệ`,
-      );
+      throw new BadRequestException(`${branchName}.earlyLeavePenaltyMode không hợp lệ`);
     }
 
     if (
@@ -1797,9 +1671,7 @@ export class PayrollSettingsService {
         !Number.isFinite(dto.missingPunchPenalty) ||
         dto.missingPunchPenalty < 0)
     ) {
-      throw new BadRequestException(
-        `${branchName}.missingPunchPenalty phải lớn hơn hoặc bằng 0`,
-      );
+      throw new BadRequestException(`${branchName}.missingPunchPenalty phải lớn hơn hoặc bằng 0`);
     }
 
     if (
@@ -1846,17 +1718,12 @@ export class PayrollSettingsService {
 
     if (
       dto.roundingUnit !== undefined &&
-      (!Number.isInteger(dto.roundingUnit) ||
-        dto.roundingUnit < 1 ||
-        dto.roundingUnit > 1_000_000)
+      (!Number.isInteger(dto.roundingUnit) || dto.roundingUnit < 1 || dto.roundingUnit > 1_000_000)
     ) {
       throw new BadRequestException('roundingUnit phải là số nguyên từ 1 đến 1000000');
     }
 
-    if (
-      dto.roundingMode !== undefined &&
-      !PAYROLL_ROUNDING_MODES.includes(dto.roundingMode)
-    ) {
+    if (dto.roundingMode !== undefined && !PAYROLL_ROUNDING_MODES.includes(dto.roundingMode)) {
       throw new BadRequestException('roundingMode không hợp lệ');
     }
 
@@ -1871,9 +1738,7 @@ export class PayrollSettingsService {
 
     if (
       dto.probationRate !== undefined &&
-      (!Number.isFinite(dto.probationRate) ||
-        dto.probationRate < 0 ||
-        dto.probationRate > 100)
+      (!Number.isFinite(dto.probationRate) || dto.probationRate < 0 || dto.probationRate > 100)
     ) {
       throw new BadRequestException('probationRate phải nằm trong khoảng từ 0 đến 100');
     }
@@ -1926,10 +1791,7 @@ export class PayrollSettingsService {
       );
     }
 
-    if (
-      dto.noWeekendOffCondition !== undefined &&
-      typeof dto.noWeekendOffCondition !== 'boolean'
-    ) {
+    if (dto.noWeekendOffCondition !== undefined && typeof dto.noWeekendOffCondition !== 'boolean') {
       throw new BadRequestException('noWeekendOffCondition phải là kiểu boolean');
     }
 
@@ -1949,15 +1811,10 @@ export class PayrollSettingsService {
         dto.maxSalaryAdvancePercent < 0 ||
         dto.maxSalaryAdvancePercent > 100)
     ) {
-      throw new BadRequestException(
-        'maxSalaryAdvancePercent phải nằm trong khoảng từ 0 đến 100',
-      );
+      throw new BadRequestException('maxSalaryAdvancePercent phải nằm trong khoảng từ 0 đến 100');
     }
 
-    if (
-      dto.autoConfirmEnabled !== undefined &&
-      typeof dto.autoConfirmEnabled !== 'boolean'
-    ) {
+    if (dto.autoConfirmEnabled !== undefined && typeof dto.autoConfirmEnabled !== 'boolean') {
       throw new BadRequestException('autoConfirmEnabled phải là kiểu boolean');
     }
 
@@ -1976,9 +1833,7 @@ export class PayrollSettingsService {
         dto.confirmRemindAfterDays < 0 ||
         dto.confirmRemindAfterDays > 29)
     ) {
-      throw new BadRequestException(
-        'confirmRemindAfterDays phải là số nguyên từ 0 đến 29',
-      );
+      throw new BadRequestException('confirmRemindAfterDays phải là số nguyên từ 0 đến 29');
     }
 
     if (
@@ -1987,9 +1842,7 @@ export class PayrollSettingsService {
         dto.confirmRemindIntervalHours < 1 ||
         dto.confirmRemindIntervalHours > 168)
     ) {
-      throw new BadRequestException(
-        'confirmRemindIntervalHours phải là số nguyên từ 1 đến 168',
-      );
+      throw new BadRequestException('confirmRemindIntervalHours phải là số nguyên từ 1 đến 168');
     }
   }
 
@@ -2007,17 +1860,13 @@ export class PayrollSettingsService {
       probationAppliesToAllowances: record.probationAppliesToAllowances,
       fullTimeAllowedOffDays: record.fullTimeAllowedOffDays,
       fullTimeAttendanceBonus: Number(record.fullTimeAttendanceBonus),
-      fullTimeMinShiftRatioForAttendanceDay: Number(
-        record.fullTimeMinShiftRatioForAttendanceDay,
-      ),
+      fullTimeMinShiftRatioForAttendanceDay: Number(record.fullTimeMinShiftRatioForAttendanceDay),
       partTimeStandardHoursPerDay: Number(record.partTimeStandardHoursPerDay),
       partTimeAttendanceBonus: Number(record.partTimeAttendanceBonus),
       noWeekendOffCondition: record.noWeekendOffCondition,
-      approvedLeaveOnScheduledWeekendLosesBonus:
-        record.approvedLeaveOnScheduledWeekendLosesBonus,
+      approvedLeaveOnScheduledWeekendLosesBonus: record.approvedLeaveOnScheduledWeekendLosesBonus,
       maxSalaryAdvancePercent:
-        record.maxSalaryAdvancePercent !== undefined &&
-        record.maxSalaryAdvancePercent !== null
+        record.maxSalaryAdvancePercent !== undefined && record.maxSalaryAdvancePercent !== null
           ? Number(record.maxSalaryAdvancePercent)
           : null,
       autoConfirmEnabled: record.autoConfirmEnabled ?? true,

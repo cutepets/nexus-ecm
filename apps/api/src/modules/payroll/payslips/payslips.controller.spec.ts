@@ -1,9 +1,6 @@
+import { vi } from 'vitest';
 import 'reflect-metadata';
-import {
-  ExecutionContext,
-  ForbiddenException,
-  ValidationPipe,
-} from '@nestjs/common';
+import { ExecutionContext, ForbiddenException, ValidationPipe } from '@nestjs/common';
 import { PATH_METADATA } from '@nestjs/common/constants';
 import { Reflector } from '@nestjs/core';
 import type { RequestUser } from '../../../common/decorators/current-user.decorator';
@@ -41,27 +38,25 @@ describe('PayslipsController & PermissionsGuard (Phase 3 Chặng 2c)', () => {
   const guard = new PermissionsGuard(reflector);
 
   const mockService = {
-    listPayslips: jest.fn(),
-    listMyPayslips: jest.fn(),
-    exportExcel: jest.fn(),
-    printBatch: jest.fn(),
-    ensureForEmployeeMonth: jest.fn(),
-    getDetailById: jest.fn(),
-    getHistory: jest.fn(),
-    recalculate: jest.fn(),
-    updateInputs: jest.fn(),
-    addLineItem: jest.fn(),
-    replaceLineItems: jest.fn(),
-    updateLineItem: jest.fn(),
-    deleteLineItem: jest.fn(),
-    confirm: jest.fn(),
-    markPaid: jest.fn(),
-    reopen: jest.fn(),
+    listPayslips: vi.fn(),
+    listMyPayslips: vi.fn(),
+    exportExcel: vi.fn(),
+    printBatch: vi.fn(),
+    ensureForEmployeeMonth: vi.fn(),
+    getDetailById: vi.fn(),
+    getHistory: vi.fn(),
+    recalculate: vi.fn(),
+    updateInputs: vi.fn(),
+    addLineItem: vi.fn(),
+    replaceLineItems: vi.fn(),
+    updateLineItem: vi.fn(),
+    deleteLineItem: vi.fn(),
+    confirm: vi.fn(),
+    markPaid: vi.fn(),
+    reopen: vi.fn(),
   };
 
-  const controller = new PayslipsController(
-    mockService as unknown as PayslipsService,
-  );
+  const controller = new PayslipsController(mockService as unknown as PayslipsService);
 
   const managerUser: RequestUser = {
     id: 'user-mgr',
@@ -111,12 +106,13 @@ describe('PayslipsController & PermissionsGuard (Phase 3 Chặng 2c)', () => {
   };
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it('declares static routes (/, /me, /export, /print-batch, /ensure) before dynamic :id routes', () => {
-    const methodNames = Object.getOwnPropertyNames(PayslipsController.prototype)
-      .filter((name) => name !== 'constructor' && name !== 'auditContext');
+    const methodNames = Object.getOwnPropertyNames(PayslipsController.prototype).filter(
+      (name) => name !== 'constructor' && name !== 'auditContext',
+    );
     const paths = methodNames.map((name) =>
       Reflect.getMetadata(
         PATH_METADATA,
@@ -167,15 +163,15 @@ describe('PayslipsController & PermissionsGuard (Phase 3 Chặng 2c)', () => {
     expect(guard.canActivate(makeExecutionContext('updateInputs', managerUser))).toBe(true);
     expect(guard.canActivate(makeExecutionContext('confirm', managerUser))).toBe(true);
 
-    expect(() =>
-      guard.canActivate(makeExecutionContext('exportExcel', managerUser)),
-    ).toThrow(ForbiddenException);
-    expect(() =>
-      guard.canActivate(makeExecutionContext('markPaid', managerUser)),
-    ).toThrow(ForbiddenException);
-    expect(() =>
-      guard.canActivate(makeExecutionContext('reopen', managerUser)),
-    ).toThrow(ForbiddenException);
+    expect(() => guard.canActivate(makeExecutionContext('exportExcel', managerUser))).toThrow(
+      ForbiddenException,
+    );
+    expect(() => guard.canActivate(makeExecutionContext('markPaid', managerUser))).toThrow(
+      ForbiddenException,
+    );
+    expect(() => guard.canActivate(makeExecutionContext('reopen', managerUser))).toThrow(
+      ForbiddenException,
+    );
   });
 
   it('PermissionsGuard allows employee (SELF) only on read/printBatch endpoints and blocks export and all write endpoints', () => {
@@ -194,9 +190,9 @@ describe('PayslipsController & PermissionsGuard (Phase 3 Chặng 2c)', () => {
       'markPaid',
       'reopen',
     ] as const) {
-      expect(() =>
-        guard.canActivate(makeExecutionContext(blockedHandler, employeeUser)),
-      ).toThrow(ForbiddenException);
+      expect(() => guard.canActivate(makeExecutionContext(blockedHandler, employeeUser))).toThrow(
+        ForbiddenException,
+      );
     }
   });
 
@@ -223,10 +219,7 @@ describe('PayslipsController & PermissionsGuard (Phase 3 Chặng 2c)', () => {
     const req = { ip: '10.0.0.5', headers: { 'user-agent': 'test-agent' } } as never;
 
     await controller.listMyPayslips({ year: '2026' }, employeeUser);
-    expect(mockService.listMyPayslips).toHaveBeenCalledWith(
-      { year: '2026' },
-      employeeUser,
-    );
+    expect(mockService.listMyPayslips).toHaveBeenCalledWith({ year: '2026' }, employeeUser);
 
     await controller.updateInputs(
       'ps-1',
@@ -277,10 +270,7 @@ describe('PayslipsController & PermissionsGuard (Phase 3 Chặng 2c)', () => {
 
     // Rejects short reopen reason
     await expect(
-      pipe.transform(
-        { reason: 'ab' },
-        { type: 'body', metatype: ReopenPayslipDto },
-      ),
+      pipe.transform({ reason: 'ab' }, { type: 'body', metatype: ReopenPayslipDto }),
     ).rejects.toThrow();
 
     // Rejects invalid payrollMonth format
@@ -316,26 +306,17 @@ describe('PayslipsController & PermissionsGuard (Phase 3 Chặng 2c)', () => {
 
     // Rejects pageSize > 500
     await expect(
-      pipe.transform(
-        { pageSize: '501' },
-        { type: 'query', metatype: ListPayslipsQueryDto },
-      ),
+      pipe.transform({ pageSize: '501' }, { type: 'query', metatype: ListPayslipsQueryDto }),
     ).rejects.toThrow();
 
     // PrintBatchPayslipsDto rejects empty array & >100 IDs, accepts 1..100
     await expect(
-      pipe.transform(
-        { payslipIds: [] },
-        { type: 'body', metatype: PrintBatchPayslipsDto },
-      ),
+      pipe.transform({ payslipIds: [] }, { type: 'body', metatype: PrintBatchPayslipsDto }),
     ).rejects.toThrow();
 
     const tooManyIds = Array.from({ length: 101 }, (_, i) => `ps-${i + 1}`);
     await expect(
-      pipe.transform(
-        { payslipIds: tooManyIds },
-        { type: 'body', metatype: PrintBatchPayslipsDto },
-      ),
+      pipe.transform({ payslipIds: tooManyIds }, { type: 'body', metatype: PrintBatchPayslipsDto }),
     ).rejects.toThrow();
 
     const maxValidIds = Array.from({ length: 100 }, (_, i) => `ps-${i + 1}`);
@@ -362,20 +343,15 @@ describe('PayslipsController & PermissionsGuard (Phase 3 Chặng 2c)', () => {
       count: 3,
     });
     const res = {
-      setHeader: jest.fn(),
-      send: jest.fn(),
+      setHeader: vi.fn(),
+      send: vi.fn(),
     };
-    await controller.exportExcel(
-      { payrollMonth: '2026-12' },
-      hrUser,
-      res as never,
-      req,
-    );
-    expect(mockService.exportExcel).toHaveBeenCalledWith(
-      { payrollMonth: '2026-12' },
-      hrUser,
-      { actorId: 'user-hr', ip: '10.0.0.8', ua: 'jest-agent' },
-    );
+    await controller.exportExcel({ payrollMonth: '2026-12' }, hrUser, res as never, req);
+    expect(mockService.exportExcel).toHaveBeenCalledWith({ payrollMonth: '2026-12' }, hrUser, {
+      actorId: 'user-hr',
+      ip: '10.0.0.8',
+      ua: 'jest-agent',
+    });
     expect(res.setHeader).toHaveBeenCalledWith(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -387,11 +363,11 @@ describe('PayslipsController & PermissionsGuard (Phase 3 Chặng 2c)', () => {
     expect(res.send).toHaveBeenCalledWith(xlsxBuf);
 
     await controller.printBatch({ payslipIds: ['ps-1', 'ps-2'] }, hrUser, req);
-    expect(mockService.printBatch).toHaveBeenCalledWith(
-      { payslipIds: ['ps-1', 'ps-2'] },
-      hrUser,
-      { actorId: 'user-hr', ip: '10.0.0.8', ua: 'jest-agent' },
-    );
+    expect(mockService.printBatch).toHaveBeenCalledWith({ payslipIds: ['ps-1', 'ps-2'] }, hrUser, {
+      actorId: 'user-hr',
+      ip: '10.0.0.8',
+      ua: 'jest-agent',
+    });
   });
 
   it('guards all line-item endpoints with payslip:update (allows HR/Manager, blocks SELF employee) and delegates cleanly', async () => {
@@ -404,16 +380,13 @@ describe('PayslipsController & PermissionsGuard (Phase 3 Chặng 2c)', () => {
     ];
 
     for (const handler of lineItemHandlers) {
-      const perms = reflector.get<string[]>(
-        PERMISSIONS_KEY,
-        PayslipsController.prototype[handler],
-      );
+      const perms = reflector.get<string[]>(PERMISSIONS_KEY, PayslipsController.prototype[handler]);
       expect(perms).toEqual([PAYSLIP_PERMISSIONS.UPDATE]);
       expect(guard.canActivate(makeExecutionContext(handler, hrUser))).toBe(true);
       expect(guard.canActivate(makeExecutionContext(handler, managerUser))).toBe(true);
-      expect(() =>
-        guard.canActivate(makeExecutionContext(handler, employeeUser)),
-      ).toThrow(ForbiddenException);
+      expect(() => guard.canActivate(makeExecutionContext(handler, employeeUser))).toThrow(
+        ForbiddenException,
+      );
     }
 
     const req = { ip: '10.0.0.9', headers: { 'user-agent': 'jest-line' } } as never;
@@ -445,20 +418,8 @@ describe('PayslipsController & PermissionsGuard (Phase 3 Chặng 2c)', () => {
       expectedCtx,
     );
 
-    await controller.updateLineItemPut(
-      'ps-1',
-      'li-1',
-      { amount: 180000 },
-      hrUser,
-      req,
-    );
-    await controller.updateLineItem(
-      'ps-1',
-      'li-1',
-      { amount: 190000 },
-      hrUser,
-      req,
-    );
+    await controller.updateLineItemPut('ps-1', 'li-1', { amount: 180000 }, hrUser, req);
+    await controller.updateLineItem('ps-1', 'li-1', { amount: 190000 }, hrUser, req);
     expect(mockService.updateLineItem).toHaveBeenNthCalledWith(
       1,
       'ps-1',
@@ -477,12 +438,7 @@ describe('PayslipsController & PermissionsGuard (Phase 3 Chặng 2c)', () => {
     );
 
     await controller.deleteLineItem('ps-1', 'li-1', hrUser, req);
-    expect(mockService.deleteLineItem).toHaveBeenCalledWith(
-      'ps-1',
-      'li-1',
-      hrUser,
-      expectedCtx,
-    );
+    expect(mockService.deleteLineItem).toHaveBeenCalledWith('ps-1', 'li-1', hrUser, expectedCtx);
   });
 
   it('validates Create/Update/Replace line-item DTOs via ValidationPipe', async () => {

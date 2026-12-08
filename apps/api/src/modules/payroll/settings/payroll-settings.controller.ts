@@ -25,9 +25,7 @@ function assertAnyAllScope(
   if (!user) {
     throw new ForbiddenException(message);
   }
-  const allowed = permissions.some(
-    (permission) => permissionScope(user, permission) === 'ALL',
-  );
+  const allowed = permissions.some((permission) => permissionScope(user, permission) === 'ALL');
   if (!allowed) {
     throw new ForbiddenException(message);
   }
@@ -241,7 +239,8 @@ export class SettingsPayrollCutoffController {
   @Get()
   @RequirePermissions('payroll:read')
   @ApiOperation({
-    summary: 'Alias to read payroll cutoff schedule, reminder-only settings, and payslip display options',
+    summary:
+      'Alias to read payroll cutoff schedule, reminder-only settings, and payslip display options',
   })
   getPayrollCutoff(@CurrentUser() user: RequestUser) {
     if (permissionScope(user, 'payroll:read') !== 'ALL') {
@@ -253,7 +252,8 @@ export class SettingsPayrollCutoffController {
   @Put()
   @RequirePermissions('payroll:update')
   @ApiOperation({
-    summary: 'Alias to update payroll cutoff schedule, reminder-only settings, and payslip display options',
+    summary:
+      'Alias to update payroll cutoff schedule, reminder-only settings, and payslip display options',
   })
   updatePayrollCutoff(
     @Body() dto: UpdatePayrollCutoffSettingsDto,

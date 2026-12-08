@@ -42,8 +42,7 @@ export const REWARD_PENALTY_DISPLAY_STATUSES = [
   'CANCELED',
 ] as const;
 
-export type RewardPenaltyDisplayStatus =
-  (typeof REWARD_PENALTY_DISPLAY_STATUSES)[number];
+export type RewardPenaltyDisplayStatus = (typeof REWARD_PENALTY_DISPLAY_STATUSES)[number];
 
 export const REWARD_PENALTY_AUDIT_ACTIONS: readonly RewardPenaltyAuditAction[] = [
   'CREATED',
@@ -55,14 +54,9 @@ export const REWARD_PENALTY_AUDIT_ACTIONS: readonly RewardPenaltyAuditAction[] =
   'LINE_SETTLED',
 ] as const;
 
-export const REWARD_PENALTY_ALLOWED_MIME_TYPES = [
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-] as const;
+export const REWARD_PENALTY_ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 
-export type RewardPenaltyAllowedMimeType =
-  (typeof REWARD_PENALTY_ALLOWED_MIME_TYPES)[number];
+export type RewardPenaltyAllowedMimeType = (typeof REWARD_PENALTY_ALLOWED_MIME_TYPES)[number];
 
 export const REWARD_PENALTY_UPLOAD_LIMITS = {
   MAX_ATTACHMENTS_PER_SLIP: 5,
@@ -106,10 +100,7 @@ export function computeRewardPenaltyDisplayStatus(
   if (hasPendingCash) return 'PENDING_COLLECTION';
 
   const activeLines = lines.filter((line) => line.effectiveHandling !== 'WAIVED');
-  if (
-    activeLines.length > 0 &&
-    activeLines.every((line) => line.settlementStatus === 'SETTLED')
-  ) {
+  if (activeLines.length > 0 && activeLines.every((line) => line.settlementStatus === 'SETTLED')) {
     return 'SETTLED';
   }
 

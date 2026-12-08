@@ -1,205 +1,222 @@
-import { AttendanceService } from "./attendance.service";
-import { WorkRosterAutomationService } from "./work-roster-automation.service";
-import { WorkRosterService } from "./work-roster.service";
+import { vi } from 'vitest';
+import { AttendanceService } from './attendance.service';
+import { WorkRosterAutomationService } from './work-roster-automation.service';
+import { WorkRosterService } from './work-roster.service';
 
-describe("work roster integration flow", () => {
-  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+describe('work roster integration flow', () => {
+  const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const storage = {
-    presignedDownload: jest.fn(async (key: string) => `signed:${key}`),
+    presignedDownload: vi.fn(async (key: string) => `signed:${key}`),
   };
 
-  it("generates a split shift across two branches and lets a scheduled employee see that branch roster", async () => {
+  it('generates a split shift across two branches and lets a scheduled employee see that branch roster', async () => {
     const created: unknown[] = [];
-    const roster = { id: "roster-dec", status: "DRAFT" };
+    const roster = { id: 'roster-dec', status: 'DRAFT' };
     const prisma = {
       companySetting: {
-        findUnique: jest
-          .fn()
-          .mockResolvedValue({ timezone: "Asia/Ho_Chi_Minh" }),
+        findUnique: vi.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }),
       },
       workRosterMonth: {
-        upsert: jest.fn().mockResolvedValue(roster),
-        findUnique: jest
+        upsert: vi.fn().mockResolvedValue(roster),
+        findUnique: vi
           .fn()
-          .mockResolvedValueOnce({ ...roster, status: "PUBLISHED" })
+          .mockResolvedValueOnce({ ...roster, status: 'PUBLISHED' })
           .mockResolvedValueOnce({
             ...roster,
-            status: "PUBLISHED",
+            status: 'PUBLISHED',
             dailySchedules: [
               {
-                id: "mine",
-                workDate: new Date("2026-12-02"),
-                workScheduleId: "split",
-                scheduleName: "Ca gãy",
+                id: 'mine',
+                workDate: new Date('2026-12-02'),
+                workScheduleId: 'split',
+                scheduleName: 'Ca gãy',
                 employee: {
-                  id: "employee-1",
-                  fullName: "Nhân viên A",
-                  employeeNo: "A-001",
-                  photoUrl: "avatars/employee-1.jpg",
+                  id: 'employee-1',
+                  fullName: 'Nhân viên A',
+                  employeeNo: 'A-001',
+                  photoUrl: 'avatars/employee-1.jpg',
                   user: { avatarCropUrl: null },
                 },
-                segments: [
-                  { branch: { id: "hn", code: "HN", name: "Hà Nội" } },
-                ],
+                segments: [{ branch: { id: 'hn', code: 'HN', name: 'Hà Nội' } }],
               },
               {
-                id: "colleague",
-                workDate: new Date("2026-12-02"),
-                workScheduleId: "normal",
-                scheduleName: "Ca thường",
+                id: 'colleague',
+                workDate: new Date('2026-12-02'),
+                workScheduleId: 'normal',
+                scheduleName: 'Ca thường',
                 employee: {
-                  id: "employee-2",
-                  fullName: "Nhân viên B",
-                  employeeNo: "B-001",
+                  id: 'employee-2',
+                  fullName: 'Nhân viên B',
+                  employeeNo: 'B-001',
                   photoUrl: null,
                   user: { avatarCropUrl: null },
                 },
-                segments: [
-                  { branch: { id: "hn", code: "HN", name: "Hà Nội" } },
-                ],
+                segments: [{ branch: { id: 'hn', code: 'HN', name: 'Hà Nội' } }],
               },
             ],
           }),
       },
       employeeWorkScheduleAssignment: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           {
-            employeeId: "employee-1",
-            effectiveFrom: new Date("2026-01-01"),
+            employeeId: 'employee-1',
+            effectiveFrom: new Date('2026-01-01'),
             effectiveTo: null,
             weekdays: [2],
             employee: {
-              primaryBranchId: "hn",
-              branchAssignments: [{ branchId: "hcm" }],
+              primaryBranchId: 'hn',
+              branchAssignments: [{ branchId: 'hcm' }],
             },
             workSchedule: {
-              id: "split",
-              name: "Ca gãy",
-              startTime: "08:00",
-              endTime: "13:00",
-              secondStartTime: "17:00",
-              secondEndTime: "22:00",
+              id: 'split',
+              name: 'Ca gãy',
+              startTime: '08:00',
+              endTime: '13:00',
+              secondStartTime: '17:00',
+              secondEndTime: '22:00',
             },
           },
         ]),
       },
       employeeDailySchedule: {
-        findMany: jest
+        findMany: vi
           .fn()
           .mockResolvedValueOnce([])
-          .mockResolvedValueOnce([{ segments: [{ branchId: "hn" }] }]),
-        create: jest.fn(async ({ data }) => {
+          .mockResolvedValueOnce([{ segments: [{ branchId: 'hn' }] }]),
+        create: vi.fn(async ({ data }) => {
           created.push(data);
           return data;
         }),
       },
-      leaveRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      leaveRequest: { findMany: vi.fn().mockResolvedValue([]) },
     };
-    const service = new WorkRosterService(
-      prisma as never,
-      audit as never,
-      storage as never,
-    );
+    const service = new WorkRosterService(prisma as never, audit as never, storage as never);
 
-    await service.generate("2026-12", { actorId: "admin-1" });
+    await service.generate('2026-12', { actorId: 'admin-1' });
     expect(created).toContainEqual(
       expect.objectContaining({
         segments: {
           create: [
-            expect.objectContaining({ branchId: "hn", sequence: 1 }),
-            expect.objectContaining({ branchId: "hcm", sequence: 2 }),
+            expect.objectContaining({ branchId: 'hn', sequence: 1 }),
+            expect.objectContaining({ branchId: 'hcm', sequence: 2 }),
           ],
         },
       }),
     );
 
-    const visible = await service.list("2026-12", "employee-1", false);
-    expect(visible.branches).toEqual([
-      { id: "hn", code: "HN", name: "Hà Nội" },
-    ]);
-    expect(visible.entries.map((entry) => entry.employee.id)).toEqual([
-      "employee-1",
-      "employee-2",
-    ]);
-    expect(visible.entries[0].employee.photoUrl).toBe(
-      "signed:avatars/employee-1.jpg",
-    );
+    const visible = await service.list('2026-12', 'employee-1', false);
+    expect(visible.branches).toEqual([{ id: 'hn', code: 'HN', name: 'Hà Nội' }]);
+    expect(visible.entries.map((entry) => entry.employee.id)).toEqual(['employee-1', 'employee-2']);
+    expect(visible.entries[0].employee.photoUrl).toBe('signed:avatars/employee-1.jpg');
   });
 
-  it("automatically generates next month on the configured generation day", async () => {
+  it('automatically generates next month on the configured generation day', async () => {
     const prisma = {
       companySetting: {
-        upsert: jest
-          .fn()
-          .mockResolvedValue({
-            timezone: "Asia/Ho_Chi_Minh",
-            rosterAutoGenerateEnabled: true,
-            rosterGenerationDay: 20,
-            rosterAutoLockEnabled: true,
-          }),
+        upsert: vi.fn().mockResolvedValue({
+          timezone: 'Asia/Ho_Chi_Minh',
+          rosterAutoGenerateEnabled: true,
+          rosterGenerationDay: 20,
+          rosterAutoLockEnabled: true,
+        }),
       },
-      workRosterMonth: { findUnique: jest.fn().mockResolvedValue(null) },
+      workRosterMonth: { findUnique: vi.fn().mockResolvedValue(null) },
     };
-    const rosters = { generate: jest.fn().mockResolvedValue({}) };
-    const automation = new WorkRosterAutomationService(
-      prisma as never,
-      rosters as never,
-    );
+    const rosters = { generate: vi.fn().mockResolvedValue({}) };
+    const automation = new WorkRosterAutomationService(prisma as never, rosters as never);
 
-    await automation.runOnce(new Date("2026-11-20T03:00:00.000Z"));
+    await automation.runOnce(new Date('2026-11-20T03:00:00.000Z'));
 
-    expect(rosters.generate).toHaveBeenCalledWith("2026-12", {
-      actorId: "system:monthly-roster",
+    expect(rosters.generate).toHaveBeenCalledWith('2026-12', {
+      actorId: 'system:monthly-roster',
     });
   });
 
-  it("writes an approved shift-change request into the daily roster", async () => {
+  it('does not auto-generate next month before rosterGenerationDay, and still auto-generates once on rosterGenerationDay even if a manual day created WorkRosterMonth early', async () => {
+    const auditFindFirst = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'auto-log-1' });
+    const prisma = {
+      companySetting: {
+        upsert: vi.fn().mockResolvedValue({
+          timezone: 'Asia/Ho_Chi_Minh',
+          rosterAutoGenerateEnabled: true,
+          rosterGenerationDay: 20,
+        }),
+      },
+      workRosterMonth: {
+        findUnique: vi.fn().mockResolvedValue({ id: 'precreated-month' }),
+      },
+      auditLog: {
+        findFirst: auditFindFirst,
+      },
+      employeeDailySchedule: {
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
+    };
+    const rosters = { generate: vi.fn().mockResolvedValue({}) };
+    const automation = new WorkRosterAutomationService(prisma as never, rosters as never);
+
+    // Day 19 < 20 -> does not run
+    await automation.runOnce(new Date('2026-12-19T03:00:00.000Z'));
+    expect(rosters.generate).not.toHaveBeenCalled();
+
+    // Day 20 -> runs once even though precreated-month exists without GENERATED rows
+    await automation.runOnce(new Date('2026-12-20T03:00:00.000Z'));
+    expect(rosters.generate).toHaveBeenCalledTimes(1);
+    expect(rosters.generate).toHaveBeenCalledWith('2027-01', {
+      actorId: 'system:monthly-roster',
+    });
+
+    // Next tick on Day 20 -> autoLog exists, never runs a second time
+    await automation.runOnce(new Date('2026-12-20T04:00:00.000Z'));
+    expect(rosters.generate).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes an approved shift-change request into the daily roster', async () => {
     const before = {
-      id: "attendance-1",
-      employeeId: "employee-1",
-      workDate: new Date("2026-12-02"),
-      approvalStatus: "PENDING",
+      id: 'attendance-1',
+      employeeId: 'employee-1',
+      workDate: new Date('2026-12-02'),
+      approvalStatus: 'PENDING',
       approvalUpdate: {
         items: [
           {
-            type: "WRONG_SCHEDULE",
-            decision: "PENDING",
-            workScheduleId: "split",
-            workScheduleBranchIds: ["hn", "hcm"],
+            type: 'WRONG_SCHEDULE',
+            decision: 'PENDING',
+            workScheduleId: 'split',
+            workScheduleBranchIds: ['hn', 'hcm'],
           },
         ],
       },
-      exceptionType: "WRONG_SCHEDULE",
+      exceptionType: 'WRONG_SCHEDULE',
     };
     const tx = {
       attendance: {
-        update: jest
-          .fn()
-          .mockResolvedValue({
-            ...before,
-            employee: {
-              id: "employee-1",
-              fullName: "Nhân viên A",
-              employeeNo: "A-001",
-            },
-          }),
+        update: vi.fn().mockResolvedValue({
+          ...before,
+          employee: {
+            id: 'employee-1',
+            fullName: 'Nhân viên A',
+            employeeNo: 'A-001',
+          },
+        }),
       },
       workSchedule: {
-        findUnique: jest
-          .fn()
-          .mockResolvedValue({ id: "split", name: "Ca gãy" }),
+        findUnique: vi.fn().mockResolvedValue({ id: 'split', name: 'Ca gãy' }),
       },
       employee: {
-        findUnique: jest.fn().mockResolvedValue({ primaryBranchId: "hn" }),
+        findUnique: vi.fn().mockResolvedValue({ primaryBranchId: 'hn' }),
       },
     };
     const prisma = {
-      timesheetPeriod: { findMany: jest.fn().mockResolvedValue([]) },
-      attendance: { findUniqueOrThrow: jest.fn().mockResolvedValue(before) },
-      $transaction: jest.fn((callback) => callback(tx)),
+      timesheetPeriod: { findMany: vi.fn().mockResolvedValue([]) },
+      attendance: { findUniqueOrThrow: vi.fn().mockResolvedValue(before) },
+      $transaction: vi.fn((callback) => callback(tx)),
     };
     const roster = {
-      upsertDay: jest.fn().mockResolvedValue({ id: "daily-1" }),
+      upsertDay: vi.fn().mockResolvedValue({ id: 'daily-1' }),
     };
     const service = new AttendanceService(
       prisma as never,
@@ -208,24 +225,24 @@ describe("work roster integration flow", () => {
       {} as never,
       {} as never,
       roster as never,
-      { notifyPermission: jest.fn() } as never,
+      { notifyPermission: vi.fn() } as never,
     );
 
     await service.reviewApproval(
-      "attendance-1",
-      { decision: "APPROVED" },
-      { actorId: "manager-1" },
+      'attendance-1',
+      { decision: 'APPROVED' },
+      { actorId: 'manager-1' },
     );
 
     expect(roster.upsertDay).toHaveBeenCalledWith(
       tx,
-      "employee-1",
+      'employee-1',
       before.workDate,
-      "split",
-      ["hn", "hcm"],
+      'split',
+      ['hn', 'hcm'],
       expect.any(String),
-      "SHIFT_CHANGE_APPROVED",
-      "manager-1",
+      'SHIFT_CHANGE_APPROVED',
+      'manager-1',
     );
   });
 });

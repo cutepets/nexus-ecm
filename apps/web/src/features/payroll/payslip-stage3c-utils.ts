@@ -4,18 +4,17 @@ import {
   type PayslipDisputeStatus,
   type PayslipStatus,
   type UpdatePayrollCalculationSettingsPayload,
-} from "@nexus/shared";
-import type { BadgeProps } from "@/components/ui/badge";
+} from '@nexus/shared';
+import type { BadgeProps } from '@/components/ui/badge';
 
-export type DisputeBadgeTone = NonNullable<BadgeProps["tone"]>;
+export type DisputeBadgeTone = NonNullable<BadgeProps['tone']>;
 
-export const DISPUTE_STATUS_TONE: Record<PayslipDisputeStatus, DisputeBadgeTone> =
-  {
-    OPEN: "amber",
-    IN_PROGRESS: "cyan",
-    RESOLVED: "mint",
-    CLOSED: "neutral",
-  };
+export const DISPUTE_STATUS_TONE: Record<PayslipDisputeStatus, DisputeBadgeTone> = {
+  OPEN: 'amber',
+  IN_PROGRESS: 'cyan',
+  RESOLVED: 'mint',
+  CLOSED: 'neutral',
+};
 
 export function getDisputeStatusConfig(status: PayslipDisputeStatus | string): {
   status: string;
@@ -33,27 +32,25 @@ export function getDisputeStatusConfig(status: PayslipDisputeStatus | string): {
   return {
     status,
     label: status,
-    tone: "neutral",
+    tone: 'neutral',
   };
 }
 
-export function isActiveDisputeStatus(
-  status?: PayslipDisputeStatus | null,
-): boolean {
-  return status === "OPEN" || status === "IN_PROGRESS";
+export function isActiveDisputeStatus(status?: PayslipDisputeStatus | null): boolean {
+  return status === 'OPEN' || status === 'IN_PROGRESS';
 }
 
 export function canOpenPayslipDispute(input: {
   payslipStatus: PayslipStatus | string;
   isPeriodLocked?: boolean;
   disputeStatus?: PayslipDisputeStatus | null;
-  disputes?: ReadonlyArray<Pick<PayslipDisputeRecord, "status">>;
+  disputes?: ReadonlyArray<Pick<PayslipDisputeRecord, 'status'>>;
 }): boolean {
   if (input.isPeriodLocked) return false;
   if (
-    input.payslipStatus === "PAID" ||
-    input.payslipStatus === "DEBT" ||
-    input.payslipStatus === "NOT_PAID"
+    input.payslipStatus === 'PAID' ||
+    input.payslipStatus === 'DEBT' ||
+    input.payslipStatus === 'NOT_PAID'
   ) {
     return false;
   }
@@ -69,7 +66,7 @@ export function canReplyPayslipDispute(input: {
   isPeriodLocked?: boolean;
 }): boolean {
   if (input.isPeriodLocked) return false;
-  return input.disputeStatus !== "CLOSED";
+  return input.disputeStatus !== 'CLOSED';
 }
 
 export function canRevertPayslipOnDisputeUpdate(input: {
@@ -78,8 +75,8 @@ export function canRevertPayslipOnDisputeUpdate(input: {
   isPeriodLocked?: boolean;
 }): boolean {
   if (input.isPeriodLocked) return false;
-  if (input.payslipStatus === "PENDING_CONFIRM") return true;
-  if (input.payslipStatus === "CONFIRMED" && input.isAllScope) return true;
+  if (input.payslipStatus === 'PENDING_CONFIRM') return true;
+  if (input.payslipStatus === 'CONFIRMED' && input.isAllScope) return true;
   return false;
 }
 
@@ -108,7 +105,7 @@ export function getAutoConfirmCountdown(
       remainingDays: 0,
       remainingHours: 0,
       remainingMinutes: 0,
-      shortLabel: "Đến hạn tự xác nhận",
+      shortLabel: 'Đến hạn tự xác nhận',
     };
   }
 
@@ -152,18 +149,16 @@ export interface PayrollExtrasFormValues {
 
 export function validatePayrollAdvanceLimit(
   rawValue: string,
-):
-  | { ok: true; value: number | null }
-  | { ok: false; error: string } {
+): { ok: true; value: number | null } | { ok: false; error: string } {
   const trimmed = rawValue.trim();
-  if (trimmed === "") {
+  if (trimmed === '') {
     return { ok: true, value: null };
   }
   const parsed = Number(trimmed);
   if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
     return {
       ok: false,
-      error: "Hạn mức ứng lương phải từ 0 đến 100%.",
+      error: 'Hạn mức ứng lương phải từ 0 đến 100%.',
     };
   }
   return { ok: true, value: Math.round(parsed * 100) / 100 };
@@ -179,10 +174,10 @@ export function validatePayrollAutoConfirmSettings(input: {
       ok: true;
       payload: Pick<
         UpdatePayrollCalculationSettingsPayload,
-        | "autoConfirmEnabled"
-        | "autoConfirmDays"
-        | "confirmRemindAfterDays"
-        | "confirmRemindIntervalHours"
+        | 'autoConfirmEnabled'
+        | 'autoConfirmDays'
+        | 'confirmRemindAfterDays'
+        | 'confirmRemindIntervalHours'
       >;
     }
   | { ok: false; error: string } {
@@ -196,7 +191,7 @@ export function validatePayrollAutoConfirmSettings(input: {
   ) {
     return {
       ok: false,
-      error: "Số ngày tự động xác nhận phiếu phải là số nguyên từ 1 đến 30.",
+      error: 'Số ngày tự động xác nhận phiếu phải là số nguyên từ 1 đến 30.',
     };
   }
 
@@ -210,7 +205,7 @@ export function validatePayrollAutoConfirmSettings(input: {
   ) {
     return {
       ok: false,
-      error: "Số ngày bắt đầu nhắc xác nhận phải là số nguyên từ 0 đến 29.",
+      error: 'Số ngày bắt đầu nhắc xác nhận phải là số nguyên từ 0 đến 29.',
     };
   }
 
@@ -224,15 +219,14 @@ export function validatePayrollAutoConfirmSettings(input: {
   ) {
     return {
       ok: false,
-      error: "Khoảng cách giữa các lần nhắc phải là số nguyên từ 1 đến 168 giờ.",
+      error: 'Khoảng cách giữa các lần nhắc phải là số nguyên từ 1 đến 168 giờ.',
     };
   }
 
   if (confirmRemindAfterDays >= autoConfirmDays) {
     return {
       ok: false,
-      error:
-        "Số ngày bắt đầu nhắc xác nhận phải nhỏ hơn số ngày tự động xác nhận.",
+      error: 'Số ngày bắt đầu nhắc xác nhận phải nhỏ hơn số ngày tự động xác nhận.',
     };
   }
 
@@ -271,7 +265,7 @@ export function summarizeBulkPayTargets(
   let ineligibleCount = 0;
 
   for (const slip of candidates) {
-    if (slip.status !== "CONFIRMED") {
+    if (slip.status !== 'CONFIRMED') {
       ineligibleCount += 1;
       continue;
     }
@@ -296,11 +290,11 @@ export function summarizeBulkPayTargets(
 
 export function formatPercentChange(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) {
-    return "—";
+    return '—';
   }
   const rounded = Math.round(value * 10) / 10;
-  if (rounded === 0) return "0%";
-  const formatted = new Intl.NumberFormat("vi-VN", {
+  if (rounded === 0) return '0%';
+  const formatted = new Intl.NumberFormat('vi-VN', {
     maximumFractionDigits: 1,
   }).format(Math.abs(rounded));
   return rounded > 0 ? `+${formatted}%` : `-${formatted}%`;

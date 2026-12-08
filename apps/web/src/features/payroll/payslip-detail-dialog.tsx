@@ -1,7 +1,7 @@
-"use client";
+'use client';
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   AlertCircle,
   AlertTriangle,
@@ -29,51 +29,39 @@ import {
   UserCheck,
   Wallet,
   X,
-} from "lucide-react";
-import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { MoneyInput } from "@/components/ui/money-input";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Textarea } from "@/components/ui/textarea";
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Textarea } from '@/components/ui/textarea';
 import {
   formatPayrollNumber,
   formatSignedVnd,
   formatVnd,
   getPayrollPermissionScope,
-} from "@/features/payroll/api";
-import { formatVnDate } from "@/lib/vn-time";
-import { cn, formatHours } from "@/lib/utils";
-import { useAuthStore } from "@/stores/auth-store";
-import { PAYROLL_MESSAGES } from "./payroll-messages";
-import {
-  canMarkPayslipDebt,
-  canPayPayslip,
-  isPayslipReopenable,
-} from "./payroll-status-config";
+} from '@/features/payroll/api';
+import { formatVnDate, vnTodayIso } from '@/lib/vn-time';
+import { cn, formatHours } from '@/lib/utils';
+import { useAuthStore } from '@/stores/auth-store';
+import { PAYROLL_MESSAGES } from './payroll-messages';
+import { canMarkPayslipDebt, canPayPayslip, isPayslipReopenable } from './payroll-status-config';
 import {
   EmployeeConfirmPayslipDialog,
   MarkDebtPayslipDialog,
   MarkNotPaidPayslipDialog,
   PayPayslipDialog,
   ReopenPayslipDialog,
-} from "./payslip-action-dialogs";
+} from './payslip-action-dialogs';
 import {
   CreatePayslipDisputeDialog,
   PayslipDisputeStatusBadge,
   PayslipDisputesSection,
-} from "./payslip-disputes-panel";
-import {
-  getAutoConfirmCountdown,
-  isActiveDisputeStatus,
-} from "./payslip-stage3c-utils";
+} from './payslip-disputes-panel';
+import { getAutoConfirmCountdown, isActiveDisputeStatus } from './payslip-stage3c-utils';
 import {
   EARLY_LEAVE_PENALTY_LINE_LABEL,
   HOLIDAY_BONUS_LINE_LABEL,
@@ -109,12 +97,9 @@ import {
   type PayslipWarning,
   type PayslipWarningCode,
   type ReplacePayslipLineItemsPayload,
-} from "./payslips-api";
-import {
-  PayslipStatusBadge,
-  RealPayslipPrintPreviewDialog,
-} from "./payslip-print-preview";
-import { SalaryAdvanceDialog } from "./salary-advance-dialog";
+} from './payslips-api';
+import { PayslipStatusBadge, RealPayslipPrintPreviewDialog } from './payslip-print-preview';
+import { SalaryAdvanceDialog } from './salary-advance-dialog';
 import {
   MAX_LINE_ITEMS_PER_SAVE,
   areAdvanceListsEqual,
@@ -136,11 +121,8 @@ import {
   type EditableAdvanceLine,
   type EditableReasonAmountLine,
   type PayslipLineItemsBundle,
-} from "./payslip-line-items-draft";
-import {
-  AdvanceLineListBlock,
-  ReasonAmountLineListBlock,
-} from "./payslip-multiline-editor";
+} from './payslip-line-items-draft';
+import { AdvanceLineListBlock, ReasonAmountLineListBlock } from './payslip-multiline-editor';
 
 export interface PayslipDetailDialogProps {
   payslipId: string | null;
@@ -157,7 +139,7 @@ export interface PayslipDetailDialogProps {
 const MIN_SIGNED_PREVIOUS_BALANCE = -2_000_000_000;
 const MAX_SIGNED_PREVIOUS_BALANCE = 2_000_000_000;
 
-type LineSectionKey = "otherBonus" | "otherDeduction" | "advanceDeduction";
+type LineSectionKey = 'otherBonus' | 'otherDeduction' | 'advanceDeduction';
 
 const LINE_SECTION_LABELS: Record<LineSectionKey, string> = {
   otherBonus: PAYSLIP_LINE_ITEM_TYPE_LABELS.OTHER_BONUS,
@@ -171,26 +153,21 @@ const EMPTY_LINE_BUNDLE: PayslipLineItemsBundle = {
   advanceItems: [],
 };
 
-const WARNING_META: Record<
-  PayslipWarningCode,
-  { label: string; tone: "red" | "amber" }
-> = {
-  MISSING_COMPENSATION: { label: "Thiếu hồ sơ lương", tone: "red" },
-  PENDING_ATTENDANCE: { label: "Chấm công chờ duyệt", tone: "amber" },
-  NEGATIVE_NET_PAY: { label: "Thực nhận âm", tone: "red" },
-  MISSING_PUNCH: { label: "Quên chấm công", tone: "amber" },
+const WARNING_META: Record<PayslipWarningCode, { label: string; tone: 'red' | 'amber' }> = {
+  MISSING_COMPENSATION: { label: 'Thiếu hồ sơ lương', tone: 'red' },
+  PENDING_ATTENDANCE: { label: 'Chấm công chờ duyệt', tone: 'amber' },
+  NEGATIVE_NET_PAY: { label: 'Thực nhận âm', tone: 'red' },
+  MISSING_PUNCH: { label: 'Quên chấm công', tone: 'amber' },
 };
 
 function formatHistoryChangeValue(field: string, raw: unknown): string {
-  if (raw === null || raw === undefined || raw === "") {
+  if (raw === null || raw === undefined || raw === '') {
     return PAYROLL_MESSAGES.history.emptyValue;
   }
-  if (typeof raw === "boolean") {
-    return raw
-      ? PAYROLL_MESSAGES.history.booleanYes
-      : PAYROLL_MESSAGES.history.booleanNo;
+  if (typeof raw === 'boolean') {
+    return raw ? PAYROLL_MESSAGES.history.booleanYes : PAYROLL_MESSAGES.history.booleanNo;
   }
-  if (typeof raw === "string") {
+  if (typeof raw === 'string') {
     if (raw in PAYSLIP_STATUS_LABELS) {
       return PAYSLIP_STATUS_LABELS[raw as PayslipStatus];
     }
@@ -199,7 +176,7 @@ function formatHistoryChangeValue(field: string, raw: unknown): string {
     }
     return sanitizeUiText(raw);
   }
-  if (typeof raw === "number" && Number.isFinite(raw)) {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
     if (/amount|pay|debt|bonus|penalty|deduction|salary|revenue/i.test(field)) {
       return /debt|balance/i.test(field) ? formatSignedVnd(raw) : formatVnd(raw);
     }
@@ -210,27 +187,27 @@ function formatHistoryChangeValue(field: string, raw: unknown): string {
 
 function historyBorderClass(action: PayslipHistoryAction): string {
   switch (action) {
-    case "PAID":
-      return "border-emerald-400";
-    case "PARTIAL_PAID":
-    case "MARKED_DEBT":
-      return "border-orange-400";
-    case "MARKED_NOT_PAID":
-      return "border-red-400";
-    case "FEEDBACK":
-    case "DISPUTE_OPENED":
-    case "CONFIRM_REMINDED":
-      return "border-amber-400";
-    case "EMPLOYEE_CONFIRMED":
-    case "AUTO_CONFIRMED":
-    case "CONFIRMED":
-    case "DISPUTE_REPLIED":
-    case "DISPUTE_STATUS_CHANGED":
-      return "border-cyan-400";
-    case "SALARY_ADVANCE_SYNC":
-      return "border-purple-400";
+    case 'PAID':
+      return 'border-emerald-400';
+    case 'PARTIAL_PAID':
+    case 'MARKED_DEBT':
+      return 'border-orange-400';
+    case 'MARKED_NOT_PAID':
+      return 'border-red-400';
+    case 'FEEDBACK':
+    case 'DISPUTE_OPENED':
+    case 'CONFIRM_REMINDED':
+      return 'border-amber-400';
+    case 'EMPLOYEE_CONFIRMED':
+    case 'AUTO_CONFIRMED':
+    case 'CONFIRMED':
+    case 'DISPUTE_REPLIED':
+    case 'DISPUTE_STATUS_CHANGED':
+      return 'border-cyan-400';
+    case 'SALARY_ADVANCE_SYNC':
+      return 'border-purple-400';
     default:
-      return "border-border";
+      return 'border-border';
   }
 }
 
@@ -248,9 +225,9 @@ function buildLineItemsSyncKey(payslip: PayslipDetailResponse): string {
     (items ?? [])
       .map(
         (item) =>
-          `${item.id ?? ""}:${item.type ?? ""}:${item.amount}:${item.reason ?? ""}:${item.advanceDate ?? ""}:${item.sortOrder ?? ""}`,
+          `${item.id ?? ''}:${item.type ?? ''}:${item.amount}:${item.reason ?? ''}:${item.advanceDate ?? ''}:${item.sortOrder ?? ''}`,
       )
-      .join(",");
+      .join(',');
 
   return [
     payslip.id,
@@ -263,16 +240,16 @@ function buildLineItemsSyncKey(payslip: PayslipDetailResponse): string {
     serialize(payslip.salaryAdvanceItems),
     (payslip.rewardPenalties ?? [])
       .map((item) => `${item.id}:${item.category}:${item.amount}`)
-      .join(","),
-  ].join("|");
+      .join(','),
+  ].join('|');
 }
 
 function readHistoryScalarValue(raw: unknown): unknown {
-  if (raw && typeof raw === "object") {
-    if ("value" in raw) {
+  if (raw && typeof raw === 'object') {
+    if ('value' in raw) {
       return (raw as { value?: unknown }).value;
     }
-    if ("total" in raw) {
+    if ('total' in raw) {
       return (raw as { total?: unknown }).total;
     }
     return undefined;
@@ -280,21 +257,18 @@ function readHistoryScalarValue(raw: unknown): unknown {
   return raw;
 }
 
-function formatHistoryFieldValue(
-  fieldKey: string | null,
-  raw: unknown,
-): string | null {
+function formatHistoryFieldValue(fieldKey: string | null, raw: unknown): string | null {
   if (raw === null || raw === undefined) return null;
   const value = readHistoryScalarValue(raw);
   if (value === undefined) return null;
-  if (value === null || value === "") return "Trống";
-  if (typeof value === "object") return null;
-  if (fieldKey === "note") {
+  if (value === null || value === '') return 'Trống';
+  if (typeof value === 'object') return null;
+  if (fieldKey === 'note') {
     return String(value);
   }
   const num = Number(value);
   if (Number.isFinite(num)) {
-    return fieldKey === "previousDebt" ? formatSignedVnd(num) : formatVnd(num);
+    return fieldKey === 'previousDebt' ? formatSignedVnd(num) : formatVnd(num);
   }
   return String(value);
 }
@@ -302,19 +276,19 @@ function formatHistoryFieldValue(
 function sanitizeUiText(text: string): string {
   const trimmed = text.trim();
   if (/^api:[a-z0-9_-]+$/i.test(trimmed)) {
-    return "Khởi tạo phiếu lương";
+    return 'Khởi tạo phiếu lương';
   }
   return trimmed
-    .replace(/\s*\(MISSING_COMPENSATION\)/g, "")
-    .replace(/\s*\(DRAFT\)/g, "")
-    .replace(/\s*\(PENDING_CONFIRM\)/g, "")
-    .replace(/\s*\(CONFIRMED\)/g, "")
-    .replace(/\s*\(PAID\)/g, "")
-    .replace(/\s*\(DEBT\)/g, "")
-    .replace(/\s*\(NOT_PAID\)/g, "")
-    .replace(/\s*\(LOCKED\)/g, "")
-    .replace(/\b(AUTO|MANUAL|API)\b/gi, "")
-    .replace(/\s{2,}/g, " ")
+    .replace(/\s*\(MISSING_COMPENSATION\)/g, '')
+    .replace(/\s*\(DRAFT\)/g, '')
+    .replace(/\s*\(PENDING_CONFIRM\)/g, '')
+    .replace(/\s*\(CONFIRMED\)/g, '')
+    .replace(/\s*\(PAID\)/g, '')
+    .replace(/\s*\(DEBT\)/g, '')
+    .replace(/\s*\(NOT_PAID\)/g, '')
+    .replace(/\s*\(LOCKED\)/g, '')
+    .replace(/\b(AUTO|MANUAL|API)\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
     .trim();
 }
 
@@ -324,33 +298,27 @@ function formatHistoryHeadline(entry: PayslipHistoryItem): string {
   if (explicitLabel && explicitLabel !== genericActionLabel) {
     return sanitizeUiText(explicitLabel);
   }
-  if (entry.action === "MANUAL_EDIT" && entry.fieldKey) {
+  if (entry.action === 'MANUAL_EDIT' && entry.fieldKey) {
     const fieldLabel =
-      entry.fieldKey === "lineItems"
-        ? "các dòng điều chỉnh"
-        : (PAYSLIP_EDITABLE_FIELD_LABELS[
-            entry.fieldKey as PayslipEditableField
-          ] ?? entry.fieldKey);
+      entry.fieldKey === 'lineItems'
+        ? 'các dòng điều chỉnh'
+        : (PAYSLIP_EDITABLE_FIELD_LABELS[entry.fieldKey as PayslipEditableField] ?? entry.fieldKey);
     const isReset =
       entry.metadata &&
-      typeof entry.metadata === "object" &&
-      "resetToAuto" in entry.metadata &&
+      typeof entry.metadata === 'object' &&
+      'resetToAuto' in entry.metadata &&
       Boolean((entry.metadata as { resetToAuto?: unknown }).resetToAuto);
-    return isReset
-      ? `Đặt lại tự động ${fieldLabel}`
-      : `Chỉnh sửa ${fieldLabel}`;
+    return isReset ? `Đặt lại tự động ${fieldLabel}` : `Chỉnh sửa ${fieldLabel}`;
   }
-  return sanitizeUiText(
-    explicitLabel || genericActionLabel || "Cập nhật phiếu lương",
-  );
+  return sanitizeUiText(explicitLabel || genericActionLabel || 'Cập nhật phiếu lương');
 }
 
 function getWarningToneClasses(warning: PayslipWarning): string {
   const meta = WARNING_META[warning.code];
-  if (meta?.tone === "red") {
-    return "border-red-200 bg-red-50/70 text-red-900";
+  if (meta?.tone === 'red') {
+    return 'border-red-200 bg-red-50/70 text-red-900';
   }
-  return "border-amber-200 bg-amber-50/70 text-amber-950";
+  return 'border-amber-200 bg-amber-50/70 text-amber-950';
 }
 
 export function PayslipDetailDialog({
@@ -365,7 +333,7 @@ export function PayslipDetailDialog({
   onUpdated,
 }: PayslipDetailDialogProps) {
   const user = useAuthStore((s) => s.user);
-  const actorName = user?.fullName || "Người lập phiếu";
+  const actorName = user?.fullName || 'Người lập phiếu';
 
   const detailQuery = usePayslipDetail(payslipId, open && Boolean(payslipId), {
     selfMode,
@@ -380,73 +348,52 @@ export function PayslipDetailDialog({
 
   const actionLockRef = useRef(false);
 
-  const [editingField, setEditingField] =
-    useState<PayslipEditableField | null>(null);
-  const [draftValue, setDraftValue] = useState("");
-  const [draftReason, setDraftReason] = useState("");
+  const [editingField, setEditingField] = useState<PayslipEditableField | null>(null);
+  const [draftValue, setDraftValue] = useState('');
+  const [draftReason, setDraftReason] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
 
   const [confirmError, setConfirmError] = useState<string | null>(null);
-  const [lineConflictError, setLineConflictError] = useState<string | null>(
-    null,
-  );
+  const [lineConflictError, setLineConflictError] = useState<string | null>(null);
   const [periodLockedByServer, setPeriodLockedByServer] = useState(false);
 
   const [payDialogOpen, setPayDialogOpen] = useState(false);
   const [markDebtDialogOpen, setMarkDebtDialogOpen] = useState(false);
   const [markNotPaidDialogOpen, setMarkNotPaidDialogOpen] = useState(false);
-  const [employeeConfirmMode, setEmployeeConfirmMode] = useState<
-    "self" | "onBehalf" | null
-  >(null);
+  const [employeeConfirmMode, setEmployeeConfirmMode] = useState<'self' | 'onBehalf' | null>(null);
   const [feedbackDialogOpen, setFeedbackDialogOpen] = useState(false);
   const [reopenDialogOpen, setReopenDialogOpen] = useState(false);
   const [advanceDialogOpen, setAdvanceDialogOpen] = useState(false);
 
   const [printOpen, setPrintOpen] = useState(false);
 
-  const [savedLineItems, setSavedLineItems] =
-    useState<PayslipLineItemsBundle>(EMPTY_LINE_BUNDLE);
-  const [draftOtherBonusLines, setDraftOtherBonusLines] = useState<
-    EditableReasonAmountLine[]
-  >([]);
+  const [savedLineItems, setSavedLineItems] = useState<PayslipLineItemsBundle>(EMPTY_LINE_BUNDLE);
+  const [draftOtherBonusLines, setDraftOtherBonusLines] = useState<EditableReasonAmountLine[]>([]);
   const [draftOtherDeductionLines, setDraftOtherDeductionLines] = useState<
     EditableReasonAmountLine[]
   >([]);
-  const [draftAdvanceLines, setDraftAdvanceLines] = useState<
-    EditableAdvanceLine[]
-  >([]);
+  const [draftAdvanceLines, setDraftAdvanceLines] = useState<EditableAdvanceLine[]>([]);
   const [bonusLineError, setBonusLineError] = useState<string | null>(null);
-  const [bonusRowErrors, setBonusRowErrors] = useState<Record<string, string>>(
-    {},
-  );
-  const [deductionLineError, setDeductionLineError] = useState<string | null>(
-    null,
-  );
-  const [deductionRowErrors, setDeductionRowErrors] = useState<
-    Record<string, string>
-  >({});
+  const [bonusRowErrors, setBonusRowErrors] = useState<Record<string, string>>({});
+  const [deductionLineError, setDeductionLineError] = useState<string | null>(null);
+  const [deductionRowErrors, setDeductionRowErrors] = useState<Record<string, string>>({});
   const [advanceLineError, setAdvanceLineError] = useState<string | null>(null);
-  const [advanceRowErrors, setAdvanceRowErrors] = useState<
-    Record<string, string>
-  >({});
-  const [editingLineSection, setEditingLineSection] =
-    useState<LineSectionKey | null>(null);
+  const [advanceRowErrors, setAdvanceRowErrors] = useState<Record<string, string>>({});
+  const [editingLineSection, setEditingLineSection] = useState<LineSectionKey | null>(null);
   const [unsavedClosePromptOpen, setUnsavedClosePromptOpen] = useState(false);
-  const [savingLineSection, setSavingLineSection] =
-    useState<LineSectionKey | null>(null);
+  const [savingLineSection, setSavingLineSection] = useState<LineSectionKey | null>(null);
   const lastLineSyncKeyRef = useRef<string | null>(null);
 
   const payslip: PayslipDetailResponse | null =
-    detailQuery.data ??
-    (initialPayslip && initialPayslip.id === payslipId ? initialPayslip : null);
+    detailQuery.data ?? (initialPayslip && initialPayslip.id === payslipId ? initialPayslip : null);
   const histories = historyQuery.data?.items ?? payslip?.histories ?? [];
 
   useEffect(() => {
     setEditingField(null);
     setEditingLineSection(null);
     setUnsavedClosePromptOpen(false);
-    setDraftValue("");
-    setDraftReason("");
+    setDraftValue('');
+    setDraftReason('');
     setEditError(null);
     setConfirmError(null);
     setLineConflictError(null);
@@ -484,12 +431,8 @@ export function PayslipDetailDialog({
 
     const resolved = resolvePayslipLineItems(payslip);
     setSavedLineItems(resolved);
-    setDraftOtherBonusLines(
-      toEditableReasonAmountLines(resolved.otherBonusItems),
-    );
-    setDraftOtherDeductionLines(
-      toEditableReasonAmountLines(resolved.otherDeductionItems),
-    );
+    setDraftOtherBonusLines(toEditableReasonAmountLines(resolved.otherBonusItems));
+    setDraftOtherDeductionLines(toEditableReasonAmountLines(resolved.otherDeductionItems));
     setDraftAdvanceLines(toEditableAdvanceLines(resolved.advanceItems));
     setBonusLineError(null);
     setBonusRowErrors({});
@@ -499,27 +442,16 @@ export function PayslipDetailDialog({
     setAdvanceRowErrors({});
   }, [open, payslip]);
 
-  const updateScope = getPayrollPermissionScope(
-    user,
-    PAYSLIP_PERMISSIONS.UPDATE,
-  );
-  const confirmScope = getPayrollPermissionScope(
-    user,
-    PAYSLIP_PERMISSIONS.CONFIRM,
-  );
+  const updateScope = getPayrollPermissionScope(user, PAYSLIP_PERMISSIONS.UPDATE);
+  const confirmScope = getPayrollPermissionScope(user, PAYSLIP_PERMISSIONS.CONFIRM);
   const payScope = getPayrollPermissionScope(user, PAYSLIP_PERMISSIONS.PAY);
-  const reopenScope = getPayrollPermissionScope(
-    user,
-    PAYSLIP_PERMISSIONS.REOPEN,
-  );
+  const reopenScope = getPayrollPermissionScope(user, PAYSLIP_PERMISSIONS.REOPEN);
 
-  const canUpdate =
-    !readOnly && (updateScope === "ALL" || updateScope === "BRANCH");
-  const canConfirm =
-    !readOnly && (confirmScope === "ALL" || confirmScope === "BRANCH");
-  const canPay = !readOnly && payScope === "ALL";
-  const canReopenPending = !readOnly && reopenScope === "ALL";
-  const canReopenPaid = !readOnly && reopenScope === "ALL" && isAdminUser(user);
+  const canUpdate = !readOnly && (updateScope === 'ALL' || updateScope === 'BRANCH');
+  const canConfirm = !readOnly && (confirmScope === 'ALL' || confirmScope === 'BRANCH');
+  const canPay = !readOnly && payScope === 'ALL';
+  const canReopenPending = !readOnly && reopenScope === 'ALL';
+  const canReopenPaid = !readOnly && reopenScope === 'ALL' && isAdminUser(user);
 
   const isAnyActionPending =
     recalculateMutation.isPending ||
@@ -527,28 +459,24 @@ export function PayslipDetailDialog({
     replaceLineItemsMutation.isPending ||
     confirmMutation.isPending;
 
-  const isOwnPayslip = Boolean(
-    user?.employeeId && payslip?.employeeId === user.employeeId,
-  );
+  const isOwnPayslip = Boolean(user?.employeeId && payslip?.employeeId === user.employeeId);
 
   const hasManualOverride = (field: PayslipEditableField): boolean => {
     if (!payslip) return false;
-    if (payslip.fieldSources?.[field] === "MANUAL") return true;
-    return payslip.inputs.some(
-      (input) => input.fieldKey === field && input.source === "MANUAL",
-    );
+    if (payslip.fieldSources?.[field] === 'MANUAL') return true;
+    return payslip.inputs.some((input) => input.fieldKey === field && input.source === 'MANUAL');
   };
 
   const isPeriodLockedState = Boolean(
     isPeriodLocked ||
       periodLockedByServer ||
-      periodStatus === "LOCKED" ||
-      (payslip as (PayslipDetailResponse & { periodStatus?: string }) | null)
-        ?.periodStatus === "LOCKED",
+      periodStatus === 'LOCKED' ||
+      (payslip as (PayslipDetailResponse & { periodStatus?: string }) | null)?.periodStatus ===
+        'LOCKED',
   );
 
   const canEditManual = Boolean(
-    payslip && canUpdate && !isPeriodLockedState && payslip.status === "DRAFT",
+    payslip && canUpdate && !isPeriodLockedState && payslip.status === 'DRAFT',
   );
 
   useEffect(() => {
@@ -566,61 +494,43 @@ export function PayslipDetailDialog({
       }),
   );
   const canEmployeeSelfAction = Boolean(
-    payslip &&
-      !isPeriodLockedState &&
-      isOwnPayslip &&
-      payslip.status === "PENDING_CONFIRM",
+    payslip && !isPeriodLockedState && isOwnPayslip && payslip.status === 'PENDING_CONFIRM',
   );
   const canManagerConfirmOnBehalf = Boolean(
     payslip &&
       !isPeriodLockedState &&
       !isOwnPayslip &&
       canConfirm &&
-      payslip.status === "PENDING_CONFIRM",
+      payslip.status === 'PENDING_CONFIRM',
   );
   const canPayAction = Boolean(
-    payslip &&
-      !isPeriodLockedState &&
-      canPay &&
-      canPayPayslip(payslip.status, payslip.netPay),
+    payslip && !isPeriodLockedState && canPay && canPayPayslip(payslip.status, payslip.netPay),
   );
   const canMarkDebtAction = Boolean(
-    payslip &&
-      !isPeriodLockedState &&
-      canPay &&
-      canMarkPayslipDebt(payslip.status, payslip.netPay),
+    payslip && !isPeriodLockedState && canPay && canMarkPayslipDebt(payslip.status, payslip.netPay),
   );
   const canMarkNotPaidAction = Boolean(
     payslip &&
       !isPeriodLockedState &&
       canPay &&
-      (payslip.status === "DRAFT" ||
-        payslip.status === "PENDING_CONFIRM" ||
-        payslip.status === "CONFIRMED"),
+      (payslip.status === 'DRAFT' ||
+        payslip.status === 'PENDING_CONFIRM' ||
+        payslip.status === 'CONFIRMED'),
   );
 
   const isOtherBonusDirty = useMemo(
-    () =>
-      !areReasonAmountListsEqual(
-        draftOtherBonusLines,
-        savedLineItems.otherBonusItems,
-      ),
+    () => !areReasonAmountListsEqual(draftOtherBonusLines, savedLineItems.otherBonusItems),
     [draftOtherBonusLines, savedLineItems.otherBonusItems],
   );
   const isOtherDeductionDirty = useMemo(
-    () =>
-      !areReasonAmountListsEqual(
-        draftOtherDeductionLines,
-        savedLineItems.otherDeductionItems,
-      ),
+    () => !areReasonAmountListsEqual(draftOtherDeductionLines, savedLineItems.otherDeductionItems),
     [draftOtherDeductionLines, savedLineItems.otherDeductionItems],
   );
   const isAdvanceDirty = useMemo(
     () => !areAdvanceListsEqual(draftAdvanceLines, savedLineItems.advanceItems),
     [draftAdvanceLines, savedLineItems.advanceItems],
   );
-  const hasAnyLineItemsDirty =
-    isOtherBonusDirty || isOtherDeductionDirty || isAdvanceDirty;
+  const hasAnyLineItemsDirty = isOtherBonusDirty || isOtherDeductionDirty || isAdvanceDirty;
 
   const approvedRewardTotals = useMemo(() => {
     if (!payslip) return { otherBonus: 0, otherDeduction: 0 };
@@ -646,18 +556,18 @@ export function PayslipDetailDialog({
   ]);
 
   const isLineSectionDirty = (section: LineSectionKey): boolean => {
-    if (section === "otherBonus") return isOtherBonusDirty;
-    if (section === "otherDeduction") return isOtherDeductionDirty;
+    if (section === 'otherBonus') return isOtherBonusDirty;
+    if (section === 'otherDeduction') return isOtherDeductionDirty;
     return isAdvanceDirty;
   };
 
   const isScalarFieldDirty = useMemo(() => {
     if (!payslip || !editingField) return false;
     const origValue =
-      editingField === "note"
-        ? (payslip.note ?? "")
+      editingField === 'note'
+        ? (payslip.note ?? '')
         : String(Math.round(payslip[editingField] ?? 0));
-    const origReason = payslip.manualReasons?.[editingField] ?? "";
+    const origReason = payslip.manualReasons?.[editingField] ?? '';
     return draftValue !== origValue || draftReason !== origReason;
   }, [payslip, editingField, draftValue, draftReason]);
 
@@ -671,30 +581,20 @@ export function PayslipDetailDialog({
       return PAYSLIP_EDITABLE_FIELD_LABELS[editingField];
     }
     return null;
-  }, [
-    isOtherBonusDirty,
-    isOtherDeductionDirty,
-    isAdvanceDirty,
-    editingField,
-    isScalarFieldDirty,
-  ]);
+  }, [isOtherBonusDirty, isOtherDeductionDirty, isAdvanceDirty, editingField, isScalarFieldDirty]);
 
-  const resetLineSection = (section: LineSectionKey | "all") => {
-    if (section === "otherBonus" || section === "all") {
-      setDraftOtherBonusLines(
-        toEditableReasonAmountLines(savedLineItems.otherBonusItems),
-      );
+  const resetLineSection = (section: LineSectionKey | 'all') => {
+    if (section === 'otherBonus' || section === 'all') {
+      setDraftOtherBonusLines(toEditableReasonAmountLines(savedLineItems.otherBonusItems));
       setBonusLineError(null);
       setBonusRowErrors({});
     }
-    if (section === "otherDeduction" || section === "all") {
-      setDraftOtherDeductionLines(
-        toEditableReasonAmountLines(savedLineItems.otherDeductionItems),
-      );
+    if (section === 'otherDeduction' || section === 'all') {
+      setDraftOtherDeductionLines(toEditableReasonAmountLines(savedLineItems.otherDeductionItems));
       setDeductionLineError(null);
       setDeductionRowErrors({});
     }
-    if (section === "advanceDeduction" || section === "all") {
+    if (section === 'advanceDeduction' || section === 'all') {
       setDraftAdvanceLines(toEditableAdvanceLines(savedLineItems.advanceItems));
       setAdvanceLineError(null);
       setAdvanceRowErrors({});
@@ -743,7 +643,7 @@ export function PayslipDetailDialog({
 
     let payload: ReplacePayslipLineItemsPayload;
 
-    if (section === "otherBonus") {
+    if (section === 'otherBonus') {
       const check = validateReasonAmountLines(
         draftOtherBonusLines,
         PAYSLIP_LINE_ITEM_TYPE_LABELS.OTHER_BONUS,
@@ -760,11 +660,11 @@ export function PayslipDetailDialog({
         PAYSLIP_LINE_ITEM_TYPE_LABELS.OTHER_BONUS,
       );
       payload = buildSingleTypeReplacePayload(
-        "OTHER_BONUS",
-        toReplaceReasonAmountEntries("OTHER_BONUS", check.items),
+        'OTHER_BONUS',
+        toReplaceReasonAmountEntries('OTHER_BONUS', check.items),
         summary,
       );
-    } else if (section === "otherDeduction") {
+    } else if (section === 'otherDeduction') {
       const check = validateReasonAmountLines(
         draftOtherDeductionLines,
         PAYSLIP_LINE_ITEM_TYPE_LABELS.OTHER_PENALTY,
@@ -781,8 +681,8 @@ export function PayslipDetailDialog({
         PAYSLIP_LINE_ITEM_TYPE_LABELS.OTHER_PENALTY,
       );
       payload = buildSingleTypeReplacePayload(
-        "OTHER_PENALTY",
-        toReplaceReasonAmountEntries("OTHER_PENALTY", check.items),
+        'OTHER_PENALTY',
+        toReplaceReasonAmountEntries('OTHER_PENALTY', check.items),
         summary,
       );
     } else {
@@ -796,7 +696,7 @@ export function PayslipDetailDialog({
       setAdvanceRowErrors({});
       const summary = formatAdvanceLinesAuditSummary(check.items);
       payload = buildSingleTypeReplacePayload(
-        "SALARY_ADVANCE",
+        'SALARY_ADVANCE',
         toReplaceAdvanceEntries(check.items),
         summary,
       );
@@ -804,8 +704,8 @@ export function PayslipDetailDialog({
 
     if (payload.items.length > MAX_LINE_ITEMS_PER_SAVE) {
       const limitMsg = `Chỉ được lưu tối đa ${MAX_LINE_ITEMS_PER_SAVE} dòng điều chỉnh trong một lần.`;
-      if (section === "otherBonus") setBonusLineError(limitMsg);
-      else if (section === "otherDeduction") setDeductionLineError(limitMsg);
+      if (section === 'otherBonus') setBonusLineError(limitMsg);
+      else if (section === 'otherDeduction') setDeductionLineError(limitMsg);
       else setAdvanceLineError(limitMsg);
       return;
     }
@@ -825,22 +725,16 @@ export function PayslipDetailDialog({
           const resolved = resolvePayslipLineItems(updated);
           lastLineSyncKeyRef.current = buildLineItemsSyncKey(updated);
           setSavedLineItems(resolved);
-          if (section === "otherBonus") {
-            setDraftOtherBonusLines(
-              toEditableReasonAmountLines(resolved.otherBonusItems),
-            );
+          if (section === 'otherBonus') {
+            setDraftOtherBonusLines(toEditableReasonAmountLines(resolved.otherBonusItems));
             setBonusLineError(null);
             setBonusRowErrors({});
-          } else if (section === "otherDeduction") {
-            setDraftOtherDeductionLines(
-              toEditableReasonAmountLines(resolved.otherDeductionItems),
-            );
+          } else if (section === 'otherDeduction') {
+            setDraftOtherDeductionLines(toEditableReasonAmountLines(resolved.otherDeductionItems));
             setDeductionLineError(null);
             setDeductionRowErrors({});
           } else {
-            setDraftAdvanceLines(
-              toEditableAdvanceLines(resolved.advanceItems),
-            );
+            setDraftAdvanceLines(toEditableAdvanceLines(resolved.advanceItems));
             setAdvanceLineError(null);
             setAdvanceRowErrors({});
           }
@@ -851,15 +745,12 @@ export function PayslipDetailDialog({
         onError: (error) => {
           const status = getApiErrorStatus(error);
           const msg = sanitizeUiText(
-            getPayslipErrorMessage(
-              error,
-              "Không thể lưu các khoản điều chỉnh trên phiếu lương.",
-            ),
+            getPayslipErrorMessage(error, 'Không thể lưu các khoản điều chỉnh trên phiếu lương.'),
           );
           if (status === 409) {
             setLineConflictError(
               msg ||
-                "Phiếu lương không còn ở trạng thái Dự tính hoặc kỳ chấm công đã khóa, không thể chỉnh sửa.",
+                'Phiếu lương không còn ở trạng thái Dự tính hoặc kỳ chấm công đã khóa, không thể chỉnh sửa.',
             );
             if (/kỳ chấm công|đã khóa|locked/i.test(msg)) {
               setPeriodLockedByServer(true);
@@ -868,8 +759,8 @@ export function PayslipDetailDialog({
             setEditingLineSection(null);
             void detailQuery.refetch();
           } else if (status === 400 && msg) {
-            if (section === "otherBonus") setBonusLineError(msg);
-            else if (section === "otherDeduction") setDeductionLineError(msg);
+            if (section === 'otherBonus') setBonusLineError(msg);
+            else if (section === 'otherDeduction') setDeductionLineError(msg);
             else setAdvanceLineError(msg);
           }
         },
@@ -895,18 +786,18 @@ export function PayslipDetailDialog({
     }
     setEditingField(field);
     setEditError(null);
-    if (field === "note") {
-      setDraftValue(payslip.note ?? "");
+    if (field === 'note') {
+      setDraftValue(payslip.note ?? '');
     } else {
       setDraftValue(String(Math.round(payslip[field] ?? 0)));
     }
-    setDraftReason(payslip.manualReasons?.[field] ?? "");
+    setDraftReason(payslip.manualReasons?.[field] ?? '');
   };
 
   const cancelEdit = () => {
     setEditingField(null);
-    setDraftValue("");
-    setDraftReason("");
+    setDraftValue('');
+    setDraftReason('');
     setEditError(null);
   };
 
@@ -915,12 +806,12 @@ export function PayslipDetailDialog({
     const msg = sanitizeUiText(
       getPayslipErrorMessage(
         error,
-        "Phiếu lương không còn ở trạng thái Dự tính hoặc kỳ chấm công đã khóa, không thể chỉnh sửa.",
+        'Phiếu lương không còn ở trạng thái Dự tính hoặc kỳ chấm công đã khóa, không thể chỉnh sửa.',
       ),
     );
     setLineConflictError(
       msg ||
-        "Phiếu lương không còn ở trạng thái Dự tính hoặc kỳ chấm công đã khóa, không thể chỉnh sửa.",
+        'Phiếu lương không còn ở trạng thái Dự tính hoặc kỳ chấm công đã khóa, không thể chỉnh sửa.',
     );
     if (/kỳ chấm công|đã khóa|locked/i.test(msg)) {
       setPeriodLockedByServer(true);
@@ -935,30 +826,30 @@ export function PayslipDetailDialog({
 
     const trimmedReason = draftReason.trim();
     if (trimmedReason.length < 3) {
-      setEditError("Vui lòng nhập lý do tối thiểu 3 ký tự.");
+      setEditError('Vui lòng nhập lý do tối thiểu 3 ký tự.');
       return;
     }
 
     let value: number | string | null | undefined;
     if (!resetToAuto) {
-      if (editingField === "note") {
+      if (editingField === 'note') {
         value = draftValue.trim();
       } else {
         const trimmedVal = draftValue.trim();
-        const parsed = trimmedVal === "" ? 0 : Number(trimmedVal);
-        if (editingField === "previousDebt") {
+        const parsed = trimmedVal === '' ? 0 : Number(trimmedVal);
+        if (editingField === 'previousDebt') {
           if (
             !Number.isFinite(parsed) ||
             parsed < MIN_SIGNED_PREVIOUS_BALANCE ||
             parsed > MAX_SIGNED_PREVIOUS_BALANCE
           ) {
             setEditError(
-              "Giá trị phải nằm trong khoảng -2.000.000.000 đến +2.000.000.000 (số âm = Nợ kỳ trước, số dương = Dư kỳ trước).",
+              'Giá trị phải nằm trong khoảng -2.000.000.000 đến +2.000.000.000 (số âm = Nợ kỳ trước, số dương = Dư kỳ trước).',
             );
             return;
           }
         } else if (!Number.isFinite(parsed) || parsed < 0) {
-          setEditError("Giá trị phải là số không âm hợp lệ.");
+          setEditError('Giá trị phải là số không âm hợp lệ.');
           return;
         }
         value = parsed;
@@ -986,9 +877,7 @@ export function PayslipDetailDialog({
       {
         onSuccess: (updated) => {
           toast.success(
-            resetToAuto
-              ? `Đã đặt lại tự động ${fieldLabel}`
-              : `Đã cập nhật ${fieldLabel}`,
+            resetToAuto ? `Đã đặt lại tự động ${fieldLabel}` : `Đã cập nhật ${fieldLabel}`,
           );
           onUpdated?.(updated);
           cancelEdit();
@@ -1006,12 +895,11 @@ export function PayslipDetailDialog({
   };
 
   const handleRecalculate = () => {
-    if (!payslip || !canUpdate || isPeriodLockedState || payslip.status !== "DRAFT")
-      return;
+    if (!payslip || !canUpdate || isPeriodLockedState || payslip.status !== 'DRAFT') return;
     if (actionLockRef.current || isAnyActionPending) return;
     if (hasUnsavedChanges) {
       toast.warning(
-        `Vui lòng Lưu hoặc Hủy mục ${activeDirtyLabel ?? "đang sửa"} trước khi tính lại.`,
+        `Vui lòng Lưu hoặc Hủy mục ${activeDirtyLabel ?? 'đang sửa'} trước khi tính lại.`,
       );
       return;
     }
@@ -1035,11 +923,11 @@ export function PayslipDetailDialog({
   };
 
   const handleConfirm = () => {
-    if (!payslip || !canConfirm || payslip.status !== "DRAFT") return;
+    if (!payslip || !canConfirm || payslip.status !== 'DRAFT') return;
     if (actionLockRef.current || isAnyActionPending) return;
     if (hasUnsavedChanges) {
       toast.warning(
-        `Vui lòng Lưu hoặc Hủy mục ${activeDirtyLabel ?? "đang sửa"} trước khi xác nhận.`,
+        `Vui lòng Lưu hoặc Hủy mục ${activeDirtyLabel ?? 'đang sửa'} trước khi xác nhận.`,
       );
       return;
     }
@@ -1054,9 +942,9 @@ export function PayslipDetailDialog({
         onError: (error) => {
           const status = getApiErrorStatus(error);
           const msg = sanitizeUiText(
-            getPayslipErrorMessage(error, "Không thể xác nhận công phiếu lương"),
+            getPayslipErrorMessage(error, 'Không thể xác nhận công phiếu lương'),
           );
-          if (status === 400 || msg.toLowerCase().includes("hồ sơ lương")) {
+          if (status === 400 || msg.toLowerCase().includes('hồ sơ lương')) {
             setConfirmError(msg);
           }
         },
@@ -1087,7 +975,7 @@ export function PayslipDetailDialog({
       const { blob, filename } = await downloadPdfMutation.mutateAsync({
         id: payslip.id,
         selfMode,
-        disposition: "attachment",
+        disposition: 'attachment',
       });
       triggerBlobDownload(blob, filename);
       toast.success(PAYROLL_MESSAGES.toasts.downloadPdfSuccess(filename));
@@ -1101,7 +989,7 @@ export function PayslipDetailDialog({
     value: string;
     sublabel?: string;
     editableField?: PayslipEditableField;
-    emphasis?: "normal" | "subtotal" | "deduction" | "bonus";
+    emphasis?: 'normal' | 'subtotal' | 'deduction' | 'bonus';
   }) => {
     if (!payslip) return null;
     const field = opts.editableField;
@@ -1113,9 +1001,8 @@ export function PayslipDetailDialog({
       <div
         key={opts.label}
         className={cn(
-          "border-b border-border/70 py-2.5 last:border-b-0",
-          opts.emphasis === "subtotal" &&
-            "my-1 rounded-lg border-b-0 bg-canvas/60 px-2.5",
+          'border-b border-border/70 py-2.5 last:border-b-0',
+          opts.emphasis === 'subtotal' && 'my-1 rounded-lg border-b-0 bg-canvas/60 px-2.5',
         )}
       >
         <div className="flex items-start justify-between gap-2">
@@ -1123,10 +1010,8 @@ export function PayslipDetailDialog({
             <div className="flex flex-wrap items-center gap-1.5">
               <span
                 className={cn(
-                  "text-sm",
-                  opts.emphasis === "subtotal"
-                    ? "font-semibold text-ink"
-                    : "text-ink-muted",
+                  'text-sm',
+                  opts.emphasis === 'subtotal' ? 'font-semibold text-ink' : 'text-ink-muted',
                 )}
               >
                 {opts.label}
@@ -1145,12 +1030,11 @@ export function PayslipDetailDialog({
           <div className="flex shrink-0 items-center gap-1.5">
             <span
               className={cn(
-                "text-right text-sm tabular-nums",
-                opts.emphasis === "subtotal" && "font-bold text-ink",
-                opts.emphasis === "bonus" && "font-semibold text-emerald-700",
-                opts.emphasis === "deduction" && "font-medium text-rose-700",
-                (!opts.emphasis || opts.emphasis === "normal") &&
-                  "font-medium text-ink",
+                'text-right text-sm tabular-nums',
+                opts.emphasis === 'subtotal' && 'font-bold text-ink',
+                opts.emphasis === 'bonus' && 'font-semibold text-emerald-700',
+                opts.emphasis === 'deduction' && 'font-medium text-rose-700',
+                (!opts.emphasis || opts.emphasis === 'normal') && 'font-medium text-ink',
               )}
             >
               {opts.value}
@@ -1175,11 +1059,9 @@ export function PayslipDetailDialog({
         {isEditing && field ? (
           <div className="mt-2.5 space-y-2.5 rounded-xl border border-purple-200 bg-accent-purple/5 p-3">
             <div className="grid gap-2.5 sm:grid-cols-2">
-              {field === "note" ? (
+              {field === 'note' ? (
                 <label className="space-y-1 sm:col-span-2">
-                  <span className="text-xs font-medium text-ink">
-                    Nội dung ghi chú
-                  </span>
+                  <span className="text-xs font-medium text-ink">Nội dung ghi chú</span>
                   <Textarea
                     rows={2}
                     value={draftValue}
@@ -1191,17 +1073,11 @@ export function PayslipDetailDialog({
                 </label>
               ) : (
                 <label className="space-y-1">
-                  <span className="text-xs font-medium text-ink">
-                    Giá trị mới (VND)
-                  </span>
+                  <span className="text-xs font-medium text-ink">Giá trị mới (VND)</span>
                   <MoneyInput
                     value={draftValue}
-                    allowNegative={field === "previousDebt"}
-                    placeholder={
-                      field === "previousDebt"
-                        ? "-652.000 hoặc 450.000"
-                        : undefined
-                    }
+                    allowNegative={field === 'previousDebt'}
+                    placeholder={field === 'previousDebt' ? '-652.000 hoặc 450.000' : undefined}
                     disabled={isAnyActionPending}
                     onValueChange={(nextVal) => {
                       setDraftValue(nextVal);
@@ -1209,19 +1085,14 @@ export function PayslipDetailDialog({
                     }}
                     aria-label={`Giá trị mới ${opts.label}`}
                   />
-                  {field === "previousDebt" ? (
+                  {field === 'previousDebt' ? (
                     <p className="text-[11px] text-ink-subtle">
                       Số âm (-) = Nợ kỳ trước, số dương (+) = Dư kỳ trước.
                     </p>
                   ) : null}
                 </label>
               )}
-              <label
-                className={cn(
-                  "space-y-1",
-                  field === "note" && "sm:col-span-2",
-                )}
-              >
+              <label className={cn('space-y-1', field === 'note' && 'sm:col-span-2')}>
                 <span className="text-xs font-medium text-ink">
                   Lý do điều chỉnh * (tối thiểu 3 ký tự)
                 </span>
@@ -1237,9 +1108,7 @@ export function PayslipDetailDialog({
                 />
               </label>
             </div>
-            {editError ? (
-              <p className="text-xs font-medium text-red-600">{editError}</p>
-            ) : null}
+            {editError ? <p className="text-xs font-medium text-red-600">{editError}</p> : null}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 {canResetField ? (
@@ -1300,8 +1169,7 @@ export function PayslipDetailDialog({
   const holidayBonus = getPayslipHolidayBonus(payslip);
   const earlyLeavePenalty = getPayslipEarlyLeavePenalty(payslip);
   const earlyLeaveMinutes = getPayslipEarlyLeaveMinutes(payslip);
-  const socialInsuranceEmployerAmount =
-    getPayslipSocialInsuranceEmployerAmount(payslip);
+  const socialInsuranceEmployerAmount = getPayslipSocialInsuranceEmployerAmount(payslip);
   const isNegativeNet = Boolean(payslip && displayedNetPay < 0);
 
   const handleDialogOpenChange = (nextOpen: boolean) => {
@@ -1316,7 +1184,7 @@ export function PayslipDetailDialog({
   };
 
   const handleDiscardAndClose = () => {
-    resetLineSection("all");
+    resetLineSection('all');
     setEditingLineSection(null);
     cancelEdit();
     setUnsavedClosePromptOpen(false);
@@ -1330,15 +1198,11 @@ export function PayslipDetailDialog({
           {!payslip && detailQuery.isLoading ? (
             <div className="space-y-4">
               <div className="pr-10">
-                <DialogTitle className="!text-lg sm:!text-xl">
-                  Chi tiết phiếu lương
-                </DialogTitle>
+                <DialogTitle className="!text-lg sm:!text-xl">Chi tiết phiếu lương</DialogTitle>
                 <DialogDescription className="sr-only">
                   Đang tải dữ liệu chi tiết phiếu lương từ máy chủ
                 </DialogDescription>
-                <p className="mt-1 text-sm text-ink-muted">
-                  Đang tải thông tin phiếu lương...
-                </p>
+                <p className="mt-1 text-sm text-ink-muted">Đang tải thông tin phiếu lương...</p>
               </div>
               <Skeleton className="h-24 w-full rounded-xl" />
               <Skeleton className="h-44 w-full rounded-xl" />
@@ -1356,19 +1220,14 @@ export function PayslipDetailDialog({
               </div>
               <div className="rounded-xl border border-red-200 bg-red-50/80 p-4 text-sm text-red-900">
                 <div className="flex items-start gap-2.5">
-                  <AlertCircle
-                    className="mt-0.5 size-4 shrink-0 text-red-600"
-                    aria-hidden="true"
-                  />
+                  <AlertCircle className="mt-0.5 size-4 shrink-0 text-red-600" aria-hidden="true" />
                   <div className="space-y-1">
-                    <p className="font-semibold">
-                      Đã xảy ra lỗi khi tải phiếu lương
-                    </p>
+                    <p className="font-semibold">Đã xảy ra lỗi khi tải phiếu lương</p>
                     <p className="text-xs text-red-800">
                       {sanitizeUiText(
                         getPayslipErrorMessage(
                           detailQuery.error,
-                          "Máy chủ không trả về được dữ liệu phiếu lương.",
+                          'Máy chủ không trả về được dữ liệu phiếu lương.',
                         ),
                       )}
                     </p>
@@ -1383,11 +1242,7 @@ export function PayslipDetailDialog({
                   >
                     Đóng
                   </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => void detailQuery.refetch()}
-                  >
+                  <Button type="button" size="sm" onClick={() => void detailQuery.refetch()}>
                     <RefreshCw className="size-3.5" /> Thử lại
                   </Button>
                 </div>
@@ -1416,14 +1271,12 @@ export function PayslipDetailDialog({
                     </Badge>
                   ) : null}
                   {payslip.needsRecalc ? (
-                    <Badge tone="amber">
-                      {PAYROLL_MESSAGES.badges.needsRecalc}
-                    </Badge>
+                    <Badge tone="amber">{PAYROLL_MESSAGES.badges.needsRecalc}</Badge>
                   ) : null}
                 </div>
                 <DialogDescription className="sr-only">
-                  Chi tiết phiếu lương {payslip.idLabel} của {payslip.fullName}{" "}
-                  kỳ {payslip.payrollMonth}
+                  Chi tiết phiếu lương {payslip.idLabel} của {payslip.fullName} kỳ{' '}
+                  {payslip.payrollMonth}
                 </DialogDescription>
                 <p className="mt-1 text-sm text-ink-muted">
                   {[
@@ -1433,13 +1286,11 @@ export function PayslipDetailDialog({
                     formatPayrollMonthLabel(payslip.payrollMonth),
                   ]
                     .filter(Boolean)
-                    .join(" · ")}
+                    .join(' · ')}
                 </p>
                 {payslip.departmentName || payslip.positionTitle ? (
                   <p className="mt-0.5 text-xs text-ink-subtle">
-                    {[payslip.departmentName, payslip.positionTitle]
-                      .filter(Boolean)
-                      .join(" · ")}
+                    {[payslip.departmentName, payslip.positionTitle].filter(Boolean).join(' · ')}
                   </p>
                 ) : null}
               </div>
@@ -1458,7 +1309,7 @@ export function PayslipDetailDialog({
                     <Loader2 className="size-3.5 animate-spin" />
                   ) : (
                     <Download className="size-3.5" />
-                  )}{" "}
+                  )}{' '}
                   {PAYROLL_MESSAGES.actions.downloadPdf}
                 </Button>
 
@@ -1470,11 +1321,10 @@ export function PayslipDetailDialog({
                   disabled={isAnyActionPending}
                   onClick={() => setPrintOpen(true)}
                 >
-                  <Printer className="size-3.5" />{" "}
-                  {PAYROLL_MESSAGES.actions.printSlip}
+                  <Printer className="size-3.5" /> {PAYROLL_MESSAGES.actions.printSlip}
                 </Button>
 
-                {canUpdate && !isPeriodLockedState && payslip.status === "DRAFT" ? (
+                {canUpdate && !isPeriodLockedState && payslip.status === 'DRAFT' ? (
                   <>
                     <Button
                       type="button"
@@ -1499,13 +1349,12 @@ export function PayslipDetailDialog({
                       disabled={isAnyActionPending}
                       onClick={() => setAdvanceDialogOpen(true)}
                     >
-                      <Banknote className="size-3.5" />{" "}
-                      {PAYROLL_MESSAGES.actions.advance}
+                      <Banknote className="size-3.5" /> {PAYROLL_MESSAGES.actions.advance}
                     </Button>
                   </>
                 ) : null}
 
-                {canConfirm && !isPeriodLockedState && payslip.status === "DRAFT" ? (
+                {canConfirm && !isPeriodLockedState && payslip.status === 'DRAFT' ? (
                   <Button
                     type="button"
                     size="sm"
@@ -1529,10 +1378,9 @@ export function PayslipDetailDialog({
                       size="sm"
                       className="min-h-9"
                       disabled={isAnyActionPending}
-                      onClick={() => setEmployeeConfirmMode("self")}
+                      onClick={() => setEmployeeConfirmMode('self')}
                     >
-                      <CheckCircle2 className="size-3.5" />{" "}
-                      {PAYROLL_MESSAGES.actions.confirmSelf}
+                      <CheckCircle2 className="size-3.5" /> {PAYROLL_MESSAGES.actions.confirmSelf}
                     </Button>
                     <Button
                       type="button"
@@ -1542,7 +1390,7 @@ export function PayslipDetailDialog({
                       disabled={isAnyActionPending}
                       onClick={() => setFeedbackDialogOpen(true)}
                     >
-                      <MessageSquareWarning className="size-3.5" />{" "}
+                      <MessageSquareWarning className="size-3.5" />{' '}
                       {PAYROLL_MESSAGES.actions.dispute}
                     </Button>
                   </>
@@ -1555,10 +1403,9 @@ export function PayslipDetailDialog({
                       size="sm"
                       className="min-h-10 sm:min-h-9"
                       disabled={isAnyActionPending}
-                      onClick={() => setEmployeeConfirmMode("onBehalf")}
+                      onClick={() => setEmployeeConfirmMode('onBehalf')}
                     >
-                      <UserCheck className="size-3.5" />{" "}
-                      {PAYROLL_MESSAGES.actions.confirmOnBehalf}
+                      <UserCheck className="size-3.5" /> {PAYROLL_MESSAGES.actions.confirmOnBehalf}
                     </Button>
                     <Button
                       type="button"
@@ -1568,7 +1415,7 @@ export function PayslipDetailDialog({
                       disabled={isAnyActionPending}
                       onClick={() => setFeedbackDialogOpen(true)}
                     >
-                      <MessageSquareWarning className="size-3.5" />{" "}
+                      <MessageSquareWarning className="size-3.5" />{' '}
                       {PAYROLL_MESSAGES.actions.dispute}
                     </Button>
                   </>
@@ -1582,8 +1429,7 @@ export function PayslipDetailDialog({
                     disabled={isAnyActionPending}
                     onClick={openPayDialog}
                   >
-                    <CreditCard className="size-3.5" />{" "}
-                    {PAYROLL_MESSAGES.actions.pay}
+                    <CreditCard className="size-3.5" /> {PAYROLL_MESSAGES.actions.pay}
                   </Button>
                 ) : null}
 
@@ -1596,8 +1442,7 @@ export function PayslipDetailDialog({
                     disabled={isAnyActionPending}
                     onClick={() => setMarkDebtDialogOpen(true)}
                   >
-                    <ReceiptText className="size-3.5" />{" "}
-                    {PAYROLL_MESSAGES.actions.markDebt}
+                    <ReceiptText className="size-3.5" /> {PAYROLL_MESSAGES.actions.markDebt}
                   </Button>
                 ) : null}
 
@@ -1610,8 +1455,7 @@ export function PayslipDetailDialog({
                     disabled={isAnyActionPending}
                     onClick={() => setMarkNotPaidDialogOpen(true)}
                   >
-                    <Ban className="size-3.5" />{" "}
-                    {PAYROLL_MESSAGES.actions.markNotPaid}
+                    <Ban className="size-3.5" /> {PAYROLL_MESSAGES.actions.markNotPaid}
                   </Button>
                 ) : null}
 
@@ -1624,21 +1468,17 @@ export function PayslipDetailDialog({
                     disabled={isAnyActionPending}
                     onClick={openReopenDialog}
                   >
-                    <RotateCcw className="size-3.5" />{" "}
-                    {PAYROLL_MESSAGES.actions.reopen}
+                    <RotateCcw className="size-3.5" /> {PAYROLL_MESSAGES.actions.reopen}
                   </Button>
                 ) : null}
               </div>
 
               {/* Thông tin hạn tự xác nhận & nhắc xác nhận (Chặng 3c) */}
-              {payslip.status === "PENDING_CONFIRM" &&
-              (payslip.autoConfirmDueAt ||
-                (payslip.confirmReminderCount ?? 0) > 0) ? (
+              {payslip.status === 'PENDING_CONFIRM' &&
+              (payslip.autoConfirmDueAt || (payslip.confirmReminderCount ?? 0) > 0) ? (
                 <div className="mt-3 space-y-1.5 rounded-xl border border-cyan-200 bg-cyan-50/70 p-3 text-xs text-cyan-950">
                   {(() => {
-                    const countdown = getAutoConfirmCountdown(
-                      payslip.autoConfirmDueAt,
-                    );
+                    const countdown = getAutoConfirmCountdown(payslip.autoConfirmDueAt);
                     return countdown ? (
                       <div className="flex items-start gap-2">
                         <Clock
@@ -1666,10 +1506,7 @@ export function PayslipDetailDialog({
                   })()}
                   {(payslip.confirmReminderCount ?? 0) > 0 ? (
                     <div className="flex items-center gap-2 text-cyan-900">
-                      <BellRing
-                        className="size-3.5 shrink-0 text-cyan-700"
-                        aria-hidden="true"
-                      />
+                      <BellRing className="size-3.5 shrink-0 text-cyan-700" aria-hidden="true" />
                       <span>
                         {PAYROLL_MESSAGES.detailStatus.remindedSummary(
                           payslip.confirmReminderCount ?? 0,
@@ -1696,17 +1533,15 @@ export function PayslipDetailDialog({
                       {PAYROLL_MESSAGES.detailStatus.feedbackBannerTitle}
                       {payslip.feedbackByName || payslip.feedbackAt
                         ? ` · ${PAYROLL_MESSAGES.detailStatus.feedbackMeta(
-                            payslip.feedbackByName || "",
+                            payslip.feedbackByName || '',
                             formatPayslipDateTime(
                               payslip.feedbackAt,
                               payslip.companyInfo?.timezone,
                             ),
                           )}`
-                        : ""}
+                        : ''}
                     </p>
-                    <p className="mt-0.5 text-amber-900">
-                      {sanitizeUiText(payslip.feedbackNote)}
-                    </p>
+                    <p className="mt-0.5 text-amber-900">{sanitizeUiText(payslip.feedbackNote)}</p>
                   </div>
                 </div>
               ) : null}
@@ -1723,12 +1558,8 @@ export function PayslipDetailDialog({
                       aria-hidden="true"
                     />
                     <div>
-                      <p className="font-semibold">
-                        Không thể lưu thay đổi phiếu lương
-                      </p>
-                      <p className="mt-0.5 text-amber-900">
-                        {lineConflictError}
-                      </p>
+                      <p className="font-semibold">Không thể lưu thay đổi phiếu lương</p>
+                      <p className="mt-0.5 text-amber-900">{lineConflictError}</p>
                     </div>
                   </div>
                   <button
@@ -1754,9 +1585,7 @@ export function PayslipDetailDialog({
                       aria-hidden="true"
                     />
                     <div>
-                      <p className="font-semibold">
-                        Không thể xác nhận công phiếu lương
-                      </p>
+                      <p className="font-semibold">Không thể xác nhận công phiếu lương</p>
                       <p className="mt-0.5 text-red-800">{confirmError}</p>
                     </div>
                   </div>
@@ -1781,9 +1610,7 @@ export function PayslipDetailDialog({
                         aria-hidden="true"
                       />
                       <div>
-                        <span className="font-semibold">
-                          Lỗi đồng bộ tính lại:{" "}
-                        </span>
+                        <span className="font-semibold">Lỗi đồng bộ tính lại: </span>
                         <span>{sanitizeUiText(payslip.recalcError)}</span>
                       </div>
                     </div>
@@ -1794,39 +1621,31 @@ export function PayslipDetailDialog({
                       <div
                         key={`${warning.code}-${idx}`}
                         className={cn(
-                          "flex flex-wrap items-start justify-between gap-2 rounded-xl border px-3 py-2 text-xs",
+                          'flex flex-wrap items-start justify-between gap-2 rounded-xl border px-3 py-2 text-xs',
                           getWarningToneClasses(warning),
                         )}
                       >
                         <div className="flex min-w-0 flex-1 items-start gap-2">
-                          <AlertTriangle
-                            className="mt-0.5 size-3.5 shrink-0"
-                            aria-hidden="true"
-                          />
+                          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
                           <div className="min-w-0">
-                            <span className="font-semibold">
-                              {meta?.label ?? "Lưu ý"}:
-                            </span>{" "}
+                            <span className="font-semibold">{meta?.label ?? 'Lưu ý'}:</span>{' '}
                             <span>{sanitizeUiText(warning.message)}</span>
                             {warning.dates && warning.dates.length > 0 ? (
                               <p className="mt-0.5 opacity-80">
-                                Ngày liên quan:{" "}
+                                Ngày liên quan:{' '}
                                 {warning.dates
                                   .slice(0, 6)
                                   .map((d) => formatVnDate(d))
-                                  .join(", ")}
+                                  .join(', ')}
                                 {warning.dates.length > 6
                                   ? ` (+${warning.dates.length - 6} ngày)`
-                                  : ""}
+                                  : ''}
                               </p>
                             ) : null}
                           </div>
                         </div>
-                        {typeof warning.count === "number" &&
-                        warning.count > 0 ? (
-                          <Badge tone={meta?.tone ?? "amber"}>
-                            {warning.count}
-                          </Badge>
+                        {typeof warning.count === 'number' && warning.count > 0 ? (
+                          <Badge tone={meta?.tone ?? 'amber'}>{warning.count}</Badge>
                         ) : null}
                       </div>
                     );
@@ -1850,9 +1669,7 @@ export function PayslipDetailDialog({
                     <div className="rounded-lg border border-border/60 bg-card p-2.5">
                       <dt className="text-xs text-ink-muted">Loại hình</dt>
                       <dd className="mt-0.5 text-sm font-semibold text-ink">
-                        {payslip.employmentKind === "FULL_TIME"
-                          ? "Full-time"
-                          : "Part-time"}
+                        {payslip.employmentKind === 'FULL_TIME' ? 'Full-time' : 'Part-time'}
                       </dd>
                     </div>
                     <div className="rounded-lg border border-border/60 bg-card p-2.5">
@@ -1873,9 +1690,7 @@ export function PayslipDetailDialog({
                       </dd>
                     </div>
                     <div className="rounded-lg border border-border/60 bg-card p-2.5">
-                      <dt className="text-xs text-ink-muted">
-                        Công tiêu chuẩn
-                      </dt>
+                      <dt className="text-xs text-ink-muted">Công tiêu chuẩn</dt>
                       <dd className="mt-0.5 text-sm font-semibold tabular-nums text-ink">
                         {formatPayrollNumber(payslip.standardWorkUnits)}
                       </dd>
@@ -1889,23 +1704,17 @@ export function PayslipDetailDialog({
                     {hasBothProbationAndOfficial ? (
                       <>
                         <div className="rounded-lg border border-border/60 bg-card p-2.5">
-                          <dt className="text-xs text-ink-muted">
-                            Ngày thử việc
-                          </dt>
+                          <dt className="text-xs text-ink-muted">Ngày thử việc</dt>
                           <dd className="mt-0.5 text-sm font-semibold tabular-nums text-amber-700">
                             {payslip.probationDays} ngày (
-                            {formatPayrollNumber(payslip.probationWorkUnits)}{" "}
-                            công)
+                            {formatPayrollNumber(payslip.probationWorkUnits)} công)
                           </dd>
                         </div>
                         <div className="rounded-lg border border-border/60 bg-card p-2.5">
-                          <dt className="text-xs text-ink-muted">
-                            Ngày chính thức
-                          </dt>
+                          <dt className="text-xs text-ink-muted">Ngày chính thức</dt>
                           <dd className="mt-0.5 text-sm font-semibold tabular-nums text-emerald-700">
                             {payslip.officialDays} ngày (
-                            {formatPayrollNumber(payslip.officialWorkUnits)}{" "}
-                            công)
+                            {formatPayrollNumber(payslip.officialWorkUnits)} công)
                           </dd>
                         </div>
                       </>
@@ -1933,15 +1742,14 @@ export function PayslipDetailDialog({
                   <section className="grid gap-3 sm:grid-cols-2">
                     <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3.5">
                       <span className="text-xs font-semibold uppercase tracking-wide text-amber-900">
-                        Lương thử việc (
-                        {formatPayrollNumber(payslip.probationRate)}%)
+                        Lương thử việc ({formatPayrollNumber(payslip.probationRate)}%)
                       </span>
                       <p className="mt-1.5 text-lg font-bold tabular-nums text-ink">
                         {formatVnd(payslip.probationPay)}
                       </p>
                       <p className="mt-0.5 text-xs text-ink-muted">
-                        Ngày thử việc: {payslip.probationDays} ngày ·{" "}
-                        {formatPayrollNumber(payslip.probationWorkUnits)} công ·{" "}
+                        Ngày thử việc: {payslip.probationDays} ngày ·{' '}
+                        {formatPayrollNumber(payslip.probationWorkUnits)} công ·{' '}
                         {formatHours(payslip.probationHours)}
                       </p>
                     </div>
@@ -1953,8 +1761,8 @@ export function PayslipDetailDialog({
                         {formatVnd(payslip.officialPay)}
                       </p>
                       <p className="mt-0.5 text-xs text-ink-muted">
-                        Ngày chính thức: {payslip.officialDays} ngày ·{" "}
-                        {formatPayrollNumber(payslip.officialWorkUnits)} công ·{" "}
+                        Ngày chính thức: {payslip.officialDays} ngày ·{' '}
+                        {formatPayrollNumber(payslip.officialWorkUnits)} công ·{' '}
                         {formatHours(payslip.officialHours)}
                       </p>
                     </div>
@@ -1969,8 +1777,8 @@ export function PayslipDetailDialog({
                       {formatVnd(payslip.probationPay)}
                     </p>
                     <p className="mt-0.5 text-xs text-ink-muted">
-                      Ngày thử việc: {payslip.probationDays} ngày ·{" "}
-                      {formatPayrollNumber(payslip.probationWorkUnits)} công ·{" "}
+                      Ngày thử việc: {payslip.probationDays} ngày ·{' '}
+                      {formatPayrollNumber(payslip.probationWorkUnits)} công ·{' '}
                       {formatHours(payslip.probationHours)}
                     </p>
                   </section>
@@ -1983,54 +1791,45 @@ export function PayslipDetailDialog({
                   </h3>
                   <div className="mt-2">
                     {renderRow({
-                      label: "Lương CB (1)",
+                      label: 'Lương CB (1)',
                       sublabel: `${formatVnd(payslip.hourlyRate)}/giờ × ${formatHours(payslip.hoursPerWorkUnit)} × ${formatPayrollNumber(payslip.standardWorkUnits)} công`,
                       value: formatVnd(payslip.baseSalary),
                     })}
                     {renderRow({
-                      label: "Thâm niên (2)",
+                      label: 'Thâm niên (2)',
                       value: formatVnd(payslip.seniorityAllowance),
                     })}
                     {renderRow({
-                      label: "Trách nhiệm (3)",
+                      label: 'Trách nhiệm (3)',
                       value: formatVnd(payslip.responsibilityAllowance),
                     })}
                     {renderRow({
-                      label: "Lương (1)+(2)+(3)",
+                      label: 'Lương (1)+(2)+(3)',
                       value: formatVnd(payslip.totalBaseSalary),
                     })}
                     {renderRow({
-                      label: "Tổng Lương/Công",
+                      label: 'Tổng Lương/Công',
                       value: formatVnd(payslip.salaryByWorkUnits),
-                      emphasis: "subtotal",
+                      emphasis: 'subtotal',
                     })}
                   </div>
 
                   {payslip.segments.length > 0 ? (
                     <div className="mt-3 border-t border-border pt-3">
                       <p className="text-xs font-semibold text-ink">
-                        Chi tiết các đoạn mức lương trong tháng (
-                        {payslip.segments.length})
+                        Chi tiết các đoạn mức lương trong tháng ({payslip.segments.length})
                       </p>
                       <div className="mt-2 overflow-x-auto rounded-lg border border-border">
                         <table className="w-full min-w-[480px] border-collapse text-xs">
                           <thead>
                             <tr className="border-b border-border bg-canvas/60 text-left text-ink-subtle">
-                              <th className="px-2.5 py-2 font-medium">
-                                Khoảng ngày
-                              </th>
-                              <th className="px-2.5 py-2 font-medium">
-                                Loại / Tỷ lệ
-                              </th>
+                              <th className="px-2.5 py-2 font-medium">Khoảng ngày</th>
+                              <th className="px-2.5 py-2 font-medium">Loại / Tỷ lệ</th>
                               <th className="px-2.5 py-2 text-right font-medium">
                                 Mức (1)+(2)+(3)
                               </th>
-                              <th className="px-2.5 py-2 text-right font-medium">
-                                Số công
-                              </th>
-                              <th className="px-2.5 py-2 text-right font-medium">
-                                Số tiền
-                              </th>
+                              <th className="px-2.5 py-2 text-right font-medium">Số công</th>
+                              <th className="px-2.5 py-2 text-right font-medium">Số tiền</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -2040,14 +1839,12 @@ export function PayslipDetailDialog({
                                 className="border-b border-border/60 last:border-b-0"
                               >
                                 <td className="whitespace-nowrap px-2.5 py-2 tabular-nums text-ink">
-                                  {formatVnDate(seg.fromDate)} –{" "}
-                                  {formatVnDate(seg.toDate)}
+                                  {formatVnDate(seg.fromDate)} – {formatVnDate(seg.toDate)}
                                 </td>
                                 <td className="whitespace-nowrap px-2.5 py-2">
                                   {seg.isProbation ? (
                                     <Badge tone="amber">
-                                      Thử việc{" "}
-                                      {formatPayrollNumber(seg.probationRate)}%
+                                      Thử việc {formatPayrollNumber(seg.probationRate)}%
                                     </Badge>
                                   ) : (
                                     <Badge tone="mint">Chính thức 100%</Badge>
@@ -2079,40 +1876,36 @@ export function PayslipDetailDialog({
                         Chuyên cần
                       </h3>
                       {payslip.attendanceDetail ? (
-                        <Badge
-                          tone={
-                            payslip.attendanceDetail.achieved ? "mint" : "red"
-                          }
-                        >
+                        <Badge tone={payslip.attendanceDetail.achieved ? 'mint' : 'red'}>
                           {payslip.attendanceDetail.achieved
-                            ? "Đạt chuyên cần"
-                            : "Chưa đạt chuyên cần"}
-                          :{" "}
-                          {formatPayrollNumber(
-                            payslip.attendanceDetail.actualValue,
-                          )}
-                          /
-                          {formatPayrollNumber(
-                            payslip.attendanceDetail.targetValue,
-                          )}{" "}
+                            ? 'Đạt chuyên cần'
+                            : 'Chưa đạt chuyên cần'}
+                          : {formatPayrollNumber(payslip.attendanceDetail.actualValue)}/
+                          {formatPayrollNumber(payslip.attendanceDetail.targetValue)}{' '}
                           {payslip.attendanceDetail.unit}
                         </Badge>
                       ) : null}
                     </div>
                   </div>
                   {payslip.attendanceDetail ? (
-                    <div className="mt-2 space-y-1 text-xs text-ink-muted">
-                      <p>{sanitizeUiText(payslip.attendanceDetail.reason)}</p>
-                      {payslip.attendanceDetail.missedScheduledWeekendDates
-                        .length > 0 ? (
-                        <p className="text-rose-700">
-                          Ngày cuối tuần nghỉ có lịch:{" "}
-                          {payslip.attendanceDetail.missedScheduledWeekendDates
-                            .map((d) => formatVnDate(d))
-                            .join(", ")}
-                        </p>
-                      ) : null}
-                    </div>
+                    (() => {
+                      const todayIso = vnTodayIso();
+                      const pastMissedWeekends =
+                        payslip.attendanceDetail.missedScheduledWeekendDates.filter(
+                          (d) => d < todayIso,
+                        );
+                      return (
+                        <div className="mt-2 space-y-1 text-xs text-ink-muted">
+                          <p>{sanitizeUiText(payslip.attendanceDetail.reason)}</p>
+                          {pastMissedWeekends.length > 0 ? (
+                            <p className="text-rose-700">
+                              Ngày cuối tuần nghỉ có lịch:{' '}
+                              {pastMissedWeekends.map((d) => formatVnDate(d)).join(', ')}
+                            </p>
+                          ) : null}
+                        </div>
+                      );
+                    })()
                   ) : (
                     <p className="mt-2 text-xs text-ink-muted">
                       Chưa có thông tin chi tiết xét chuyên cần.
@@ -2120,11 +1913,10 @@ export function PayslipDetailDialog({
                   )}
                   <div className="mt-2 border-t border-border/60 pt-1">
                     {renderRow({
-                      label: "Tiền thưởng chuyên cần",
+                      label: 'Tiền thưởng chuyên cần',
                       value: formatVnd(payslip.attendanceBonus),
-                      editableField: "attendanceBonus",
-                      emphasis:
-                        payslip.attendanceBonus > 0 ? "bonus" : "normal",
+                      editableField: 'attendanceBonus',
+                      emphasis: payslip.attendanceBonus > 0 ? 'bonus' : 'normal',
                     })}
                   </div>
                 </section>
@@ -2136,42 +1928,42 @@ export function PayslipDetailDialog({
                   </h3>
                   <div className="mt-2">
                     {renderRow({
-                      label: "Thưởng điểm",
+                      label: 'Thưởng điểm',
                       value: formatVnd(payslip.pointBonus),
-                      editableField: "pointBonus",
-                      emphasis: payslip.pointBonus > 0 ? "bonus" : "normal",
+                      editableField: 'pointBonus',
+                      emphasis: payslip.pointBonus > 0 ? 'bonus' : 'normal',
                     })}
                     {renderRow({
-                      label: "Doanh số",
+                      label: 'Doanh số',
                       value: formatVnd(payslip.salesRevenue),
-                      editableField: "salesRevenue",
+                      editableField: 'salesRevenue',
                     })}
                     {renderRow({
                       label: `Thưởng DS (${formatPayrollNumber(payslip.salesBonusRate)}%)`,
                       value: formatVnd(payslip.salesBonus),
-                      emphasis: payslip.salesBonus > 0 ? "bonus" : "normal",
+                      emphasis: payslip.salesBonus > 0 ? 'bonus' : 'normal',
                     })}
                     {renderRow({
-                      label: "Doanh số SPA",
+                      label: 'Doanh số SPA',
                       value: formatVnd(payslip.spaRevenue),
-                      editableField: "spaRevenue",
+                      editableField: 'spaRevenue',
                     })}
                     {renderRow({
                       label: `Thưởng SPA (${formatPayrollNumber(payslip.spaBonusRate)}%)`,
                       value: formatVnd(payslip.spaBonus),
-                      emphasis: payslip.spaBonus > 0 ? "bonus" : "normal",
+                      emphasis: payslip.spaBonus > 0 ? 'bonus' : 'normal',
                     })}
                     {renderRow({
-                      label: "Thưởng Hotel",
+                      label: 'Thưởng Hotel',
                       value: formatVnd(payslip.hotelBonus),
-                      editableField: "hotelBonus",
-                      emphasis: payslip.hotelBonus > 0 ? "bonus" : "normal",
+                      editableField: 'hotelBonus',
+                      emphasis: payslip.hotelBonus > 0 ? 'bonus' : 'normal',
                     })}
                     {holidayBonus > 0
                       ? renderRow({
                           label: HOLIDAY_BONUS_LINE_LABEL,
                           value: formatVnd(holidayBonus),
-                          emphasis: "bonus",
+                          emphasis: 'bonus',
                         })
                       : null}
                     <ReasonAmountLineListBlock
@@ -2181,19 +1973,18 @@ export function PayslipDetailDialog({
                       items={draftOtherBonusLines}
                       approvedBaseAmount={approvedRewardTotals.otherBonus}
                       editable={canEditManual}
-                      isEditing={editingLineSection === "otherBonus"}
+                      isEditing={editingLineSection === 'otherBonus'}
                       disabled={isAnyActionPending}
                       dirty={isOtherBonusDirty}
                       saving={
-                        replaceLineItemsMutation.isPending &&
-                        savingLineSection === "otherBonus"
+                        replaceLineItemsMutation.isPending && savingLineSection === 'otherBonus'
                       }
                       previewNetPay={displayedNetPay}
                       error={bonusLineError}
                       rowErrors={bonusRowErrors}
                       reasonPlaceholder="Ví dụ: Hỗ trợ kiểm kê kho cuối tuần"
                       emptyText="Chưa có khoản thưởng khác."
-                      onStartEdit={() => startLineEdit("otherBonus")}
+                      onStartEdit={() => startLineEdit('otherBonus')}
                       onChange={(next) => {
                         setDraftOtherBonusLines(next);
                         if (bonusLineError) setBonusLineError(null);
@@ -2201,22 +1992,18 @@ export function PayslipDetailDialog({
                           setBonusRowErrors({});
                         }
                       }}
-                      onSave={() => commitLineItems("otherBonus")}
-                      onCancel={() => cancelLineEdit("otherBonus")}
+                      onSave={() => commitLineItems('otherBonus')}
+                      onCancel={() => cancelLineEdit('otherBonus')}
                     />
                     {renderRow({
-                      label: "Tổng Thưởng",
-                      value: formatVnd(
-                        previewTotals?.totalBonus ?? payslip.totalBonus,
-                      ),
-                      emphasis: "subtotal",
+                      label: 'Tổng Thưởng',
+                      value: formatVnd(previewTotals?.totalBonus ?? payslip.totalBonus),
+                      emphasis: 'subtotal',
                     })}
                     {renderRow({
-                      label: "Tổng Lương + Thưởng",
-                      value: formatVnd(
-                        previewTotals?.grossTotal ?? payslip.grossTotal,
-                      ),
-                      emphasis: "subtotal",
+                      label: 'Tổng Lương + Thưởng',
+                      value: formatVnd(previewTotals?.grossTotal ?? payslip.grossTotal),
+                      emphasis: 'subtotal',
                     })}
                   </div>
                 </section>
@@ -2227,10 +2014,9 @@ export function PayslipDetailDialog({
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-subtle">
                       Phạt, khấu trừ &amp; Nợ/Dư kỳ trước
                     </h3>
-                    {payslip.gracePoolSummary?.mode === "MONTHLY_POOL" ? (
+                    {payslip.gracePoolSummary?.mode === 'MONTHLY_POOL' ? (
                       <Badge tone="cyan" className="tabular-nums">
-                        Ân hạn tháng: đã dùng{" "}
-                        {payslip.gracePoolSummary.usedMinutes}/
+                        Ân hạn tháng: đã dùng {payslip.gracePoolSummary.usedMinutes}/
                         {payslip.gracePoolSummary.poolMinutes} phút
                       </Badge>
                     ) : null}
@@ -2239,8 +2025,7 @@ export function PayslipDetailDialog({
                     {renderRow({
                       label: `Phạt đi muộn (${payslip.lateMinutes} phút)`,
                       value: formatVnd(payslip.latePenalty),
-                      emphasis:
-                        payslip.latePenalty > 0 ? "deduction" : "normal",
+                      emphasis: payslip.latePenalty > 0 ? 'deduction' : 'normal',
                     })}
                     {earlyLeavePenalty > 0
                       ? renderRow({
@@ -2249,50 +2034,38 @@ export function PayslipDetailDialog({
                               ? `${EARLY_LEAVE_PENALTY_LINE_LABEL} (${earlyLeaveMinutes} phút)`
                               : EARLY_LEAVE_PENALTY_LINE_LABEL,
                           value: formatVnd(earlyLeavePenalty),
-                          emphasis: "deduction",
+                          emphasis: 'deduction',
                         })
                       : null}
                     {renderRow({
                       label:
                         payslip.missingPunchCount > 0
                           ? `Quên chấm công (${payslip.missingPunchCount} lần)`
-                          : "Quên chấm công",
+                          : 'Quên chấm công',
                       value: formatVnd(payslip.missingPunchPenalty),
-                      emphasis:
-                        payslip.missingPunchPenalty > 0
-                          ? "deduction"
-                          : "normal",
+                      emphasis: payslip.missingPunchPenalty > 0 ? 'deduction' : 'normal',
                     })}
                     {renderRow({
-                      label: "Phạt công việc",
+                      label: 'Phạt công việc',
                       value: formatVnd(payslip.workPenalty),
-                      emphasis:
-                        payslip.workPenalty > 0 ? "deduction" : "normal",
+                      emphasis: payslip.workPenalty > 0 ? 'deduction' : 'normal',
                     })}
                     {renderRow({
-                      label: "Đền công việc",
+                      label: 'Đền công việc',
                       value: formatVnd(payslip.workCompensationPenalty),
-                      emphasis:
-                        payslip.workCompensationPenalty > 0
-                          ? "deduction"
-                          : "normal",
+                      emphasis: payslip.workCompensationPenalty > 0 ? 'deduction' : 'normal',
                     })}
                     {renderRow({
-                      label: "Trừ BHXH",
+                      label: 'Trừ BHXH',
                       sublabel: payslip.socialInsuranceApplies
                         ? `${formatPayrollNumber(payslip.socialInsuranceRate)}% × Lương BHXH ${formatVnd(payslip.socialInsuranceSalary)}`
-                        : "Không đóng BHXH",
+                        : 'Không đóng BHXH',
                       value: formatVnd(payslip.socialInsuranceDeduction),
-                      emphasis:
-                        payslip.socialInsuranceDeduction > 0
-                          ? "deduction"
-                          : "normal",
+                      emphasis: payslip.socialInsuranceDeduction > 0 ? 'deduction' : 'normal',
                     })}
                     {socialInsuranceEmployerAmount > 0 ? (
                       <div className="flex items-center justify-between gap-2 border-b border-border/60 py-1.5 text-xs text-ink-muted">
-                        <span>
-                          BHXH doanh nghiệp đóng (thống kê, không trừ lương)
-                        </span>
+                        <span>BHXH doanh nghiệp đóng (thống kê, không trừ lương)</span>
                         <span className="shrink-0 font-medium tabular-nums text-ink-muted">
                           {formatVnd(socialInsuranceEmployerAmount)}
                         </span>
@@ -2305,19 +2078,18 @@ export function PayslipDetailDialog({
                       items={draftOtherDeductionLines}
                       approvedBaseAmount={approvedRewardTotals.otherDeduction}
                       editable={canEditManual}
-                      isEditing={editingLineSection === "otherDeduction"}
+                      isEditing={editingLineSection === 'otherDeduction'}
                       disabled={isAnyActionPending}
                       dirty={isOtherDeductionDirty}
                       saving={
-                        replaceLineItemsMutation.isPending &&
-                        savingLineSection === "otherDeduction"
+                        replaceLineItemsMutation.isPending && savingLineSection === 'otherDeduction'
                       }
                       previewNetPay={displayedNetPay}
                       error={deductionLineError}
                       rowErrors={deductionRowErrors}
                       reasonPlaceholder="Ví dụ: Bồi hoàn dụng cụ làm hỏng"
                       emptyText="Chưa có khoản phạt khác."
-                      onStartEdit={() => startLineEdit("otherDeduction")}
+                      onStartEdit={() => startLineEdit('otherDeduction')}
                       onChange={(next) => {
                         setDraftOtherDeductionLines(next);
                         if (deductionLineError) setDeductionLineError(null);
@@ -2325,30 +2097,28 @@ export function PayslipDetailDialog({
                           setDeductionRowErrors({});
                         }
                       }}
-                      onSave={() => commitLineItems("otherDeduction")}
-                      onCancel={() => cancelLineEdit("otherDeduction")}
+                      onSave={() => commitLineItems('otherDeduction')}
+                      onCancel={() => cancelLineEdit('otherDeduction')}
                     />
                     <AdvanceLineListBlock
                       title={PAYSLIP_LINE_ITEM_TYPE_LABELS.SALARY_ADVANCE}
                       totalLabel="Tổng tạm ứng"
                       items={draftAdvanceLines}
                       editable={canEditManual}
-                      isEditing={editingLineSection === "advanceDeduction"}
+                      isEditing={editingLineSection === 'advanceDeduction'}
                       disabled={isAnyActionPending}
                       dirty={isAdvanceDirty}
                       saving={
                         replaceLineItemsMutation.isPending &&
-                        savingLineSection === "advanceDeduction"
+                        savingLineSection === 'advanceDeduction'
                       }
                       previewNetPay={displayedNetPay}
                       error={advanceLineError}
                       rowErrors={advanceRowErrors}
                       emptyText="Chưa có lần tạm ứng nào."
-                      onStartEdit={() => startLineEdit("advanceDeduction")}
+                      onStartEdit={() => startLineEdit('advanceDeduction')}
                       onCreateSalaryAdvance={
-                        canEditManual
-                          ? () => setAdvanceDialogOpen(true)
-                          : undefined
+                        canEditManual ? () => setAdvanceDialogOpen(true) : undefined
                       }
                       onChange={(next) => {
                         setDraftAdvanceLines(next);
@@ -2357,37 +2127,33 @@ export function PayslipDetailDialog({
                           setAdvanceRowErrors({});
                         }
                       }}
-                      onSave={() => commitLineItems("advanceDeduction")}
-                      onCancel={() => cancelLineEdit("advanceDeduction")}
+                      onSave={() => commitLineItems('advanceDeduction')}
+                      onCancel={() => cancelLineEdit('advanceDeduction')}
                     />
                     {(() => {
-                      const signedPreviousBalance =
-                        payslip.previousBalance ?? payslip.previousDebt;
+                      const signedPreviousBalance = payslip.previousBalance ?? payslip.previousDebt;
                       return renderRow({
                         label: PAYSLIP_EDITABLE_FIELD_LABELS.previousDebt,
                         sublabel:
                           signedPreviousBalance < 0
-                            ? "Nợ kỳ trước (khấu trừ vào thực nhận)"
+                            ? 'Nợ kỳ trước (khấu trừ vào thực nhận)'
                             : signedPreviousBalance > 0
-                              ? "Dư kỳ trước (cộng thêm vào thực nhận)"
+                              ? 'Dư kỳ trước (cộng thêm vào thực nhận)'
                               : undefined,
                         value: formatSignedVnd(signedPreviousBalance),
-                        editableField: "previousDebt",
+                        editableField: 'previousDebt',
                         emphasis:
                           signedPreviousBalance < 0
-                            ? "deduction"
+                            ? 'deduction'
                             : signedPreviousBalance > 0
-                              ? "bonus"
-                              : "normal",
+                              ? 'bonus'
+                              : 'normal',
                       });
                     })()}
                     {renderRow({
-                      label: "Tổng phạt & khấu trừ",
-                      value: formatVnd(
-                        previewTotals?.totalDeductions ??
-                          payslip.totalDeductions,
-                      ),
-                      emphasis: "subtotal",
+                      label: 'Tổng phạt & khấu trừ',
+                      value: formatVnd(previewTotals?.totalDeductions ?? payslip.totalDeductions),
+                      emphasis: 'subtotal',
                     })}
                   </div>
                 </section>
@@ -2396,8 +2162,7 @@ export function PayslipDetailDialog({
                 <section className="rounded-xl border border-border bg-card p-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-subtle">
-                      Thưởng phạt đã duyệt qua lương (
-                      {payslip.rewardPenalties.length})
+                      Thưởng phạt đã duyệt qua lương ({payslip.rewardPenalties.length})
                     </h3>
                     <Link
                       href="/dashboard/thuong-phat"
@@ -2410,8 +2175,7 @@ export function PayslipDetailDialog({
                     <ul className="mt-2.5 divide-y divide-border/70">
                       {payslip.rewardPenalties.map((item) => {
                         const targetHref =
-                          item.href ||
-                          `/dashboard/thuong-phat/${item.slipId || item.id}`;
+                          item.href || `/dashboard/thuong-phat/${item.slipId || item.id}`;
                         return (
                           <li
                             key={item.id}
@@ -2426,26 +2190,22 @@ export function PayslipDetailDialog({
                                   {item.code}
                                   <ExternalLink className="size-3" />
                                 </Link>
-                                <Badge tone={item.isBonus ? "mint" : "red"}>
+                                <Badge tone={item.isBonus ? 'mint' : 'red'}>
                                   {item.categoryLabel}
                                 </Badge>
                                 <span className="text-xs text-ink-subtle">
                                   {formatVnDate(item.occurredDate)}
                                 </span>
                               </div>
-                              <p className="mt-0.5 text-xs text-ink-muted">
-                                {item.reason}
-                              </p>
+                              <p className="mt-0.5 text-xs text-ink-muted">{item.reason}</p>
                             </div>
                             <span
                               className={cn(
-                                "shrink-0 text-sm font-semibold tabular-nums",
-                                item.isBonus
-                                  ? "text-emerald-700"
-                                  : "text-rose-700",
+                                'shrink-0 text-sm font-semibold tabular-nums',
+                                item.isBonus ? 'text-emerald-700' : 'text-rose-700',
                               )}
                             >
-                              {item.isBonus ? "+" : "-"}
+                              {item.isBonus ? '+' : '-'}
                               {formatVnd(item.amount)}
                             </span>
                           </li>
@@ -2462,36 +2222,29 @@ export function PayslipDetailDialog({
                 {/* 8. Thực nhận nổi bật */}
                 <section
                   className={cn(
-                    "rounded-xl border p-4",
+                    'rounded-xl border p-4',
                     isNegativeNet
-                      ? "border-red-300 bg-red-50/80"
-                      : "border-emerald-200 bg-emerald-50/50",
+                      ? 'border-red-300 bg-red-50/80'
+                      : 'border-emerald-200 bg-emerald-50/50',
                   )}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-ink">
-                        {hasAnyLineItemsDirty
-                          ? "Thực nhận (xem trước)"
-                          : "Thực nhận"}
+                        {hasAnyLineItemsDirty ? 'Thực nhận (xem trước)' : 'Thực nhận'}
                       </span>
-                      {hasAnyLineItemsDirty ? (
-                        <Badge tone="purple">Chưa lưu</Badge>
-                      ) : null}
+                      {hasAnyLineItemsDirty ? <Badge tone="purple">Chưa lưu</Badge> : null}
                       {isNegativeNet ? (
                         <Badge tone="red">
-                          <AlertTriangle
-                            className="size-3.5"
-                            aria-hidden="true"
-                          />
+                          <AlertTriangle className="size-3.5" aria-hidden="true" />
                           ghi nợ sang tháng sau
                         </Badge>
                       ) : null}
                     </div>
                     <span
                       className={cn(
-                        "text-xl font-bold tabular-nums",
-                        isNegativeNet ? "text-red-700" : "text-emerald-800",
+                        'text-xl font-bold tabular-nums',
+                        isNegativeNet ? 'text-red-700' : 'text-emerald-800',
                       )}
                     >
                       {formatVnd(displayedNetPay)}
@@ -2499,16 +2252,15 @@ export function PayslipDetailDialog({
                   </div>
                   {hasAnyLineItemsDirty && canEditManual ? (
                     <p className="mt-2 border-t border-border/60 pt-2 text-xs text-ink-muted">
-                      Thực nhận hiện tại: {formatVnd(payslip.netPay)} → xem
-                      trước: {formatVnd(displayedNetPay)}
+                      Thực nhận hiện tại: {formatVnd(payslip.netPay)} → xem trước:{' '}
+                      {formatVnd(displayedNetPay)}
                     </p>
                   ) : null}
-                  {payslip.status === "CONFIRMED" ? (
+                  {payslip.status === 'CONFIRMED' ? (
                     <p className="mt-1.5 text-xs text-cyan-900">
                       {payslip.confirmedOnBehalf
                         ? PAYROLL_MESSAGES.detailStatus.confirmedOnBehalf(
-                            payslip.confirmedByName ||
-                              PAYROLL_MESSAGES.history.systemActor,
+                            payslip.confirmedByName || PAYROLL_MESSAGES.history.systemActor,
                             formatPayslipDateTime(
                               payslip.confirmedAt,
                               payslip.companyInfo?.timezone,
@@ -2531,24 +2283,19 @@ export function PayslipDetailDialog({
                             )}
                     </p>
                   ) : null}
-                  {payslip.status === "PAID" &&
+                  {payslip.status === 'PAID' &&
                   payslip.paidAmount !== null &&
                   payslip.paidAmount !== undefined ? (
                     <p className="mt-1.5 text-xs text-ink-muted">
                       {PAYROLL_MESSAGES.detailStatus.paidSummary(
                         formatVnd(payslip.paidAmount),
-                        payslip.paymentMethod
-                          ? PAYMENT_METHOD_LABELS[payslip.paymentMethod]
-                          : "",
-                        formatPayslipDateTime(
-                          payslip.paidAt,
-                          payslip.companyInfo?.timezone,
-                        ),
-                        payslip.paidByName || "",
+                        payslip.paymentMethod ? PAYMENT_METHOD_LABELS[payslip.paymentMethod] : '',
+                        formatPayslipDateTime(payslip.paidAt, payslip.companyInfo?.timezone),
+                        payslip.paidByName || '',
                       )}
                     </p>
                   ) : null}
-                  {payslip.status === "DEBT" ? (
+                  {payslip.status === 'DEBT' ? (
                     <p className="mt-1.5 text-xs font-medium text-orange-900">
                       {payslip.isPartialPayment
                         ? PAYROLL_MESSAGES.detailStatus.partialDebtSummary(
@@ -2556,7 +2303,7 @@ export function PayslipDetailDialog({
                             formatVnd(Math.abs(payslip.remainingDebtAmount)),
                             payslip.paymentMethod
                               ? PAYMENT_METHOD_LABELS[payslip.paymentMethod]
-                              : "",
+                              : '',
                           )
                         : payslip.remainingDebtAmount < 0
                           ? PAYROLL_MESSAGES.detailStatus.negativeDebtSummary(
@@ -2565,31 +2312,28 @@ export function PayslipDetailDialog({
                           : PAYROLL_MESSAGES.detailStatus.unpaidDebtSummary(
                               formatVnd(Math.abs(payslip.remainingDebtAmount)),
                             )}
-                      {payslip.debtNote ? ` · ${payslip.debtNote}` : ""}
+                      {payslip.debtNote ? ` · ${payslip.debtNote}` : ''}
                     </p>
                   ) : null}
-                  {payslip.status === "NOT_PAID" ? (
+                  {payslip.status === 'NOT_PAID' ? (
                     <p className="mt-1.5 text-xs font-medium text-red-900">
                       {PAYROLL_MESSAGES.detailStatus.notPaidSummary(
                         payslip.notPaidReason || PAYROLL_MESSAGES.table.dash,
-                        payslip.notPaidByName || "",
-                        formatPayslipDateTime(
-                          payslip.notPaidAt,
-                          payslip.companyInfo?.timezone,
-                        ),
+                        payslip.notPaidByName || '',
+                        formatPayslipDateTime(payslip.notPaidAt, payslip.companyInfo?.timezone),
                       )}
                     </p>
                   ) : null}
                   {payslip.timesheetConfirmedAt ? (
                     <p className="mt-1 text-xs text-ink-subtle">
-                      Chốt phiếu lúc{" "}
+                      Chốt phiếu lúc{' '}
                       {formatPayslipDateTime(
                         payslip.timesheetConfirmedAt,
                         payslip.companyInfo?.timezone,
                       )}
                       {payslip.timesheetConfirmedByName
                         ? ` bởi ${payslip.timesheetConfirmedByName}`
-                        : ""}
+                        : ''}
                     </p>
                   ) : null}
                 </section>
@@ -2602,16 +2346,14 @@ export function PayslipDetailDialog({
                   (payslip.personalAdvanceSummary.totalAdvanced > 0 ||
                     payslip.personalAdvanceSummary.carryOverDebt !== 0)) ? (
                   <section className="grid gap-3 sm:grid-cols-2">
-                    {payslip.bankInfo?.bankName ||
-                    payslip.bankInfo?.bankAccount ? (
+                    {payslip.bankInfo?.bankName || payslip.bankInfo?.bankAccount ? (
                       <div className="rounded-xl border border-border bg-card p-3.5 text-xs">
                         <h3 className="flex items-center gap-1.5 font-semibold uppercase tracking-wide text-ink-subtle">
                           <Landmark className="size-3.5" aria-hidden="true" />
                           {PAYROLL_MESSAGES.detailStatus.bankInfoTitle}
                         </h3>
                         <p className="mt-1.5 font-medium text-ink">
-                          {payslip.bankInfo.bankName ||
-                            PAYROLL_MESSAGES.table.dash}
+                          {payslip.bankInfo.bankName || PAYROLL_MESSAGES.table.dash}
                         </p>
                         <p className="mt-0.5 tabular-nums text-ink-muted">
                           {payslip.bankInfo.bankAccount ||
@@ -2635,10 +2377,7 @@ export function PayslipDetailDialog({
                               {PAYROLL_MESSAGES.ledger.kpiPendingDraft}
                             </span>
                             <p className="font-semibold text-amber-700">
-                              {formatVnd(
-                                payslip.personalAdvanceSummary
-                                  .pendingDraftAdvance,
-                              )}
+                              {formatVnd(payslip.personalAdvanceSummary.pendingDraftAdvance)}
                             </p>
                           </div>
                           <div className="text-right">
@@ -2647,18 +2386,15 @@ export function PayslipDetailDialog({
                             </span>
                             <p
                               className={cn(
-                                "font-semibold",
+                                'font-semibold',
                                 payslip.personalAdvanceSummary.carryOverDebt < 0
-                                  ? "text-rose-700"
-                                  : payslip.personalAdvanceSummary
-                                        .carryOverDebt > 0
-                                    ? "text-emerald-700"
-                                    : "text-ink-muted",
+                                  ? 'text-rose-700'
+                                  : payslip.personalAdvanceSummary.carryOverDebt > 0
+                                    ? 'text-emerald-700'
+                                    : 'text-ink-muted',
                               )}
                             >
-                              {formatSignedVnd(
-                                payslip.personalAdvanceSummary.carryOverDebt,
-                              )}
+                              {formatSignedVnd(payslip.personalAdvanceSummary.carryOverDebt)}
                             </p>
                           </div>
                         </div>
@@ -2670,9 +2406,9 @@ export function PayslipDetailDialog({
                 {/* 9. Ghi chú */}
                 <section className="rounded-xl border border-border bg-card p-3.5">
                   {renderRow({
-                    label: "Ghi chú",
-                    value: payslip.note?.trim() || "—",
-                    editableField: "note",
+                    label: 'Ghi chú',
+                    value: payslip.note?.trim() || '—',
+                    editableField: 'note',
                   })}
                 </section>
 
@@ -2712,35 +2448,24 @@ export function PayslipDetailDialog({
                     <ol className="mt-2.5 space-y-3">
                       {histories.map((entry) => {
                         const beforeFormatted =
-                          entry.action === "MANUAL_EDIT" && entry.fieldKey
-                            ? formatHistoryFieldValue(
-                                entry.fieldKey,
-                                entry.beforeValue,
-                              )
+                          entry.action === 'MANUAL_EDIT' && entry.fieldKey
+                            ? formatHistoryFieldValue(entry.fieldKey, entry.beforeValue)
                             : null;
                         const afterFormatted =
-                          entry.action === "MANUAL_EDIT" && entry.fieldKey
-                            ? formatHistoryFieldValue(
-                                entry.fieldKey,
-                                entry.afterValue,
-                              )
+                          entry.action === 'MANUAL_EDIT' && entry.fieldKey
+                            ? formatHistoryFieldValue(entry.fieldKey, entry.afterValue)
                             : null;
-                        const hasStatusTransition = Boolean(
-                          entry.fromStatus || entry.toStatus,
-                        );
-                        const structuredChanges = Array.isArray(entry.changes)
-                          ? entry.changes
-                          : [];
+                        const hasStatusTransition = Boolean(entry.fromStatus || entry.toStatus);
+                        const structuredChanges = Array.isArray(entry.changes) ? entry.changes : [];
                         const noteDistinct =
-                          entry.note?.trim() &&
-                          entry.note.trim() !== entry.reason?.trim()
+                          entry.note?.trim() && entry.note.trim() !== entry.reason?.trim()
                             ? entry.note.trim()
                             : null;
                         return (
                           <li
                             key={entry.id}
                             className={cn(
-                              "flex flex-col gap-1 border-l-2 pl-3 text-xs sm:flex-row sm:items-start sm:justify-between sm:gap-2",
+                              'flex flex-col gap-1 border-l-2 pl-3 text-xs sm:flex-row sm:items-start sm:justify-between sm:gap-2',
                               historyBorderClass(entry.action),
                             )}
                           >
@@ -2756,15 +2481,11 @@ export function PayslipDetailDialog({
                                 ) : null}
                                 <span className="text-ink-muted">
                                   {PAYROLL_MESSAGES.history.byActor(
-                                    entry.actorName ||
-                                      PAYROLL_MESSAGES.history.systemActor,
+                                    entry.actorName || PAYROLL_MESSAGES.history.systemActor,
                                   )}
-                                  {entry.actorRole
-                                    ? ` (${entry.actorRole})`
-                                    : ""}
+                                  {entry.actorRole ? ` (${entry.actorRole})` : ''}
                                 </span>
-                                {entry.paidAmount !== null &&
-                                entry.paidAmount !== undefined ? (
+                                {entry.paidAmount !== null && entry.paidAmount !== undefined ? (
                                   <span className="font-semibold tabular-nums text-emerald-700">
                                     · {formatVnd(entry.paidAmount)}
                                   </span>
@@ -2774,9 +2495,7 @@ export function PayslipDetailDialog({
                               {hasStatusTransition ? (
                                 <div className="flex flex-wrap items-center gap-1">
                                   {entry.fromStatus ? (
-                                    <PayslipStatusBadge
-                                      status={entry.fromStatus}
-                                    />
+                                    <PayslipStatusBadge status={entry.fromStatus} />
                                   ) : null}
                                   {entry.fromStatus && entry.toStatus ? (
                                     <ArrowRight
@@ -2785,9 +2504,7 @@ export function PayslipDetailDialog({
                                     />
                                   ) : null}
                                   {entry.toStatus ? (
-                                    <PayslipStatusBadge
-                                      status={entry.toStatus}
-                                    />
+                                    <PayslipStatusBadge status={entry.toStatus} />
                                   ) : null}
                                 </div>
                               ) : null}
@@ -2795,39 +2512,23 @@ export function PayslipDetailDialog({
                               {structuredChanges.length > 0 ? (
                                 <ul className="space-y-0.5 text-[11px] text-ink-subtle">
                                   {structuredChanges.map((chg, idx) => (
-                                    <li
-                                      key={`${entry.id}-chg-${idx}`}
-                                      className="tabular-nums"
-                                    >
-                                      {chg.label}:{" "}
-                                      {formatHistoryChangeValue(
-                                        chg.field,
-                                        chg.before,
-                                      )}{" "}
-                                      →{" "}
-                                      {formatHistoryChangeValue(
-                                        chg.field,
-                                        chg.after,
-                                      )}
+                                    <li key={`${entry.id}-chg-${idx}`} className="tabular-nums">
+                                      {chg.label}: {formatHistoryChangeValue(chg.field, chg.before)}{' '}
+                                      → {formatHistoryChangeValue(chg.field, chg.after)}
                                     </li>
                                   ))}
                                 </ul>
-                              ) : beforeFormatted !== null &&
-                                afterFormatted !== null ? (
+                              ) : beforeFormatted !== null && afterFormatted !== null ? (
                                 <p className="tabular-nums text-ink-subtle">
                                   {beforeFormatted} → {afterFormatted}
                                 </p>
                               ) : null}
 
                               {entry.reason ? (
-                                <p className="text-ink-muted">
-                                  {sanitizeUiText(entry.reason)}
-                                </p>
+                                <p className="text-ink-muted">{sanitizeUiText(entry.reason)}</p>
                               ) : null}
                               {noteDistinct ? (
-                                <p className="text-ink-subtle">
-                                  {sanitizeUiText(noteDistinct)}
-                                </p>
+                                <p className="text-ink-subtle">{sanitizeUiText(noteDistinct)}</p>
                               ) : null}
                             </div>
                             <span className="shrink-0 tabular-nums text-ink-subtle">
@@ -2841,9 +2542,7 @@ export function PayslipDetailDialog({
                       })}
                     </ol>
                   ) : (
-                    <p className="mt-2 text-xs text-ink-muted">
-                      {PAYROLL_MESSAGES.history.empty}
-                    </p>
+                    <p className="mt-2 text-xs text-ink-muted">{PAYROLL_MESSAGES.history.empty}</p>
                   )}
                 </section>
 
@@ -2868,7 +2567,7 @@ export function PayslipDetailDialog({
       {/* Dialogs trạng thái mới & Ứng lương (Stage 3b) */}
       <EmployeeConfirmPayslipDialog
         target={employeeConfirmMode && payslip ? payslip : null}
-        mode={employeeConfirmMode ?? "self"}
+        mode={employeeConfirmMode ?? 'self'}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) setEmployeeConfirmMode(null);
         }}
@@ -2943,15 +2642,12 @@ export function PayslipDetailDialog({
       />
 
       {/* Xác nhận khi đóng dialog lúc còn thay đổi chưa lưu */}
-      <Dialog
-        open={unsavedClosePromptOpen}
-        onOpenChange={setUnsavedClosePromptOpen}
-      >
+      <Dialog open={unsavedClosePromptOpen} onOpenChange={setUnsavedClosePromptOpen}>
         <DialogContent className="max-w-sm p-5 sm:p-6">
           <DialogTitle>Thay đổi chưa lưu</DialogTitle>
           <DialogDescription className="mt-2 text-sm text-ink-muted">
-            Mục <strong>{activeDirtyLabel ?? "đang chỉnh sửa"}</strong> có thay
-            đổi chưa lưu. Bạn có muốn đóng phiếu lương và bỏ thay đổi này không?
+            Mục <strong>{activeDirtyLabel ?? 'đang chỉnh sửa'}</strong> có thay đổi chưa lưu. Bạn có
+            muốn đóng phiếu lương và bỏ thay đổi này không?
           </DialogDescription>
           <div className="mt-4 flex justify-end gap-2">
             <Button
@@ -2962,12 +2658,7 @@ export function PayslipDetailDialog({
             >
               Ở lại
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="danger"
-              onClick={handleDiscardAndClose}
-            >
+            <Button type="button" size="sm" variant="danger" onClick={handleDiscardAndClose}>
               Bỏ thay đổi
             </Button>
           </div>

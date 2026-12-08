@@ -11,10 +11,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
-import {
-  CurrentUser,
-  RequestUser,
-} from '../../../common/decorators/current-user.decorator';
+import { CurrentUser, RequestUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../../common/decorators/require-permissions.decorator';
 import { AuditContext } from '../../../core/audit/audit.service';
 import { PAYSLIP_PERMISSIONS } from '../payslips/dto/payslip.types';
@@ -36,10 +33,7 @@ export class PayrollPeriodsController {
   @ApiOperation({
     summary: 'List payroll periods and their lock status (OPEN | LOCKED)',
   })
-  list(
-    @Query() query: ListPayrollPeriodsQueryDto,
-    @CurrentUser() user: RequestUser,
-  ) {
+  list(@Query() query: ListPayrollPeriodsQueryDto, @CurrentUser() user: RequestUser) {
     return this.periods.list(query, user);
   }
 
@@ -49,10 +43,7 @@ export class PayrollPeriodsController {
     summary:
       'Get payroll period status (OPEN | LOCKED), payslip counts by status, and timesheet period status for YYYY-MM',
   })
-  getByMonth(
-    @Param('payrollMonth') payrollMonth: string,
-    @CurrentUser() user: RequestUser,
-  ) {
+  getByMonth(@Param('payrollMonth') payrollMonth: string, @CurrentUser() user: RequestUser) {
     return this.periods.getByMonth(payrollMonth, user);
   }
 
@@ -69,20 +60,14 @@ export class PayrollPeriodsController {
     @CurrentUser() user: RequestUser,
     @Req() req?: Request,
   ) {
-    return this.periods.lock(
-      payrollMonth,
-      dto,
-      user,
-      this.auditContext(user, req),
-    );
+    return this.periods.lock(payrollMonth, dto, user, this.auditContext(user, req));
   }
 
   @Post(':payrollMonth/unlock')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PAYSLIP_PERMISSIONS.REOPEN)
   @ApiOperation({
-    summary:
-      'Unlock a locked payroll period (LOCKED -> OPEN; Admin only; mandatory reason)',
+    summary: 'Unlock a locked payroll period (LOCKED -> OPEN; Admin only; mandatory reason)',
   })
   unlock(
     @Param('payrollMonth') payrollMonth: string,
@@ -90,12 +75,7 @@ export class PayrollPeriodsController {
     @CurrentUser() user: RequestUser,
     @Req() req?: Request,
   ) {
-    return this.periods.unlock(
-      payrollMonth,
-      dto,
-      user,
-      this.auditContext(user, req),
-    );
+    return this.periods.unlock(payrollMonth, dto, user, this.auditContext(user, req));
   }
 
   private auditContext(user: RequestUser, req?: Request): AuditContext {

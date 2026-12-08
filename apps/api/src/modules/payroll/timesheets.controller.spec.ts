@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { ExecutionContext, ForbiddenException, RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { Reflector } from '@nestjs/core';
@@ -34,12 +35,10 @@ describe('TimesheetsController entryDetail endpoint', () => {
       correctionRequests: [],
     };
     const service = {
-      getEntryDetail: jest.fn().mockResolvedValue(mockDetail),
-      entries: jest.fn().mockResolvedValue([]),
+      getEntryDetail: vi.fn().mockResolvedValue(mockDetail),
+      entries: vi.fn().mockResolvedValue([]),
     };
-    const controller = new TimesheetsController(
-      service as unknown as TimesheetsService,
-    );
+    const controller = new TimesheetsController(service as unknown as TimesheetsService);
     return { controller, service, mockDetail };
   }
 
@@ -86,18 +85,12 @@ describe('TimesheetsController entryDetail endpoint', () => {
   };
 
   it('declares GET entries/:entryId route metadata and @RequirePermissions("timesheet:read")', () => {
-    const path = Reflect.getMetadata(
-      PATH_METADATA,
+    const path = Reflect.getMetadata(PATH_METADATA, TimesheetsController.prototype.entryDetail);
+    const method = Reflect.getMetadata(METHOD_METADATA, TimesheetsController.prototype.entryDetail);
+    const requiredPermissions = reflector.getAllAndOverride<string[]>(PERMISSIONS_KEY, [
       TimesheetsController.prototype.entryDetail,
-    );
-    const method = Reflect.getMetadata(
-      METHOD_METADATA,
-      TimesheetsController.prototype.entryDetail,
-    );
-    const requiredPermissions = reflector.getAllAndOverride<string[]>(
-      PERMISSIONS_KEY,
-      [TimesheetsController.prototype.entryDetail, TimesheetsController],
-    );
+      TimesheetsController,
+    ]);
 
     expect(path).toBe('entries/:entryId');
     expect(method).toBe(RequestMethod.GET);
@@ -107,19 +100,13 @@ describe('TimesheetsController entryDetail endpoint', () => {
   it('blocks callers without timesheet:read at PermissionsGuard', () => {
     expect(() =>
       guard.canActivate(
-        makeExecutionContext(
-          TimesheetsController.prototype.entryDetail as never,
-          unauthorizedUser,
-        ),
+        makeExecutionContext(TimesheetsController.prototype.entryDetail as never, unauthorizedUser),
       ),
     ).toThrow(ForbiddenException);
 
     expect(() =>
       guard.canActivate(
-        makeExecutionContext(
-          TimesheetsController.prototype.entryDetail as never,
-          undefined,
-        ),
+        makeExecutionContext(TimesheetsController.prototype.entryDetail as never, undefined),
       ),
     ).toThrow(ForbiddenException);
   });
@@ -128,10 +115,7 @@ describe('TimesheetsController entryDetail endpoint', () => {
     for (const actor of [selfReader, branchManager, superAdmin]) {
       expect(
         guard.canActivate(
-          makeExecutionContext(
-            TimesheetsController.prototype.entryDetail as never,
-            actor,
-          ),
+          makeExecutionContext(TimesheetsController.prototype.entryDetail as never, actor),
         ),
       ).toBe(true);
     }
@@ -151,10 +135,6 @@ describe('TimesheetsController entryDetail endpoint', () => {
 
     await controller.entries('period-1', { employeeId: 'emp-1' }, branchManager);
 
-    expect(service.entries).toHaveBeenCalledWith(
-      'period-1',
-      'emp-1',
-      branchManager,
-    );
+    expect(service.entries).toHaveBeenCalledWith('period-1', 'emp-1', branchManager);
   });
 });

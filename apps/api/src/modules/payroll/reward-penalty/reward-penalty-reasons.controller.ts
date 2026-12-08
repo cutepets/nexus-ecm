@@ -41,15 +41,10 @@ export class RewardPenaltyReasonsController {
     summary:
       'List reusable reward/penalty reason templates (ALL and BRANCH scopes; SELF forbidden)',
   })
-  list(
-    @Query() query: ListRewardPenaltyReasonsQueryDto,
-    @CurrentUser() user: RequestUser,
-  ) {
+  list(@Query() query: ListRewardPenaltyReasonsQueryDto, @CurrentUser() user: RequestUser) {
     const scope = permissionScope(user, PAYROLL_ADJUSTMENT_PERMISSIONS.READ);
     if (scope !== 'ALL' && scope !== 'BRANCH') {
-      throw new ForbiddenException(
-        'Không có quyền xem danh mục lý do thưởng phạt',
-      );
+      throw new ForbiddenException('Không có quyền xem danh mục lý do thưởng phạt');
     }
     return this.reasons.list(query, user);
   }
@@ -72,8 +67,7 @@ export class RewardPenaltyReasonsController {
   @Put('reorder')
   @RequirePermissions(PAYROLL_ADJUSTMENT_PERMISSIONS.UPDATE)
   @ApiOperation({
-    summary:
-      'Atomically reorder reward/penalty reason templates within a type (ALL scope only)',
+    summary: 'Atomically reorder reward/penalty reason templates within a type (ALL scope only)',
   })
   reorder(
     @Body() dto: ReorderRewardPenaltyReasonsDto,
@@ -120,11 +114,7 @@ export class RewardPenaltyReasonsController {
     summary:
       'Delete an unused reason template, or soft-deactivate if referenced by slips (ALL scope only)',
   })
-  remove(
-    @Param('id') id: string,
-    @CurrentUser() user: RequestUser,
-    @Req() req?: Request,
-  ) {
+  remove(@Param('id') id: string, @CurrentUser() user: RequestUser, @Req() req?: Request) {
     this.assertAllWriteScope(user);
     return this.reasons.remove(id, user, this.auditContext(user, req));
   }

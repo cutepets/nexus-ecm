@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import { AuditService } from '../../../core/audit/audit.service';
@@ -22,31 +23,25 @@ const auditCtx = { actorId: 'user-admin', ip: '127.0.0.1', ua: 'jest' };
 
 function makePayslipSyncMock() {
   return {
-    payrollMonthFromDate: jest.fn((date: Date | string) =>
-      typeof date === 'string'
-        ? date.slice(0, 7)
-        : date.toISOString().slice(0, 7),
+    payrollMonthFromDate: vi.fn((date: Date | string) =>
+      typeof date === 'string' ? date.slice(0, 7) : date.toISOString().slice(0, 7),
     ),
-    payrollMonthsInRange: jest.fn((start: Date, end: Date) => {
+    payrollMonthsInRange: vi.fn((start: Date, end: Date) => {
       const s = start.toISOString().slice(0, 7);
       const e = end.toISOString().slice(0, 7);
       return s === e ? [s] : [s, e];
     }),
-    ensureDraft: jest.fn().mockResolvedValue({
+    ensureDraft: vi.fn().mockResolvedValue({
       created: true,
       payslipId: 'ps-1',
       markedDirty: true,
     }),
-    markNeedsRecalc: jest.fn().mockResolvedValue(1),
-    markAllDraftsDirty: jest.fn().mockResolvedValue(3),
-    markDraftsForEmployees: jest.fn().mockResolvedValue(1),
-    markDraftsFromMonth: jest.fn().mockResolvedValue(1),
-    assertPayrollMonthEditableForEmployees: jest
-      .fn()
-      .mockResolvedValue(undefined),
-    assertPayrollMonthsEditableForEmployees: jest
-      .fn()
-      .mockResolvedValue(undefined),
+    markNeedsRecalc: vi.fn().mockResolvedValue(1),
+    markAllDraftsDirty: vi.fn().mockResolvedValue(3),
+    markDraftsForEmployees: vi.fn().mockResolvedValue(1),
+    markDraftsFromMonth: vi.fn().mockResolvedValue(1),
+    assertPayrollMonthEditableForEmployees: vi.fn().mockResolvedValue(undefined),
+    assertPayrollMonthsEditableForEmployees: vi.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -54,11 +49,11 @@ describe('Phase 3 Chặng 2b event hooks & edit-lock integration', () => {
   it('LeaveService.decide blocks 409 when payslip month is locked, and marks cross-month drafts after commit', async () => {
     const payslipSync = makePayslipSyncMock();
     const tx = {
-      leaveRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      leaveRequest: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       leaveType: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'lt-1', defaultQuota: 0 }),
+        findUnique: vi.fn().mockResolvedValue({ id: 'lt-1', defaultQuota: 0 }),
       },
-      leaveRequestEvent: { create: jest.fn().mockResolvedValue({ id: 'e1' }) },
+      leaveRequestEvent: { create: vi.fn().mockResolvedValue({ id: 'e1' }) },
     };
     const requestRow = {
       id: 'leave-1',
@@ -74,18 +69,18 @@ describe('Phase 3 Chặng 2b event hooks & edit-lock integration', () => {
     };
     const prisma = {
       leaveRequest: {
-        findUnique: jest.fn().mockResolvedValue(requestRow),
-        findFirst: jest.fn().mockResolvedValue({ ...requestRow, status: 'APPROVED' }),
+        findUnique: vi.fn().mockResolvedValue(requestRow),
+        findFirst: vi.fn().mockResolvedValue({ ...requestRow, status: 'APPROVED' }),
       },
-      $transaction: jest.fn((fn: (c: typeof tx) => Promise<unknown>) => fn(tx)),
+      $transaction: vi.fn((fn: (c: typeof tx) => Promise<unknown>) => fn(tx)),
     };
     const service = new LeaveService(
       prisma as unknown as PrismaService,
-      { presignedDownload: jest.fn() } as unknown as StorageService,
-      { record: jest.fn().mockResolvedValue(undefined) } as unknown as AuditService,
+      { presignedDownload: vi.fn() } as unknown as StorageService,
+      { record: vi.fn().mockResolvedValue(undefined) } as unknown as AuditService,
       {
-        notifyEmployee: jest.fn().mockResolvedValue(undefined),
-        notifyPermission: jest.fn().mockResolvedValue(undefined),
+        notifyEmployee: vi.fn().mockResolvedValue(undefined),
+        notifyPermission: vi.fn().mockResolvedValue(undefined),
       } as unknown as NotificationService,
       payslipSync as unknown as PayslipSyncService,
     );
@@ -120,25 +115,25 @@ describe('Phase 3 Chặng 2b event hooks & edit-lock integration', () => {
     const callOrder: string[] = [];
     const tx = {
       employeeDailySchedule: {
-        findMany: jest.fn(async () => {
+        findMany: vi.fn(async () => {
           callOrder.push('findMany');
           return [
             { employeeId: 'emp-1', workDate: new Date('2026-12-05T00:00:00.000Z') },
             { employeeId: 'emp-2', workDate: new Date('2026-12-06T00:00:00.000Z') },
           ];
         }),
-        deleteMany: jest.fn(async () => {
+        deleteMany: vi.fn(async () => {
           callOrder.push('deleteMany');
           return { count: 2 };
         }),
       },
     };
     const prisma = {
-      $transaction: jest.fn((fn: (c: typeof tx) => Promise<unknown>) => fn(tx)),
+      $transaction: vi.fn((fn: (c: typeof tx) => Promise<unknown>) => fn(tx)),
     };
     const service = new WorkRosterService(
       prisma as unknown as PrismaService,
-      { record: jest.fn().mockResolvedValue(undefined) } as unknown as AuditService,
+      { record: vi.fn().mockResolvedValue(undefined) } as unknown as AuditService,
       {} as unknown as StorageService,
       payslipSync as unknown as PayslipSyncService,
     );
@@ -160,10 +155,10 @@ describe('Phase 3 Chặng 2b event hooks & edit-lock integration', () => {
   it('SchedulesService.setOverride and removeOverride mark affected employee month dirty', async () => {
     const payslipSync = makePayslipSyncMock();
     const prisma = {
-      employee: { findFirst: jest.fn().mockResolvedValue({ id: 'emp-1' }) },
-      workSchedule: { findUnique: jest.fn().mockResolvedValue({ id: 'sch-1' }) },
+      employee: { findFirst: vi.fn().mockResolvedValue({ id: 'emp-1' }) },
+      workSchedule: { findUnique: vi.fn().mockResolvedValue({ id: 'sch-1' }) },
       employeeScheduleOverride: {
-        findUnique: jest
+        findUnique: vi
           .fn()
           .mockResolvedValueOnce(null)
           .mockResolvedValueOnce({
@@ -171,13 +166,13 @@ describe('Phase 3 Chặng 2b event hooks & edit-lock integration', () => {
             employeeId: 'emp-1',
             workDate: new Date('2026-12-10T00:00:00.000Z'),
           }),
-        upsert: jest.fn().mockResolvedValue({ id: 'ov-1', employeeId: 'emp-1' }),
-        delete: jest.fn().mockResolvedValue({ id: 'ov-1' }),
+        upsert: vi.fn().mockResolvedValue({ id: 'ov-1', employeeId: 'emp-1' }),
+        delete: vi.fn().mockResolvedValue({ id: 'ov-1' }),
       },
     };
     const service = new SchedulesService(
       prisma as unknown as PrismaService,
-      { record: jest.fn().mockResolvedValue(undefined) } as unknown as AuditService,
+      { record: vi.fn().mockResolvedValue(undefined) } as unknown as AuditService,
       {} as unknown as ScheduleResolverService,
       payslipSync as unknown as PayslipSyncService,
     );
@@ -225,24 +220,17 @@ describe('Phase 3 Chặng 2b event hooks & edit-lock integration', () => {
     };
     const prisma = {
       employeeCompensation: {
-        findUnique: jest
-          .fn()
-          .mockResolvedValueOnce(beforeRow)
-          .mockResolvedValueOnce(null),
-        update: jest.fn().mockResolvedValue(afterRow),
+        findUnique: vi.fn().mockResolvedValueOnce(beforeRow).mockResolvedValueOnce(null),
+        update: vi.fn().mockResolvedValue(afterRow),
       },
     };
     const service = new CompensationService(
       prisma as unknown as PrismaService,
-      { record: jest.fn().mockResolvedValue(undefined) } as unknown as AuditService,
+      { record: vi.fn().mockResolvedValue(undefined) } as unknown as AuditService,
       payslipSync as unknown as PayslipSyncService,
     );
 
-    await service.update(
-      'comp-1',
-      { effectiveFrom: '2026-12-01', hourlyRate: 25000 },
-      auditCtx,
-    );
+    await service.update('comp-1', { effectiveFrom: '2026-12-01', hourlyRate: 25000 }, auditCtx);
 
     expect(payslipSync.markDraftsFromMonth).toHaveBeenCalledWith(
       ['emp-1'],
@@ -278,18 +266,16 @@ describe('Phase 3 Chặng 2b event hooks & edit-lock integration', () => {
     const payrollSettingsService = new PayrollSettingsService(
       {
         payrollSettings: {
-          upsert: jest.fn().mockResolvedValue(settingsRow),
-          update: jest.fn().mockResolvedValue(settingsRow),
+          upsert: vi.fn().mockResolvedValue(settingsRow),
+          update: vi.fn().mockResolvedValue(settingsRow),
         },
       } as unknown as PrismaService,
-      { record: jest.fn().mockResolvedValue(undefined) } as unknown as AuditService,
+      { record: vi.fn().mockResolvedValue(undefined) } as unknown as AuditService,
       payslipSync as unknown as PayslipSyncService,
     );
 
     await payrollSettingsService.update({ probationRate: 85 }, auditCtx);
-    expect(payslipSync.markAllDraftsDirty).toHaveBeenCalledWith(
-      'payroll-settings:update',
-    );
+    expect(payslipSync.markAllDraftsDirty).toHaveBeenCalledWith('payroll-settings:update');
 
     const companySettingRow = {
       id: 'default',
@@ -306,12 +292,12 @@ describe('Phase 3 Chặng 2b event hooks & edit-lock integration', () => {
     const settingsService = new SettingsService(
       {
         companySetting: {
-          upsert: jest.fn().mockResolvedValue(companySettingRow),
-          findUniqueOrThrow: jest.fn().mockResolvedValue(companySettingRow),
-          update: jest.fn().mockResolvedValue(companySettingRow),
+          upsert: vi.fn().mockResolvedValue(companySettingRow),
+          findUniqueOrThrow: vi.fn().mockResolvedValue(companySettingRow),
+          update: vi.fn().mockResolvedValue(companySettingRow),
         },
       } as unknown as PrismaService,
-      { record: jest.fn().mockResolvedValue(undefined) } as unknown as AuditService,
+      { record: vi.fn().mockResolvedValue(undefined) } as unknown as AuditService,
       {} as unknown as StorageService,
       {} as unknown as CryptoService,
       {} as unknown as GoogleDriveStorageProvider,
@@ -320,9 +306,7 @@ describe('Phase 3 Chặng 2b event hooks & edit-lock integration', () => {
     );
 
     await settingsService.updatePayroll({ latePenaltyPerMinute: 3000 }, auditCtx);
-    expect(payslipSync.markAllDraftsDirty).toHaveBeenCalledWith(
-      'company-settings:update-payroll',
-    );
+    expect(payslipSync.markAllDraftsDirty).toHaveBeenCalledWith('company-settings:update-payroll');
   });
 
   it('AttendanceService.updateSession blocks 409 when payslip is locked and marks dirty after commit when open', async () => {
@@ -341,33 +325,33 @@ describe('Phase 3 Chặng 2b event hooks & edit-lock integration', () => {
     };
     const tx = {
       attendanceSession: {
-        update: jest.fn().mockResolvedValue(sessionRow),
-        findMany: jest.fn().mockResolvedValue([sessionRow]),
+        update: vi.fn().mockResolvedValue(sessionRow),
+        findMany: vi.fn().mockResolvedValue([sessionRow]),
       },
       attendance: {
-        findUniqueOrThrow: jest.fn().mockResolvedValue({
+        findUniqueOrThrow: vi.fn().mockResolvedValue({
           employeeId: 'emp-1',
           workDate: new Date('2026-12-04T00:00:00.000Z'),
           manualWorkScheduleId: null,
         }),
-        update: jest.fn().mockResolvedValue({ id: 'att-1' }),
+        update: vi.fn().mockResolvedValue({ id: 'att-1' }),
       },
     };
     const prisma = {
       attendanceSession: {
-        findFirst: jest.fn().mockResolvedValue(sessionRow),
+        findFirst: vi.fn().mockResolvedValue(sessionRow),
       },
       companySetting: {
-        findUnique: jest.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }),
+        findUnique: vi.fn().mockResolvedValue({ timezone: 'Asia/Ho_Chi_Minh' }),
       },
-      $transaction: jest.fn((fn: (c: typeof tx) => Promise<unknown>) => fn(tx)),
+      $transaction: vi.fn((fn: (c: typeof tx) => Promise<unknown>) => fn(tx)),
     };
     const service = new AttendanceService(
       prisma as unknown as PrismaService,
       {} as unknown as StorageService,
-      { record: jest.fn().mockResolvedValue(undefined) } as unknown as AuditService,
+      { record: vi.fn().mockResolvedValue(undefined) } as unknown as AuditService,
       {} as unknown as FaceService,
-      { resolve: jest.fn().mockResolvedValue(null) } as unknown as ScheduleResolverService,
+      { resolve: vi.fn().mockResolvedValue(null) } as unknown as ScheduleResolverService,
       {} as unknown as WorkRosterService,
       {} as unknown as NotificationService,
       payslipSync as unknown as PayslipSyncService,

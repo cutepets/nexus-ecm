@@ -43,8 +43,7 @@ export function computePreviousPeriodCarryover(
   }
 
   if (prev.status === 'DEBT') {
-    const hasPaidAmount =
-      prev.paidAmount !== null && prev.paidAmount !== undefined;
+    const hasPaidAmount = prev.paidAmount !== null && prev.paidAmount !== undefined;
     const effectivePaidAmount = hasPaidAmount ? Number(prev.paidAmount) : 0;
     if (!Number.isFinite(effectivePaidAmount)) {
       return 0;
@@ -53,11 +52,8 @@ export function computePreviousPeriodCarryover(
   }
 
   if (prev.status === 'PAID') {
-    const hasPaidAmount =
-      prev.paidAmount !== null && prev.paidAmount !== undefined;
-    const effectivePaidAmount = hasPaidAmount
-      ? Number(prev.paidAmount)
-      : Math.max(0, netPay);
+    const hasPaidAmount = prev.paidAmount !== null && prev.paidAmount !== undefined;
+    const effectivePaidAmount = hasPaidAmount ? Number(prev.paidAmount) : Math.max(0, netPay);
     if (!Number.isFinite(effectivePaidAmount)) {
       return 0;
     }
@@ -73,10 +69,7 @@ export function normalizeSignedAmount(value: number): number {
   return rounded === 0 ? 0 : rounded;
 }
 
-export function buildCarryoverAutoReason(
-  carriedBalance: number,
-  previousMonth: string,
-): string {
+export function buildCarryoverAutoReason(carriedBalance: number, previousMonth: string): string {
   if (carriedBalance < 0) {
     return `Nợ kỳ trước mang sang từ phiếu lương tháng ${previousMonth}`;
   }

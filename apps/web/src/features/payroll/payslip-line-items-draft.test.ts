@@ -1,11 +1,11 @@
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import assert from 'node:assert/strict';
+import { describe, it } from 'vitest';
 import {
   computePayslipLineItemsPreview,
   resolveApprovedRewardPenaltyTotals,
   resolvePayslipLineItems,
   type PayslipPreviewBase,
-} from "./payslip-line-items-draft";
+} from './payslip-line-items-draft';
 
 function buildBaseFromOrcContract(previousDebt: number): PayslipPreviewBase {
   const salaryByWorkUnits = 9_000_000;
@@ -20,15 +20,11 @@ function buildBaseFromOrcContract(previousDebt: number): PayslipPreviewBase {
   // Carbon Orc GĐ3 contract:
   // previousDebt < 0 => Nợ kỳ trước (trị tuyệt đối vào totalDeductions, giảm netPay)
   // previousDebt > 0 => Dư kỳ trước (KHÔNG vào totalDeductions, cộng thêm vào netPay)
-  const previousDebtDeduction =
-    previousDebt < 0 ? Math.abs(previousDebt) : 0;
+  const previousDebtDeduction = previousDebt < 0 ? Math.abs(previousDebt) : 0;
   const previousCreditCarryover = previousDebt > 0 ? previousDebt : 0;
 
   const totalDeductions =
-    baseOtherPenalties +
-    otherDeduction +
-    advanceDeduction +
-    previousDebtDeduction;
+    baseOtherPenalties + otherDeduction + advanceDeduction + previousDebtDeduction;
   const netPay = grossTotal - totalDeductions + previousCreditCarryover;
 
   return {
@@ -45,8 +41,8 @@ function buildBaseFromOrcContract(previousDebt: number): PayslipPreviewBase {
   };
 }
 
-describe("computePayslipLineItemsPreview — quy ước dấu Nợ/Dư kỳ trước (GĐ3)", () => {
-  it("previousDebt = -652000 (Nợ kỳ trước): khấu trừ vào totalDeductions và giảm netPay", () => {
+describe('computePayslipLineItemsPreview — quy ước dấu Nợ/Dư kỳ trước (GĐ3)', () => {
+  it('previousDebt = -652000 (Nợ kỳ trước): khấu trừ vào totalDeductions và giảm netPay', () => {
     const base = buildBaseFromOrcContract(-652_000);
 
     // Không chỉnh sửa nháp
@@ -69,7 +65,7 @@ describe("computePayslipLineItemsPreview — quy ước dấu Nợ/Dư kỳ trư
     assert.equal(edited.netPay, 9_198_000);
   });
 
-  it("previousDebt = 0: trung tính, netPay = grossTotal - totalDeductions", () => {
+  it('previousDebt = 0: trung tính, netPay = grossTotal - totalDeductions', () => {
     const base = buildBaseFromOrcContract(0);
 
     const unchanged = computePayslipLineItemsPreview(base, {
@@ -90,7 +86,7 @@ describe("computePayslipLineItemsPreview — quy ước dấu Nợ/Dư kỳ trư
     assert.equal(edited.netPay, 9_850_000);
   });
 
-  it("previousDebt = +450000 (Dư kỳ trước): KHÔNG cộng/trừ vào totalDeductions, cộng thêm vào netPay", () => {
+  it('previousDebt = +450000 (Dư kỳ trước): KHÔNG cộng/trừ vào totalDeductions, cộng thêm vào netPay', () => {
     const base = buildBaseFromOrcContract(450_000);
 
     const unchanged = computePayslipLineItemsPreview(base, {
@@ -111,7 +107,7 @@ describe("computePayslipLineItemsPreview — quy ước dấu Nợ/Dư kỳ trư
     assert.equal(edited.netPay, 10_300_000);
   });
 
-  it("hỗ trợ alias previousBalance = +450000 khi previousDebt không truyền", () => {
+  it('hỗ trợ alias previousBalance = +450000 khi previousDebt không truyền', () => {
     const base = buildBaseFromOrcContract(450_000);
     const baseWithAliasOnly: PayslipPreviewBase = {
       ...base,
@@ -130,10 +126,10 @@ describe("computePayslipLineItemsPreview — quy ước dấu Nợ/Dư kỳ trư
   });
 });
 
-describe("GĐ2 Thưởng/Phạt đã duyệt + dòng nhập tay (Item 80)", () => {
-  it("resolvePayslipLineItems không tạo dòng legacy giả cho phần GĐ2 đã duyệt", () => {
+describe('GĐ2 Thưởng/Phạt đã duyệt + dòng nhập tay (Item 80)', () => {
+  it('resolvePayslipLineItems không tạo dòng legacy giả cho phần GĐ2 đã duyệt', () => {
     const resolved = resolvePayslipLineItems({
-      id: "ps-1",
+      id: 'ps-1',
       otherBonus: 200_000,
       otherDeduction: 80_000,
       advanceDeduction: 0,
@@ -141,8 +137,8 @@ describe("GĐ2 Thưởng/Phạt đã duyệt + dòng nhập tay (Item 80)", () =
       otherPenaltyItems: [],
       salaryAdvanceItems: [],
       rewardPenalties: [
-        { category: "OTHER_BONUS", amount: 200_000 },
-        { category: "OTHER_DEDUCTION", amount: 80_000 },
+        { category: 'OTHER_BONUS', amount: 200_000 },
+        { category: 'OTHER_DEDUCTION', amount: 80_000 },
       ],
     });
     assert.deepEqual(resolved.otherBonusItems, []);
@@ -150,15 +146,15 @@ describe("GĐ2 Thưởng/Phạt đã duyệt + dòng nhập tay (Item 80)", () =
 
     const approved = resolveApprovedRewardPenaltyTotals(
       {
-        id: "ps-1",
+        id: 'ps-1',
         otherBonus: 200_000,
         otherDeduction: 80_000,
         advanceDeduction: 0,
         otherBonusItems: [],
         otherPenaltyItems: [],
         rewardPenalties: [
-          { category: "OTHER_BONUS", amount: 200_000 },
-          { category: "OTHER_DEDUCTION", amount: 80_000 },
+          { category: 'OTHER_BONUS', amount: 200_000 },
+          { category: 'OTHER_DEDUCTION', amount: 80_000 },
         ],
       },
       resolved,
@@ -167,17 +163,17 @@ describe("GĐ2 Thưởng/Phạt đã duyệt + dòng nhập tay (Item 80)", () =
     assert.equal(approved.otherDeduction, 80_000);
   });
 
-  it("tách đúng phần GĐ2 + dòng nhập tay và giữ nguyên phần GĐ2 khi tính preview Thực nhận", () => {
+  it('tách đúng phần GĐ2 + dòng nhập tay và giữ nguyên phần GĐ2 khi tính preview Thực nhận', () => {
     const source = {
-      id: "ps-2",
+      id: 'ps-2',
       otherBonus: 350_000,
       otherDeduction: 120_000,
       advanceDeduction: 0,
-      otherBonusItems: [{ id: "ob-1", reason: "Hỗ trợ kiểm kho", amount: 150_000 }],
-      otherPenaltyItems: [{ id: "od-1", reason: "Hỏng dụng cụ", amount: 40_000 }],
+      otherBonusItems: [{ id: 'ob-1', reason: 'Hỗ trợ kiểm kho', amount: 150_000 }],
+      otherPenaltyItems: [{ id: 'od-1', reason: 'Hỏng dụng cụ', amount: 40_000 }],
       rewardPenalties: [
-        { category: "OTHER_BONUS", amount: 200_000 },
-        { category: "OTHER_DEDUCTION", amount: 80_000 },
+        { category: 'OTHER_BONUS', amount: 200_000 },
+        { category: 'OTHER_DEDUCTION', amount: 80_000 },
       ],
     };
     const resolved = resolvePayslipLineItems(source);

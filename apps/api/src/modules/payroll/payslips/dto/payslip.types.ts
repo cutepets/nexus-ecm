@@ -25,10 +25,7 @@ import {
 } from '../payslip-engine.types';
 import { isRewardPenaltyBonusType } from '../../reward-penalty/dto/reward-penalty.types';
 
-export {
-  PAYSLIP_EDITABLE_FIELDS,
-  isRewardPenaltyBonusType,
-};
+export { PAYSLIP_EDITABLE_FIELDS, isRewardPenaltyBonusType };
 export type {
   GracePoolSummary,
   PaymentMethod,
@@ -69,20 +66,14 @@ export const PAYSLIP_STATUS_LABELS: Record<PayslipStatus, string> = {
   NOT_PAID: 'Không thanh toán',
 };
 
-export const PAYMENT_METHODS: readonly PaymentMethod[] = [
-  'CASH',
-  'BANK_TRANSFER',
-] as const;
+export const PAYMENT_METHODS: readonly PaymentMethod[] = ['CASH', 'BANK_TRANSFER'] as const;
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   CASH: 'Tiền mặt',
   BANK_TRANSFER: 'Chuyển khoản',
 };
 
-export const PAYROLL_PERIOD_STATUSES: readonly PayrollPeriodStatus[] = [
-  'OPEN',
-  'LOCKED',
-] as const;
+export const PAYROLL_PERIOD_STATUSES: readonly PayrollPeriodStatus[] = ['OPEN', 'LOCKED'] as const;
 
 export const PAYROLL_PERIOD_STATUS_LABELS: Record<PayrollPeriodStatus, string> = {
   OPEN: 'Đang mở',
@@ -114,8 +105,7 @@ export const PAYSLIP_PERMISSIONS = {
   EXPORT: 'payslip:export',
 } as const;
 
-export type PayslipPermission =
-  (typeof PAYSLIP_PERMISSIONS)[keyof typeof PAYSLIP_PERMISSIONS];
+export type PayslipPermission = (typeof PAYSLIP_PERMISSIONS)[keyof typeof PAYSLIP_PERMISSIONS];
 
 export const PAYSLIP_HISTORY_ACTION_LABELS: Record<PayslipHistoryAction, string> = {
   CREATED: 'Tạo phiếu lương',

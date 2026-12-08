@@ -1,8 +1,5 @@
-import {
-  BadRequestException,
-  ExecutionContext,
-  ForbiddenException,
-} from '@nestjs/common';
+import { vi } from 'vitest';
+import { BadRequestException, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Prisma } from '@nexus/database';
 import { plainToInstance } from 'class-transformer';
@@ -105,9 +102,7 @@ type PolicyRowState = {
   updatedAt: Date;
 };
 
-function createPolicyRow(
-  employmentType: 'FULL_TIME' | 'PART_TIME',
-): PolicyRowState {
+function createPolicyRow(employmentType: 'FULL_TIME' | 'PART_TIME'): PolicyRowState {
   const isPt = employmentType === 'PART_TIME';
   return {
     id: isPt ? 'pol-pt' : 'pol-ft',
@@ -160,8 +155,7 @@ function createPolicyRow(
 
 function makeStage4Harness() {
   let tick = 1;
-  const nextDate = () =>
-    new Date(Date.parse('2026-12-05T00:00:00.000Z') + tick++ * 60_000);
+  const nextDate = () => new Date(Date.parse('2026-12-05T00:00:00.000Z') + tick++ * 60_000);
 
   let companyState = {
     id: 'default',
@@ -207,64 +201,50 @@ function makeStage4Harness() {
 
   const prisma = {
     companySetting: {
-      upsert: jest.fn(
-        async ({
-          update,
-        }: {
-          update?: Partial<typeof companyState>;
-        } = {}) => {
-          if (update && Object.keys(update).length > 0) {
-            companyState = {
-              ...companyState,
-              ...update,
-              updatedAt: nextDate(),
-            };
-          }
-          return { ...companyState };
-        },
-      ),
-      findUnique: jest.fn(async () => ({ ...companyState })),
-      findUniqueOrThrow: jest.fn(async () => ({ ...companyState })),
-      update: jest.fn(
-        async ({ data }: { data: Partial<typeof companyState> }) => {
+      upsert: vi.fn(async ({ update }: { update?: Partial<typeof companyState> } = {}) => {
+        if (update && Object.keys(update).length > 0) {
           companyState = {
             ...companyState,
-            ...data,
+            ...update,
             updatedAt: nextDate(),
           };
-          return { ...companyState };
-        },
-      ),
+        }
+        return { ...companyState };
+      }),
+      findUnique: vi.fn(async () => ({ ...companyState })),
+      findUniqueOrThrow: vi.fn(async () => ({ ...companyState })),
+      update: vi.fn(async ({ data }: { data: Partial<typeof companyState> }) => {
+        companyState = {
+          ...companyState,
+          ...data,
+          updatedAt: nextDate(),
+        };
+        return { ...companyState };
+      }),
     },
     payrollSettings: {
-      upsert: jest.fn(async () => ({ ...payrollState })),
-      update: jest.fn(
-        async ({ data }: { data: Partial<typeof payrollState> }) => {
-          payrollState = {
-            ...payrollState,
-            ...data,
-            updatedAt: nextDate(),
-          };
-          return { ...payrollState };
-        },
-      ),
+      upsert: vi.fn(async () => ({ ...payrollState })),
+      update: vi.fn(async ({ data }: { data: Partial<typeof payrollState> }) => {
+        payrollState = {
+          ...payrollState,
+          ...data,
+          updatedAt: nextDate(),
+        };
+        return { ...payrollState };
+      }),
     },
     employmentTypePolicy: {
-      upsert: jest.fn(
-        async ({
-          where,
-        }: {
-          where: { employmentType: 'FULL_TIME' | 'PART_TIME' };
-        }) => ({ ...policies[where.employmentType] }),
+      upsert: vi.fn(
+        async ({ where }: { where: { employmentType: 'FULL_TIME' | 'PART_TIME' } }) => ({
+          ...policies[where.employmentType],
+        }),
       ),
-      findUnique: jest.fn(
-        async ({
-          where,
-        }: {
-          where: { employmentType: 'FULL_TIME' | 'PART_TIME' };
-        }) => ({ ...policies[where.employmentType] }),
+      findUnique: vi.fn(
+        async ({ where }: { where: { employmentType: 'FULL_TIME' | 'PART_TIME' } }) => ({
+          ...policies[where.employmentType],
+        }),
       ),
-      update: jest.fn(
+      update: vi.fn(
         async ({
           where,
           data,
@@ -280,7 +260,7 @@ function makeStage4Harness() {
           return { ...policies[where.employmentType] };
         },
       ),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -288,10 +268,9 @@ function makeStage4Harness() {
           where?: { employmentType?: 'FULL_TIME' | 'PART_TIME' };
           data: Partial<PolicyRowState>;
         }) => {
-          const targets: Array<'FULL_TIME' | 'PART_TIME'> =
-            where?.employmentType
-              ? [where.employmentType]
-              : ['FULL_TIME', 'PART_TIME'];
+          const targets: Array<'FULL_TIME' | 'PART_TIME'> = where?.employmentType
+            ? [where.employmentType]
+            : ['FULL_TIME', 'PART_TIME'];
           for (const key of targets) {
             policies[key] = {
               ...policies[key],
@@ -303,14 +282,12 @@ function makeStage4Harness() {
         },
       ),
     },
-    $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
-      cb(prisma),
-    ),
+    $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prisma)),
   };
 
-  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const payslipSync = {
-    markAllDraftsDirty: jest.fn().mockResolvedValue({ count: 10 }),
+    markAllDraftsDirty: vi.fn().mockResolvedValue({ count: 10 }),
   };
 
   const payrollSettingsService = new PayrollSettingsService(
@@ -429,17 +406,14 @@ function vnTime(iso: string, hhmm: string): Date {
 describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties (FT / PT)', () => {
   describe('GET/PUT /payroll/settings/social-insurance — Partial Update, Validation, Audit & 2-Way Mirror', () => {
     it('supports partial updates per branch, nullable minMonthlyHours, audit logging, and 2-way mirror with /payroll/settings', async () => {
-      const { payrollSettingsService, audit, payslipSync, getPayrollState } =
-        makeStage4Harness();
+      const { payrollSettingsService, audit, payslipSync, getPayrollState } = makeStage4Harness();
       const ctx = { actorId: 'user-hr-1', ip: '127.0.0.1', ua: 'jest' };
 
       const initial = await payrollSettingsService.getSocialInsurance();
       expect(initial.fullTime.socialInsuranceDefaultEnabled).toBe(true);
       expect(initial.fullTime.socialInsuranceEmployeeRate).toBe(10.5);
       expect(initial.fullTime.socialInsuranceEmployerRate).toBe(21.5);
-      expect(initial.fullTime.socialInsuranceBaseMode).toBe(
-        'COMPENSATION_SI_SALARY',
-      );
+      expect(initial.fullTime.socialInsuranceBaseMode).toBe('COMPENSATION_SI_SALARY');
       expect(initial.partTime.socialInsuranceDefaultEnabled).toBe(false);
       expect(initial.partTime.socialInsuranceMinMonthlyHours).toBeNull();
 
@@ -591,30 +565,26 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
       ];
       const prisma = {
         employee: {
-          findFirst: jest.fn(
+          findFirst: vi.fn(
             async ({ where }: { where: { id: string } }) =>
               employees.find((e) => e.id === where.id) ?? null,
           ),
         },
         payrollSettings: {
-          findUnique: jest.fn(async () => ({
+          findUnique: vi.fn(async () => ({
             defaultHoursPerWorkUnit: new Prisma.Decimal(5),
           })),
         },
         employmentTypePolicy: {
-          findUnique: jest.fn(
-            async ({
-              where,
-            }: {
-              where: { employmentType: 'FULL_TIME' | 'PART_TIME' };
-            }) => ({
+          findUnique: vi.fn(
+            async ({ where }: { where: { employmentType: 'FULL_TIME' | 'PART_TIME' } }) => ({
               socialInsuranceDefaultEnabled: where.employmentType === 'FULL_TIME',
             }),
           ),
         },
         employeeCompensation: {
-          findUnique: jest.fn(async () => null),
-          create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          findUnique: vi.fn(async () => null),
+          create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
             const row = {
               id: `comp-${createdRows.length + 1}`,
               ...data,
@@ -625,7 +595,7 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
           }),
         },
       };
-      const audit = { record: jest.fn().mockResolvedValue(undefined) };
+      const audit = { record: vi.fn().mockResolvedValue(undefined) };
       const compService = new CompensationService(
         prisma as unknown as PrismaService,
         audit as unknown as AuditService,
@@ -696,10 +666,7 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
         socialInsuranceApplies: true,
         socialInsuranceSalary: 5000000,
       };
-      const days = [
-        makeWorkDay('emp-1', '2026-12-01'),
-        makeWorkDay('emp-1', '2026-12-02'),
-      ]; // 10 regular hours
+      const days = [makeWorkDay('emp-1', '2026-12-01'), makeWorkDay('emp-1', '2026-12-02')]; // 10 regular hours
 
       // 1) COMPENSATION_SI_SALARY (5,000,000 * 10.5% = 525,000; employer 21.5% = 1,075,000)
       const polComp: ResolvedEmploymentTypePolicy = {
@@ -762,12 +729,8 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
       expect(rFixed.socialInsuranceSalary).toBe(4500000);
       expect(rFixed.socialInsuranceDeduction).toBe(450000);
       expect(rFixed.socialInsuranceEmployerAmount).toBe(967500);
-      expect(rFixed.policySnapshot?.policy.socialInsuranceBaseMode).toBe(
-        'FIXED_AMOUNT',
-      );
-      expect(rFixed.policySnapshot?.policy.socialInsuranceFixedBase).toBe(
-        4500000,
-      );
+      expect(rFixed.policySnapshot?.policy.socialInsuranceBaseMode).toBe('FIXED_AMOUNT');
+      expect(rFixed.policySnapshot?.policy.socialInsuranceFixedBase).toBe(4500000);
 
       // 4) socialInsuranceApplies = false -> 0 / 0
       const rDisabled = engine.calculate({
@@ -833,10 +796,7 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
       };
       // 15 days * 5h = 75h < 80h -> exempt
       const days75h = Array.from({ length: 15 }, (_, idx) =>
-        makeWorkDay(
-          'emp-1',
-          `2026-12-${String(idx + 1).padStart(2, '0')}`,
-        ),
+        makeWorkDay('emp-1', `2026-12-${String(idx + 1).padStart(2, '0')}`),
       );
       const rPtUnder = engine.calculate({
         payrollMonth: '2026-12',
@@ -851,10 +811,7 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
       expect(rPtUnder.socialInsuranceEmployerAmount).toBe(0);
 
       // 16 days * 5h = 80h >= 80h -> pays
-      const days80h = [
-        ...days75h,
-        makeWorkDay('emp-1', '2026-12-16'),
-      ];
+      const days80h = [...days75h, makeWorkDay('emp-1', '2026-12-16')];
       const rPtMeets = engine.calculate({
         payrollMonth: '2026-12',
         employee: ptEmp,
@@ -871,13 +828,8 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
 
   describe('GET/PUT /payroll/settings/attendance-penalties — Partial Update, Caps, Audit & 2-Way Mirror with /settings/payroll', () => {
     it('supports partial updates per branch, nullable caps, audit logging, and 2-way sync with /settings/payroll', async () => {
-      const {
-        payrollSettingsService,
-        settingsService,
-        audit,
-        payslipSync,
-        getCompanyState,
-      } = makeStage4Harness();
+      const { payrollSettingsService, settingsService, audit, payslipSync, getCompanyState } =
+        makeStage4Harness();
       const ctx = { actorId: 'user-hr-1', ip: '127.0.0.1', ua: 'jest' };
 
       const initial = await payrollSettingsService.getAttendancePenalties();
@@ -912,9 +864,7 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
 
       expect(updated.fullTime.latePenaltyAmount).toBe(3000);
       expect(updated.fullTime.latePenaltyMaxPerShift).toBe(50000);
-      expect(updated.fullTime.earlyLeavePenaltyMode).toBe(
-        'FIXED_PER_OCCURRENCE',
-      );
+      expect(updated.fullTime.earlyLeavePenaltyMode).toBe('FIXED_PER_OCCURRENCE');
       expect(updated.fullTime.earlyLeavePenaltyAmount).toBe(25000);
       expect(updated.fullTime.earlyLeavePenaltyMaxPerShift).toBe(40000);
       expect(updated.fullTime.missingPunchPenalty).toBe(35000);
@@ -1057,7 +1007,7 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
 
       const prisma = {
         companySetting: {
-          findUnique: jest.fn(async () => ({
+          findUnique: vi.fn(async () => ({
             timezone: 'Asia/Ho_Chi_Minh',
             workUnitMode: 'DAILY',
             latePenaltyPerMinute: new Prisma.Decimal(2000),
@@ -1067,16 +1017,16 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
           })),
         },
         employmentTypePolicy: {
-          findMany: jest.fn(async () => [ftPolicy, ptPolicy]),
+          findMany: vi.fn(async () => [ftPolicy, ptPolicy]),
         },
         employee: {
-          findMany: jest.fn(async () => [
+          findMany: vi.fn(async () => [
             { id: 'emp-ft', employmentType: 'FULL_TIME' },
             { id: 'emp-pt', employmentType: 'PART_TIME' },
           ]),
         },
         attendance: {
-          findMany: jest.fn(async () => [
+          findMany: vi.fn(async () => [
             // FT Day 02: 30m late (30*3k=90k -> capped 50k), 15m early (fixed 40k -> capped 30k)
             {
               id: 'att-ft-02',
@@ -1161,18 +1111,16 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
             },
           ]),
         },
-        workRosterMonth: { findMany: jest.fn(async () => []) },
+        workRosterMonth: { findMany: vi.fn(async () => []) },
         employeeDailySchedule: {
-          findMany: jest.fn(async () => [
-            ...['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-16'].map(
-              (d) => ({
-                employeeId: 'emp-ft',
-                workDate: utcDate(d),
-                scheduleName: shift.name,
-                workSchedule: shift,
-                segments: [{ startTime: '08:00', endTime: '13:00' }],
-              }),
-            ),
+          findMany: vi.fn(async () => [
+            ...['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-16'].map((d) => ({
+              employeeId: 'emp-ft',
+              workDate: utcDate(d),
+              scheduleName: shift.name,
+              workSchedule: shift,
+              segments: [{ startTime: '08:00', endTime: '13:00' }],
+            })),
             {
               employeeId: 'emp-pt',
               workDate: utcDate('2026-12-02'),
@@ -1182,16 +1130,14 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
             },
           ]),
         },
-        employeeScheduleOverride: { findMany: jest.fn(async () => []) },
-        employeeWorkScheduleAssignment: { findMany: jest.fn(async () => []) },
-        leaveRequest: { findMany: jest.fn(async () => []) },
-        companyHoliday: { findMany: jest.fn(async () => []) },
-        workSchedule: { findMany: jest.fn(async () => []) },
+        employeeScheduleOverride: { findMany: vi.fn(async () => []) },
+        employeeWorkScheduleAssignment: { findMany: vi.fn(async () => []) },
+        leaveRequest: { findMany: vi.fn(async () => []) },
+        companyHoliday: { findMany: vi.fn(async () => []) },
+        workSchedule: { findMany: vi.fn(async () => []) },
       };
 
-      const calc = new DailyAttendanceCalculator(
-        prisma as unknown as PrismaService,
-      );
+      const calc = new DailyAttendanceCalculator(prisma as unknown as PrismaService);
       const map = await calc.calculateRange({
         employeeIds: ['emp-ft', 'emp-pt'],
         startDate: '2026-12-01',
@@ -1280,9 +1226,7 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
       expect(ftPayslip.totalDeductions).toBe(50000 + 30000 + 25000);
       expect(ftPayslip.netPay).toBe(ftPayslip.grossPay - 105000);
       expect(
-        ftPayslip.deductionBreakdown?.find(
-          (row) => row.code === 'EARLY_LEAVE_PENALTY',
-        ),
+        ftPayslip.deductionBreakdown?.find((row) => row.code === 'EARLY_LEAVE_PENALTY'),
       ).toEqual({
         code: 'EARLY_LEAVE_PENALTY',
         label: 'Phạt về sớm',
@@ -1323,9 +1267,7 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
       });
       expect(cleanPayslip.earlyLeavePenalty).toBe(0);
       expect(
-        cleanPayslip.deductionBreakdown?.some(
-          (row) => row.code === 'EARLY_LEAVE_PENALTY',
-        ),
+        cleanPayslip.deductionBreakdown?.some((row) => row.code === 'EARLY_LEAVE_PENALTY'),
       ).toBe(false);
     });
   });
@@ -1333,12 +1275,8 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
   describe('RBAC scope === ALL & Audit Log entityType filtering', () => {
     it('enforces scope === ALL for social-insurance and attendance-penalties (including alias controller)', async () => {
       const { payrollSettingsService } = makeStage4Harness();
-      const payrollController = new PayrollSettingsController(
-        payrollSettingsService,
-      );
-      const aliasController = new SettingsAttendancePenaltiesController(
-        payrollSettingsService,
-      );
+      const payrollController = new PayrollSettingsController(payrollSettingsService);
+      const aliasController = new SettingsAttendancePenaltiesController(payrollSettingsService);
       const guard = new PermissionsGuard(new Reflector());
 
       const admin: RequestUser = {
@@ -1417,9 +1355,9 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
             ),
           ),
         ).toBe(true);
-        await expect(
-          payrollController.getSocialInsurance(user),
-        ).resolves.toHaveProperty('fullTime');
+        await expect(payrollController.getSocialInsurance(user)).resolves.toHaveProperty(
+          'fullTime',
+        );
       }
       for (const user of [admin, hr]) {
         await expect(
@@ -1429,60 +1367,54 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
           ),
         ).resolves.toHaveProperty('fullTime');
       }
-      expect(() =>
-        payrollController.updateSocialInsurance({}, manager),
-      ).toThrow(ForbiddenException);
-      expect(() => payrollController.getSocialInsurance(branchScoped)).toThrow(
+      expect(() => payrollController.updateSocialInsurance({}, manager)).toThrow(
         ForbiddenException,
       );
-      expect(() =>
-        payrollController.updateSocialInsurance({}, branchScoped),
-      ).toThrow(ForbiddenException);
-      expect(() => payrollController.getSocialInsurance(employee)).toThrow(
+      expect(() => payrollController.getSocialInsurance(branchScoped)).toThrow(ForbiddenException);
+      expect(() => payrollController.updateSocialInsurance({}, branchScoped)).toThrow(
         ForbiddenException,
       );
+      expect(() => payrollController.getSocialInsurance(employee)).toThrow(ForbiddenException);
       // Policy-only user without payroll:* cannot access social-insurance
-      expect(() => payrollController.getSocialInsurance(policyAdmin)).toThrow(
-        ForbiddenException,
-      );
+      expect(() => payrollController.getSocialInsurance(policyAdmin)).toThrow(ForbiddenException);
 
       // Attendance penalties (primary + alias): payroll:* ALL OR attendance-policy:* ALL
       for (const user of [admin, hr, policyAdmin, manager]) {
-        await expect(
-          payrollController.getAttendancePenalties(user),
-        ).resolves.toHaveProperty('fullTime');
-        await expect(
-          aliasController.getAttendancePenalties(user),
-        ).resolves.toHaveProperty('partTime');
+        await expect(payrollController.getAttendancePenalties(user)).resolves.toHaveProperty(
+          'fullTime',
+        );
+        await expect(aliasController.getAttendancePenalties(user)).resolves.toHaveProperty(
+          'partTime',
+        );
       }
       for (const user of [admin, hr, policyAdmin]) {
-        await expect(
-          payrollController.updateAttendancePenalties({}, user),
-        ).resolves.toHaveProperty('fullTime');
-        await expect(
-          aliasController.updateAttendancePenalties({}, user),
-        ).resolves.toHaveProperty('partTime');
+        await expect(payrollController.updateAttendancePenalties({}, user)).resolves.toHaveProperty(
+          'fullTime',
+        );
+        await expect(aliasController.updateAttendancePenalties({}, user)).resolves.toHaveProperty(
+          'partTime',
+        );
       }
       for (const blockedWrite of [manager, branchScoped, employee]) {
-        expect(() =>
-          payrollController.updateAttendancePenalties({}, blockedWrite),
-        ).toThrow(ForbiddenException);
-        expect(() =>
-          aliasController.updateAttendancePenalties({}, blockedWrite),
-        ).toThrow(ForbiddenException);
+        expect(() => payrollController.updateAttendancePenalties({}, blockedWrite)).toThrow(
+          ForbiddenException,
+        );
+        expect(() => aliasController.updateAttendancePenalties({}, blockedWrite)).toThrow(
+          ForbiddenException,
+        );
       }
       for (const blockedRead of [branchScoped, employee]) {
-        expect(() =>
-          payrollController.getAttendancePenalties(blockedRead),
-        ).toThrow(ForbiddenException);
-        expect(() =>
-          aliasController.getAttendancePenalties(blockedRead),
-        ).toThrow(ForbiddenException);
+        expect(() => payrollController.getAttendancePenalties(blockedRead)).toThrow(
+          ForbiddenException,
+        );
+        expect(() => aliasController.getAttendancePenalties(blockedRead)).toThrow(
+          ForbiddenException,
+        );
       }
     });
 
     it('forwards entityType=SocialInsuranceSettings and AttendancePenaltySettings in GET /audit-logs', () => {
-      const dashboardService = { auditLogs: jest.fn().mockResolvedValue([]) };
+      const dashboardService = { auditLogs: vi.fn().mockResolvedValue([]) };
       const dashboardController = new DashboardController(
         dashboardService as unknown as DashboardService,
         {} as never,

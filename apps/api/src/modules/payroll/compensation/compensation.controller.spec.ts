@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { RequestUser } from '../../../common/decorators/current-user.decorator';
@@ -24,14 +25,16 @@ describe('CompensationController permissions & authorization', () => {
 
   function createController() {
     const service = {
-      list: jest.fn().mockResolvedValue([{ id: 'comp-1', employeeId: 'emp-demo-1', hourlyRate: 45000 }]),
-      getEffective: jest.fn().mockResolvedValue({
+      list: vi
+        .fn()
+        .mockResolvedValue([{ id: 'comp-1', employeeId: 'emp-demo-1', hourlyRate: 45000 }]),
+      getEffective: vi.fn().mockResolvedValue({
         employeeId: 'emp-demo-1',
         date: '2026-12-01',
         compensation: { id: 'comp-1', hourlyRate: 45000 },
       }),
-      create: jest.fn().mockResolvedValue({ id: 'comp-2', hourlyRate: 50000 }),
-      update: jest.fn().mockResolvedValue({ id: 'comp-1', hourlyRate: 52000 }),
+      create: vi.fn().mockResolvedValue({ id: 'comp-2', hourlyRate: 50000 }),
+      update: vi.fn().mockResolvedValue({ id: 'comp-1', hourlyRate: 52000 }),
     };
     const controller = new CompensationController(service as unknown as CompensationService);
     return { controller, service };
@@ -133,7 +136,11 @@ describe('CompensationController permissions & authorization', () => {
 
     const branchScopedUser: RequestUser = {
       ...hrUser,
-      permissionScopes: { 'payroll:read': 'BRANCH', 'payroll:create': 'BRANCH', 'payroll:update': 'BRANCH' },
+      permissionScopes: {
+        'payroll:read': 'BRANCH',
+        'payroll:create': 'BRANCH',
+        'payroll:update': 'BRANCH',
+      },
     };
     expect(() => controller.list({}, branchScopedUser)).toThrow(ForbiddenException);
     expect(() =>

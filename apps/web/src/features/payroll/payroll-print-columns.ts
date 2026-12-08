@@ -1,23 +1,23 @@
 export const PAYROLL_PRINT_COLUMNS = [
-  { id: "index", align: "center", footerRole: "leading" },
-  { id: "idLabel", align: "left", footerRole: "leading" },
-  { id: "employeeNo", align: "left", footerRole: "leading" },
-  { id: "fullName", align: "left", footerRole: "leading" },
-  { id: "employmentKind", align: "left", footerRole: "leading" },
-  { id: "branchName", align: "left", footerRole: "leading" },
-  { id: "actualWorkUnits", align: "right", footerRole: "leading" },
-  { id: "totalHours", align: "right", footerRole: "leading" },
-  { id: "salaryByWorkUnits", align: "right", footerRole: "summary" },
-  { id: "totalBonus", align: "right", footerRole: "summary" },
-  { id: "grossTotal", align: "right", footerRole: "summary" },
-  { id: "deductions", align: "right", footerRole: "summary" },
-  { id: "previousDebt", align: "right", footerRole: "summary" },
-  { id: "netPay", align: "right", footerRole: "summary" },
-  { id: "status", align: "center", footerRole: "status" },
+  { id: 'index', align: 'center', footerRole: 'leading' },
+  { id: 'idLabel', align: 'left', footerRole: 'leading' },
+  { id: 'employeeNo', align: 'left', footerRole: 'leading' },
+  { id: 'fullName', align: 'left', footerRole: 'leading' },
+  { id: 'employmentKind', align: 'left', footerRole: 'leading' },
+  { id: 'branchName', align: 'left', footerRole: 'leading' },
+  { id: 'actualWorkUnits', align: 'right', footerRole: 'leading' },
+  { id: 'totalHours', align: 'right', footerRole: 'leading' },
+  { id: 'salaryByWorkUnits', align: 'right', footerRole: 'summary' },
+  { id: 'totalBonus', align: 'right', footerRole: 'summary' },
+  { id: 'grossTotal', align: 'right', footerRole: 'summary' },
+  { id: 'deductions', align: 'right', footerRole: 'summary' },
+  { id: 'previousDebt', align: 'right', footerRole: 'summary' },
+  { id: 'netPay', align: 'right', footerRole: 'summary' },
+  { id: 'status', align: 'center', footerRole: 'status' },
 ] as const;
 
 export type PayrollPrintColumnDefinition = (typeof PAYROLL_PRINT_COLUMNS)[number];
-export type PayrollPrintColumnId = PayrollPrintColumnDefinition["id"];
+export type PayrollPrintColumnId = PayrollPrintColumnDefinition['id'];
 
 export const DEFAULT_PAYROLL_PRINT_COLUMN_IDS: readonly PayrollPrintColumnId[] =
   PAYROLL_PRINT_COLUMNS.map((col) => col.id);
@@ -27,28 +27,22 @@ const COLUMN_BY_ID = new Map<PayrollPrintColumnId, PayrollPrintColumnDefinition>
   PAYROLL_PRINT_COLUMNS.map((col) => [col.id, col]),
 );
 
-export const PAYROLL_PRINT_COLUMNS_STORAGE_PREFIX =
-  "nexus:payroll:print-columns:v1";
-export const PAYROLL_PRINT_COLUMNS_CHANGE_EVENT =
-  "nexus:payroll:print-columns-changed";
+export const PAYROLL_PRINT_COLUMNS_STORAGE_PREFIX = 'nexus:payroll:print-columns:v1';
+export const PAYROLL_PRINT_COLUMNS_CHANGE_EVENT = 'nexus:payroll:print-columns-changed';
 
-export function getPayrollPrintColumnsStorageKey(
-  userId?: string | null,
-): string {
+export function getPayrollPrintColumnsStorageKey(userId?: string | null): string {
   const normalizedUserId = userId?.trim();
-  return `${PAYROLL_PRINT_COLUMNS_STORAGE_PREFIX}:${normalizedUserId || "default"}`;
+  return `${PAYROLL_PRINT_COLUMNS_STORAGE_PREFIX}:${normalizedUserId || 'default'}`;
 }
 
-export function sanitizePayrollPrintColumns(
-  raw: unknown,
-): PayrollPrintColumnId[] {
+export function sanitizePayrollPrintColumns(raw: unknown): PayrollPrintColumnId[] {
   if (!Array.isArray(raw)) {
     return [...DEFAULT_PAYROLL_PRINT_COLUMN_IDS];
   }
 
   const picked = new Set<PayrollPrintColumnId>();
   for (const item of raw) {
-    if (typeof item === "string" && VALID_COLUMN_ID_SET.has(item)) {
+    if (typeof item === 'string' && VALID_COLUMN_ID_SET.has(item)) {
       picked.add(item as PayrollPrintColumnId);
     }
   }
@@ -79,9 +73,7 @@ export function togglePayrollPrintColumn(
   return DEFAULT_PAYROLL_PRINT_COLUMN_IDS.filter((id) => nextSet.has(id));
 }
 
-export function isDefaultPayrollPrintColumns(
-  current: readonly PayrollPrintColumnId[],
-): boolean {
+export function isDefaultPayrollPrintColumns(current: readonly PayrollPrintColumnId[]): boolean {
   const normalized = sanitizePayrollPrintColumns(current);
   return normalized.length === DEFAULT_PAYROLL_PRINT_COLUMN_IDS.length;
 }
@@ -98,7 +90,7 @@ export function computeBoardPrintFooterPlan(
   const normalized = sanitizePayrollPrintColumns(visibleColumnIds);
   const firstTrailingIndex = normalized.findIndex((id) => {
     const def = COLUMN_BY_ID.get(id);
-    return def?.footerRole === "summary" || def?.footerRole === "status";
+    return def?.footerRole === 'summary' || def?.footerRole === 'status';
   });
 
   if (firstTrailingIndex === -1) {
@@ -125,7 +117,7 @@ export function computeBoardPrintFooterPlan(
 }
 
 export function readPayrollPrintColumns(
-  storage: Pick<Storage, "getItem" | "removeItem"> | null | undefined,
+  storage: Pick<Storage, 'getItem' | 'removeItem'> | null | undefined,
   userId?: string | null,
 ): PayrollPrintColumnId[] {
   if (!storage) {
@@ -150,7 +142,7 @@ export function readPayrollPrintColumns(
 }
 
 export function writePayrollPrintColumns(
-  storage: Pick<Storage, "setItem"> | null | undefined,
+  storage: Pick<Storage, 'setItem'> | null | undefined,
   columns: readonly PayrollPrintColumnId[],
   userId?: string | null,
 ): PayrollPrintColumnId[] {

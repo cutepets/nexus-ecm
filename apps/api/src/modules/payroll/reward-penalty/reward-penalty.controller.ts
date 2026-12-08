@@ -1,19 +1,7 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Param,
-  Post,
-  Put,
-  Query,
-  Req,
-} from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
-import {
-  CurrentUser,
-  RequestUser,
-} from '../../../common/decorators/current-user.decorator';
+import { CurrentUser, RequestUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../../common/decorators/require-permissions.decorator';
 import { AuditContext } from '../../../core/audit/audit.service';
 import {
@@ -42,10 +30,7 @@ export class RewardPenaltyController {
   @ApiOperation({
     summary: 'List reward/penalty slips with filters, pagination, and scope redaction',
   })
-  list(
-    @Query() query: ListRewardPenaltySlipsQueryDto,
-    @CurrentUser() user: RequestUser,
-  ) {
+  list(@Query() query: ListRewardPenaltySlipsQueryDto, @CurrentUser() user: RequestUser) {
     return this.rewardPenalty.list(query, user);
   }
 
@@ -66,13 +51,9 @@ export class RewardPenaltyController {
   @Get('summary')
   @RequirePermissions(PAYROLL_ADJUSTMENT_PERMISSIONS.READ)
   @ApiOperation({
-    summary:
-      'Summarize APPROVED reward/penalty adjustments by employee for a payroll month',
+    summary: 'Summarize APPROVED reward/penalty adjustments by employee for a payroll month',
   })
-  summary(
-    @Query() query: RewardPenaltySummaryQueryDto,
-    @CurrentUser() user: RequestUser,
-  ) {
+  summary(@Query() query: RewardPenaltySummaryQueryDto, @CurrentUser() user: RequestUser) {
     return this.rewardPenalty.summarizeForPayroll(query, user);
   }
 
@@ -81,18 +62,14 @@ export class RewardPenaltyController {
   @ApiOperation({
     summary: 'Request a presigned upload URL for reward/penalty evidence image',
   })
-  presignUpload(
-    @Body() dto: CreateRewardPenaltyUploadDto,
-    @CurrentUser() user: RequestUser,
-  ) {
+  presignUpload(@Body() dto: CreateRewardPenaltyUploadDto, @CurrentUser() user: RequestUser) {
     return this.rewardPenalty.presignUpload(dto, user);
   }
 
   @Get(':id')
   @RequirePermissions(PAYROLL_ADJUSTMENT_PERMISSIONS.READ)
   @ApiOperation({
-    summary:
-      'Get reward/penalty slip detail with lines, signed attachments, and audit history',
+    summary: 'Get reward/penalty slip detail with lines, signed attachments, and audit history',
   })
   getById(@Param('id') id: string, @CurrentUser() user: RequestUser) {
     return this.rewardPenalty.getById(id, user);
@@ -114,8 +91,7 @@ export class RewardPenaltyController {
 
   @Post(':id/submit')
   @ApiOperation({
-    summary:
-      'Submit a DRAFT slip for review (requires payroll-adjustment:create or :update)',
+    summary: 'Submit a DRAFT slip for review (requires payroll-adjustment:create or :update)',
   })
   submit(
     @Param('id') id: string,
@@ -137,19 +113,13 @@ export class RewardPenaltyController {
     @CurrentUser() user: RequestUser,
     @Req() req?: Request,
   ) {
-    return this.rewardPenalty.returnToDraft(
-      id,
-      dto,
-      user,
-      this.auditContext(user, req),
-    );
+    return this.rewardPenalty.returnToDraft(id, dto, user, this.auditContext(user, req));
   }
 
   @Post(':id/approve')
   @RequirePermissions(PAYROLL_ADJUSTMENT_PERMISSIONS.APPROVE)
   @ApiOperation({
-    summary:
-      'Approve a PENDING_REVIEW slip (HR/Admin company-wide; Manager within managed branch)',
+    summary: 'Approve a PENDING_REVIEW slip (HR/Admin company-wide; Manager within managed branch)',
   })
   approve(
     @Param('id') id: string,

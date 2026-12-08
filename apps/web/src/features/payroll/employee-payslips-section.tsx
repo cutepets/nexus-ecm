@@ -1,7 +1,7 @@
-"use client";
+'use client';
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   AlertTriangle,
@@ -19,38 +19,29 @@ import {
   RefreshCw,
   RotateCcw,
   Wallet,
-} from "lucide-react";
-import { toast } from "sonner";
-import { EmptyState } from "@/components/shared/empty-state";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { EmptyState } from '@/components/shared/empty-state';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   type CompensationEmployee,
   formatPayrollNumber,
   formatSignedVnd,
   formatVnd,
   getPayrollPermissionScope,
-} from "@/features/payroll/api";
-import { MonthSelectPicker } from "@/features/reward-penalty/month-select-picker";
-import { cn, formatHours } from "@/lib/utils";
-import { useAuthStore } from "@/stores/auth-store";
-import { PAYROLL_MESSAGES } from "./payroll-messages";
-import {
-  EmployeeConfirmPayslipDialog,
-  type PayslipActionTarget,
-} from "./payslip-action-dialogs";
-import { PayslipDetailDialog } from "./payslip-detail-dialog";
-import {
-  CreatePayslipDisputeDialog,
-  PayslipDisputeStatusBadge,
-} from "./payslip-disputes-panel";
-import {
-  PayslipStatusBadge,
-  RealPayslipPrintPreviewDialog,
-} from "./payslip-print-preview";
-import { getAutoConfirmCountdown } from "./payslip-stage3c-utils";
+} from '@/features/payroll/api';
+import { MonthSelectPicker } from '@/features/reward-penalty/month-select-picker';
+import { cn, formatHours } from '@/lib/utils';
+import { useAuthStore } from '@/stores/auth-store';
+import { PAYROLL_MESSAGES } from './payroll-messages';
+import { EmployeeConfirmPayslipDialog, type PayslipActionTarget } from './payslip-action-dialogs';
+import { PayslipDetailDialog } from './payslip-detail-dialog';
+import { CreatePayslipDisputeDialog, PayslipDisputeStatusBadge } from './payslip-disputes-panel';
+import { PayslipStatusBadge, RealPayslipPrintPreviewDialog } from './payslip-print-preview';
+import { getAutoConfirmCountdown } from './payslip-stage3c-utils';
 import {
   PAYMENT_METHOD_LABELS,
   PAYSLIP_PERMISSIONS,
@@ -72,7 +63,7 @@ import {
   type PayslipDetailResponse,
   type PayslipSelfListItem,
   type PayslipStatus,
-} from "./payslips-api";
+} from './payslips-api';
 
 export interface EmployeePayslipsSectionProps {
   employee: CompensationEmployee;
@@ -139,19 +130,13 @@ export function EmployeePayslipsSection({
   const qc = useQueryClient();
   const user = useAuthStore((s) => s.user);
 
-  const isOwnProfile = Boolean(
-    user?.employeeId && user.employeeId === employee.id,
-  );
+  const isOwnProfile = Boolean(user?.employeeId && user.employeeId === employee.id);
   const readScope = getPayrollPermissionScope(user, PAYSLIP_PERMISSIONS.READ);
-  const updateScope = getPayrollPermissionScope(
-    user,
-    PAYSLIP_PERMISSIONS.UPDATE,
-  );
+  const updateScope = getPayrollPermissionScope(user, PAYSLIP_PERMISSIONS.UPDATE);
 
-  const canReadSelf = isOwnProfile && readScope !== "NONE";
-  const canReadOther =
-    !isOwnProfile && (readScope === "ALL" || readScope === "BRANCH");
-  const canEnsure = updateScope === "ALL" || updateScope === "BRANCH";
+  const canReadSelf = isOwnProfile && readScope !== 'NONE';
+  const canReadOther = !isOwnProfile && (readScope === 'ALL' || readScope === 'BRANCH');
+  const canEnsure = updateScope === 'ALL' || updateScope === 'BRANCH';
   const actorName = user?.fullName || employee.fullName;
 
   const currentYear = useMemo(() => vnCurrentYear(), []);
@@ -162,32 +147,26 @@ export function EmployeePayslipsSection({
   );
 
   // Filters for GET /me (own profile)
-  const [yearFilter, setYearFilter] = useState<string>("");
-  const [monthFilter, setMonthFilter] = useState<string>("");
-  const [statusFilter, setStatusFilter] = useState<PayslipStatus | "">("");
+  const [yearFilter, setYearFilter] = useState<string>('');
+  const [monthFilter, setMonthFilter] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<PayslipStatus | ''>('');
   const [page, setPage] = useState(1);
 
   // Ensure month state for admin/hr/manager (or admin viewing own profile)
   const [ensureMonth, setEnsureMonth] = useState<string>(currentMonth);
   const [ensureError, setEnsureError] = useState<string | null>(null);
-  const [ensuredMap, setEnsuredMap] = useState<
-    Record<string, PayslipDetailResponse>
-  >({});
+  const [ensuredMap, setEnsuredMap] = useState<Record<string, PayslipDetailResponse>>({});
 
   // Detail & Print modals
-  const [activePayslipId, setActivePayslipId] = useState<string | null>(
-    initialPayslipId ?? null,
+  const [activePayslipId, setActivePayslipId] = useState<string | null>(initialPayslipId ?? null);
+  const [activeInitialDetail, setActiveInitialDetail] = useState<PayslipDetailResponse | null>(
+    null,
   );
-  const [activeInitialDetail, setActiveInitialDetail] =
-    useState<PayslipDetailResponse | null>(null);
-  const [printingPayslip, setPrintingPayslip] =
-    useState<PayslipDetailResponse | null>(null);
+  const [printingPayslip, setPrintingPayslip] = useState<PayslipDetailResponse | null>(null);
   const [loadingPrintId, setLoadingPrintId] = useState<string | null>(null);
   const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
-  const [confirmTarget, setConfirmTarget] =
-    useState<PayslipActionTarget | null>(null);
-  const [disputeTarget, setDisputeTarget] =
-    useState<PayslipActionTarget | null>(null);
+  const [confirmTarget, setConfirmTarget] = useState<PayslipActionTarget | null>(null);
+  const [disputeTarget, setDisputeTarget] = useState<PayslipActionTarget | null>(null);
 
   const ensureLockRef = useRef(false);
   const printLockRef = useRef(false);
@@ -245,10 +224,7 @@ export function EmployeePayslipsSection({
         },
         onError: (error) => {
           setEnsureError(
-            getPayslipErrorMessage(
-              error,
-              "Không thể tải hoặc tạo phiếu lương cho tháng này.",
-            ),
+            getPayslipErrorMessage(error, 'Không thể tải hoặc tạo phiếu lương cho tháng này.'),
           );
         },
         onSettled: () => {
@@ -267,8 +243,7 @@ export function EmployeePayslipsSection({
     if (printLockRef.current) return;
 
     const cached =
-      ensuredMap[slip.id] ??
-      qc.getQueryData<PayslipDetailResponse>(payslipKeys.detail(slip.id));
+      ensuredMap[slip.id] ?? qc.getQueryData<PayslipDetailResponse>(payslipKeys.detail(slip.id));
     if (cached) {
       setPrintingPayslip(cached);
       return;
@@ -277,24 +252,15 @@ export function EmployeePayslipsSection({
     printLockRef.current = true;
     setLoadingPrintId(slip.id);
     try {
-      const useSelfEndpoint = isOwnProfile && readScope === "SELF";
+      const useSelfEndpoint = isOwnProfile && readScope === 'SELF';
       const detail = await qc.fetchQuery({
-        queryKey: useSelfEndpoint
-          ? payslipKeys.meDetail(slip.id)
-          : payslipKeys.detail(slip.id),
+        queryKey: useSelfEndpoint ? payslipKeys.meDetail(slip.id) : payslipKeys.detail(slip.id),
         queryFn: () =>
-          useSelfEndpoint
-            ? fetchMyPayslipDetail(slip.id)
-            : fetchPayslipDetail(slip.id),
+          useSelfEndpoint ? fetchMyPayslipDetail(slip.id) : fetchPayslipDetail(slip.id),
       });
       setPrintingPayslip(detail);
     } catch (error) {
-      toast.error(
-        getPayslipErrorMessage(
-          error,
-          "Không thể tải chi tiết phiếu lương để in.",
-        ),
-      );
+      toast.error(getPayslipErrorMessage(error, 'Không thể tải chi tiết phiếu lương để in.'));
     } finally {
       printLockRef.current = false;
       setLoadingPrintId(null);
@@ -303,20 +269,18 @@ export function EmployeePayslipsSection({
 
   const handleDetailUpdated = (updated: PayslipDetailResponse) => {
     setActiveInitialDetail(updated);
-    setEnsuredMap((prev) =>
-      prev[updated.id] ? { ...prev, [updated.id]: updated } : prev,
-    );
+    setEnsuredMap((prev) => (prev[updated.id] ? { ...prev, [updated.id]: updated } : prev));
   };
 
   const handleDownloadPdf = async (slip: PayslipSelfListItem) => {
     if (downloadingPdfId || downloadPdfMutation.isPending) return;
     setDownloadingPdfId(slip.id);
     try {
-      const useSelfEndpoint = isOwnProfile && readScope === "SELF";
+      const useSelfEndpoint = isOwnProfile && readScope === 'SELF';
       const { blob, filename } = await downloadPdfMutation.mutateAsync({
         id: slip.id,
         selfMode: useSelfEndpoint,
-        disposition: "attachment",
+        disposition: 'attachment',
       });
       triggerBlobDownload(blob, filename);
       toast.success(PAYROLL_MESSAGES.toasts.downloadPdfSuccess(filename));
@@ -329,9 +293,9 @@ export function EmployeePayslipsSection({
 
   const hasActiveFilters = Boolean(yearFilter || monthFilter || statusFilter);
   const clearFilters = () => {
-    setYearFilter("");
-    setMonthFilter("");
-    setStatusFilter("");
+    setYearFilter('');
+    setMonthFilter('');
+    setStatusFilter('');
     setPage(1);
   };
 
@@ -339,7 +303,7 @@ export function EmployeePayslipsSection({
     ? (myPayslipsQuery.data?.items ?? [])
     : ensuredRows;
 
-  const ensureButtonLabel = "Mở phiếu";
+  const ensureButtonLabel = 'Mở phiếu';
 
   const renderPayslipList = (items: PayslipSelfListItem[]) => (
     <>
@@ -349,16 +313,15 @@ export function EmployeePayslipsSection({
           const isPrinting = loadingPrintId === slip.id;
           const isDownloadingPdf = downloadingPdfId === slip.id;
           const autoCountdown =
-            slip.status === "PENDING_CONFIRM"
+            slip.status === 'PENDING_CONFIRM'
               ? getAutoConfirmCountdown(slip.autoConfirmDueAt)
               : null;
           const canSelfConfirmSlip =
-            isOwnProfile &&
-            (slip.canSelfConfirm ?? slip.status === "PENDING_CONFIRM");
+            isOwnProfile && (slip.canSelfConfirm ?? slip.status === 'PENDING_CONFIRM');
           const canSubmitDisputeSlip =
             isOwnProfile &&
             (slip.canSubmitDispute ??
-              (slip.status === "PENDING_CONFIRM" || slip.status === "DRAFT"));
+              (slip.status === 'PENDING_CONFIRM' || slip.status === 'DRAFT'));
 
           return (
             <div
@@ -367,7 +330,7 @@ export function EmployeePayslipsSection({
               tabIndex={0}
               onClick={() => handleOpenDetail(slip)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
+                if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();
                   handleOpenDetail(slip);
                 }
@@ -382,7 +345,7 @@ export function EmployeePayslipsSection({
                   </p>
                   <p className="mt-0.5 text-xs tabular-nums text-ink-muted">
                     {slip.idLabel}
-                    {slip.branchName ? ` · ${slip.branchName}` : ""}
+                    {slip.branchName ? ` · ${slip.branchName}` : ''}
                   </p>
                 </div>
                 <div className="flex flex-col items-end gap-1">
@@ -404,10 +367,10 @@ export function EmployeePayslipsSection({
               {/* Net pay highlight */}
               <div
                 className={cn(
-                  "mt-3 flex items-baseline justify-between gap-2 rounded-xl border px-3 py-2.5",
+                  'mt-3 flex items-baseline justify-between gap-2 rounded-xl border px-3 py-2.5',
                   slip.netPay < 0
-                    ? "border-red-200 bg-red-50/70"
-                    : "border-emerald-200 bg-emerald-50/50",
+                    ? 'border-red-200 bg-red-50/70'
+                    : 'border-emerald-200 bg-emerald-50/50',
                 )}
               >
                 <span className="text-xs font-medium text-ink-muted">
@@ -415,8 +378,8 @@ export function EmployeePayslipsSection({
                 </span>
                 <span
                   className={cn(
-                    "text-lg font-bold tabular-nums",
-                    slip.netPay < 0 ? "text-red-700" : "text-emerald-800",
+                    'text-lg font-bold tabular-nums',
+                    slip.netPay < 0 ? 'text-red-700' : 'text-emerald-800',
                   )}
                 >
                   {formatVnd(slip.netPay)}
@@ -471,23 +434,21 @@ export function EmployeePayslipsSection({
                 </div>
               ) : null}
 
-              {slip.status === "PAID" && slip.paymentMethod ? (
+              {slip.status === 'PAID' && slip.paymentMethod ? (
                 <p className="mt-2 text-[11px] font-medium text-emerald-700">
                   {PAYMENT_METHOD_LABELS[slip.paymentMethod]}
                 </p>
               ) : null}
 
-              {slip.status === "DEBT" && slip.isPartialPayment ? (
+              {slip.status === 'DEBT' && slip.isPartialPayment ? (
                 <p className="mt-2 text-[11px] tabular-nums text-orange-700">
-                  Đã chi {formatVnd(slip.paidAmount ?? 0)} · Còn nợ{" "}
+                  Đã chi {formatVnd(slip.paidAmount ?? 0)} · Còn nợ{' '}
                   {formatVnd(Math.abs(slip.remainingDebtAmount))}
                 </p>
               ) : null}
 
-              {slip.status === "NOT_PAID" && slip.notPaidReason ? (
-                <p className="mt-2 text-[11px] text-red-700">
-                  {slip.notPaidReason}
-                </p>
+              {slip.status === 'NOT_PAID' && slip.notPaidReason ? (
+                <p className="mt-2 text-[11px] text-red-700">{slip.notPaidReason}</p>
               ) : null}
 
               {slip.netPay < 0 ? (
@@ -503,10 +464,8 @@ export function EmployeePayslipsSection({
               {canSelfConfirmSlip || canSubmitDisputeSlip ? (
                 <div
                   className={cn(
-                    "mt-3 grid gap-2 border-t border-border/60 pt-2.5",
-                    canSelfConfirmSlip && canSubmitDisputeSlip
-                      ? "grid-cols-2"
-                      : "grid-cols-1",
+                    'mt-3 grid gap-2 border-t border-border/60 pt-2.5',
+                    canSelfConfirmSlip && canSubmitDisputeSlip ? 'grid-cols-2' : 'grid-cols-1',
                   )}
                   onClick={(event) => event.stopPropagation()}
                 >
@@ -517,8 +476,7 @@ export function EmployeePayslipsSection({
                       className="min-h-10 w-full"
                       onClick={() => setConfirmTarget(slip)}
                     >
-                      <CheckCircle2 className="size-4" />{" "}
-                      {PAYROLL_MESSAGES.actions.confirmSelf}
+                      <CheckCircle2 className="size-4" /> {PAYROLL_MESSAGES.actions.confirmSelf}
                     </Button>
                   ) : null}
                   {canSubmitDisputeSlip ? (
@@ -529,8 +487,7 @@ export function EmployeePayslipsSection({
                       className="min-h-10 w-full"
                       onClick={() => setDisputeTarget(slip)}
                     >
-                      <MessageSquareWarning className="size-4" />{" "}
-                      {PAYROLL_MESSAGES.actions.dispute}
+                      <MessageSquareWarning className="size-4" /> {PAYROLL_MESSAGES.actions.dispute}
                     </Button>
                   ) : null}
                 </div>
@@ -562,7 +519,7 @@ export function EmployeePayslipsSection({
                     <Loader2 className="size-3.5 animate-spin" />
                   ) : (
                     <Download className="size-3.5" />
-                  )}{" "}
+                  )}{' '}
                   {PAYROLL_MESSAGES.actions.downloadPdf}
                 </Button>
                 <Button
@@ -577,7 +534,7 @@ export function EmployeePayslipsSection({
                     <Loader2 className="size-3.5 animate-spin" />
                   ) : (
                     <Printer className="size-3.5" />
-                  )}{" "}
+                  )}{' '}
                   {PAYROLL_MESSAGES.actions.printSlip}
                 </Button>
               </div>
@@ -607,22 +564,20 @@ export function EmployeePayslipsSection({
               const isPrinting = loadingPrintId === slip.id;
               const isDownloadingPdf = downloadingPdfId === slip.id;
               const autoCountdown =
-                slip.status === "PENDING_CONFIRM"
+                slip.status === 'PENDING_CONFIRM'
                   ? getAutoConfirmCountdown(slip.autoConfirmDueAt)
                   : null;
               const canSelfConfirmSlip =
-                isOwnProfile &&
-                (slip.canSelfConfirm ?? slip.status === "PENDING_CONFIRM");
+                isOwnProfile && (slip.canSelfConfirm ?? slip.status === 'PENDING_CONFIRM');
               const canSubmitDisputeSlip =
-                isOwnProfile &&
-                (slip.canSubmitDispute ?? slip.status === "PENDING_CONFIRM");
+                isOwnProfile && (slip.canSubmitDispute ?? slip.status === 'PENDING_CONFIRM');
               return (
                 <tr
                   key={slip.id}
                   tabIndex={0}
                   onClick={() => handleOpenDetail(slip)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
+                    if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault();
                       handleOpenDetail(slip);
                     }
@@ -652,8 +607,8 @@ export function EmployeePayslipsSection({
                     <div className="flex flex-col items-end">
                       <span
                         className={cn(
-                          "font-bold tabular-nums",
-                          slip.netPay < 0 ? "text-red-600" : "text-ink",
+                          'font-bold tabular-nums',
+                          slip.netPay < 0 ? 'text-red-600' : 'text-ink',
                         )}
                       >
                         {formatVnd(slip.netPay)}
@@ -699,7 +654,7 @@ export function EmployeePayslipsSection({
                             setConfirmTarget(slip);
                           }}
                         >
-                          <CheckCircle2 className="size-3.5" />{" "}
+                          <CheckCircle2 className="size-3.5" />{' '}
                           {PAYROLL_MESSAGES.actions.confirmSelf}
                         </Button>
                       ) : null}
@@ -713,7 +668,7 @@ export function EmployeePayslipsSection({
                             setDisputeTarget(slip);
                           }}
                         >
-                          <MessageSquareWarning className="size-3.5" />{" "}
+                          <MessageSquareWarning className="size-3.5" />{' '}
                           {PAYROLL_MESSAGES.actions.dispute}
                         </Button>
                       ) : null}
@@ -726,8 +681,7 @@ export function EmployeePayslipsSection({
                           handleOpenDetail(slip);
                         }}
                       >
-                        <Eye className="size-3.5" />{" "}
-                        {PAYROLL_MESSAGES.actions.view}
+                        <Eye className="size-3.5" /> {PAYROLL_MESSAGES.actions.view}
                       </Button>
                       <Button
                         type="button"
@@ -743,7 +697,7 @@ export function EmployeePayslipsSection({
                           <Loader2 className="size-3.5 animate-spin" />
                         ) : (
                           <Download className="size-3.5" />
-                        )}{" "}
+                        )}{' '}
                         {PAYROLL_MESSAGES.actions.downloadPdf}
                       </Button>
                       <Button
@@ -760,7 +714,7 @@ export function EmployeePayslipsSection({
                           <Loader2 className="size-3.5 animate-spin" />
                         ) : (
                           <Printer className="size-3.5" />
-                        )}{" "}
+                        )}{' '}
                         {PAYROLL_MESSAGES.actions.printSlip}
                       </Button>
                     </div>
@@ -782,13 +736,9 @@ export function EmployeePayslipsSection({
           Phiếu lương theo tháng
         </h3>
         {canReadSelf && myPayslipsQuery.data ? (
-          <span className="text-xs text-ink-muted">
-            {myPayslipsQuery.data.total} phiếu lương
-          </span>
+          <span className="text-xs text-ink-muted">{myPayslipsQuery.data.total} phiếu lương</span>
         ) : ensuredRows.length > 0 ? (
-          <span className="text-xs text-ink-muted">
-            {ensuredRows.length} phiếu đã mở
-          </span>
+          <span className="text-xs text-ink-muted">{ensuredRows.length} phiếu đã mở</span>
         ) : null}
       </div>
 
@@ -805,28 +755,23 @@ export function EmployeePayslipsSection({
             </span>
             <div className="flex flex-wrap items-center gap-3 tabular-nums">
               <span className="text-ink-muted">
-                {PAYROLL_MESSAGES.ledger.kpiPendingDraft}:{" "}
+                {PAYROLL_MESSAGES.ledger.kpiPendingDraft}:{' '}
                 <strong className="text-amber-700">
-                  {formatVnd(
-                    myPayslipsQuery.data.advanceDebtSummary.pendingDraftAdvance,
-                  )}
+                  {formatVnd(myPayslipsQuery.data.advanceDebtSummary.pendingDraftAdvance)}
                 </strong>
               </span>
               <span className="text-ink-muted">
-                {PAYROLL_MESSAGES.ledger.colDebtBalance}:{" "}
+                {PAYROLL_MESSAGES.ledger.colDebtBalance}:{' '}
                 <strong
                   className={cn(
                     myPayslipsQuery.data.advanceDebtSummary.carryOverDebt < 0
-                      ? "text-rose-700"
-                      : myPayslipsQuery.data.advanceDebtSummary.carryOverDebt >
-                          0
-                        ? "text-emerald-700"
-                        : "text-ink",
+                      ? 'text-rose-700'
+                      : myPayslipsQuery.data.advanceDebtSummary.carryOverDebt > 0
+                        ? 'text-emerald-700'
+                        : 'text-ink',
                   )}
                 >
-                  {formatSignedVnd(
-                    myPayslipsQuery.data.advanceDebtSummary.carryOverDebt,
-                  )}
+                  {formatSignedVnd(myPayslipsQuery.data.advanceDebtSummary.carryOverDebt)}
                 </strong>
               </span>
             </div>
@@ -842,7 +787,7 @@ export function EmployeePayslipsSection({
             value={yearFilter}
             onChange={(event) => {
               setYearFilter(event.target.value);
-              setMonthFilter("");
+              setMonthFilter('');
               setPage(1);
             }}
             className="h-9 w-36"
@@ -873,7 +818,7 @@ export function EmployeePayslipsSection({
             aria-label="Lọc theo trạng thái phiếu lương"
             value={statusFilter}
             onChange={(event) => {
-              setStatusFilter(event.target.value as PayslipStatus | "");
+              setStatusFilter(event.target.value as PayslipStatus | '');
               setPage(1);
             }}
             className="h-9 w-44"
@@ -887,12 +832,7 @@ export function EmployeePayslipsSection({
           </Select>
 
           {hasActiveFilters ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={clearFilters}
-            >
+            <Button type="button" size="sm" variant="ghost" onClick={clearFilters}>
               <RotateCcw className="size-3.5" /> Xóa lọc
             </Button>
           ) : null}
@@ -927,8 +867,7 @@ export function EmployeePayslipsSection({
           </div>
           {!isOwnProfile ? (
             <span className="text-xs text-ink-subtle">
-              Tạo mới hoặc đồng bộ phiếu lương tháng đã chọn của{" "}
-              {employee.fullName}
+              Tạo mới hoặc đồng bộ phiếu lương tháng đã chọn của {employee.fullName}
             </span>
           ) : null}
         </div>
@@ -940,10 +879,7 @@ export function EmployeePayslipsSection({
           className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/80 p-3 text-xs text-red-900"
         >
           <div className="flex items-start gap-2">
-            <AlertCircle
-              className="mt-0.5 size-4 shrink-0 text-red-600"
-              aria-hidden="true"
-            />
+            <AlertCircle className="mt-0.5 size-4 shrink-0 text-red-600" aria-hidden="true" />
             <span>{ensureError}</span>
           </div>
           <Button
@@ -972,28 +908,19 @@ export function EmployeePayslipsSection({
             className="rounded-xl border border-red-200 bg-red-50/80 p-4 text-sm text-red-900"
           >
             <div className="flex items-start gap-2.5">
-              <AlertCircle
-                className="mt-0.5 size-4 shrink-0 text-red-600"
-                aria-hidden="true"
-              />
+              <AlertCircle className="mt-0.5 size-4 shrink-0 text-red-600" aria-hidden="true" />
               <div className="space-y-1">
-                <p className="font-semibold">
-                  Không tải được danh sách phiếu lương
-                </p>
+                <p className="font-semibold">Không tải được danh sách phiếu lương</p>
                 <p className="text-xs text-red-800">
                   {getPayslipErrorMessage(
                     myPayslipsQuery.error,
-                    "Máy chủ không trả về được danh sách phiếu lương của bạn.",
+                    'Máy chủ không trả về được danh sách phiếu lương của bạn.',
                   )}
                 </p>
               </div>
             </div>
             <div className="mt-3 flex justify-end">
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => void myPayslipsQuery.refetch()}
-              >
+              <Button type="button" size="sm" onClick={() => void myPayslipsQuery.refetch()}>
                 <RefreshCw className="size-3.5" /> Thử lại
               </Button>
             </div>
@@ -1004,8 +931,7 @@ export function EmployeePayslipsSection({
             {myPayslipsQuery.data && myPayslipsQuery.data.totalPages > 1 ? (
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-ink-muted">
                 <span>
-                  Trang {myPayslipsQuery.data.page} /{" "}
-                  {myPayslipsQuery.data.totalPages} · Tổng{" "}
+                  Trang {myPayslipsQuery.data.page} / {myPayslipsQuery.data.totalPages} · Tổng{' '}
                   {myPayslipsQuery.data.total} phiếu
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -1024,9 +950,7 @@ export function EmployeePayslipsSection({
                     variant="secondary"
                     disabled={page >= myPayslipsQuery.data.totalPages}
                     onClick={() =>
-                      setPage((p) =>
-                        Math.min(myPayslipsQuery.data!.totalPages, p + 1),
-                      )
+                      setPage((p) => Math.min(myPayslipsQuery.data!.totalPages, p + 1))
                     }
                   >
                     Sau <ChevronRight className="size-3.5" />
@@ -1039,14 +963,12 @@ export function EmployeePayslipsSection({
           <EmptyState
             icon={Receipt}
             title={
-              hasActiveFilters
-                ? "Không có phiếu lương phù hợp bộ lọc"
-                : "Chưa có phiếu lương nào"
+              hasActiveFilters ? 'Không có phiếu lương phù hợp bộ lọc' : 'Chưa có phiếu lương nào'
             }
             description={
               hasActiveFilters
-                ? "Thử thay đổi năm, tháng hoặc trạng thái lọc để xem các kỳ lương khác."
-                : "Phiếu lương từng tháng sẽ xuất hiện tại đây khi kỳ lương được khởi tạo."
+                ? 'Thử thay đổi năm, tháng hoặc trạng thái lọc để xem các kỳ lương khác.'
+                : 'Phiếu lương từng tháng sẽ xuất hiện tại đây khi kỳ lương được khởi tạo.'
             }
             className="border border-dashed border-border bg-canvas/40 py-8"
           />
@@ -1057,14 +979,12 @@ export function EmployeePayslipsSection({
         <EmptyState
           icon={Receipt}
           title={
-            canEnsure
-              ? "Chọn tháng để xem hoặc tạo phiếu lương"
-              : "Chưa có phiếu lương được mở"
+            canEnsure ? 'Chọn tháng để xem hoặc tạo phiếu lương' : 'Chưa có phiếu lương được mở'
           }
           description={
             canEnsure
               ? `Chọn tháng ở thanh phía trên và nhấn "${ensureButtonLabel}" để tải phiếu lương thật của ${employee.fullName}.`
-              : "Bạn chỉ có quyền xem chi tiết khi mở trực tiếp một phiếu lương cụ thể."
+              : 'Bạn chỉ có quyền xem chi tiết khi mở trực tiếp một phiếu lương cụ thể.'
           }
           className="border border-dashed border-border bg-canvas/40 py-8"
         />
@@ -1081,7 +1001,7 @@ export function EmployeePayslipsSection({
           }
         }}
         readOnly={isOwnProfile && !canEnsure}
-        selfMode={isOwnProfile && readScope === "SELF"}
+        selfMode={isOwnProfile && readScope === 'SELF'}
         onUpdated={handleDetailUpdated}
       />
 

@@ -1,9 +1,4 @@
-import {
-  Injectable,
-  Logger,
-  OnModuleDestroy,
-  OnModuleInit,
-} from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import {
   isoDateInTimeZone,
@@ -24,10 +19,7 @@ const DEFAULT_INTERVAL_MS = 15 * 60_000;
 const OVERDUE_WINDOW_DAYS = 14;
 const MS_PER_DAY = 86_400_000;
 
-const TIMESHEET_REMINDER_PERMISSIONS = [
-  'timesheet:update',
-  'attendance-policy:update',
-];
+const TIMESHEET_REMINDER_PERMISSIONS = ['timesheet:update', 'attendance-policy:update'];
 const PAYROLL_REMINDER_PERMISSIONS = ['payroll:update', 'payslip:update'];
 
 export interface CutoffReminderDispatchResult {
@@ -55,9 +47,7 @@ export function daysInCalendarMonth(year: number, month: number): number {
 /** Shifts a YYYY-MM month key by `deltaMonths` (e.g. -1 for previous month, +1 for next month). */
 export function shiftMonthKey(monthKey: string, deltaMonths: number): string {
   const [yStr, mStr] = monthKey.split('-');
-  const shifted = new Date(
-    Date.UTC(Number(yStr), Number(mStr) - 1 + deltaMonths, 1),
-  );
+  const shifted = new Date(Date.UTC(Number(yStr), Number(mStr) - 1 + deltaMonths, 1));
   return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
@@ -67,10 +57,7 @@ export function resolveCutoffDateIso(
   cutoffDay: number,
   cutoffTarget: CutoffMonthTargetValue,
 ): string {
-  const dueMonth =
-    cutoffTarget === 'NEXT_MONTH'
-      ? shiftMonthKey(targetMonth, 1)
-      : targetMonth;
+  const dueMonth = cutoffTarget === 'NEXT_MONTH' ? shiftMonthKey(targetMonth, 1) : targetMonth;
   const [dueYear, dueMonthNum] = dueMonth.split('-').map(Number);
   const clampedDay = Math.min(
     Math.max(1, Math.trunc(cutoffDay)),
@@ -114,9 +101,7 @@ function isUniqueConstraintError(error: unknown): boolean {
  * - NEVER modifies `TimesheetPeriod.status` or `Payslip.status` (never auto-locks).
  */
 @Injectable()
-export class CutoffReminderAutomationService
-  implements OnModuleInit, OnModuleDestroy
-{
+export class CutoffReminderAutomationService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(CutoffReminderAutomationService.name);
   private timer?: NodeJS.Timeout;
   private running = false;
@@ -128,22 +113,16 @@ export class CutoffReminderAutomationService
 
   onModuleInit() {
     if (process.env.CUTOFF_REMINDER_ENABLED === 'false') {
-      this.logger.log(
-        'CutoffReminderAutomationService disabled via CUTOFF_REMINDER_ENABLED=false',
-      );
+      this.logger.log('CutoffReminderAutomationService disabled via CUTOFF_REMINDER_ENABLED=false');
       return;
     }
     if (process.env.NODE_ENV === 'test') {
       return;
     }
 
-    const configured = Number(
-      process.env.CUTOFF_REMINDER_INTERVAL_MS ?? DEFAULT_INTERVAL_MS,
-    );
+    const configured = Number(process.env.CUTOFF_REMINDER_INTERVAL_MS ?? DEFAULT_INTERVAL_MS);
     const intervalMs =
-      Number.isFinite(configured) && configured >= 60_000
-        ? configured
-        : DEFAULT_INTERVAL_MS;
+      Number.isFinite(configured) && configured >= 60_000 ? configured : DEFAULT_INTERVAL_MS;
 
     void this.runOnce().catch((error: unknown) => {
       this.logger.warn(
@@ -232,13 +211,9 @@ export class CutoffReminderAutomationService
       }
 
       const timesheetTarget: CutoffMonthTargetValue =
-        setting.timesheetCutoffTarget === 'SAME_MONTH'
-          ? 'SAME_MONTH'
-          : 'NEXT_MONTH';
+        setting.timesheetCutoffTarget === 'SAME_MONTH' ? 'SAME_MONTH' : 'NEXT_MONTH';
       const payrollTarget: CutoffMonthTargetValue =
-        setting.payrollCutoffTarget === 'SAME_MONTH'
-          ? 'SAME_MONTH'
-          : 'NEXT_MONTH';
+        setting.payrollCutoffTarget === 'SAME_MONTH' ? 'SAME_MONTH' : 'NEXT_MONTH';
 
       for (const targetMonth of candidateMonths) {
         await this.evaluateTimesheetMonth({
@@ -296,17 +271,9 @@ export class CutoffReminderAutomationService
     const diffDays = calendarDayDiff(params.todayIso, cutoffDate);
 
     let kind: CutoffReminderKindValue | null = null;
-    if (
-      params.remindEnabled &&
-      diffDays >= 0 &&
-      diffDays <= params.remindDaysBefore
-    ) {
+    if (params.remindEnabled && diffDays >= 0 && diffDays <= params.remindDaysBefore) {
       kind = 'TIMESHEET_UPCOMING';
-    } else if (
-      params.overdueRemindEnabled &&
-      diffDays < 0 &&
-      diffDays >= -OVERDUE_WINDOW_DAYS
-    ) {
+    } else if (params.overdueRemindEnabled && diffDays < 0 && diffDays >= -OVERDUE_WINDOW_DAYS) {
       kind = 'TIMESHEET_OVERDUE';
     }
 
@@ -329,9 +296,7 @@ export class CutoffReminderAutomationService
 
     const [year, month] = params.targetMonth.split('-').map(Number);
     const monthStart = new Date(Date.UTC(year, month - 1, 1));
-    const monthEnd = new Date(
-      Date.UTC(year, month - 1, daysInCalendarMonth(year, month)),
-    );
+    const monthEnd = new Date(Date.UTC(year, month - 1, daysInCalendarMonth(year, month)));
 
     const lockedPeriod = await this.prisma.timesheetPeriod.findFirst({
       where: {
@@ -347,9 +312,7 @@ export class CutoffReminderAutomationService
       return;
     }
 
-    const recipientIds = await this.resolveRecipientIds(
-      TIMESHEET_REMINDER_PERMISSIONS,
-    );
+    const recipientIds = await this.resolveRecipientIds(TIMESHEET_REMINDER_PERMISSIONS);
 
     const created = await this.recordDispatch({
       kind,
@@ -435,17 +398,9 @@ export class CutoffReminderAutomationService
     const diffDays = calendarDayDiff(params.todayIso, cutoffDate);
 
     let kind: CutoffReminderKindValue | null = null;
-    if (
-      params.remindEnabled &&
-      diffDays >= 0 &&
-      diffDays <= params.remindDaysBefore
-    ) {
+    if (params.remindEnabled && diffDays >= 0 && diffDays <= params.remindDaysBefore) {
       kind = 'PAYROLL_UPCOMING';
-    } else if (
-      params.overdueRemindEnabled &&
-      diffDays < 0 &&
-      diffDays >= -OVERDUE_WINDOW_DAYS
-    ) {
+    } else if (params.overdueRemindEnabled && diffDays < 0 && diffDays >= -OVERDUE_WINDOW_DAYS) {
       kind = 'PAYROLL_OVERDUE';
     }
 
@@ -480,9 +435,7 @@ export class CutoffReminderAutomationService
       return;
     }
 
-    const recipientIds = await this.resolveRecipientIds(
-      PAYROLL_REMINDER_PERMISSIONS,
-    );
+    const recipientIds = await this.resolveRecipientIds(PAYROLL_REMINDER_PERMISSIONS);
 
     const created = await this.recordDispatch({
       kind,

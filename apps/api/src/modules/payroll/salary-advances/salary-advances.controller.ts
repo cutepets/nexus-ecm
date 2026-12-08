@@ -12,10 +12,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
-import {
-  CurrentUser,
-  RequestUser,
-} from '../../../common/decorators/current-user.decorator';
+import { CurrentUser, RequestUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../../common/decorators/require-permissions.decorator';
 import { AuditContext } from '../../../core/audit/audit.service';
 import { PAYSLIP_PERMISSIONS } from '../payslips/dto/payslip.types';
@@ -44,10 +41,7 @@ export class SalaryAdvancesController {
     summary:
       'List salary advances (ALL/BRANCH/SELF scoped) with filters by year, month, payrollMonth, branchId, employeeId, status',
   })
-  list(
-    @Query() query: ListSalaryAdvancesQueryDto,
-    @CurrentUser() user: RequestUser,
-  ) {
+  list(@Query() query: ListSalaryAdvancesQueryDto, @CurrentUser() user: RequestUser) {
     return this.salaryAdvances.list(query, user);
   }
 
@@ -56,10 +50,7 @@ export class SalaryAdvancesController {
   @ApiOperation({
     summary: 'List current employee own salary advances (SELF scope)',
   })
-  listMyAdvances(
-    @Query() query: ListSalaryAdvancesQueryDto,
-    @CurrentUser() user: RequestUser,
-  ) {
+  listMyAdvances(@Query() query: ListSalaryAdvancesQueryDto, @CurrentUser() user: RequestUser) {
     return this.salaryAdvances.list(query, user, { selfOnly: true });
   }
 
@@ -69,28 +60,20 @@ export class SalaryAdvancesController {
     summary:
       'Get current employee own salary advance & debt ledger (totalAdvanced, totalDeducted, carryOverDebt, history)',
   })
-  getMyLedger(
-    @Query('year') year: string | undefined,
-    @CurrentUser() user: RequestUser,
-  ) {
+  getMyLedger(@Query('year') year: string | undefined, @CurrentUser() user: RequestUser) {
     const parsedYear = year ? Number(year) : undefined;
     return this.salaryAdvances.getEmployeeLedger(user.employeeId ?? '', user, {
       selfOnly: true,
-      year:
-        parsedYear && Number.isInteger(parsedYear) ? parsedYear : undefined,
+      year: parsedYear && Number.isInteger(parsedYear) ? parsedYear : undefined,
     });
   }
 
   @Get('ledger')
   @RequirePermissions(PAYSLIP_PERMISSIONS.READ)
   @ApiOperation({
-    summary:
-      'List per-employee salary advance & debt ledger summaries (ALL/BRANCH/SELF scoped)',
+    summary: 'List per-employee salary advance & debt ledger summaries (ALL/BRANCH/SELF scoped)',
   })
-  listLedger(
-    @Query() query: AdvanceDebtLedgerQueryDto,
-    @CurrentUser() user: RequestUser,
-  ) {
+  listLedger(@Query() query: AdvanceDebtLedgerQueryDto, @CurrentUser() user: RequestUser) {
     return this.salaryAdvances.listLedger(query, user);
   }
 
@@ -107,8 +90,7 @@ export class SalaryAdvancesController {
   ) {
     const parsedYear = year ? Number(year) : undefined;
     return this.salaryAdvances.getEmployeeLedger(employeeId, user, {
-      year:
-        parsedYear && Number.isInteger(parsedYear) ? parsedYear : undefined,
+      year: parsedYear && Number.isInteger(parsedYear) ? parsedYear : undefined,
     });
   }
 

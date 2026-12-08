@@ -1,9 +1,4 @@
-import {
-  Injectable,
-  Logger,
-  OnModuleDestroy,
-  OnModuleInit,
-} from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import {
   isoDateInTimeZone,
@@ -57,9 +52,7 @@ export interface NightlySweepSummary {
  * - Never overwrites `MANUAL` `PayslipInput` entries or non-`DRAFT` payslips
  */
 @Injectable()
-export class PayslipRecalcWorkerService
-  implements OnModuleInit, OnModuleDestroy
-{
+export class PayslipRecalcWorkerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PayslipRecalcWorkerService.name);
   private timer?: NodeJS.Timeout;
   private running = false;
@@ -74,19 +67,13 @@ export class PayslipRecalcWorkerService
 
   onModuleInit() {
     if (process.env.PAYSLIP_WORKER_ENABLED === 'false') {
-      this.logger.log(
-        'PayslipRecalcWorkerService disabled via PAYSLIP_WORKER_ENABLED=false',
-      );
+      this.logger.log('PayslipRecalcWorkerService disabled via PAYSLIP_WORKER_ENABLED=false');
       return;
     }
 
-    const configured = Number(
-      process.env.PAYSLIP_WORKER_INTERVAL_MS ?? DEFAULT_INTERVAL_MS,
-    );
+    const configured = Number(process.env.PAYSLIP_WORKER_INTERVAL_MS ?? DEFAULT_INTERVAL_MS);
     const interval =
-      Number.isFinite(configured) && configured >= 5_000
-        ? configured
-        : DEFAULT_INTERVAL_MS;
+      Number.isFinite(configured) && configured >= 5_000 ? configured : DEFAULT_INTERVAL_MS;
 
     this.timer = setInterval(() => {
       void this.runCycle().catch((error: unknown) => {
@@ -132,9 +119,7 @@ export class PayslipRecalcWorkerService
    * CAS: clears `needsRecalc = false, dirtySince = NULL` ONLY when
    * `recalcVersion` still equals the claimed version.
    */
-  async processOnce(
-    options?: ProcessOnceOptions,
-  ): Promise<ProcessOnceSummary> {
+  async processOnce(options?: ProcessOnceOptions): Promise<ProcessOnceSummary> {
     if (this.running) {
       return { processed: 0, succeeded: 0, failed: 0, skipped: true };
     }
@@ -150,10 +135,7 @@ export class PayslipRecalcWorkerService
 
       const andFilters: Prisma.PayslipWhereInput[] = [
         {
-          OR: [
-            { recalcLockedAt: null },
-            { recalcLockedAt: { lt: staleLockCutoff } },
-          ],
+          OR: [{ recalcLockedAt: null }, { recalcLockedAt: { lt: staleLockCutoff } }],
         },
       ];
 
@@ -190,11 +172,7 @@ export class PayslipRecalcWorkerService
           previousDebt: true,
           netPay: true,
         },
-        orderBy: [
-          { dirtySince: 'asc' },
-          { recalcUpdatedAt: 'asc' },
-          { id: 'asc' },
-        ],
+        orderBy: [{ dirtySince: 'asc' }, { recalcUpdatedAt: 'asc' }, { id: 'asc' }],
         take: limit,
       });
 
@@ -204,19 +182,14 @@ export class PayslipRecalcWorkerService
 
       for (const candidate of candidates) {
         const claimedAt = new Date();
-        const claimStaleCutoff = new Date(
-          claimedAt.getTime() - LOCK_TIMEOUT_MS,
-        );
+        const claimStaleCutoff = new Date(claimedAt.getTime() - LOCK_TIMEOUT_MS);
         const claimed = await this.prisma.payslip.updateMany({
           where: {
             id: candidate.id,
             status: 'DRAFT',
             needsRecalc: true,
             recalcVersion: candidate.recalcVersion,
-            OR: [
-              { recalcLockedAt: null },
-              { recalcLockedAt: { lt: claimStaleCutoff } },
-            ],
+            OR: [{ recalcLockedAt: null }, { recalcLockedAt: { lt: claimStaleCutoff } }],
           },
           data: {
             recalcLockedAt: claimedAt,
@@ -320,8 +293,7 @@ export class PayslipRecalcWorkerService
           succeeded += 1;
         } catch (error) {
           failed += 1;
-          const message =
-            error instanceof Error ? error.message : String(error);
+          const message = error instanceof Error ? error.message : String(error);
           this.logger.warn(
             `Payslip recalculation failed for payslip=${candidate.id} (${candidate.employeeId}/${candidate.payrollMonth}): ${message}`,
           );
@@ -388,9 +360,7 @@ export class PayslipRecalcWorkerService
           distinct: ['employeeId'],
         });
 
-        const employeeIds = [
-          ...new Set(attendanceRows.map((row) => row.employeeId)),
-        ];
+        const employeeIds = [...new Set(attendanceRows.map((row) => row.employeeId))];
         if (employeeIds.length === 0) continue;
 
         const existingPayslips = await this.prisma.payslip.findMany({
@@ -405,9 +375,7 @@ export class PayslipRecalcWorkerService
             calculatedAt: true,
           },
         });
-        const existingSet = new Set(
-          existingPayslips.map((row) => row.employeeId),
-        );
+        const existingSet = new Set(existingPayslips.map((row) => row.employeeId));
         const staleDraftEmployeeIds = existingPayslips
           .filter(
             (
@@ -510,15 +478,12 @@ export class PayslipRecalcWorkerService
       hourlyRate: new Prisma.Decimal(result.hourlyRate),
       baseSalary: new Prisma.Decimal(result.baseSalary),
       seniorityAllowance: new Prisma.Decimal(result.seniorityAllowance),
-      responsibilityAllowance: new Prisma.Decimal(
-        result.responsibilityAllowance,
-      ),
+      responsibilityAllowance: new Prisma.Decimal(result.responsibilityAllowance),
       totalBaseSalary: new Prisma.Decimal(result.totalBaseSalary),
       salaryByWorkUnits: new Prisma.Decimal(result.salaryByWorkUnits),
 
       attendanceBonus: new Prisma.Decimal(result.attendanceBonus),
-      attendanceBonusDetail:
-        result.attendanceBonusDetail as unknown as Prisma.InputJsonValue,
+      attendanceBonusDetail: result.attendanceBonusDetail as unknown as Prisma.InputJsonValue,
       pointBonus: new Prisma.Decimal(result.pointBonus),
       salesRevenue: new Prisma.Decimal(result.salesRevenue),
       salesBonusRate: new Prisma.Decimal(result.salesBonusRate),
@@ -539,18 +504,12 @@ export class PayslipRecalcWorkerService
       missingPunchCount: result.missingPunchCount,
       missingPunchPenalty: new Prisma.Decimal(result.missingPunchPenalty),
       workPenalty: new Prisma.Decimal(result.workPenalty),
-      workCompensationPenalty: new Prisma.Decimal(
-        result.workCompensationPenalty,
-      ),
+      workCompensationPenalty: new Prisma.Decimal(result.workCompensationPenalty),
       socialInsuranceApplies: result.socialInsuranceApplies,
       socialInsuranceSalary: new Prisma.Decimal(result.socialInsuranceSalary),
       socialInsuranceRate: new Prisma.Decimal(result.socialInsuranceRate),
-      socialInsuranceDeduction: new Prisma.Decimal(
-        result.socialInsuranceDeduction,
-      ),
-      socialInsuranceEmployerAmount: new Prisma.Decimal(
-        result.socialInsuranceEmployerAmount ?? 0,
-      ),
+      socialInsuranceDeduction: new Prisma.Decimal(result.socialInsuranceDeduction),
+      socialInsuranceEmployerAmount: new Prisma.Decimal(result.socialInsuranceEmployerAmount ?? 0),
       otherDeduction: new Prisma.Decimal(result.otherDeduction),
       advanceDeduction: new Prisma.Decimal(result.advanceDeduction),
       previousDebt: new Prisma.Decimal(result.previousDebt),
@@ -559,10 +518,8 @@ export class PayslipRecalcWorkerService
       netPay: new Prisma.Decimal(result.netPay),
       ...(result.fieldSources.note === 'MANUAL' ? { note: result.note } : {}),
 
-      compensationSnapshot:
-        result.compensationSnapshot as unknown as Prisma.InputJsonValue,
-      dailyBreakdown:
-        result.dailyBreakdown as unknown as Prisma.InputJsonValue,
+      compensationSnapshot: result.compensationSnapshot as unknown as Prisma.InputJsonValue,
+      dailyBreakdown: result.dailyBreakdown as unknown as Prisma.InputJsonValue,
       warnings: result.warnings as unknown as Prisma.InputJsonValue,
       gracePoolSummary: result.gracePoolSummary
         ? (result.gracePoolSummary as unknown as Prisma.InputJsonValue)

@@ -79,10 +79,7 @@ export class PayslipsController {
     summary:
       'List payroll board payslips (ALL/BRANCH/SELF scoped) with filters, sorting, pagination (up to 500/page), and full-filter summary bar',
   })
-  listPayslips(
-    @Query() query: ListPayslipsQueryDto,
-    @CurrentUser() user: RequestUser,
-  ) {
+  listPayslips(@Query() query: ListPayslipsQueryDto, @CurrentUser() user: RequestUser) {
     return this.payslips.listPayslips(query, user);
   }
 
@@ -92,10 +89,7 @@ export class PayslipsController {
     summary:
       'List current employee own monthly payslips (SELF scope; filterable by year, payrollMonth, status)',
   })
-  listMyPayslips(
-    @Query() query: ListMyPayslipsQueryDto,
-    @CurrentUser() user: RequestUser,
-  ) {
+  listMyPayslips(@Query() query: ListMyPayslipsQueryDto, @CurrentUser() user: RequestUser) {
     return this.payslips.listMyPayslips(query, user);
   }
 
@@ -112,18 +106,12 @@ export class PayslipsController {
     @Res() res: Response,
     @Req() req?: Request,
   ) {
-    const result = await this.payslips.downloadPayslipPdf(
-      id,
-      user,
-      this.auditContext(user, req),
-      { selfOnly: true },
-    );
+    const result = await this.payslips.downloadPayslipPdf(id, user, this.auditContext(user, req), {
+      selfOnly: true,
+    });
     const disposition = query?.disposition === 'inline' ? 'inline' : 'attachment';
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader(
-      'Content-Disposition',
-      `${disposition}; filename="${result.filename}"`,
-    );
+    res.setHeader('Content-Disposition', `${disposition}; filename="${result.filename}"`);
     res.setHeader('Cache-Control', 'private, no-store');
     res.send(result.buffer);
   }
@@ -133,10 +121,7 @@ export class PayslipsController {
   @ApiOperation({
     summary: 'List dispute conversations on current employee own payslip (SELF scope)',
   })
-  listMyPayslipDisputes(
-    @Param('id') id: string,
-    @CurrentUser() user: RequestUser,
-  ) {
+  listMyPayslipDisputes(@Param('id') id: string, @CurrentUser() user: RequestUser) {
     if (!this.disputes) {
       throw new ForbiddenException('Disputes service unavailable');
     }
@@ -158,13 +143,9 @@ export class PayslipsController {
     if (!this.disputes) {
       throw new ForbiddenException('Disputes service unavailable');
     }
-    return this.disputes.createDispute(
-      id,
-      dto,
-      user,
-      this.auditContext(user, req),
-      { selfOnly: true },
-    );
+    return this.disputes.createDispute(id, dto, user, this.auditContext(user, req), {
+      selfOnly: true,
+    });
   }
 
   @Post('me/:id/disputes/:disputeId/messages')
@@ -183,14 +164,9 @@ export class PayslipsController {
     if (!this.disputes) {
       throw new ForbiddenException('Disputes service unavailable');
     }
-    return this.disputes.replyToDispute(
-      id,
-      disputeId,
-      dto,
-      user,
-      this.auditContext(user, req),
-      { selfOnly: true },
-    );
+    return this.disputes.replyToDispute(id, disputeId, dto, user, this.auditContext(user, req), {
+      selfOnly: true,
+    });
   }
 
   @Get('me/:id')
@@ -199,10 +175,7 @@ export class PayslipsController {
     summary:
       'Get current employee own payslip detail (SELF scope; hard check employeeId === user.employeeId)',
   })
-  getMyPayslipById(
-    @Param('id') id: string,
-    @CurrentUser() user: RequestUser,
-  ) {
+  getMyPayslipById(@Param('id') id: string, @CurrentUser() user: RequestUser) {
     return this.payslips.getMyPayslipDetail(id, user);
   }
 
@@ -210,8 +183,7 @@ export class PayslipsController {
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PAYSLIP_PERMISSIONS.READ)
   @ApiOperation({
-    summary:
-      'Employee self-confirms own payslip (PENDING_CONFIRM -> CONFIRMED; SELF scope)',
+    summary: 'Employee self-confirms own payslip (PENDING_CONFIRM -> CONFIRMED; SELF scope)',
   })
   confirmMyPayslip(
     @Param('id') id: string,
@@ -219,13 +191,9 @@ export class PayslipsController {
     @CurrentUser() user: RequestUser,
     @Req() req?: Request,
   ) {
-    return this.payslips.employeeConfirm(
-      id,
-      dto,
-      user,
-      this.auditContext(user, req),
-      { selfOnly: true },
-    );
+    return this.payslips.employeeConfirm(id, dto, user, this.auditContext(user, req), {
+      selfOnly: true,
+    });
   }
 
   @Post('me/:id/feedback')
@@ -241,13 +209,9 @@ export class PayslipsController {
     @CurrentUser() user: RequestUser,
     @Req() req?: Request,
   ) {
-    return this.payslips.submitFeedback(
-      id,
-      dto,
-      user,
-      this.auditContext(user, req),
-      { selfOnly: true },
-    );
+    return this.payslips.submitFeedback(id, dto, user, this.auditContext(user, req), {
+      selfOnly: true,
+    });
   }
 
   @Get('pre-lock-warnings')
@@ -256,10 +220,7 @@ export class PayslipsController {
     summary:
       'Aggregate pre-confirm / pre-lock warnings for a payroll month (timesheet lock, pending approvals, missing compensation, negative netPay, advance limits, unfinalized payslips)',
   })
-  getPreLockWarnings(
-    @Query() query: PreLockWarningsQueryDto,
-    @CurrentUser() user: RequestUser,
-  ) {
+  getPreLockWarnings(@Query() query: PreLockWarningsQueryDto, @CurrentUser() user: RequestUser) {
     return this.payslips.getPreLockWarnings(query, user);
   }
 
@@ -269,10 +230,7 @@ export class PayslipsController {
     summary:
       'List payslip disputes across payroll periods (ALL/BRANCH/SELF scoped; filterable by payrollMonth, branchId, employeeId, status)',
   })
-  listAllDisputes(
-    @Query() query: ListPayslipDisputesQueryDto,
-    @CurrentUser() user: RequestUser,
-  ) {
+  listAllDisputes(@Query() query: ListPayslipDisputesQueryDto, @CurrentUser() user: RequestUser) {
     if (!this.disputes) {
       throw new ForbiddenException('Disputes service unavailable');
     }
@@ -309,11 +267,7 @@ export class PayslipsController {
     if (!this.automation) {
       throw new ForbiddenException('Automation service unavailable');
     }
-    return this.automation.remindPendingConfirmations(
-      dto,
-      user,
-      this.auditContext(user, req),
-    );
+    return this.automation.remindPendingConfirmations(dto, user, this.auditContext(user, req));
   }
 
   @Post('run-auto-confirm')
@@ -323,10 +277,7 @@ export class PayslipsController {
     summary:
       'Manually trigger idempotent auto-confirm & periodic reminder sweep for overdue PENDING_CONFIRM payslips (ALL scope only)',
   })
-  runAutoConfirm(
-    @CurrentUser() user: RequestUser,
-    @Req() req?: Request,
-  ) {
+  runAutoConfirm(@CurrentUser() user: RequestUser, @Req() req?: Request) {
     if (permissionScope(user, PAYSLIP_PERMISSIONS.CONFIRM) !== 'ALL') {
       throw new ForbiddenException(
         'Chỉ Admin hoặc Nhân sự (phạm vi toàn công ty) mới được kích hoạt quét tự động xác nhận phiếu lương',
@@ -371,10 +322,7 @@ export class PayslipsController {
       this.auditContext(user, req),
     );
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="${result.filename}"`,
-    );
+    res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
     res.setHeader('Cache-Control', 'private, no-store');
     res.send(result.buffer);
   }
@@ -398,10 +346,7 @@ export class PayslipsController {
       this.auditContext(user, req),
     );
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="${result.filename}"`,
-    );
+    res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
     res.setHeader('Cache-Control', 'private, no-store');
     res.send(result.buffer);
   }
@@ -418,19 +363,12 @@ export class PayslipsController {
     @Res() res: Response,
     @Req() req?: Request,
   ) {
-    const result = await this.payslips.exportExcel(
-      query,
-      user,
-      this.auditContext(user, req),
-    );
+    const result = await this.payslips.exportExcel(query, user, this.auditContext(user, req));
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     );
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="${result.filename}"`,
-    );
+    res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
     res.send(result.buffer);
   }
 
@@ -455,16 +393,8 @@ export class PayslipsController {
     summary:
       'Idempotently ensure and synchronously calculate a single employee payslip for a month',
   })
-  ensure(
-    @Body() dto: EnsurePayslipDto,
-    @CurrentUser() user: RequestUser,
-    @Req() req?: Request,
-  ) {
-    return this.payslips.ensureForEmployeeMonth(
-      dto,
-      user,
-      this.auditContext(user, req),
-    );
+  ensure(@Body() dto: EnsurePayslipDto, @CurrentUser() user: RequestUser, @Req() req?: Request) {
+    return this.payslips.ensureForEmployeeMonth(dto, user, this.auditContext(user, req));
   }
 
   // ===========================================================================
@@ -484,8 +414,7 @@ export class PayslipsController {
   @Get(':id/pdf')
   @RequirePermissions(PAYSLIP_PERMISSIONS.READ)
   @ApiOperation({
-    summary:
-      'Download payslip as Vietnamese Unicode PDF (ALL/BRANCH/SELF scoped)',
+    summary: 'Download payslip as Vietnamese Unicode PDF (ALL/BRANCH/SELF scoped)',
   })
   async downloadPayslipPdf(
     @Param('id') id: string,
@@ -494,17 +423,10 @@ export class PayslipsController {
     @Res() res: Response,
     @Req() req?: Request,
   ) {
-    const result = await this.payslips.downloadPayslipPdf(
-      id,
-      user,
-      this.auditContext(user, req),
-    );
+    const result = await this.payslips.downloadPayslipPdf(id, user, this.auditContext(user, req));
     const disposition = query?.disposition === 'inline' ? 'inline' : 'attachment';
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader(
-      'Content-Disposition',
-      `${disposition}; filename="${result.filename}"`,
-    );
+    res.setHeader('Content-Disposition', `${disposition}; filename="${result.filename}"`);
     res.setHeader('Cache-Control', 'private, no-store');
     res.send(result.buffer);
   }
@@ -514,10 +436,7 @@ export class PayslipsController {
   @ApiOperation({
     summary: 'List dispute conversations on a payslip (ALL/BRANCH/SELF scoped)',
   })
-  listPayslipDisputes(
-    @Param('id') id: string,
-    @CurrentUser() user: RequestUser,
-  ) {
+  listPayslipDisputes(@Param('id') id: string, @CurrentUser() user: RequestUser) {
     if (!this.disputes) {
       throw new ForbiddenException('Disputes service unavailable');
     }
@@ -527,8 +446,7 @@ export class PayslipsController {
   @Post(':id/disputes')
   @RequirePermissions(PAYSLIP_PERMISSIONS.READ)
   @ApiOperation({
-    summary:
-      'Open a multi-turn dispute thread on a payslip (owner employee or ALL/BRANCH manager)',
+    summary: 'Open a multi-turn dispute thread on a payslip (owner employee or ALL/BRANCH manager)',
   })
   createPayslipDispute(
     @Param('id') id: string,
@@ -539,12 +457,7 @@ export class PayslipsController {
     if (!this.disputes) {
       throw new ForbiddenException('Disputes service unavailable');
     }
-    return this.disputes.createDispute(
-      id,
-      dto,
-      user,
-      this.auditContext(user, req),
-    );
+    return this.disputes.createDispute(id, dto, user, this.auditContext(user, req));
   }
 
   @Post(':id/disputes/:disputeId/messages')
@@ -563,13 +476,7 @@ export class PayslipsController {
     if (!this.disputes) {
       throw new ForbiddenException('Disputes service unavailable');
     }
-    return this.disputes.replyToDispute(
-      id,
-      disputeId,
-      dto,
-      user,
-      this.auditContext(user, req),
-    );
+    return this.disputes.replyToDispute(id, disputeId, dto, user, this.auditContext(user, req));
   }
 
   @Patch(':id/disputes/:disputeId/status')
@@ -600,8 +507,7 @@ export class PayslipsController {
   @Get(':id/history')
   @RequirePermissions(PAYSLIP_PERMISSIONS.READ)
   @ApiOperation({
-    summary:
-      'Get payslip history timeline (newest first, ALL/BRANCH/SELF scoped)',
+    summary: 'Get payslip history timeline (newest first, ALL/BRANCH/SELF scoped)',
   })
   getHistory(@Param('id') id: string, @CurrentUser() user: RequestUser) {
     return this.payslips.getHistory(id, user);
@@ -620,8 +526,7 @@ export class PayslipsController {
   @Post(':id/recalculate')
   @RequirePermissions(PAYSLIP_PERMISSIONS.UPDATE)
   @ApiOperation({
-    summary:
-      'Synchronously recalculate a DRAFT payslip (preserves all MANUAL inputs)',
+    summary: 'Synchronously recalculate a DRAFT payslip (preserves all MANUAL inputs)',
   })
   recalculate(
     @Param('id') id: string,
@@ -644,12 +549,7 @@ export class PayslipsController {
     @CurrentUser() user: RequestUser,
     @Req() req?: Request,
   ) {
-    return this.payslips.updateInputs(
-      id,
-      dto,
-      user,
-      this.auditContext(user, req),
-    );
+    return this.payslips.updateInputs(id, dto, user, this.auditContext(user, req));
   }
 
   @Post(':id/line-items')
@@ -664,12 +564,7 @@ export class PayslipsController {
     @CurrentUser() user: RequestUser,
     @Req() req?: Request,
   ) {
-    return this.payslips.addLineItem(
-      id,
-      dto,
-      user,
-      this.auditContext(user, req),
-    );
+    return this.payslips.addLineItem(id, dto, user, this.auditContext(user, req));
   }
 
   @Put(':id/line-items')
@@ -684,19 +579,13 @@ export class PayslipsController {
     @CurrentUser() user: RequestUser,
     @Req() req?: Request,
   ) {
-    return this.payslips.replaceLineItems(
-      id,
-      dto,
-      user,
-      this.auditContext(user, req),
-    );
+    return this.payslips.replaceLineItems(id, dto, user, this.auditContext(user, req));
   }
 
   @Put(':id/line-items/:itemId')
   @RequirePermissions(PAYSLIP_PERMISSIONS.UPDATE)
   @ApiOperation({
-    summary:
-      'Update an adjustment line item on a DRAFT payslip (PUT) and recalculate',
+    summary: 'Update an adjustment line item on a DRAFT payslip (PUT) and recalculate',
   })
   updateLineItemPut(
     @Param('id') id: string,
@@ -705,20 +594,13 @@ export class PayslipsController {
     @CurrentUser() user: RequestUser,
     @Req() req?: Request,
   ) {
-    return this.payslips.updateLineItem(
-      id,
-      itemId,
-      dto,
-      user,
-      this.auditContext(user, req),
-    );
+    return this.payslips.updateLineItem(id, itemId, dto, user, this.auditContext(user, req));
   }
 
   @Patch(':id/line-items/:itemId')
   @RequirePermissions(PAYSLIP_PERMISSIONS.UPDATE)
   @ApiOperation({
-    summary:
-      'Update an adjustment line item on a DRAFT payslip (PATCH) and recalculate',
+    summary: 'Update an adjustment line item on a DRAFT payslip (PATCH) and recalculate',
   })
   updateLineItem(
     @Param('id') id: string,
@@ -727,20 +609,13 @@ export class PayslipsController {
     @CurrentUser() user: RequestUser,
     @Req() req?: Request,
   ) {
-    return this.payslips.updateLineItem(
-      id,
-      itemId,
-      dto,
-      user,
-      this.auditContext(user, req),
-    );
+    return this.payslips.updateLineItem(id, itemId, dto, user, this.auditContext(user, req));
   }
 
   @Delete(':id/line-items/:itemId')
   @RequirePermissions(PAYSLIP_PERMISSIONS.UPDATE)
   @ApiOperation({
-    summary:
-      'Delete an adjustment line item from a DRAFT payslip and recalculate',
+    summary: 'Delete an adjustment line item from a DRAFT payslip and recalculate',
   })
   deleteLineItem(
     @Param('id') id: string,
@@ -748,12 +623,7 @@ export class PayslipsController {
     @CurrentUser() user: RequestUser,
     @Req() req?: Request,
   ) {
-    return this.payslips.deleteLineItem(
-      id,
-      itemId,
-      user,
-      this.auditContext(user, req),
-    );
+    return this.payslips.deleteLineItem(id, itemId, user, this.auditContext(user, req));
   }
 
   @Post(':id/confirm')
@@ -784,12 +654,7 @@ export class PayslipsController {
     @CurrentUser() user: RequestUser,
     @Req() req?: Request,
   ) {
-    return this.payslips.employeeConfirm(
-      id,
-      dto,
-      user,
-      this.auditContext(user, req),
-    );
+    return this.payslips.employeeConfirm(id, dto, user, this.auditContext(user, req));
   }
 
   @Post(':id/feedback')
@@ -805,12 +670,7 @@ export class PayslipsController {
     @CurrentUser() user: RequestUser,
     @Req() req?: Request,
   ) {
-    return this.payslips.submitFeedback(
-      id,
-      dto,
-      user,
-      this.auditContext(user, req),
-    );
+    return this.payslips.submitFeedback(id, dto, user, this.auditContext(user, req));
   }
 
   @Post(':id/pay')

@@ -1,8 +1,5 @@
-import {
-  BadRequestException,
-  ExecutionContext,
-  ForbiddenException,
-} from '@nestjs/common';
+import { vi } from 'vitest';
+import { BadRequestException, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Prisma } from '@nexus/database';
 import { plainToInstance } from 'class-transformer';
@@ -51,8 +48,7 @@ function makeExecutionContext(
 
 function makeStage5SettingsHarness() {
   let tick = 1;
-  const nextDate = () =>
-    new Date(Date.parse('2026-12-05T00:00:00.000Z') + tick++ * 60_000);
+  const nextDate = () => new Date(Date.parse('2026-12-05T00:00:00.000Z') + tick++ * 60_000);
 
   let companyState = {
     id: 'default',
@@ -85,25 +81,23 @@ function makeStage5SettingsHarness() {
 
   const prisma = {
     companySetting: {
-      upsert: jest.fn(async () => ({ ...companyState })),
-      findUnique: jest.fn(async () => ({ ...companyState })),
-      findUniqueOrThrow: jest.fn(async () => ({ ...companyState })),
-      update: jest.fn(
-        async ({ data }: { data: Partial<typeof companyState> }) => {
-          companyState = {
-            ...companyState,
-            ...data,
-            updatedAt: nextDate(),
-          };
-          return { ...companyState };
-        },
-      ),
+      upsert: vi.fn(async () => ({ ...companyState })),
+      findUnique: vi.fn(async () => ({ ...companyState })),
+      findUniqueOrThrow: vi.fn(async () => ({ ...companyState })),
+      update: vi.fn(async ({ data }: { data: Partial<typeof companyState> }) => {
+        companyState = {
+          ...companyState,
+          ...data,
+          updatedAt: nextDate(),
+        };
+        return { ...companyState };
+      }),
     },
   };
 
-  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const payslipSync = {
-    markAllDraftsDirty: jest.fn().mockResolvedValue({ count: 10 }),
+    markAllDraftsDirty: vi.fn().mockResolvedValue({ count: 10 }),
   };
 
   const settingsService = new SettingsService(
@@ -188,9 +182,7 @@ function makeReminderHarness(options?: {
       status: 'DRAFT' as const,
     },
   ];
-  const recipients = (options?.recipientUserIds ?? ['user-admin', 'user-hr']).map(
-    (id) => ({ id }),
-  );
+  const recipients = (options?.recipientUserIds ?? ['user-admin', 'user-hr']).map((id) => ({ id }));
 
   const dispatchStore = new Map<
     string,
@@ -209,13 +201,13 @@ function makeReminderHarness(options?: {
 
   const prisma = {
     companySetting: {
-      upsert: jest.fn(async () => ({ ...companySetting })),
+      upsert: vi.fn(async () => ({ ...companySetting })),
     },
     employee: {
-      count: jest.fn(async () => options?.activeEmployeeCount ?? 5),
+      count: vi.fn(async () => options?.activeEmployeeCount ?? 5),
     },
     timesheetPeriod: {
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async ({
           where,
         }: {
@@ -235,38 +227,34 @@ function makeReminderHarness(options?: {
           );
         },
       ),
-      update: jest.fn(() => {
+      update: vi.fn(() => {
         throw new Error('INVARIANT VIOLATION: timesheetPeriod.update must never be called!');
       }),
-      updateMany: jest.fn(() => {
+      updateMany: vi.fn(() => {
         throw new Error('INVARIANT VIOLATION: timesheetPeriod.updateMany must never be called!');
       }),
     },
     payslip: {
-      count: jest.fn(
-        async ({
-          where,
-        }: {
-          where: { payrollMonth: string; status?: string };
-        }) =>
+      count: vi.fn(
+        async ({ where }: { where: { payrollMonth: string; status?: string } }) =>
           payslips.filter(
             (p) =>
               p.payrollMonth === where.payrollMonth &&
               (where.status === undefined || p.status === where.status),
           ).length,
       ),
-      update: jest.fn(() => {
+      update: vi.fn(() => {
         throw new Error('INVARIANT VIOLATION: payslip.update must never be called!');
       }),
-      updateMany: jest.fn(() => {
+      updateMany: vi.fn(() => {
         throw new Error('INVARIANT VIOLATION: payslip.updateMany must never be called!');
       }),
     },
     user: {
-      findMany: jest.fn(async () => recipients),
+      findMany: vi.fn(async () => recipients),
     },
     cutoffReminderDispatch: {
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({
           where,
         }: {
@@ -278,12 +266,11 @@ function makeReminderHarness(options?: {
             };
           };
         }) => {
-          const { kind, targetMonth, triggerDate } =
-            where.kind_targetMonth_triggerDate;
+          const { kind, targetMonth, triggerDate } = where.kind_targetMonth_triggerDate;
           return dispatchStore.get(dispatchKey(kind, targetMonth, triggerDate)) ?? null;
         },
       ),
-      create: jest.fn(
+      create: vi.fn(
         async ({
           data,
         }: {
@@ -295,11 +282,7 @@ function makeReminderHarness(options?: {
             metadata?: unknown;
           };
         }) => {
-          const key = dispatchKey(
-            data.kind,
-            data.targetMonth,
-            data.triggerDate,
-          );
+          const key = dispatchKey(data.kind, data.targetMonth, data.triggerDate);
           if (dispatchStore.has(key)) {
             const err = Object.assign(new Error('Unique constraint failed'), {
               code: 'P2002',
@@ -322,7 +305,7 @@ function makeReminderHarness(options?: {
   };
 
   const notifications = {
-    notifyUser: jest.fn().mockResolvedValue(undefined),
+    notifyUser: vi.fn().mockResolvedValue(undefined),
   };
 
   const service = new CutoffReminderAutomationService(
@@ -411,12 +394,12 @@ describe('Settings Phase 2 — Stage 5: Timesheet Cutoff, Payroll Cutoff, Remind
       expect(dtoErrors.length).toBeGreaterThanOrEqual(4);
 
       // Service runtime validation
-      await expect(
-        settingsService.updateTimesheetCutoff({ cutoffDay: 0 }, ctx),
-      ).rejects.toThrow(BadRequestException);
-      await expect(
-        settingsService.updateTimesheetCutoff({ cutoffDay: 29 }, ctx),
-      ).rejects.toThrow(BadRequestException);
+      await expect(settingsService.updateTimesheetCutoff({ cutoffDay: 0 }, ctx)).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(settingsService.updateTimesheetCutoff({ cutoffDay: 29 }, ctx)).rejects.toThrow(
+        BadRequestException,
+      );
       await expect(
         settingsService.updateTimesheetCutoff({ remindDaysBefore: -1 }, ctx),
       ).rejects.toThrow(BadRequestException);
@@ -427,12 +410,10 @@ describe('Settings Phase 2 — Stage 5: Timesheet Cutoff, Payroll Cutoff, Remind
 
     it('enforces scope === ALL for attendance-policy:* OR payroll:* on /settings/timesheet-cutoff', () => {
       const settingsServiceMock = {
-        getTimesheetCutoff: jest.fn().mockResolvedValue({}),
-        updateTimesheetCutoff: jest.fn().mockResolvedValue({}),
+        getTimesheetCutoff: vi.fn().mockResolvedValue({}),
+        updateTimesheetCutoff: vi.fn().mockResolvedValue({}),
       };
-      const controller = new SettingsController(
-        settingsServiceMock as unknown as SettingsService,
-      );
+      const controller = new SettingsController(settingsServiceMock as unknown as SettingsService);
 
       const adminUser: RequestUser = {
         id: 'u-admin',
@@ -509,18 +490,10 @@ describe('Settings Phase 2 — Stage 5: Timesheet Cutoff, Payroll Cutoff, Remind
       expect(() => controller.getTimesheetCutoff(payrollOnlyUser)).not.toThrow();
       expect(() => controller.updateTimesheetCutoff({}, payrollOnlyUser)).not.toThrow();
       expect(() => controller.getTimesheetCutoff(managerUser)).not.toThrow();
-      expect(() => controller.updateTimesheetCutoff({}, managerUser)).toThrow(
-        ForbiddenException,
-      );
-      expect(() => controller.getTimesheetCutoff(employeeUser)).toThrow(
-        ForbiddenException,
-      );
-      expect(() => controller.updateTimesheetCutoff({}, employeeUser)).toThrow(
-        ForbiddenException,
-      );
-      expect(() => controller.getTimesheetCutoff(branchScopedUser)).toThrow(
-        ForbiddenException,
-      );
+      expect(() => controller.updateTimesheetCutoff({}, managerUser)).toThrow(ForbiddenException);
+      expect(() => controller.getTimesheetCutoff(employeeUser)).toThrow(ForbiddenException);
+      expect(() => controller.updateTimesheetCutoff({}, employeeUser)).toThrow(ForbiddenException);
+      expect(() => controller.getTimesheetCutoff(branchScopedUser)).toThrow(ForbiddenException);
       expect(() => controller.updateTimesheetCutoff({}, branchScopedUser)).toThrow(
         ForbiddenException,
       );
@@ -642,18 +615,15 @@ describe('Settings Phase 2 — Stage 5: Timesheet Cutoff, Payroll Cutoff, Remind
         payrollSettingsService.updatePayrollCutoff({ employeeConfirmDays: 16 }, ctx),
       ).rejects.toThrow(BadRequestException);
       await expect(
-        payrollSettingsService.updatePayrollCutoff(
-          { payslipFooterNote: 'a'.repeat(501) },
-          ctx,
-        ),
+        payrollSettingsService.updatePayrollCutoff({ payslipFooterNote: 'a'.repeat(501) }, ctx),
       ).rejects.toThrow(BadRequestException);
     });
 
     it('enforces scope === ALL for payroll:read / payroll:update on both primary and alias controllers', () => {
       const guard = new PermissionsGuard(new Reflector());
       const serviceMock = {
-        getPayrollCutoff: jest.fn().mockResolvedValue({}),
-        updatePayrollCutoff: jest.fn().mockResolvedValue({}),
+        getPayrollCutoff: vi.fn().mockResolvedValue({}),
+        updatePayrollCutoff: vi.fn().mockResolvedValue({}),
       };
       const primary = new PayrollSettingsController(
         serviceMock as unknown as PayrollSettingsService,
@@ -719,14 +689,14 @@ describe('Settings Phase 2 — Stage 5: Timesheet Cutoff, Payroll Cutoff, Remind
         }
 
         // Manager: GET allowed, PUT denied
-        expect(guard.canActivate(makeExecutionContext(ctrlClass, getHandler, managerUser))).toBe(true);
+        expect(guard.canActivate(makeExecutionContext(ctrlClass, getHandler, managerUser))).toBe(
+          true,
+        );
         expect(() => ctrl.getPayrollCutoff(managerUser)).not.toThrow();
         expect(() =>
           guard.canActivate(makeExecutionContext(ctrlClass, putHandler, managerUser)),
         ).toThrow(ForbiddenException);
-        expect(() => ctrl.updatePayrollCutoff({}, managerUser)).toThrow(
-          ForbiddenException,
-        );
+        expect(() => ctrl.updatePayrollCutoff({}, managerUser)).toThrow(ForbiddenException);
 
         // Employee: GET + PUT denied
         expect(() =>
@@ -741,9 +711,7 @@ describe('Settings Phase 2 — Stage 5: Timesheet Cutoff, Payroll Cutoff, Remind
         expect(() =>
           guard.canActivate(makeExecutionContext(ctrlClass, putHandler, branchUser)),
         ).toThrow(ForbiddenException);
-        expect(() => ctrl.updatePayrollCutoff({}, branchUser)).toThrow(
-          ForbiddenException,
-        );
+        expect(() => ctrl.updatePayrollCutoff({}, branchUser)).toThrow(ForbiddenException);
       }
     });
   });
@@ -808,17 +776,16 @@ describe('Settings Phase 2 — Stage 5: Timesheet Cutoff, Payroll Cutoff, Remind
     });
 
     it('sends OVERDUE reminders for unclosed timesheet & payroll without EVER auto-locking periods or payslips', async () => {
-      const { service, prisma, notifications, periods, payslips } =
-        makeReminderHarness({
-          companyOverrides: {
-            timesheetCutoffDay: 2,
-            timesheetCutoffTarget: 'NEXT_MONTH',
-            timesheetOverdueRemindEnabled: true,
-            payrollCutoffDay: 2,
-            payrollCutoffTarget: 'NEXT_MONTH',
-            payrollOverdueRemindEnabled: true,
-          },
-        });
+      const { service, prisma, notifications, periods, payslips } = makeReminderHarness({
+        companyOverrides: {
+          timesheetCutoffDay: 2,
+          timesheetCutoffTarget: 'NEXT_MONTH',
+          timesheetOverdueRemindEnabled: true,
+          payrollCutoffDay: 2,
+          payrollCutoffTarget: 'NEXT_MONTH',
+          payrollOverdueRemindEnabled: true,
+        },
+      });
 
       // 2026-12-03 -> 1 day overdue for both timesheet & payroll of 2026-11
       const result = await service.runOnce(new Date('2026-12-03T09:00:00+07:00'));
@@ -946,7 +913,7 @@ describe('Settings Phase 2 — Stage 5: Timesheet Cutoff, Payroll Cutoff, Remind
     ] as const;
 
     it('forwards single and comma-separated entity / entityType filters across all 9 Phase 2 entities', async () => {
-      const findMany = jest.fn().mockResolvedValue([]);
+      const findMany = vi.fn().mockResolvedValue([]);
       const dashboardService = new DashboardService({
         auditLog: { findMany },
       } as unknown as PrismaService);

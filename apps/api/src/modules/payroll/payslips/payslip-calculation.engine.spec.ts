@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { Prisma } from '@nexus/database';
 import { PrismaService } from '../../../core/prisma/prisma.service';
 import { RewardPenaltyService } from '../reward-penalty/reward-penalty.service';
@@ -31,9 +32,7 @@ const DEFAULT_SETTINGS: PayslipEngineSettingsInput = {
   approvedLeaveOnScheduledWeekendLosesBonus: true,
 };
 
-function makeEmployee(
-  overrides?: Partial<PayslipEngineEmployeeInput>,
-): PayslipEngineEmployeeInput {
+function makeEmployee(overrides?: Partial<PayslipEngineEmployeeInput>): PayslipEngineEmployeeInput {
   return {
     id: 'emp-1',
     employeeNo: 'NV001',
@@ -69,7 +68,11 @@ function makeComp(
 
 function buildMonthDays(
   payrollMonth: string,
-  builder: (dayNumber: number, dateIso: string, dayOfWeek: number) => Partial<DailyAttendanceDayResult>,
+  builder: (
+    dayNumber: number,
+    dateIso: string,
+    dayOfWeek: number,
+  ) => Partial<DailyAttendanceDayResult>,
 ): DailyAttendanceDayResult[] {
   const [year, month] = payrollMonth.split('-').map(Number);
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -181,10 +184,20 @@ describe('PayslipCalculationEngine', () => {
         lineCount: 5,
       },
       manualInputs: [
-        { fieldKey: 'salesRevenue', numericValue: 10000000, source: 'MANUAL', reason: 'DS tháng 12' },
+        {
+          fieldKey: 'salesRevenue',
+          numericValue: 10000000,
+          source: 'MANUAL',
+          reason: 'DS tháng 12',
+        },
         { fieldKey: 'spaRevenue', numericValue: 4000000, source: 'MANUAL', reason: 'SPA tháng 12' },
         { fieldKey: 'hotelBonus', numericValue: 100000, source: 'MANUAL', reason: 'Hotel' },
-        { fieldKey: 'advanceDeduction', numericValue: 4000000, source: 'MANUAL', reason: 'Ứng lương' },
+        {
+          fieldKey: 'advanceDeduction',
+          numericValue: 4000000,
+          source: 'MANUAL',
+          reason: 'Ứng lương',
+        },
       ],
       autoPreviousDebt: -222000,
     });
@@ -285,10 +298,30 @@ describe('PayslipCalculationEngine', () => {
         lineCount: 5,
       },
       manualInputs: [
-        { fieldKey: 'salesRevenue', numericValue: 10000000, source: 'MANUAL' as const, reason: 'DS tháng 12' },
-        { fieldKey: 'spaRevenue', numericValue: 4000000, source: 'MANUAL' as const, reason: 'SPA tháng 12' },
-        { fieldKey: 'hotelBonus', numericValue: 100000, source: 'MANUAL' as const, reason: 'Hotel' },
-        { fieldKey: 'advanceDeduction', numericValue: 4000000, source: 'MANUAL' as const, reason: 'Ứng lương' },
+        {
+          fieldKey: 'salesRevenue',
+          numericValue: 10000000,
+          source: 'MANUAL' as const,
+          reason: 'DS tháng 12',
+        },
+        {
+          fieldKey: 'spaRevenue',
+          numericValue: 4000000,
+          source: 'MANUAL' as const,
+          reason: 'SPA tháng 12',
+        },
+        {
+          fieldKey: 'hotelBonus',
+          numericValue: 100000,
+          source: 'MANUAL' as const,
+          reason: 'Hotel',
+        },
+        {
+          fieldKey: 'advanceDeduction',
+          numericValue: 4000000,
+          source: 'MANUAL' as const,
+          reason: 'Ứng lương',
+        },
       ],
       autoPreviousDebt: -222000,
     });
@@ -640,7 +673,7 @@ describe('PayslipCalculationEngine', () => {
   it('calculateForEmployeeMonth integrates RewardPenaltyService.getPayrollSummaryByMonth (payrollAdjustment only) and carries over negative netPay from previous month', async () => {
     const prisma = {
       employee: {
-        findFirst: jest.fn().mockResolvedValue({
+        findFirst: vi.fn().mockResolvedValue({
           id: 'emp-1',
           employeeNo: 'NV001',
           fullName: 'Nguyễn Minh An',
@@ -654,7 +687,7 @@ describe('PayslipCalculationEngine', () => {
         }),
       },
       employeeCompensation: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           {
             id: 'comp-1',
             effectiveFrom: new Date('2026-01-01T00:00:00.000Z'),
@@ -670,31 +703,33 @@ describe('PayslipCalculationEngine', () => {
         ]),
       },
       payslip: {
-        findUnique: jest.fn(async ({ where }: { where: { employeeId_payrollMonth?: { payrollMonth: string } } }) => {
-          if (where.employeeId_payrollMonth?.payrollMonth === '2026-12') {
-            return { id: 'ps-current', inputs: [] };
-          }
-          if (where.employeeId_payrollMonth?.payrollMonth === '2026-11') {
-            return {
-              status: 'DEBT',
-              netPay: new Prisma.Decimal(-657000),
-              paidAmount: new Prisma.Decimal(0),
-            };
-          }
-          return null;
-        }),
+        findUnique: vi.fn(
+          async ({ where }: { where: { employeeId_payrollMonth?: { payrollMonth: string } } }) => {
+            if (where.employeeId_payrollMonth?.payrollMonth === '2026-12') {
+              return { id: 'ps-current', inputs: [] };
+            }
+            if (where.employeeId_payrollMonth?.payrollMonth === '2026-11') {
+              return {
+                status: 'DEBT',
+                netPay: new Prisma.Decimal(-657000),
+                paidAmount: new Prisma.Decimal(0),
+              };
+            }
+            return null;
+          },
+        ),
       },
     };
 
     const dailyDays = buildMonthDays('2026-12', () => ({ regularWorkedMinutes: 300 }));
     const dailyCalculator = {
-      calculateRange: jest.fn().mockResolvedValue(new Map([['emp-1', dailyDays]])),
+      calculateRange: vi.fn().mockResolvedValue(new Map([['emp-1', dailyDays]])),
     };
     const settingsService = {
-      get: jest.fn().mockResolvedValue(DEFAULT_SETTINGS),
+      get: vi.fn().mockResolvedValue(DEFAULT_SETTINGS),
     };
     const rewardPenaltyService = {
-      getPayrollSummaryByMonth: jest.fn().mockResolvedValue({
+      getPayrollSummaryByMonth: vi.fn().mockResolvedValue({
         payrollMonth: '2026-12',
         items: [
           {
@@ -741,7 +776,9 @@ describe('PayslipCalculationEngine', () => {
 
     const res = await engine.calculateForEmployeeMonth('emp-1', '2026-12');
 
-    expect(rewardPenaltyService.getPayrollSummaryByMonth).toHaveBeenCalledWith('2026-12', ['emp-1']);
+    expect(rewardPenaltyService.getPayrollSummaryByMonth).toHaveBeenCalledWith('2026-12', [
+      'emp-1',
+    ]);
     expect(res.pointBonus).toBe(150000);
     expect(res.otherBonus).toBe(50000);
     expect(res.workPenalty).toBe(100000);
@@ -811,12 +848,8 @@ describe('PayslipCalculationEngine', () => {
     expect(result.fieldSources.otherBonus).toBe('MANUAL');
     expect(result.fieldSources.otherDeduction).toBe('MANUAL');
     expect(result.fieldSources.advanceDeduction).toBe('MANUAL');
-    expect(result.manualReasons.otherBonus).toBe(
-      'Thưởng trực lễ; Thưởng hỗ trợ chi nhánh',
-    );
-    expect(result.manualReasons.otherDeduction).toBe(
-      'Phạt quên đồng phục; Phạt trễ báo cáo',
-    );
+    expect(result.manualReasons.otherBonus).toBe('Thưởng trực lễ; Thưởng hỗ trợ chi nhánh');
+    expect(result.manualReasons.otherDeduction).toBe('Phạt quên đồng phục; Phạt trễ báo cáo');
     expect(result.manualReasons.advanceDeduction).toBe(
       '2026-12-05: Ứng đợt 1; Ứng ngày 2026-12-20',
     );
@@ -825,7 +858,7 @@ describe('PayslipCalculationEngine', () => {
   it('calculateForEmployeeMonth loads persisted payslip lineItems and preserves their totals on recalculate', async () => {
     const prisma = {
       employee: {
-        findFirst: jest.fn().mockResolvedValue({
+        findFirst: vi.fn().mockResolvedValue({
           id: 'emp-1',
           employeeNo: 'NV001',
           fullName: 'Nguyễn Minh An',
@@ -839,7 +872,7 @@ describe('PayslipCalculationEngine', () => {
         }),
       },
       employeeCompensation: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           {
             id: 'comp-1',
             effectiveFrom: new Date('2026-01-01T00:00:00.000Z'),
@@ -855,7 +888,7 @@ describe('PayslipCalculationEngine', () => {
         ]),
       },
       payslip: {
-        findUnique: jest
+        findUnique: vi
           .fn()
           .mockResolvedValueOnce({
             id: 'ps-1',
@@ -892,13 +925,15 @@ describe('PayslipCalculationEngine', () => {
     };
 
     const dailyCalculator = {
-      calculateRange: jest.fn().mockResolvedValue(
-        new Map([['emp-1', buildMonthDays('2026-12', () => ({ regularWorkedMinutes: 300 }))]]),
-      ),
+      calculateRange: vi
+        .fn()
+        .mockResolvedValue(
+          new Map([['emp-1', buildMonthDays('2026-12', () => ({ regularWorkedMinutes: 300 }))]]),
+        ),
     };
-    const settingsService = { get: jest.fn().mockResolvedValue(DEFAULT_SETTINGS) };
+    const settingsService = { get: vi.fn().mockResolvedValue(DEFAULT_SETTINGS) };
     const rewardPenaltyService = {
-      getPayrollSummaryByMonth: jest.fn().mockResolvedValue({
+      getPayrollSummaryByMonth: vi.fn().mockResolvedValue({
         payrollMonth: '2026-12',
         items: [],
       }),
@@ -1153,7 +1188,7 @@ describe('PayslipCalculationEngine', () => {
     }) => {
       const prisma = {
         employee: {
-          findFirst: jest.fn().mockResolvedValue({
+          findFirst: vi.fn().mockResolvedValue({
             id: 'emp-1',
             employeeNo: 'NV001',
             fullName: 'Nhân viên mới',
@@ -1167,7 +1202,7 @@ describe('PayslipCalculationEngine', () => {
           }),
         },
         employeeCompensation: {
-          findMany: jest.fn().mockResolvedValue([
+          findMany: vi.fn().mockResolvedValue([
             {
               id: 'comp-1',
               effectiveFrom: new Date('2026-11-01T00:00:00.000Z'),
@@ -1183,19 +1218,25 @@ describe('PayslipCalculationEngine', () => {
           ]),
         },
         payslip: {
-          findUnique: jest.fn(async ({ where }: { where: { employeeId_payrollMonth?: { payrollMonth: string } } }) => {
-            if (where.employeeId_payrollMonth?.payrollMonth === '2026-12') {
-              return { id: 'ps-dec', inputs: [], lineItems: [] };
-            }
-            if (where.employeeId_payrollMonth?.payrollMonth === '2026-11') {
-              return prevPayslip;
-            }
-            return null;
-          }),
+          findUnique: vi.fn(
+            async ({
+              where,
+            }: {
+              where: { employeeId_payrollMonth?: { payrollMonth: string } };
+            }) => {
+              if (where.employeeId_payrollMonth?.payrollMonth === '2026-12') {
+                return { id: 'ps-dec', inputs: [], lineItems: [] };
+              }
+              if (where.employeeId_payrollMonth?.payrollMonth === '2026-11') {
+                return prevPayslip;
+              }
+              return null;
+            },
+          ),
         },
       };
       const dailyCalculator = {
-        calculateRange: jest.fn().mockResolvedValue(
+        calculateRange: vi.fn().mockResolvedValue(
           new Map([
             [
               'emp-1',
@@ -1207,14 +1248,14 @@ describe('PayslipCalculationEngine', () => {
         ),
       };
       const settingsService = {
-        get: jest.fn().mockResolvedValue({
+        get: vi.fn().mockResolvedValue({
           ...DEFAULT_SETTINGS,
           roundingUnit: 1,
           fullTimeAttendanceBonus: 0,
         }),
       };
       const rewardPenaltyService = {
-        getPayrollSummaryByMonth: jest.fn().mockResolvedValue({
+        getPayrollSummaryByMonth: vi.fn().mockResolvedValue({
           payrollMonth: '2026-12',
           items: [],
         }),
@@ -1343,5 +1384,91 @@ describe('PayslipCalculationEngine', () => {
     expect(result.netPay).toBe(3310000);
     expect(result.fieldSources.otherBonus).toBe('MANUAL');
     expect(result.fieldSources.otherDeduction).toBe('MANUAL');
+  });
+
+  it('excludes pre-joinDate, today, and future dates from MISSING_COMPENSATION, missedScheduledWeekendDates, PENDING_ATTENDANCE, MISSING_PUNCH, and daily penalties', () => {
+    const engine = createEngine();
+
+    // Employee joined on 2026-12-07 (Sunday), compensation effective from 2026-12-07, today is 2026-12-08
+    const days = buildMonthDays('2026-12', (d) => {
+      if (d <= 6) {
+        // Pre-join days (incl. Sat Dec 05, Sun Dec 06): scheduled on paper with 0 worked minutes + fake penalties
+        return {
+          isScheduledDay: true,
+          regularWorkedMinutes: 0,
+          lateMinutes: 15,
+          latePenalty: 30000,
+          missingPunch: true,
+          missingPunchPenalty: 50000,
+          hasPendingAttendance: true,
+        };
+      }
+      if (d === 7) {
+        // First worked day (Sun Dec 07): worked 300 min (5h), 0 penalties
+        return { isScheduledDay: true, regularWorkedMinutes: 300 };
+      }
+      if (d === 8) {
+        // Today (Mon Dec 08): ongoing shift (0 worked minutes yet), checked in late + pending
+        return {
+          isScheduledDay: true,
+          regularWorkedMinutes: 0,
+          lateMinutes: 20,
+          latePenalty: 40000,
+          earlyLeaveMinutes: 10,
+          earlyLeavePenalty: 20000,
+          missingPunch: true,
+          missingPunchPenalty: 50000,
+          hasPendingAttendance: true,
+        };
+      }
+      // Future days Dec 09..31 (including future Sat/Sun: Dec 12, 13, 19, 20, 26, 27)
+      return {
+        isScheduledDay: true,
+        regularWorkedMinutes: 0,
+        hasPendingAttendance: d === 12,
+      };
+    });
+
+    const result = engine.calculate({
+      payrollMonth: '2026-12',
+      asOfDateIso: '2026-12-08',
+      employee: makeEmployee({
+        employeeNo: 'NV0003',
+        employmentType: 'PART_TIME',
+        workStatus: 'PROBATION',
+        joinDate: '2026-12-07',
+        probationDays: 20,
+        officialDate: '2026-12-27',
+      }),
+      settings: DEFAULT_SETTINGS,
+      compensations: [
+        makeComp({
+          id: 'comp-nv0003',
+          effectiveFrom: '2026-12-07',
+          hourlyRate: 25000,
+          hoursPerWorkUnit: 5,
+          seniorityAllowance: 0,
+        }),
+      ],
+      dailyAttendances: days,
+    });
+
+    // 1. Pre-join days 01/12..06/12 must NOT trigger MISSING_COMPENSATION
+    expect(result.warnings.some((w) => w.code === 'MISSING_COMPENSATION')).toBe(false);
+    // 2. Today & future & pre-join must NOT trigger PENDING_ATTENDANCE or MISSING_PUNCH
+    expect(result.warnings.some((w) => w.code === 'PENDING_ATTENDANCE')).toBe(false);
+    expect(result.warnings.some((w) => w.code === 'MISSING_PUNCH')).toBe(false);
+    // 3. Pre-join & future weekends must NOT appear in missedScheduledWeekendDates
+    expect(result.attendanceBonusDetail.missedScheduledWeekendDates).toEqual([]);
+    expect(result.attendanceBonusDetail.weekendRulePassed).toBe(true);
+    // 4. Penalties on pre-join / today / future days must all be excluded (0đ)
+    expect(result.lateMinutes).toBe(0);
+    expect(result.latePenalty).toBe(0);
+    expect(result.earlyLeaveMinutes).toBe(0);
+    expect(result.earlyLeavePenalty).toBe(0);
+    expect(result.missingPunchCount).toBe(0);
+    expect(result.missingPunchPenalty).toBe(0);
+    expect(result.totalDeductions).toBe(0);
+    expect(result.netPay).toBeGreaterThan(0);
   });
 });

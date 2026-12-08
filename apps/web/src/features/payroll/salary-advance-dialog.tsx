@@ -1,28 +1,23 @@
-"use client";
+'use client';
 
-import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Banknote, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { MoneyInput } from "@/components/ui/money-input";
-import { Select } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import { useEmployees } from "@/features/employees/api";
+import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Banknote, Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
+import { Select } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { useEmployees } from '@/features/employees/api';
 import {
   formatVnd,
   getPayrollPermissionScope,
   usePayrollCalculationSettings,
-} from "@/features/payroll/api";
-import { MonthSelectPicker } from "@/features/reward-penalty/month-select-picker";
-import { vnTodayIso } from "@/lib/vn-time";
-import { useAuthStore } from "@/stores/auth-store";
-import { PAYROLL_MESSAGES } from "./payroll-messages";
+} from '@/features/payroll/api';
+import { MonthSelectPicker } from '@/features/reward-penalty/month-select-picker';
+import { vnTodayIso } from '@/lib/vn-time';
+import { useAuthStore } from '@/stores/auth-store';
+import { PAYROLL_MESSAGES } from './payroll-messages';
 import {
   PAYMENT_METHODS,
   PAYMENT_METHOD_LABELS,
@@ -30,14 +25,14 @@ import {
   getPayslipErrorMessage,
   vnCurrentPayrollMonth,
   type PaymentMethod,
-} from "./payslips-api";
+} from './payslips-api';
 import {
   evaluateSalaryAdvanceLimit,
   useCancelSalaryAdvance,
   useCreateSalaryAdvance,
   useUpdateSalaryAdvance,
   type SalaryAdvanceRecord,
-} from "./salary-advances-api";
+} from './salary-advances-api';
 
 export interface SalaryAdvanceEmployeeContext {
   employeeId: string;
@@ -71,8 +66,7 @@ export function SalaryAdvanceDialog({
   onSuccess,
 }: SalaryAdvanceDialogProps) {
   const user = useAuthStore((s) => s.user);
-  const canReadSettings =
-    getPayrollPermissionScope(user, "payroll:read") === "ALL";
+  const canReadSettings = getPayrollPermissionScope(user, 'payroll:read') === 'ALL';
   const settingsQuery = usePayrollCalculationSettings(open && canReadSettings);
 
   const isEditing = Boolean(editingAdvance);
@@ -81,8 +75,8 @@ export function SalaryAdvanceDialog({
   const employeesQuery = useEmployees(
     {
       pageSize: 200,
-      sortBy: "fullName",
-      sortOrder: "asc",
+      sortBy: 'fullName',
+      sortOrder: 'asc',
     },
     open && needsEmployeePicker,
   );
@@ -91,15 +85,15 @@ export function SalaryAdvanceDialog({
   const updateMutation = useUpdateSalaryAdvance();
   const isPending = createMutation.isPending || updateMutation.isPending;
 
-  const [employeeId, setEmployeeId] = useState("");
-  const [payrollMonth, setPayrollMonth] = useState(() =>
-    defaultPayrollMonth || vnCurrentPayrollMonth(),
+  const [employeeId, setEmployeeId] = useState('');
+  const [payrollMonth, setPayrollMonth] = useState(
+    () => defaultPayrollMonth || vnCurrentPayrollMonth(),
   );
-  const [amount, setAmount] = useState("");
+  const [amount, setAmount] = useState('');
   const [advanceDate, setAdvanceDate] = useState(() => vnTodayIso());
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
-  const [reason, setReason] = useState("");
-  const [note, setNote] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
+  const [reason, setReason] = useState('');
+  const [note, setNote] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -110,17 +104,17 @@ export function SalaryAdvanceDialog({
       setPayrollMonth(editingAdvance.payrollMonth);
       setAmount(String(Math.round(editingAdvance.amount)));
       setAdvanceDate(editingAdvance.advanceDate || vnTodayIso());
-      setPaymentMethod(editingAdvance.paymentMethod || "CASH");
-      setReason(editingAdvance.reason || "");
-      setNote(editingAdvance.note || "");
+      setPaymentMethod(editingAdvance.paymentMethod || 'CASH');
+      setReason(editingAdvance.reason || '');
+      setNote(editingAdvance.note || '');
     } else {
-      setEmployeeId(employeeContext?.employeeId ?? "");
+      setEmployeeId(employeeContext?.employeeId ?? '');
       setPayrollMonth(defaultPayrollMonth || vnCurrentPayrollMonth());
-      setAmount("");
+      setAmount('');
       setAdvanceDate(vnTodayIso());
-      setPaymentMethod("CASH");
-      setReason("");
-      setNote("");
+      setPaymentMethod('CASH');
+      setReason('');
+      setNote('');
     }
   }, [open, editingAdvance, employeeContext, defaultPayrollMonth]);
 
@@ -146,12 +140,7 @@ export function SalaryAdvanceDialog({
         estimatedSalary: employeeContext?.estimatedSalary ?? null,
         maxAdvancePercent,
       }),
-    [
-      numericAmount,
-      baseExistingAdvance,
-      employeeContext?.estimatedSalary,
-      maxAdvancePercent,
-    ],
+    [numericAmount, baseExistingAdvance, employeeContext?.estimatedSalary, maxAdvancePercent],
   );
 
   const hasSoftWarning =
@@ -236,10 +225,8 @@ export function SalaryAdvanceDialog({
     );
   };
 
-  const displayEmployeeName =
-    editingAdvance?.fullName ?? employeeContext?.fullName ?? null;
-  const displayEmployeeNo =
-    editingAdvance?.employeeNo ?? employeeContext?.employeeNo ?? null;
+  const displayEmployeeName = editingAdvance?.fullName ?? employeeContext?.fullName ?? null;
+  const displayEmployeeNo = editingAdvance?.employeeNo ?? employeeContext?.employeeNo ?? null;
 
   return (
     <Dialog
@@ -264,28 +251,24 @@ export function SalaryAdvanceDialog({
             <div className="rounded-xl border border-border bg-canvas/50 p-3 text-sm">
               <div className="font-semibold text-ink">
                 {displayEmployeeName}
-                {displayEmployeeNo ? ` · ${displayEmployeeNo}` : ""}
+                {displayEmployeeNo ? ` · ${displayEmployeeNo}` : ''}
               </div>
               <div className="mt-1 text-xs text-ink-muted">
                 {formatPayrollMonthLabel(payrollMonth)}
-                {employeeContext?.branchName
-                  ? ` · ${employeeContext.branchName}`
-                  : ""}
+                {employeeContext?.branchName ? ` · ${employeeContext.branchName}` : ''}
               </div>
-              {typeof employeeContext?.estimatedSalary === "number" ? (
+              {typeof employeeContext?.estimatedSalary === 'number' ? (
                 <p className="mt-1 text-xs tabular-nums text-ink-subtle">
                   {PAYROLL_MESSAGES.salaryAdvance.estimatedSalaryInfo(
                     formatVnd(employeeContext.estimatedSalary),
                     formatVnd(baseExistingAdvance),
                   )}
-                  {maxAdvancePercent &&
-                  maxAdvancePercent > 0 &&
-                  limitPreview.limitAmount !== null
+                  {maxAdvancePercent && maxAdvancePercent > 0 && limitPreview.limitAmount !== null
                     ? ` · ${PAYROLL_MESSAGES.salaryAdvance.limitInlineInfo(
                         maxAdvancePercent,
                         formatVnd(limitPreview.limitAmount),
                       )}`
-                    : ""}
+                    : ''}
                 </p>
               ) : null}
             </div>
@@ -303,9 +286,7 @@ export function SalaryAdvanceDialog({
                   if (formError) setFormError(null);
                 }}
               >
-                <option value="">
-                  {PAYROLL_MESSAGES.salaryAdvance.employeePlaceholder}
-                </option>
+                <option value="">{PAYROLL_MESSAGES.salaryAdvance.employeePlaceholder}</option>
                 {(employeesQuery.data?.items ?? []).map((emp) => (
                   <option key={emp.id} value={emp.id}>
                     {emp.fullName} ({emp.employeeNo})
@@ -372,9 +353,7 @@ export function SalaryAdvanceDialog({
               required
               disabled={isPending}
               value={paymentMethod}
-              onChange={(event) =>
-                setPaymentMethod(event.target.value as PaymentMethod)
-              }
+              onChange={(event) => setPaymentMethod(event.target.value as PaymentMethod)}
             >
               {PAYMENT_METHODS.map((method) => (
                 <option key={method} value={method}>
@@ -389,18 +368,11 @@ export function SalaryAdvanceDialog({
               role="status"
               className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950"
             >
-              <AlertTriangle
-                className="mt-0.5 size-4 shrink-0 text-amber-600"
-                aria-hidden="true"
-              />
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden="true" />
               <div className="space-y-1">
-                <p className="font-semibold">
-                  {PAYROLL_MESSAGES.salaryAdvance.limitWarningTitle}
-                </p>
+                <p className="font-semibold">{PAYROLL_MESSAGES.salaryAdvance.limitWarningTitle}</p>
                 {limitPreview.noEstimatedSalary ? (
-                  <p>
-                    {PAYROLL_MESSAGES.salaryAdvance.noEstimatedSalaryWarning}
-                  </p>
+                  <p>{PAYROLL_MESSAGES.salaryAdvance.noEstimatedSalaryWarning}</p>
                 ) : (
                   <>
                     {limitPreview.exceedsPercentLimit &&
@@ -415,7 +387,7 @@ export function SalaryAdvanceDialog({
                       </p>
                     ) : null}
                     {limitPreview.exceedsEstimatedSalary &&
-                    typeof employeeContext?.estimatedSalary === "number" ? (
+                    typeof employeeContext?.estimatedSalary === 'number' ? (
                       <p>
                         {PAYROLL_MESSAGES.salaryAdvance.exceedsSalaryWarning(
                           formatVnd(limitPreview.projectedTotal),
@@ -478,10 +450,8 @@ export function SalaryAdvanceDialog({
                 <Loader2 className="size-4 animate-spin" />
               ) : (
                 <Banknote className="size-4" />
-              )}{" "}
-              {isEditing
-                ? PAYROLL_MESSAGES.actions.save
-                : PAYROLL_MESSAGES.actions.advance}
+              )}{' '}
+              {isEditing ? PAYROLL_MESSAGES.actions.save : PAYROLL_MESSAGES.actions.advance}
             </Button>
           </div>
         </form>
@@ -502,12 +472,12 @@ export function CancelSalaryAdvanceDialog({
   onSuccess,
 }: CancelSalaryAdvanceDialogProps) {
   const cancelMutation = useCancelSalaryAdvance();
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (advance) {
-      setReason("");
+      setReason('');
       setError(null);
     }
   }, [advance]);
@@ -544,9 +514,7 @@ export function CancelSalaryAdvanceDialog({
       }}
     >
       <DialogContent className="max-w-md p-5 sm:p-6">
-        <DialogTitle>
-          {PAYROLL_MESSAGES.salaryAdvance.cancelDialogTitle}
-        </DialogTitle>
+        <DialogTitle>{PAYROLL_MESSAGES.salaryAdvance.cancelDialogTitle}</DialogTitle>
         <DialogDescription className="sr-only">
           {PAYROLL_MESSAGES.salaryAdvance.cancelDialogDescription}
         </DialogDescription>
@@ -578,9 +546,7 @@ export function CancelSalaryAdvanceDialog({
                   setReason(event.target.value);
                   if (error) setError(null);
                 }}
-                placeholder={
-                  PAYROLL_MESSAGES.salaryAdvance.cancelReasonPlaceholder
-                }
+                placeholder={PAYROLL_MESSAGES.salaryAdvance.cancelReasonPlaceholder}
               />
             </label>
 
@@ -599,14 +565,8 @@ export function CancelSalaryAdvanceDialog({
               >
                 {PAYROLL_MESSAGES.actions.cancel}
               </Button>
-              <Button
-                type="submit"
-                variant="danger"
-                disabled={cancelMutation.isPending}
-              >
-                {cancelMutation.isPending ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : null}
+              <Button type="submit" variant="danger" disabled={cancelMutation.isPending}>
+                {cancelMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : null}
                 {PAYROLL_MESSAGES.salaryAdvance.cancelSubmit}
               </Button>
             </div>

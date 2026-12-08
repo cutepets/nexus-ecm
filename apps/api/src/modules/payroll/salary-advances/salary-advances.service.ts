@@ -109,9 +109,7 @@ export class SalaryAdvancesService {
         : this.resolveCurrentManagedBranchIds(user);
       if (query.branchId) {
         if (!allowedBranchIds.includes(query.branchId)) {
-          throw new ForbiddenException(
-            'Không có quyền xem ứng lương ngoài chi nhánh quản lý',
-          );
+          throw new ForbiddenException('Không có quyền xem ứng lương ngoài chi nhánh quản lý');
         }
         andConditions.push({
           OR: [
@@ -269,9 +267,7 @@ export class SalaryAdvancesService {
     }
     const reason = (dto.reason ?? '').trim();
     if (reason.length < MIN_REASON_LENGTH) {
-      throw new BadRequestException(
-        `Lý do ứng lương phải có ít nhất ${MIN_REASON_LENGTH} ký tự`,
-      );
+      throw new BadRequestException(`Lý do ứng lương phải có ít nhất ${MIN_REASON_LENGTH} ký tự`);
     }
     const paymentMethod: PaymentMethod = dto.paymentMethod ?? 'CASH';
     if (paymentMethod !== 'CASH' && paymentMethod !== 'BANK_TRANSFER') {
@@ -440,9 +436,7 @@ export class SalaryAdvancesService {
       );
     }
     if (existing.status !== 'ACTIVE') {
-      throw new ConflictException(
-        'Chỉ được cập nhật bản ghi ứng lương đang hiệu lực (ACTIVE)',
-      );
+      throw new ConflictException('Chỉ được cập nhật bản ghi ứng lương đang hiệu lực (ACTIVE)');
     }
 
     await this.assertPeriodAndPayslipMutable(
@@ -458,21 +452,16 @@ export class SalaryAdvancesService {
     if (!Number.isInteger(nextAmount) || nextAmount < 1 || nextAmount > 2_000_000_000) {
       throw new BadRequestException('Số tiền ứng (amount) phải là số nguyên dương (VNĐ)');
     }
-    const nextReason =
-      dto.reason !== undefined ? dto.reason.trim() : existing.reason;
+    const nextReason = dto.reason !== undefined ? dto.reason.trim() : existing.reason;
     if (nextReason.length < MIN_REASON_LENGTH) {
-      throw new BadRequestException(
-        `Lý do ứng lương phải có ít nhất ${MIN_REASON_LENGTH} ký tự`,
-      );
+      throw new BadRequestException(`Lý do ứng lương phải có ít nhất ${MIN_REASON_LENGTH} ký tự`);
     }
     const nextAdvanceDateIso = dto.advanceDate
       ? this.assertValidIsoDate(dto.advanceDate, 'advanceDate')
       : existing.advanceDate.toISOString().slice(0, 10);
     const nextAdvanceDateDb = workDateFromIsoDate(nextAdvanceDateIso);
-    const nextPaymentMethod: PaymentMethod =
-      dto.paymentMethod ?? existing.paymentMethod;
-    const nextNote =
-      dto.note !== undefined ? dto.note?.trim() || null : existing.note;
+    const nextPaymentMethod: PaymentMethod = dto.paymentMethod ?? existing.paymentMethod;
+    const nextNote = dto.note !== undefined ? dto.note?.trim() || null : existing.note;
 
     const draftPayslip = await this.prisma.payslip.findUnique({
       where: {
@@ -554,10 +543,7 @@ export class SalaryAdvancesService {
       });
     }
 
-    const warnings = await this.computeAdvanceWarnings(
-      existing.employee,
-      existing.payrollMonth,
-    );
+    const warnings = await this.computeAdvanceWarnings(existing.employee, existing.payrollMonth);
     const updated = await this.prisma.salaryAdvance.findUniqueOrThrow({
       where: { id: existing.id },
       include: SALARY_ADVANCE_INCLUDE,
@@ -732,9 +718,7 @@ export class SalaryAdvancesService {
       const allowedBranchIds = this.resolveCurrentManagedBranchIds(user);
       if (query.branchId) {
         if (!allowedBranchIds.includes(query.branchId)) {
-          throw new ForbiddenException(
-            'Không có quyền xem sổ ứng lương ngoài chi nhánh quản lý',
-          );
+          throw new ForbiddenException('Không có quyền xem sổ ứng lương ngoài chi nhánh quản lý');
         }
         employeeWhere.primaryBranchId = query.branchId;
       } else {
@@ -784,9 +768,7 @@ export class SalaryAdvancesService {
     };
     const payslipWhere: Prisma.PayslipWhereInput = {
       employeeId: { in: employeeIds },
-      ...(query.year !== undefined
-        ? { payrollMonth: { startsWith: `${query.year}-` } }
-        : {}),
+      ...(query.year !== undefined ? { payrollMonth: { startsWith: `${query.year}-` } } : {}),
     };
 
     const [advances, payslips] = await Promise.all([
@@ -838,10 +820,7 @@ export class SalaryAdvancesService {
 
     if (query.onlyWithBalance === true) {
       summaries = summaries.filter(
-        (s) =>
-          s.totalAdvanced > 0 ||
-          s.pendingDraftAdvance > 0 ||
-          s.carryOverDebt !== 0,
+        (s) => s.totalAdvanced > 0 || s.pendingDraftAdvance > 0 || s.carryOverDebt !== 0,
       );
     }
 
@@ -894,10 +873,7 @@ export class SalaryAdvancesService {
     if (!targetEmployeeId) {
       throw new ForbiddenException('Tài khoản hiện tại không gắn với hồ sơ nhân viên');
     }
-    if (
-      (options?.selfOnly || scope === 'SELF') &&
-      targetEmployeeId !== user.employeeId
-    ) {
+    if ((options?.selfOnly || scope === 'SELF') && targetEmployeeId !== user.employeeId) {
       throw new ForbiddenException('Chỉ được xem sổ ứng lương của chính mình');
     }
 
@@ -921,10 +897,7 @@ export class SalaryAdvancesService {
 
     if (!options?.selfOnly && scope === 'BRANCH') {
       const allowedBranchIds = this.resolveCurrentManagedBranchIds(user);
-      if (
-        !employee.primaryBranchId ||
-        !allowedBranchIds.includes(employee.primaryBranchId)
-      ) {
+      if (!employee.primaryBranchId || !allowedBranchIds.includes(employee.primaryBranchId)) {
         throw new ForbiddenException(
           'Không có quyền xem sổ ứng lương của nhân viên ngoài chi nhánh quản lý',
         );
@@ -1152,19 +1125,14 @@ export class SalaryAdvancesService {
         latestComp.monthlySalary !== undefined &&
         Number(latestComp.monthlySalary) > 0
           ? Number(latestComp.monthlySalary)
-          : Number(latestComp.hourlyRate) *
-            Number(latestComp.hoursPerWorkUnit) *
-            monthDays;
+          : Number(latestComp.hourlyRate) * Number(latestComp.hoursPerWorkUnit) * monthDays;
       estimatedSalary = Math.round(
-        base +
-          Number(latestComp.seniorityAllowance) +
-          Number(latestComp.responsibilityAllowance),
+        base + Number(latestComp.seniorityAllowance) + Number(latestComp.responsibilityAllowance),
       );
     }
 
     const limitPercent =
-      settings?.maxSalaryAdvancePercent !== undefined &&
-      settings?.maxSalaryAdvancePercent !== null
+      settings?.maxSalaryAdvancePercent !== undefined && settings?.maxSalaryAdvancePercent !== null
         ? Number(settings.maxSalaryAdvancePercent)
         : 50;
     const limitAmount =
@@ -1230,8 +1198,7 @@ export class SalaryAdvancesService {
       select: { id: true, status: true },
     });
     if (existingPayslip && existingPayslip.status !== 'DRAFT') {
-      const label =
-        PAYSLIP_STATUS_LABELS[existingPayslip.status] ?? existingPayslip.status;
+      const label = PAYSLIP_STATUS_LABELS[existingPayslip.status] ?? existingPayslip.status;
       throw new ConflictException(
         `Phiếu lương tháng ${this.formatMonthVn(payrollMonth)} đang ở trạng thái ${label} (${existingPayslip.status}); không thể ${actionLabel}. Vui lòng mở lại phiếu về Dự tính (DRAFT) hoặc chọn kỳ lương sau.`,
       );
@@ -1358,9 +1325,7 @@ export class SalaryAdvancesService {
     const allowed = this.resolveManagedBranchIdsForMonth(user, row.payrollMonth);
     const branchId = row.branchId ?? row.employee?.primaryBranchId ?? null;
     if (!branchId || !allowed.includes(branchId)) {
-      throw new ForbiddenException(
-        'Không có quyền xem bản ghi ứng lương ngoài chi nhánh quản lý',
-      );
+      throw new ForbiddenException('Không có quyền xem bản ghi ứng lương ngoài chi nhánh quản lý');
     }
   }
 
@@ -1387,17 +1352,15 @@ export class SalaryAdvancesService {
       }
     }
     if (!allowedBranchIds.some((id) => empBranches.has(id))) {
-      throw new ForbiddenException(
-        `Không có quyền ${verb} cho nhân viên ngoài chi nhánh quản lý`,
-      );
+      throw new ForbiddenException(`Không có quyền ${verb} cho nhân viên ngoài chi nhánh quản lý`);
     }
   }
 
-  private resolveTargetPeriod(dto: {
-    year?: number;
-    month?: number;
-    payrollMonth?: string;
-  }): { year: number; month: number; payrollMonth: string } {
+  private resolveTargetPeriod(dto: { year?: number; month?: number; payrollMonth?: string }): {
+    year: number;
+    month: number;
+    payrollMonth: string;
+  } {
     if (dto.payrollMonth) {
       if (!PAYROLL_MONTH_PATTERN.test(dto.payrollMonth)) {
         throw new BadRequestException('payrollMonth phải có định dạng YYYY-MM');
@@ -1444,10 +1407,7 @@ export class SalaryAdvancesService {
     return null;
   }
 
-  private resolveManagedBranchIdsForMonth(
-    user: RequestUser,
-    payrollMonth: string,
-  ): string[] {
+  private resolveManagedBranchIdsForMonth(user: RequestUser, payrollMonth: string): string[] {
     const { monthStartDb, monthEndDb } = this.monthRangeDb(payrollMonth);
     return branchIdsForPeriod(user, monthStartDb, monthEndDb);
   }
@@ -1464,9 +1424,7 @@ export class SalaryAdvancesService {
     const monthStr = String(month).padStart(2, '0');
     return {
       monthStartDb: workDateFromIsoDate(`${year}-${monthStr}-01`),
-      monthEndDb: workDateFromIsoDate(
-        `${year}-${monthStr}-${String(monthDays).padStart(2, '0')}`,
-      ),
+      monthEndDb: workDateFromIsoDate(`${year}-${monthStr}-${String(monthDays).padStart(2, '0')}`),
     };
   }
 
@@ -1476,11 +1434,7 @@ export class SalaryAdvancesService {
     }
     const [y, m, d] = value.split('-').map(Number);
     const probe = new Date(Date.UTC(y, m - 1, d));
-    if (
-      probe.getUTCFullYear() !== y ||
-      probe.getUTCMonth() + 1 !== m ||
-      probe.getUTCDate() !== d
-    ) {
+    if (probe.getUTCFullYear() !== y || probe.getUTCMonth() + 1 !== m || probe.getUTCDate() !== d) {
       throw new BadRequestException(`${fieldName} ("${value}") không phải ngày hợp lệ`);
     }
     return value;
@@ -1512,10 +1466,7 @@ export class SalaryAdvancesService {
     };
   }
 
-  private emptyLedgerListResponse(
-    page: number,
-    pageSize: number,
-  ): AdvanceDebtLedgerListResponse {
+  private emptyLedgerListResponse(page: number, pageSize: number): AdvanceDebtLedgerListResponse {
     return {
       items: [],
       total: 0,

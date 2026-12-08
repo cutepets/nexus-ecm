@@ -1,12 +1,9 @@
-import {
-  PAYSLIP_STATUS_LABELS,
-  type PayslipStatus,
-} from "@nexus/shared";
-import type { BadgeProps } from "@/components/ui/badge";
+import { PAYSLIP_STATUS_LABELS, type PayslipStatus } from '@nexus/shared';
+import type { BadgeProps } from '@/components/ui/badge';
 
-export type PayslipBadgeTone = NonNullable<BadgeProps["tone"]>;
+export type PayslipBadgeTone = NonNullable<BadgeProps['tone']>;
 
-export type ReopenTargetStatus = "DRAFT" | "PENDING_CONFIRM" | "CONFIRMED";
+export type ReopenTargetStatus = 'DRAFT' | 'PENDING_CONFIRM' | 'CONFIRMED';
 
 export interface PayslipStatusBadgeConfig {
   status: string;
@@ -37,15 +34,12 @@ export type PayslipStatusConfigOverrides = Partial<
  * Configurable status registry for payslips aligned with Stage 2a state machine:
  * DRAFT -> PENDING_CONFIRM -> CONFIRMED -> PAID | DEBT | NOT_PAID
  */
-export const DEFAULT_PAYSLIP_STATUS_CONFIG: Record<
-  PayslipStatus,
-  PayslipStatusBadgeConfig
-> = {
+export const DEFAULT_PAYSLIP_STATUS_CONFIG: Record<PayslipStatus, PayslipStatusBadgeConfig> = {
   DRAFT: {
-    status: "DRAFT",
+    status: 'DRAFT',
     label: PAYSLIP_STATUS_LABELS.DRAFT,
-    tone: "neutral",
-    summaryTextClass: "text-ink",
+    tone: 'neutral',
+    summaryTextClass: 'text-ink',
     showInSummaryBar: true,
     showInFilter: true,
     order: 10,
@@ -59,10 +53,10 @@ export const DEFAULT_PAYSLIP_STATUS_CONFIG: Record<
     canReopen: false,
   },
   PENDING_CONFIRM: {
-    status: "PENDING_CONFIRM",
+    status: 'PENDING_CONFIRM',
     label: PAYSLIP_STATUS_LABELS.PENDING_CONFIRM,
-    tone: "amber",
-    summaryTextClass: "text-amber-700",
+    tone: 'amber',
+    summaryTextClass: 'text-amber-700',
     showInSummaryBar: true,
     showInFilter: true,
     order: 20,
@@ -77,10 +71,10 @@ export const DEFAULT_PAYSLIP_STATUS_CONFIG: Record<
     reopenRequiresAdmin: false,
   },
   CONFIRMED: {
-    status: "CONFIRMED",
+    status: 'CONFIRMED',
     label: PAYSLIP_STATUS_LABELS.CONFIRMED,
-    tone: "cyan",
-    summaryTextClass: "text-cyan-700",
+    tone: 'cyan',
+    summaryTextClass: 'text-cyan-700',
     showInSummaryBar: true,
     showInFilter: true,
     order: 30,
@@ -95,10 +89,10 @@ export const DEFAULT_PAYSLIP_STATUS_CONFIG: Record<
     reopenRequiresAdmin: false,
   },
   PAID: {
-    status: "PAID",
+    status: 'PAID',
     label: PAYSLIP_STATUS_LABELS.PAID,
-    tone: "mint",
-    summaryTextClass: "text-emerald-700",
+    tone: 'mint',
+    summaryTextClass: 'text-emerald-700',
     showInSummaryBar: true,
     showInFilter: true,
     order: 40,
@@ -113,10 +107,10 @@ export const DEFAULT_PAYSLIP_STATUS_CONFIG: Record<
     reopenRequiresAdmin: true,
   },
   DEBT: {
-    status: "DEBT",
+    status: 'DEBT',
     label: PAYSLIP_STATUS_LABELS.DEBT,
-    tone: "orange",
-    summaryTextClass: "text-orange-700",
+    tone: 'orange',
+    summaryTextClass: 'text-orange-700',
     showInSummaryBar: true,
     showInFilter: true,
     order: 50,
@@ -131,10 +125,10 @@ export const DEFAULT_PAYSLIP_STATUS_CONFIG: Record<
     reopenRequiresAdmin: true,
   },
   NOT_PAID: {
-    status: "NOT_PAID",
+    status: 'NOT_PAID',
     label: PAYSLIP_STATUS_LABELS.NOT_PAID,
-    tone: "red",
-    summaryTextClass: "text-red-700",
+    tone: 'red',
+    summaryTextClass: 'text-red-700',
     showInSummaryBar: true,
     showInFilter: true,
     order: 60,
@@ -154,8 +148,8 @@ function createFallbackStatusConfig(status: string): PayslipStatusBadgeConfig {
   return {
     status,
     label: status,
-    tone: "neutral",
-    summaryTextClass: "text-ink",
+    tone: 'neutral',
+    summaryTextClass: 'text-ink',
     showInSummaryBar: false,
     showInFilter: false,
     order: 999,
@@ -192,13 +186,8 @@ export function getPayslipStatusConfig(
   status: string,
   overrides?: PayslipStatusConfigOverrides,
 ): PayslipStatusBadgeConfig {
-  const map = overrides
-    ? mergePayslipStatusConfigs(overrides)
-    : DEFAULT_PAYSLIP_STATUS_CONFIG;
-  return (
-    (map as PayslipStatusConfigMap)[status] ??
-    createFallbackStatusConfig(status)
-  );
+  const map = overrides ? mergePayslipStatusConfigs(overrides) : DEFAULT_PAYSLIP_STATUS_CONFIG;
+  return (map as PayslipStatusConfigMap)[status] ?? createFallbackStatusConfig(status);
 }
 
 export function getPayslipStatusFilterOptions(
@@ -226,9 +215,7 @@ export function isPayslipReopenable(
 ): boolean {
   const cfg = getPayslipStatusConfig(status, overrides);
   if (!cfg.canReopen) return false;
-  return cfg.reopenRequiresAdmin
-    ? permissions.canReopenPaid
-    : permissions.canReopenPending;
+  return cfg.reopenRequiresAdmin ? permissions.canReopenPaid : permissions.canReopenPending;
 }
 
 export function canPayPayslip(
@@ -247,21 +234,21 @@ export function canMarkPayslipDebt(
 ): boolean {
   const cfg = getPayslipStatusConfig(status, overrides);
   if (!cfg.canMarkDebt) return false;
-  if (status === "PENDING_CONFIRM") {
+  if (status === 'PENDING_CONFIRM') {
     return Number(netPay) <= 0;
   }
   return true;
 }
 
 export function getReopenTargetStatuses(status: string): ReopenTargetStatus[] {
-  if (status === "PENDING_CONFIRM") {
-    return ["DRAFT"];
+  if (status === 'PENDING_CONFIRM') {
+    return ['DRAFT'];
   }
-  if (status === "CONFIRMED") {
-    return ["DRAFT", "PENDING_CONFIRM"];
+  if (status === 'CONFIRMED') {
+    return ['DRAFT', 'PENDING_CONFIRM'];
   }
-  if (status === "PAID" || status === "DEBT" || status === "NOT_PAID") {
-    return ["CONFIRMED", "PENDING_CONFIRM", "DRAFT"];
+  if (status === 'PAID' || status === 'DEBT' || status === 'NOT_PAID') {
+    return ['CONFIRMED', 'PENDING_CONFIRM', 'DRAFT'];
   }
-  return ["DRAFT"];
+  return ['DRAFT'];
 }

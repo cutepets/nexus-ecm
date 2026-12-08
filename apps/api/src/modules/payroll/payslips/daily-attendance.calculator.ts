@@ -34,6 +34,8 @@ const DEFAULT_TIMEZONE = DEFAULT_COMPANY_TIMEZONE;
 interface ComputeDayConfig {
   timezone: string;
   asOfDate?: Date | string;
+  joinDate?: Date | string | null;
+  exitDate?: Date | string | null;
   workUnitMode: 'DAILY' | 'HOURLY';
   latePenaltyPerMinute: number;
   missingPunchPenalty: number;
@@ -133,17 +135,30 @@ export class DailyAttendanceCalculator {
       this.prisma.employee?.findMany
         ? this.prisma.employee.findMany({
             where: { id: { in: uniqueEmployeeIds } },
-            select: { id: true, employmentType: true },
+            select: {
+              id: true,
+              employmentType: true,
+              joinDate: true,
+              exitDate: true,
+              terminatedAt: true,
+            },
           })
         : Promise.resolve([]),
     ]);
 
     const employeeTypeById = new Map<string, 'FULL_TIME' | 'PART_TIME'>();
-    for (const emp of employeeRows as Array<{ id: string; employmentType?: string }>) {
-      employeeTypeById.set(
-        emp.id,
-        emp.employmentType === 'PART_TIME' ? 'PART_TIME' : 'FULL_TIME',
-      );
+    const employeeJoinDateById = new Map<string, Date | string | null>();
+    const employeeExitDateById = new Map<string, Date | string | null>();
+    for (const emp of employeeRows as Array<{
+      id: string;
+      employmentType?: string;
+      joinDate?: Date | string | null;
+      exitDate?: Date | string | null;
+      terminatedAt?: Date | string | null;
+    }>) {
+      employeeTypeById.set(emp.id, emp.employmentType === 'PART_TIME' ? 'PART_TIME' : 'FULL_TIME');
+      employeeJoinDateById.set(emp.id, emp.joinDate ?? null);
+      employeeExitDateById.set(emp.id, emp.exitDate ?? emp.terminatedAt ?? null);
     }
 
     const dbPolicies = new Map<'FULL_TIME' | 'PART_TIME', ResolvedEmploymentTypePolicy>();
@@ -160,9 +175,7 @@ export class DailyAttendanceCalculator {
         defaultEmploymentTypePolicy(employmentType, companySetting);
       return {
         ...base,
-        ...(params.workUnitMode !== undefined
-          ? { workUnitMode: params.workUnitMode }
-          : {}),
+        ...(params.workUnitMode !== undefined ? { workUnitMode: params.workUnitMode } : {}),
         ...(params.latePenaltyPerMinute !== undefined
           ? {
               latePenaltyMode: 'PER_MINUTE' as const,
@@ -309,9 +322,7 @@ export class DailyAttendanceCalculator {
         })
       : [];
 
-    const timezone = resolveSafeTimezone(
-      params.timezone ?? companySetting?.timezone,
-    );
+    const timezone = resolveSafeTimezone(params.timezone ?? companySetting?.timezone);
     const weekendDays = Array.isArray(params.weekendDays)
       ? params.weekendDays
       : Array.isArray(companySetting?.weekendDays)
@@ -401,8 +412,7 @@ export class DailyAttendanceCalculator {
 
     const leaveByKey = new Map<string, ComputeDayLeave>();
     for (const leave of approvedLeaves) {
-      const clampedStart =
-        leave.startDate < fetchStartDateDb ? fetchStartDateDb : leave.startDate;
+      const clampedStart = leave.startDate < fetchStartDateDb ? fetchStartDateDb : leave.startDate;
       const clampedEnd = leave.endDate > endDateDb ? endDateDb : leave.endDate;
       for (
         let cur = new Date(clampedStart);
@@ -470,6 +480,8 @@ export class DailyAttendanceCalculator {
             config: {
               timezone,
               asOfDate: params.asOfDate,
+              joinDate: employeeJoinDateById.get(employeeId) ?? null,
+              exitDate: employeeExitDateById.get(employeeId) ?? null,
               workUnitMode: policy.workUnitMode,
               latePenaltyPerMinute: policy.latePenaltyAmount,
               missingPunchPenalty: policy.missingPunchPenalty,
@@ -524,14 +536,11 @@ export class DailyAttendanceCalculator {
     const holidayBonusPercent = holiday ? holiday.bonusPercent : 0;
     const isPaidHoliday = Boolean(
       holiday &&
-        (employmentType === 'FULL_TIME'
-          ? holiday.isPaidForFullTime
-          : holiday.isPaidForPartTime),
+        (employmentType === 'FULL_TIME' ? holiday.isPaidForFullTime : holiday.isPaidForPartTime),
     );
 
     const hasPendingAttendance = attendance?.approvalStatus === 'PENDING';
-    const approvedAttendance =
-      attendance?.approvalStatus === 'APPROVED' ? attendance : undefined;
+    const approvedAttendance = attendance?.approvalStatus === 'APPROVED' ? attendance : undefined;
 
     const approvalUpdate = this.asApprovalUpdate(approvedAttendance?.approvalUpdate);
     const approvedItems = Array.isArray(approvalUpdate?.items) ? approvalUpdate.items : [];
@@ -588,10 +597,7 @@ export class DailyAttendanceCalculator {
         regularWorkedMinutes += Math.max(0, effectiveEnd - effectiveStart);
 
         if (index === segments.length - 1) {
-          overtimeMinutes += Math.max(
-            0,
-            checkOutMinute - Math.max(checkInMinute, endMinute),
-          );
+          overtimeMinutes += Math.max(0, checkOutMinute - Math.max(checkInMinute, endMinute));
         }
         const segEarly = Math.max(0, endMinute - checkOutMinute);
         earlyLeaveMinutes += segEarly;
@@ -621,10 +627,22 @@ export class DailyAttendanceCalculator {
     const roundedWorkMinutes = roundedRegularMinutes + overtimeApprovedMinutes;
 
     const asOfDateIso = this.resolveAsOfDateIso(config.asOfDate, config.timezone);
+    const joinDateIso = this.resolveCalendarBoundaryIso(config.joinDate);
+    const exitDateIso = this.resolveCalendarBoundaryIso(config.exitDate);
+    const isBeforeJoinDate = Boolean(joinDateIso && dateIso < joinDateIso);
+    const isAfterExitDate = Boolean(exitDateIso && dateIso > exitDateIso);
     const isDayStillOpen = Boolean(asOfDateIso && dateIso >= asOfDateIso);
+    const isExcludedFaultDay = isBeforeJoinDate || isAfterExitDate || isDayStillOpen;
+
+    if (isExcludedFaultDay) {
+      lateMinutes = 0;
+      earlyLeaveMinutes = 0;
+      perShiftEffectiveLateMinutes = 0;
+      perShiftEffectiveEarlyLeaveMinutes = 0;
+    }
 
     const missingPunch = Boolean(
-      !isDayStillOpen &&
+      !isExcludedFaultDay &&
         approvedAttendance &&
         sessions.length > 0 &&
         sessions.some((session) => !session.checkOutAt),
@@ -639,27 +657,34 @@ export class DailyAttendanceCalculator {
     );
     const earlyLeavePenaltyWaived = Boolean(
       approvalUpdate?.earlyLeavePenaltyWaived ||
-        approvedItems.some(
-          (item) => item.type === 'EARLY_LEAVE' && item.decision === 'APPROVED',
-        ),
+        approvedItems.some((item) => item.type === 'EARLY_LEAVE' && item.decision === 'APPROVED'),
     );
-    const topLevelManualLatePenalty = this.finiteNonNegative(approvalUpdate?.manualLatePenalty);
-    const itemManualLatePenalty = this.finiteNonNegative(approvedMissedPunch?.manualLatePenalty);
+    const topLevelManualLatePenalty = isExcludedFaultDay
+      ? undefined
+      : this.finiteNonNegative(approvalUpdate?.manualLatePenalty);
+    const itemManualLatePenalty = isExcludedFaultDay
+      ? undefined
+      : this.finiteNonNegative(approvedMissedPunch?.manualLatePenalty);
     const hasManualLateOverride =
-      latePenaltyWaived ||
-      topLevelManualLatePenalty !== undefined ||
-      itemManualLatePenalty !== undefined;
+      !isExcludedFaultDay &&
+      (latePenaltyWaived ||
+        topLevelManualLatePenalty !== undefined ||
+        itemManualLatePenalty !== undefined);
 
-    const effectiveLateMinutes =
-      policy.graceMode === 'PER_SHIFT' ? perShiftEffectiveLateMinutes : lateMinutes;
-    const effectiveEarlyLeaveMinutes = earlyLeavePenaltyWaived
+    const effectiveLateMinutes = isExcludedFaultDay
       ? 0
       : policy.graceMode === 'PER_SHIFT'
-        ? perShiftEffectiveEarlyLeaveMinutes
-        : earlyLeaveMinutes;
+        ? perShiftEffectiveLateMinutes
+        : lateMinutes;
+    const effectiveEarlyLeaveMinutes =
+      isExcludedFaultDay || earlyLeavePenaltyWaived
+        ? 0
+        : policy.graceMode === 'PER_SHIFT'
+          ? perShiftEffectiveEarlyLeaveMinutes
+          : earlyLeaveMinutes;
 
     let latePenalty = 0;
-    if (!approvedAttendance || latePenaltyWaived) {
+    if (isExcludedFaultDay || !approvedAttendance || latePenaltyWaived) {
       latePenalty = 0;
     } else if (topLevelManualLatePenalty !== undefined) {
       latePenalty = topLevelManualLatePenalty;
@@ -675,7 +700,7 @@ export class DailyAttendanceCalculator {
     }
 
     const earlyLeavePenalty =
-      !approvedAttendance || earlyLeavePenaltyWaived
+      isExcludedFaultDay || !approvedAttendance || earlyLeavePenaltyWaived
         ? 0
         : computePenaltyAmount(
             effectiveEarlyLeaveMinutes,
@@ -684,11 +709,11 @@ export class DailyAttendanceCalculator {
             policy.earlyLeavePenaltyMaxPerShift,
           );
 
-    const itemMissingPunchPenalty = this.finiteNonNegative(
-      approvedMissedPunch?.missingPunchPenalty,
-    );
+    const itemMissingPunchPenalty = isExcludedFaultDay
+      ? undefined
+      : this.finiteNonNegative(approvedMissedPunch?.missingPunchPenalty);
     let missingPunchPenalty = 0;
-    if (!approvedAttendance) {
+    if (isExcludedFaultDay || !approvedAttendance) {
       missingPunchPenalty = 0;
     } else if (itemMissingPunchPenalty !== undefined) {
       missingPunchPenalty = itemMissingPunchPenalty;
@@ -698,8 +723,7 @@ export class DailyAttendanceCalculator {
 
     const workUnitMode = policy.workUnitMode;
     const workUnitLabel: 'ngày' | 'giờ' = workUnitMode === 'HOURLY' ? 'giờ' : 'ngày';
-    const overtimeWorkUnits =
-      scheduledMinutes > 0 ? overtimeApprovedMinutes / scheduledMinutes : 0;
+    const overtimeWorkUnits = scheduledMinutes > 0 ? overtimeApprovedMinutes / scheduledMinutes : 0;
     const timesheetWorkUnits =
       workUnitMode === 'HOURLY'
         ? roundedWorkMinutes / 60
@@ -711,8 +735,7 @@ export class DailyAttendanceCalculator {
       mode: policy.graceMode,
       poolMinutes: policy.graceMode === 'MONTHLY_POOL' ? policy.monthlyGracePoolMinutes : 0,
       usedMinutes: 0,
-      remainingMinutes:
-        policy.graceMode === 'MONTHLY_POOL' ? policy.monthlyGracePoolMinutes : 0,
+      remainingMinutes: policy.graceMode === 'MONTHLY_POOL' ? policy.monthlyGracePoolMinutes : 0,
       includesEarlyLeave: policy.monthlyGraceIncludesEarlyLeave,
     };
 
@@ -784,8 +807,7 @@ export class DailyAttendanceCalculator {
     for (const monthEntries of byMonth.values()) {
       monthEntries.sort((a, b) => a.day.date.localeCompare(b.day.date));
 
-      let remainingPool =
-        policy.graceMode === 'MONTHLY_POOL' ? policy.monthlyGracePoolMinutes : 0;
+      let remainingPool = policy.graceMode === 'MONTHLY_POOL' ? policy.monthlyGracePoolMinutes : 0;
       let usedPool = 0;
       let freeMissingPunchesRemaining = policy.freeMissingPunchesPerMonth;
 
@@ -859,8 +881,7 @@ export class DailyAttendanceCalculator {
 
       const monthSummary: GracePoolSummary = {
         mode: policy.graceMode,
-        poolMinutes:
-          policy.graceMode === 'MONTHLY_POOL' ? policy.monthlyGracePoolMinutes : 0,
+        poolMinutes: policy.graceMode === 'MONTHLY_POOL' ? policy.monthlyGracePoolMinutes : 0,
         usedMinutes: usedPool,
         remainingMinutes: remainingPool,
         includesEarlyLeave: policy.monthlyGraceIncludesEarlyLeave,
@@ -903,9 +924,7 @@ export class DailyAttendanceCalculator {
     }
 
     if (params.attendance?.manualWorkScheduleId) {
-      const manualSchedule = params.manualScheduleById.get(
-        params.attendance.manualWorkScheduleId,
-      );
+      const manualSchedule = params.manualScheduleById.get(params.attendance.manualWorkScheduleId);
       if (manualSchedule) {
         return { schedule: manualSchedule, source: 'MANUAL_SCHEDULE' };
       }
@@ -940,9 +959,7 @@ export class DailyAttendanceCalculator {
     return { schedule: null, source: null };
   }
 
-  private extractSessions(
-    attendance?: DailyAttendanceRecordInput,
-  ): DailyAttendanceSessionInput[] {
+  private extractSessions(attendance?: DailyAttendanceRecordInput): DailyAttendanceSessionInput[] {
     if (!attendance) return [];
     if (attendance.sessions && attendance.sessions.length > 0) {
       return attendance.sessions;
@@ -976,6 +993,17 @@ export class DailyAttendanceCalculator {
     return hours * 60 + minutes;
   }
 
+  private resolveCalendarBoundaryIso(value: Date | string | null | undefined): string | undefined {
+    if (value === undefined || value === null) return undefined;
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (!trimmed) return undefined;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+      return this.isoDayFromUtcDate(new Date(trimmed));
+    }
+    return this.isoDayFromUtcDate(value);
+  }
+
   private resolveAsOfDateIso(
     value: Date | string | undefined,
     timeZone = DEFAULT_TIMEZONE,
@@ -990,10 +1018,7 @@ export class DailyAttendanceCalculator {
     return isoDateInTimeZone(value, resolveSafeTimezone(timeZone));
   }
 
-  private normalizeIsoDate(
-    value: Date | string,
-    timeZone = DEFAULT_TIMEZONE,
-  ): string {
+  private normalizeIsoDate(value: Date | string, timeZone = DEFAULT_TIMEZONE): string {
     if (typeof value === 'string') {
       if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
       return isoDateInTimeZone(new Date(value), resolveSafeTimezone(timeZone));

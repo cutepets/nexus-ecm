@@ -60,7 +60,9 @@ export class CompensationController {
       throw new ForbiddenException('Chỉ quản trị viên hoặc giám đốc mới được điều chỉnh lương');
     }
     if (permissionScope(user, 'payroll:create') !== 'ALL') {
-      throw new ForbiddenException('Cần quyền payroll:create phạm vi toàn công ty để tạo hồ sơ lương');
+      throw new ForbiddenException(
+        'Cần quyền payroll:create phạm vi toàn công ty để tạo hồ sơ lương',
+      );
     }
     return this.compensations.create(dto, this.auditContext(user, req));
   }
@@ -78,7 +80,9 @@ export class CompensationController {
       throw new ForbiddenException('Chỉ quản trị viên hoặc giám đốc mới được điều chỉnh lương');
     }
     if (permissionScope(user, 'payroll:update') !== 'ALL') {
-      throw new ForbiddenException('Cần quyền payroll:update phạm vi toàn công ty để sửa hồ sơ lương');
+      throw new ForbiddenException(
+        'Cần quyền payroll:update phạm vi toàn công ty để sửa hồ sơ lương',
+      );
     }
     return this.compensations.update(id, dto, this.auditContext(user, req));
   }
@@ -86,13 +90,14 @@ export class CompensationController {
   private isAdminOrDirector(user: RequestUser): boolean {
     if (user.isSuperAdmin) return true;
     return user.roles.some((role) =>
-      ['admin', 'director', 'giam-doc', 'giam_doc', 'giám đốc'].includes(
-        role.trim().toLowerCase(),
-      ),
+      ['admin', 'director', 'giam-doc', 'giam_doc', 'giám đốc'].includes(role.trim().toLowerCase()),
     );
   }
 
-  private resolveReadableEmployeeId(user: RequestUser, requestedEmployeeId?: string): string | undefined {
+  private resolveReadableEmployeeId(
+    user: RequestUser,
+    requestedEmployeeId?: string,
+  ): string | undefined {
     const scope = permissionScope(user, 'payroll:read');
     if (scope === 'ALL') {
       return requestedEmployeeId;
@@ -107,7 +112,9 @@ export class CompensationController {
       return user.employeeId;
     }
     if (scope === 'BRANCH') {
-      throw new ForbiddenException('Phạm vi xem hồ sơ lương theo chi nhánh chưa được hỗ trợ; cần phạm vi toàn công ty');
+      throw new ForbiddenException(
+        'Phạm vi xem hồ sơ lương theo chi nhánh chưa được hỗ trợ; cần phạm vi toàn công ty',
+      );
     }
     throw new ForbiddenException('Không có quyền xem hồ sơ lương');
   }

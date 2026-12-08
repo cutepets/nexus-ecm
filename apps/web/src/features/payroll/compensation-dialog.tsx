@@ -1,27 +1,22 @@
-"use client";
+'use client';
 
-import { FormEvent, useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { MoneyInput } from "@/components/ui/money-input";
-import { Select } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import { vnTodayIso } from "@/lib/vn-time";
+import { FormEvent, useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
+import { Select } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { vnTodayIso } from '@/lib/vn-time';
 import {
   type CompensationEmployee,
   type CreateCompensationPayload,
   type EmployeeCompensation,
   type UpdateCompensationPayload,
   formatVnd,
-} from "./api";
+} from './api';
 
-const MANUAL_EMPLOYEE_OPTION = "__manual__";
+const MANUAL_EMPLOYEE_OPTION = '__manual__';
 
 interface CompensationFormState {
   employeeId: string;
@@ -40,7 +35,7 @@ interface CompensationFormState {
 }
 
 function moneyToInput(value: number | null | undefined): string {
-  if (value === undefined || value === null || !Number.isFinite(value)) return "0";
+  if (value === undefined || value === null || !Number.isFinite(value)) return '0';
   return String(Math.round(value));
 }
 
@@ -59,7 +54,7 @@ function buildInitialState(
         : Math.round(editing.hourlyRate * editing.hoursPerWorkUnit * 30);
     return {
       employeeId: editing.employeeId,
-      manualEmployeeId: "",
+      manualEmployeeId: '',
       effectiveFrom: editing.effectiveFrom.slice(0, 10),
       hourlyRate: moneyToInput(editing.hourlyRate),
       monthlySalary: moneyToInput(derivedMonthly),
@@ -70,11 +65,11 @@ function buildInitialState(
       spaBonusRate: String(editing.spaBonusRate),
       socialInsuranceApplies: editing.socialInsuranceApplies,
       socialInsuranceSalary: moneyToInput(editing.socialInsuranceSalary),
-      note: editing.note ?? "",
+      note: editing.note ?? '',
     };
   }
   const initialEmployeeId =
-    defaultEmployeeId || (!canReadEmployees && !hasOptions ? MANUAL_EMPLOYEE_OPTION : "");
+    defaultEmployeeId || (!canReadEmployees && !hasOptions ? MANUAL_EMPLOYEE_OPTION : '');
   const initialMonthly = initialValues
     ? initialValues.monthlySalary !== null && initialValues.monthlySalary !== undefined
       ? initialValues.monthlySalary
@@ -82,26 +77,20 @@ function buildInitialState(
     : null;
   return {
     employeeId: initialEmployeeId,
-    manualEmployeeId: "",
+    manualEmployeeId: '',
     effectiveFrom: vnTodayIso(),
-    hourlyRate: initialValues ? moneyToInput(initialValues.hourlyRate) : "",
-    monthlySalary: initialMonthly !== null ? moneyToInput(initialMonthly) : "",
-    hoursPerWorkUnit: String(
-      initialValues?.hoursPerWorkUnit ?? defaultHoursPerWorkUnit,
-    ),
-    seniorityAllowance: initialValues
-      ? moneyToInput(initialValues.seniorityAllowance)
-      : "0",
+    hourlyRate: initialValues ? moneyToInput(initialValues.hourlyRate) : '',
+    monthlySalary: initialMonthly !== null ? moneyToInput(initialMonthly) : '',
+    hoursPerWorkUnit: String(initialValues?.hoursPerWorkUnit ?? defaultHoursPerWorkUnit),
+    seniorityAllowance: initialValues ? moneyToInput(initialValues.seniorityAllowance) : '0',
     responsibilityAllowance: initialValues
       ? moneyToInput(initialValues.responsibilityAllowance)
-      : "0",
+      : '0',
     salesBonusRate: String(initialValues?.salesBonusRate ?? 0),
     spaBonusRate: String(initialValues?.spaBonusRate ?? 0),
     socialInsuranceApplies: initialValues?.socialInsuranceApplies ?? false,
-    socialInsuranceSalary: initialValues
-      ? moneyToInput(initialValues.socialInsuranceSalary)
-      : "0",
-    note: "",
+    socialInsuranceSalary: initialValues ? moneyToInput(initialValues.socialInsuranceSalary) : '0',
+    note: '',
   };
 }
 
@@ -128,7 +117,7 @@ export function CompensationDialog({
   initialValues,
   employees,
   canReadEmployees,
-  defaultEmployeeId = "",
+  defaultEmployeeId = '',
   defaultHoursPerWorkUnit,
   pending,
   onCreate,
@@ -145,7 +134,7 @@ export function CompensationDialog({
       initialValues,
     ),
   );
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (!open) return;
@@ -159,7 +148,7 @@ export function CompensationDialog({
         initialValues,
       ),
     );
-    setError("");
+    setError('');
   }, [
     open,
     editing,
@@ -179,8 +168,8 @@ export function CompensationDialog({
     lockedEmployee?.employmentType ??
     employees.find((emp) => emp.id === resolvedEmployeeId)?.employmentType ??
     editing?.employee?.employmentType ??
-    "FULL_TIME";
-  const isPartTime = targetEmploymentType === "PART_TIME";
+    'FULL_TIME';
+  const isPartTime = targetEmploymentType === 'PART_TIME';
   const resolvedFixedHours =
     lockedEmployee?.fixedShiftHours ??
     employees.find((emp) => emp.id === resolvedEmployeeId)?.fixedShiftHours ??
@@ -192,25 +181,24 @@ export function CompensationDialog({
   const autoSeniorityAmount = Number(
     (editing?.seniorityAllowance ?? initialValues?.seniorityAllowance) || 0,
   );
-  const autoSeniorityYears =
-    editing?.seniorityYears ?? initialValues?.seniorityYears;
+  const autoSeniorityYears = editing?.seniorityYears ?? initialValues?.seniorityYears;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setError("");
+    setError('');
 
     if (!editing && !resolvedEmployeeId) {
-      setError("Vui lòng chọn nhân viên");
+      setError('Vui lòng chọn nhân viên');
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(form.effectiveFrom)) {
-      setError("Ngày hiệu lực không hợp lệ");
+      setError('Ngày hiệu lực không hợp lệ');
       return;
     }
 
     const hoursPerWorkUnit = effectiveHoursPerWorkUnit;
     if (!Number.isFinite(hoursPerWorkUnit) || hoursPerWorkUnit <= 0 || hoursPerWorkUnit > 24) {
-      setError("Giờ/công phải lớn hơn 0 và tối đa 24");
+      setError('Giờ/công phải lớn hơn 0 và tối đa 24');
       return;
     }
 
@@ -226,24 +214,21 @@ export function CompensationDialog({
       : 0;
 
     if (isPartTime) {
-      if (!Number.isFinite(hourlyRate) || hourlyRate < 0 || form.hourlyRate === "") {
-        setError("Lương cơ bản (Giờ) phải lớn hơn hoặc bằng 0");
+      if (!Number.isFinite(hourlyRate) || hourlyRate < 0 || form.hourlyRate === '') {
+        setError('Lương cơ bản (Giờ) phải lớn hơn hoặc bằng 0');
         return;
       }
     } else if (
       monthlySalary === null ||
       !Number.isFinite(monthlySalary) ||
       monthlySalary < 0 ||
-      form.monthlySalary === ""
+      form.monthlySalary === ''
     ) {
-      setError("Lương cơ bản (Tháng) phải lớn hơn hoặc bằng 0");
+      setError('Lương cơ bản (Tháng) phải lớn hơn hoặc bằng 0');
       return;
     }
-    if (
-      !Number.isFinite(responsibilityAllowance) ||
-      responsibilityAllowance < 0
-    ) {
-      setError("Phụ cấp phải lớn hơn hoặc bằng 0");
+    if (!Number.isFinite(responsibilityAllowance) || responsibilityAllowance < 0) {
+      setError('Phụ cấp phải lớn hơn hoặc bằng 0');
       return;
     }
     if (
@@ -254,11 +239,11 @@ export function CompensationDialog({
       spaBonusRate < 0 ||
       spaBonusRate > 100
     ) {
-      setError("Tỷ lệ thưởng phải từ 0 đến 100%");
+      setError('Tỷ lệ thưởng phải từ 0 đến 100%');
       return;
     }
     if (!Number.isFinite(socialInsuranceSalary) || socialInsuranceSalary < 0) {
-      setError("Lương BHXH phải lớn hơn hoặc bằng 0");
+      setError('Lương BHXH phải lớn hơn hoặc bằng 0');
       return;
     }
 
@@ -297,11 +282,7 @@ export function CompensationDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto p-6">
         <DialogTitle>
-          {editing
-            ? "Cập nhật mức lương"
-            : lockedEmployee
-              ? "Điều chỉnh lương"
-              : "Tạo hồ sơ lương"}
+          {editing ? 'Cập nhật mức lương' : lockedEmployee ? 'Điều chỉnh lương' : 'Tạo hồ sơ lương'}
         </DialogTitle>
         <DialogDescription className="sr-only">
           Biểu mẫu cấu hình mức lương nhân viên
@@ -329,9 +310,7 @@ export function CompensationDialog({
                       aria-label="Chọn nhân viên"
                       required={form.employeeId !== MANUAL_EMPLOYEE_OPTION}
                       value={form.employeeId}
-                      onChange={(event) =>
-                        setForm({ ...form, employeeId: event.target.value })
-                      }
+                      onChange={(event) => setForm({ ...form, employeeId: event.target.value })}
                     >
                       <option value="">Chọn nhân viên</option>
                       {employees.map((employee) => (
@@ -340,9 +319,7 @@ export function CompensationDialog({
                         </option>
                       ))}
                       {!canReadEmployees ? (
-                        <option value={MANUAL_EMPLOYEE_OPTION}>
-                          Nhập mã định danh nhân viên…
-                        </option>
+                        <option value={MANUAL_EMPLOYEE_OPTION}>Nhập mã định danh nhân viên…</option>
                       ) : null}
                     </Select>
                   ) : (
@@ -367,9 +344,7 @@ export function CompensationDialog({
                     placeholder="ID nhân viên"
                     aria-label="ID nhân viên"
                     value={form.manualEmployeeId}
-                    onChange={(event) =>
-                      setForm({ ...form, manualEmployeeId: event.target.value })
-                    }
+                    onChange={(event) => setForm({ ...form, manualEmployeeId: event.target.value })}
                   />
                 ) : null}
               </div>
@@ -381,46 +356,34 @@ export function CompensationDialog({
                 type="date"
                 required
                 value={form.effectiveFrom}
-                onChange={(event) =>
-                  setForm({ ...form, effectiveFrom: event.target.value })
-                }
+                onChange={(event) => setForm({ ...form, effectiveFrom: event.target.value })}
               />
             </label>
 
             {isPartTime ? (
               <label className="space-y-1.5">
-                <span className="text-sm font-medium text-ink">
-                  Lương cơ bản (Giờ)
-                </span>
+                <span className="text-sm font-medium text-ink">Lương cơ bản (Giờ)</span>
                 <MoneyInput
                   required
                   placeholder="23.000"
                   value={form.hourlyRate}
-                  onValueChange={(value) =>
-                    setForm({ ...form, hourlyRate: value })
-                  }
+                  onValueChange={(value) => setForm({ ...form, hourlyRate: value })}
                 />
               </label>
             ) : (
               <label className="space-y-1.5">
-                <span className="text-sm font-medium text-ink">
-                  Lương cơ bản (Tháng)
-                </span>
+                <span className="text-sm font-medium text-ink">Lương cơ bản (Tháng)</span>
                 <MoneyInput
                   required
                   placeholder="5.800.000"
                   value={form.monthlySalary}
-                  onValueChange={(value) =>
-                    setForm({ ...form, monthlySalary: value })
-                  }
+                  onValueChange={(value) => setForm({ ...form, monthlySalary: value })}
                 />
               </label>
             )}
 
             <label className="space-y-1.5">
-              <span className="text-sm font-medium text-ink">
-                Giờ / công (theo ca cố định)
-              </span>
+              <span className="text-sm font-medium text-ink">Giờ / công (theo ca cố định)</span>
               <Input
                 value={String(effectiveHoursPerWorkUnit)}
                 disabled
@@ -430,9 +393,7 @@ export function CompensationDialog({
             </label>
 
             <label className="space-y-1.5">
-              <span className="text-sm font-medium text-ink">
-                Phụ cấp thâm niên (tự tính)
-              </span>
+              <span className="text-sm font-medium text-ink">Phụ cấp thâm niên (tự tính)</span>
               <Input
                 value={
                   autoSeniorityYears !== undefined
@@ -446,46 +407,34 @@ export function CompensationDialog({
             </label>
 
             <label className="space-y-1.5">
-              <span className="text-sm font-medium text-ink">
-                Phụ cấp trách nhiệm (VND)
-              </span>
+              <span className="text-sm font-medium text-ink">Phụ cấp trách nhiệm (VND)</span>
               <MoneyInput
                 value={form.responsibilityAllowance}
-                onValueChange={(value) =>
-                  setForm({ ...form, responsibilityAllowance: value })
-                }
+                onValueChange={(value) => setForm({ ...form, responsibilityAllowance: value })}
               />
             </label>
 
             <label className="space-y-1.5">
-              <span className="text-sm font-medium text-ink">
-                Thưởng doanh số (%)
-              </span>
+              <span className="text-sm font-medium text-ink">Thưởng doanh số (%)</span>
               <Input
                 type="number"
                 step="0.01"
                 min={0}
                 max={100}
                 value={form.salesBonusRate}
-                onChange={(event) =>
-                  setForm({ ...form, salesBonusRate: event.target.value })
-                }
+                onChange={(event) => setForm({ ...form, salesBonusRate: event.target.value })}
               />
             </label>
 
             <label className="space-y-1.5">
-              <span className="text-sm font-medium text-ink">
-                Thưởng SPA (%)
-              </span>
+              <span className="text-sm font-medium text-ink">Thưởng SPA (%)</span>
               <Input
                 type="number"
                 step="0.01"
                 min={0}
                 max={100}
                 value={form.spaBonusRate}
-                onChange={(event) =>
-                  setForm({ ...form, spaBonusRate: event.target.value })
-                }
+                onChange={(event) => setForm({ ...form, spaBonusRate: event.target.value })}
               />
             </label>
           </div>
@@ -507,16 +456,12 @@ export function CompensationDialog({
             </label>
 
             <label className="space-y-1.5">
-              <span className="text-sm font-medium text-ink">
-                Lương BHXH (VND)
-              </span>
+              <span className="text-sm font-medium text-ink">Lương BHXH (VND)</span>
               <MoneyInput
                 placeholder="5.500.000"
                 disabled={!form.socialInsuranceApplies}
                 value={form.socialInsuranceSalary}
-                onValueChange={(value) =>
-                  setForm({ ...form, socialInsuranceSalary: value })
-                }
+                onValueChange={(value) => setForm({ ...form, socialInsuranceSalary: value })}
               />
             </label>
           </div>
@@ -527,9 +472,7 @@ export function CompensationDialog({
               rows={2}
               maxLength={500}
               value={form.note}
-              onChange={(event) =>
-                setForm({ ...form, note: event.target.value })
-              }
+              onChange={(event) => setForm({ ...form, note: event.target.value })}
             />
           </label>
 
@@ -545,7 +488,7 @@ export function CompensationDialog({
               Hủy
             </Button>
             <Button type="submit" disabled={pending}>
-              {pending ? "Đang lưu…" : editing ? "Lưu" : lockedEmployee ? "Lưu điều chỉnh" : "Tạo"}
+              {pending ? 'Đang lưu…' : editing ? 'Lưu' : lockedEmployee ? 'Lưu điều chỉnh' : 'Tạo'}
             </Button>
           </div>
         </form>

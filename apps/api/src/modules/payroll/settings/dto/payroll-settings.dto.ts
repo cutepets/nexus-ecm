@@ -32,15 +32,10 @@ export const SOCIAL_INSURANCE_BASE_MODES = [
   'BASE_SALARY',
   'FIXED_AMOUNT',
 ] as const;
-export type SocialInsuranceBaseModeValue =
-  (typeof SOCIAL_INSURANCE_BASE_MODES)[number];
+export type SocialInsuranceBaseModeValue = (typeof SOCIAL_INSURANCE_BASE_MODES)[number];
 
-export const PENALTY_CALCULATION_MODES = [
-  'PER_MINUTE',
-  'FIXED_PER_OCCURRENCE',
-] as const;
-export type PenaltyCalculationModeValue =
-  (typeof PENALTY_CALCULATION_MODES)[number];
+export const PENALTY_CALCULATION_MODES = ['PER_MINUTE', 'FIXED_PER_OCCURRENCE'] as const;
+export type PenaltyCalculationModeValue = (typeof PENALTY_CALCULATION_MODES)[number];
 
 export interface SocialInsuranceBranchDto {
   employmentType: 'FULL_TIME' | 'PART_TIME';
@@ -116,35 +111,60 @@ export interface PayrollPoliciesResponse {
 }
 
 export class UpdatePayrollSettingsDto {
-  @ApiPropertyOptional({ example: 1.5, minimum: 1, maximum: 10, description: 'Weekday overtime multiplier' })
+  @ApiPropertyOptional({
+    example: 1.5,
+    minimum: 1,
+    maximum: 10,
+    description: 'Weekday overtime multiplier',
+  })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(1)
   @Max(10)
   weekdayOtMultiplier?: number;
 
-  @ApiPropertyOptional({ example: 2.0, minimum: 1, maximum: 10, description: 'Weekend overtime multiplier' })
+  @ApiPropertyOptional({
+    example: 2.0,
+    minimum: 1,
+    maximum: 10,
+    description: 'Weekend overtime multiplier',
+  })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(1)
   @Max(10)
   weekendOtMultiplier?: number;
 
-  @ApiPropertyOptional({ example: 3.0, minimum: 1, maximum: 10, description: 'Holiday overtime multiplier' })
+  @ApiPropertyOptional({
+    example: 3.0,
+    minimum: 1,
+    maximum: 10,
+    description: 'Holiday overtime multiplier',
+  })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(1)
   @Max(10)
   holidayOtMultiplier?: number;
 
-  @ApiPropertyOptional({ example: 5.0, minimum: 0.01, maximum: 24, description: 'Default hours per work unit' })
+  @ApiPropertyOptional({
+    example: 5.0,
+    minimum: 0.01,
+    maximum: 24,
+    description: 'Default hours per work unit',
+  })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
   @Max(24)
   defaultHoursPerWorkUnit?: number;
 
-  @ApiPropertyOptional({ example: 1000, minimum: 1, maximum: 1000000, description: 'Rounding unit in VND (default 1000)' })
+  @ApiPropertyOptional({
+    example: 1000,
+    minimum: 1,
+    maximum: 1000000,
+    description: 'Rounding unit in VND (default 1000)',
+  })
   @IsOptional()
   @IsInt()
   @Min(1)
@@ -156,7 +176,12 @@ export class UpdatePayrollSettingsDto {
   @IsIn(PAYROLL_ROUNDING_MODES)
   roundingMode?: PayrollRoundingModeValue;
 
-  @ApiPropertyOptional({ example: 10.5, minimum: 0, maximum: 100, description: 'Social insurance employee rate (%)' })
+  @ApiPropertyOptional({
+    example: 10.5,
+    minimum: 0,
+    maximum: 100,
+    description: 'Social insurance employee rate (%)',
+  })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
@@ -179,7 +204,8 @@ export class UpdatePayrollSettingsDto {
   @ApiPropertyOptional({
     example: true,
     default: true,
-    description: 'Whether probation rate applies to allowances (seniority & responsibility) as well as base salary',
+    description:
+      'Whether probation rate applies to allowances (seniority & responsibility) as well as base salary',
   })
   @IsOptional()
   @IsBoolean()
@@ -214,7 +240,8 @@ export class UpdatePayrollSettingsDto {
     minimum: 0.01,
     maximum: 1,
     default: 0.5,
-    description: 'Minimum worked-hours-to-shift ratio to count as 1 full-time attendance day (0 < ratio <= 1)',
+    description:
+      'Minimum worked-hours-to-shift ratio to count as 1 full-time attendance day (0 < ratio <= 1)',
   })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -258,7 +285,8 @@ export class UpdatePayrollSettingsDto {
   @ApiPropertyOptional({
     example: true,
     default: true,
-    description: 'Whether approved leave on a scheduled Saturday/Sunday still loses the attendance bonus',
+    description:
+      'Whether approved leave on a scheduled Saturday/Sunday still loses the attendance bonus',
   })
   @IsOptional()
   @IsBoolean()
@@ -269,7 +297,8 @@ export class UpdatePayrollSettingsDto {
     minimum: 0,
     maximum: 100,
     nullable: true,
-    description: 'Maximum salary advance warning limit (% of estimated salary; null or 0 disables warning)',
+    description:
+      'Maximum salary advance warning limit (% of estimated salary; null or 0 disables warning)',
   })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -291,7 +320,8 @@ export class UpdatePayrollSettingsDto {
     minimum: 1,
     maximum: 30,
     default: 3,
-    description: 'Number of days after PENDING_CONFIRM before system auto-confirms payslip (1..30, default 3)',
+    description:
+      'Number of days after PENDING_CONFIRM before system auto-confirms payslip (1..30, default 3)',
   })
   @IsOptional()
   @IsInt()
@@ -304,7 +334,8 @@ export class UpdatePayrollSettingsDto {
     minimum: 0,
     maximum: 29,
     default: 1,
-    description: 'Days after PENDING_CONFIRM before sending reminder notification to unconfirmed employees (0..29, default 1)',
+    description:
+      'Days after PENDING_CONFIRM before sending reminder notification to unconfirmed employees (0..29, default 1)',
   })
   @IsOptional()
   @IsInt()
@@ -317,7 +348,8 @@ export class UpdatePayrollSettingsDto {
     minimum: 1,
     maximum: 168,
     default: 24,
-    description: 'Minimum hours between duplicate confirmation reminders for the same payslip (1..168, default 24)',
+    description:
+      'Minimum hours between duplicate confirmation reminders for the same payslip (1..168, default 24)',
   })
   @IsOptional()
   @IsInt()
@@ -461,7 +493,8 @@ export class UpdatePayrollPolicyBranchDto {
     minimum: 0.01,
     maximum: 744,
     nullable: true,
-    description: 'Minimum monthly hours for PART_TIME attendance bonus (null = monthDays * standardHoursPerDay)',
+    description:
+      'Minimum monthly hours for PART_TIME attendance bonus (null = monthDays * standardHoursPerDay)',
   })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -505,7 +538,8 @@ export class UpdatePayrollPoliciesDto {
 export class UpdateSocialInsuranceBranchDto {
   @ApiPropertyOptional({
     example: true,
-    description: 'Default socialInsuranceApplies when creating a new compensation profile for this branch',
+    description:
+      'Default socialInsuranceApplies when creating a new compensation profile for this branch',
   })
   @IsOptional()
   @IsBoolean()
@@ -527,7 +561,8 @@ export class UpdateSocialInsuranceBranchDto {
     example: 21.5,
     minimum: 0,
     maximum: 100,
-    description: 'Employer social insurance rate (%) stored for statistics only (not deducted from netPay)',
+    description:
+      'Employer social insurance rate (%) stored for statistics only (not deducted from netPay)',
   })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -547,7 +582,8 @@ export class UpdateSocialInsuranceBranchDto {
   @ApiPropertyOptional({
     example: 5000000,
     minimum: 0,
-    description: 'Fixed social insurance base amount in VND (used when socialInsuranceBaseMode = FIXED_AMOUNT)',
+    description:
+      'Fixed social insurance base amount in VND (used when socialInsuranceBaseMode = FIXED_AMOUNT)',
   })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -567,7 +603,8 @@ export class UpdateSocialInsuranceBranchDto {
     minimum: 0.01,
     maximum: 744,
     nullable: true,
-    description: 'Minimum monthly regular hours for PART_TIME social insurance (null = no minimum threshold)',
+    description:
+      'Minimum monthly regular hours for PART_TIME social insurance (null = no minimum threshold)',
   })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -765,7 +802,8 @@ export class UpdatePayrollCutoffSettingsDto {
   showCompanyTaxOnPayslip?: boolean;
 
   @ApiPropertyOptional({
-    example: 'Mọi thắc mắc về phiếu lương vui lòng liên hệ phòng Nhân sự trong vòng 02 ngày làm việc.',
+    example:
+      'Mọi thắc mắc về phiếu lương vui lòng liên hệ phòng Nhân sự trong vòng 02 ngày làm việc.',
     maxLength: 500,
     nullable: true,
     description: 'Lời nhắn chân trang phiếu lương (tối đa 500 ký tự; chuỗi rỗng sẽ lưu thành null)',

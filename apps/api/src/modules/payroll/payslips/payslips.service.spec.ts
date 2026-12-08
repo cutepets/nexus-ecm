@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import {
   BadRequestException,
   ConflictException,
@@ -348,72 +349,70 @@ function makeCalcResult(
 function createHarness() {
   const tx = {
     payslip: {
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     payslipInput: {
-      upsert: jest.fn().mockResolvedValue({}),
-      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      upsert: vi.fn().mockResolvedValue({}),
+      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     payslipLineItem: {
-      create: jest.fn().mockResolvedValue({ id: 'li-new' }),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      create: vi.fn().mockResolvedValue({ id: 'li-new' }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     payslipHistory: {
-      create: jest.fn().mockResolvedValue({ id: 'hist-new' }),
+      create: vi.fn().mockResolvedValue({ id: 'hist-new' }),
     },
   };
 
   const prisma = {
     payslip: {
-      count: jest.fn(),
-      findMany: jest.fn(),
-      findUnique: jest.fn(),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      count: vi.fn(),
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     payslipInput: {
-      upsert: jest.fn().mockResolvedValue({}),
-      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      upsert: vi.fn().mockResolvedValue({}),
+      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     payslipLineItem: {
-      create: jest.fn().mockResolvedValue({ id: 'li-new' }),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      create: vi.fn().mockResolvedValue({ id: 'li-new' }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     payslipHistory: {
-      findMany: jest.fn(),
-      create: jest.fn(),
-      createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     timesheetPeriod: {
-      findFirst: jest.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
     rewardPenaltyLine: {
-      findMany: jest.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     employee: {
-      findFirst: jest.fn(),
+      findFirst: vi.fn(),
     },
-    $transaction: jest.fn(async (fn: (client: typeof tx) => Promise<unknown>) =>
-      fn(tx),
-    ),
+    $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
   };
 
   const engine = {
-    calculateForEmployeeMonth: jest.fn().mockResolvedValue(makeCalcResult()),
+    calculateForEmployeeMonth: vi.fn().mockResolvedValue(makeCalcResult()),
   };
 
   const payslipSync = {
-    ensureDraft: jest.fn(),
-    markNeedsRecalc: jest.fn().mockResolvedValue(1),
+    ensureDraft: vi.fn(),
+    markNeedsRecalc: vi.fn().mockResolvedValue(1),
   };
 
   const audit = {
-    record: jest.fn().mockResolvedValue(undefined),
+    record: vi.fn().mockResolvedValue(undefined),
   };
 
   const notifications = {
-    notifyUser: jest.fn().mockResolvedValue(undefined),
+    notifyUser: vi.fn().mockResolvedValue(undefined),
   };
 
   const service = new PayslipsService(
@@ -431,7 +430,7 @@ function createHarness() {
 
 describe('PayslipsService (Phase 3 Chặng 2c)', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   describe('P4 SELF API — listMyPayslips', () => {
@@ -462,10 +461,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
 
     it('returns an empty paginated result when the user has no linked employeeId', async () => {
       const { service, prisma } = createHarness();
-      const res = await service.listMyPayslips(
-        {},
-        makeUser({ employeeId: null }),
-      );
+      const res = await service.listMyPayslips({}, makeUser({ employeeId: null }));
       expect(res).toEqual({
         items: [],
         total: 0,
@@ -527,38 +523,30 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
 
     it('rejects SELF employee viewing another colleague payslip with 403', async () => {
       const { service, prisma } = createHarness();
-      prisma.payslip.findUnique.mockResolvedValue(
-        makePayslipRecord({ employeeId: 'emp-2' }),
-      );
+      prisma.payslip.findUnique.mockResolvedValue(makePayslipRecord({ employeeId: 'emp-2' }));
 
-      await expect(
-        service.getDetailById('ps-1', makeEmployeeUser('emp-1')),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.getDetailById('ps-1', makeEmployeeUser('emp-1'))).rejects.toThrow(
+        ForbiddenException,
+      );
     });
 
     it('allows BRANCH manager to view payslip in managed branch, rejects other branch with 403', async () => {
       const { service, prisma } = createHarness();
-      prisma.payslip.findUnique.mockResolvedValueOnce(
-        makePayslipRecord({ branchId: 'branch-1' }),
-      );
+      prisma.payslip.findUnique.mockResolvedValueOnce(makePayslipRecord({ branchId: 'branch-1' }));
       const ok = await service.getDetailById('ps-1', makeManagerUser('branch-1'));
       expect(ok.id).toBe('ps-1');
 
-      prisma.payslip.findUnique.mockResolvedValueOnce(
-        makePayslipRecord({ branchId: 'branch-2' }),
+      prisma.payslip.findUnique.mockResolvedValueOnce(makePayslipRecord({ branchId: 'branch-2' }));
+      await expect(service.getDetailById('ps-1', makeManagerUser('branch-1'))).rejects.toThrow(
+        ForbiddenException,
       );
-      await expect(
-        service.getDetailById('ps-1', makeManagerUser('branch-1')),
-      ).rejects.toThrow(ForbiddenException);
     });
 
     it('throws 404 when payslip does not exist', async () => {
       const { service, prisma } = createHarness();
       prisma.payslip.findUnique.mockResolvedValue(null);
 
-      await expect(
-        service.getDetailById('missing', makeUser()),
-      ).rejects.toThrow(NotFoundException);
+      await expect(service.getDetailById('missing', makeUser())).rejects.toThrow(NotFoundException);
     });
 
     it('returns newest-first history for authorized reader and rejects out-of-scope SELF', async () => {
@@ -600,9 +588,9 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
         payrollMonth: '2026-12',
         employee: { primaryBranchId: 'branch-1' },
       });
-      await expect(
-        service.getHistory('ps-2', makeEmployeeUser('emp-1')),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.getHistory('ps-2', makeEmployeeUser('emp-1'))).rejects.toThrow(
+        ForbiddenException,
+      );
     });
   });
 
@@ -628,11 +616,9 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
         ctx,
       );
 
-      expect(engine.calculateForEmployeeMonth).toHaveBeenCalledWith(
-        'emp-1',
-        '2026-12',
-        { payslipId: 'ps-1' },
-      );
+      expect(engine.calculateForEmployeeMonth).toHaveBeenCalledWith('emp-1', '2026-12', {
+        payslipId: 'ps-1',
+      });
       expect(tx.payslip.updateMany).toHaveBeenCalledWith({
         where: { id: 'ps-1', status: 'DRAFT' },
         data: expect.objectContaining({
@@ -659,21 +645,19 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       prisma.payslip.findUnique.mockResolvedValueOnce(
         makePayslipRecord({ status: 'PENDING_CONFIRM' }),
       );
-      await expect(
-        service.recalculate('ps-1', {}, makeUser(), ctx),
-      ).rejects.toThrow(ConflictException);
-
-      prisma.payslip.findUnique.mockResolvedValueOnce(
-        makePayslipRecord({ branchId: 'branch-2' }),
+      await expect(service.recalculate('ps-1', {}, makeUser(), ctx)).rejects.toThrow(
+        ConflictException,
       );
+
+      prisma.payslip.findUnique.mockResolvedValueOnce(makePayslipRecord({ branchId: 'branch-2' }));
       await expect(
         service.recalculate('ps-1', {}, makeManagerUser('branch-1'), ctx),
       ).rejects.toThrow(ForbiddenException);
 
       prisma.payslip.findUnique.mockResolvedValueOnce(makePayslipRecord());
-      await expect(
-        service.recalculate('ps-1', {}, makeEmployeeUser('emp-1'), ctx),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.recalculate('ps-1', {}, makeEmployeeUser('emp-1'), ctx)).rejects.toThrow(
+        ForbiddenException,
+      );
     });
   });
 
@@ -694,9 +678,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
         ),
       ).rejects.toThrow(BadRequestException);
 
-      prisma.payslip.findUnique.mockResolvedValueOnce(
-        makePayslipRecord({ status: 'PAID' }),
-      );
+      prisma.payslip.findUnique.mockResolvedValueOnce(makePayslipRecord({ status: 'PAID' }));
       await expect(
         service.updateInputs(
           'ps-1',
@@ -709,9 +691,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
         ),
       ).rejects.toThrow(ConflictException);
 
-      prisma.payslip.findUnique.mockResolvedValueOnce(
-        makePayslipRecord({ branchId: 'branch-2' }),
-      );
+      prisma.payslip.findUnique.mockResolvedValueOnce(makePayslipRecord({ branchId: 'branch-2' }));
       await expect(
         service.updateInputs(
           'ps-1',
@@ -731,16 +711,14 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       expect(PAYSLIP_EDITABLE_FIELD_LABELS.previousDebt).toBe('Nợ/Dư kỳ trước');
 
       // 1. Edit salesRevenue + negative previousDebt (-300,000 = Nợ kỳ trước) + note
-      prisma.payslip.findUnique
-        .mockResolvedValueOnce(makePayslipRecord())
-        .mockResolvedValueOnce(
-          makePayslipRecord({
-            salesRevenue: new Prisma.Decimal(20000000),
-            previousDebt: new Prisma.Decimal(-300000),
-            note: 'Điều chỉnh cuối tháng',
-            netPay: new Prisma.Decimal(4720000),
-          }),
-        );
+      prisma.payslip.findUnique.mockResolvedValueOnce(makePayslipRecord()).mockResolvedValueOnce(
+        makePayslipRecord({
+          salesRevenue: new Prisma.Decimal(20000000),
+          previousDebt: new Prisma.Decimal(-300000),
+          note: 'Điều chỉnh cuối tháng',
+          netPay: new Prisma.Decimal(4720000),
+        }),
+      );
       engine.calculateForEmployeeMonth.mockResolvedValueOnce(
         makeCalcResult({
           salesRevenue: 20000000,
@@ -811,14 +789,12 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       expect(edited.netPay).toBe(4720000);
 
       // 1b. Positive previousDebt (+250,000 = Dư kỳ trước) is also accepted; out-of-range rejected
-      prisma.payslip.findUnique
-        .mockResolvedValueOnce(makePayslipRecord())
-        .mockResolvedValueOnce(
-          makePayslipRecord({
-            previousDebt: new Prisma.Decimal(250000),
-            netPay: new Prisma.Decimal(5070000),
-          }),
-        );
+      prisma.payslip.findUnique.mockResolvedValueOnce(makePayslipRecord()).mockResolvedValueOnce(
+        makePayslipRecord({
+          previousDebt: new Prisma.Decimal(250000),
+          netPay: new Prisma.Decimal(5070000),
+        }),
+      );
       engine.calculateForEmployeeMonth.mockResolvedValueOnce(
         makeCalcResult({
           previousDebt: 250000,
@@ -900,16 +876,15 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
         }),
       );
 
-      await expect(
-        service.confirm('ps-1', {}, makeManagerUser('branch-1'), ctx),
-      ).rejects.toThrow(BadRequestException);
+      await expect(service.confirm('ps-1', {}, makeManagerUser('branch-1'), ctx)).rejects.toThrow(
+        BadRequestException,
+      );
       expect(tx.payslip.updateMany).not.toHaveBeenCalled();
       expect(notifications.notifyUser).not.toHaveBeenCalled();
     });
 
     it('confirms DRAFT -> PENDING_CONFIRM, recalculates when dirty, syncs signed carryover synchronously to next-month DRAFT, and sends 1 private notification to owner', async () => {
-      const { service, prisma, tx, engine, audit, notifications, ctx } =
-        createHarness();
+      const { service, prisma, tx, engine, audit, notifications, ctx } = createHarness();
 
       prisma.payslip.findUnique
         // Initial load
@@ -939,9 +914,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
           }),
         );
 
-      engine.calculateForEmployeeMonth.mockResolvedValueOnce(
-        makeCalcResult({ netPay: -657000 }),
-      );
+      engine.calculateForEmployeeMonth.mockResolvedValueOnce(makeCalcResult({ netPay: -657000 }));
 
       const confirmed = await service.confirm(
         'ps-1',
@@ -990,9 +963,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       prisma.payslip.findUnique.mockResolvedValueOnce(makePayslipRecord());
       tx.payslip.updateMany.mockResolvedValueOnce({ count: 0 });
 
-      await expect(
-        service.confirm('ps-1', {}, makeUser(), ctx),
-      ).rejects.toThrow(ConflictException);
+      await expect(service.confirm('ps-1', {}, makeUser(), ctx)).rejects.toThrow(ConflictException);
       expect(notifications.notifyUser).not.toHaveBeenCalled();
     });
 
@@ -1035,9 +1006,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
             paymentMethod: 'BANK_TRANSFER',
           }),
         );
-      notifications.notifyUser.mockRejectedValueOnce(
-        new Error('notification bus offline'),
-      );
+      notifications.notifyUser.mockRejectedValueOnce(new Error('notification bus offline'));
 
       const paid = await service.markPaid(
         'ps-1',
@@ -1099,9 +1068,9 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       ).rejects.toThrow(ForbiddenException);
 
       // Missing/short reason -> 400
-      await expect(
-        service.reopen('ps-1', { reason: 'no' }, makeHrUser(), ctx),
-      ).rejects.toThrow(BadRequestException);
+      await expect(service.reopen('ps-1', { reason: 'no' }, makeHrUser(), ctx)).rejects.toThrow(
+        BadRequestException,
+      );
 
       // HR reopens PENDING_CONFIRM -> DRAFT (needsRecalc = true + clears carryover synchronously)
       prisma.payslip.findUnique
@@ -1135,9 +1104,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
             },
           ],
         })
-        .mockResolvedValueOnce(
-          makePayslipRecord({ status: 'DRAFT', needsRecalc: true }),
-        );
+        .mockResolvedValueOnce(makePayslipRecord({ status: 'DRAFT', needsRecalc: true }));
 
       const reopenedFromPending = await service.reopen(
         'ps-1',
@@ -1174,9 +1141,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       );
 
       // HR attempting to reopen PAID -> 403 Forbidden!
-      prisma.payslip.findUnique.mockResolvedValueOnce(
-        makePayslipRecord({ status: 'PAID' }),
-      );
+      prisma.payslip.findUnique.mockResolvedValueOnce(makePayslipRecord({ status: 'PAID' }));
       await expect(
         service.reopen('ps-1', { reason: 'Nhập sai tiền trả' }, makeHrUser(), ctx),
       ).rejects.toThrow(ForbiddenException);
@@ -1223,9 +1188,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
         .mockResolvedValueOnce(null)
         // Next-month DRAFT lookup for carryover sync
         .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(
-          makePayslipRecord({ status: 'DRAFT', needsRecalc: true }),
-        );
+        .mockResolvedValueOnce(makePayslipRecord({ status: 'DRAFT', needsRecalc: true }));
 
       const adminReopenedDraft = await service.reopen(
         'ps-1',
@@ -1319,9 +1282,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
         },
       ];
 
-      prisma.payslip.findMany
-        .mockResolvedValueOnce(pageRows)
-        .mockResolvedValueOnce(allSummaryRows);
+      prisma.payslip.findMany.mockResolvedValueOnce(pageRows).mockResolvedValueOnce(allSummaryRows);
 
       const res = await service.listPayslips(
         {
@@ -1376,9 +1337,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       });
 
       // Verify pageSize=500 is accepted without clamping below 500
-      prisma.payslip.findMany
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([]);
+      prisma.payslip.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
       const wide = await service.listPayslips(
         { payrollMonth: '2026-12', pageSize: 500 },
         makeUser(),
@@ -1394,10 +1353,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       const manager = makeManagerUser('branch-1');
 
       await expect(
-        service.listPayslips(
-          { payrollMonth: '2026-12', branchId: 'branch-2' },
-          manager,
-        ),
+        service.listPayslips({ payrollMonth: '2026-12', branchId: 'branch-2' }, manager),
       ).rejects.toThrow(ForbiddenException);
       expect(prisma.payslip.findMany).not.toHaveBeenCalled();
 
@@ -1429,9 +1385,9 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       const { service, prisma } = createHarness();
       const employee = makeEmployeeUser('emp-1');
 
-      await expect(
-        service.listPayslips({ employeeId: 'emp-2' }, employee),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.listPayslips({ employeeId: 'emp-2' }, employee)).rejects.toThrow(
+        ForbiddenException,
+      );
       expect(prisma.payslip.findMany).not.toHaveBeenCalled();
 
       prisma.payslip.findMany
@@ -1450,10 +1406,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
           },
         ]);
 
-      const selfRes = await service.listPayslips(
-        { payrollMonth: '2026-12' },
-        employee,
-      );
+      const selfRes = await service.listPayslips({ payrollMonth: '2026-12' }, employee);
       expect(selfRes.total).toBe(1);
       expect(selfRes.summary.paidCount).toBe(1);
       expect(prisma.payslip.findMany).toHaveBeenCalledWith(
@@ -1491,11 +1444,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
         }),
       ]);
 
-      const result = await service.exportExcel(
-        { payrollMonth: '2026-12' },
-        makeHrUser(),
-        ctx,
-      );
+      const result = await service.exportExcel({ payrollMonth: '2026-12' }, makeHrUser(), ctx);
 
       expect(result.filename).toBe('bang-luong-2026-12.xlsx');
       expect(result.count).toBe(2);
@@ -1547,19 +1496,17 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       const { service, prisma, ctx } = createHarness();
       const admin = makeUser();
 
-      await expect(
-        service.printBatch({ payslipIds: [] }, admin, ctx),
-      ).rejects.toThrow(BadRequestException);
+      await expect(service.printBatch({ payslipIds: [] }, admin, ctx)).rejects.toThrow(
+        BadRequestException,
+      );
 
       const overLimit = Array.from({ length: 101 }, (_, i) => `ps-${i + 1}`);
-      await expect(
-        service.printBatch({ payslipIds: overLimit }, admin, ctx),
-      ).rejects.toThrow(BadRequestException);
+      await expect(service.printBatch({ payslipIds: overLimit }, admin, ctx)).rejects.toThrow(
+        BadRequestException,
+      );
 
       // Missing ID -> 404
-      prisma.payslip.findMany.mockResolvedValueOnce([
-        makePayslipRecord({ id: 'ps-1' }),
-      ]);
+      prisma.payslip.findMany.mockResolvedValueOnce([makePayslipRecord({ id: 'ps-1' })]);
       await expect(
         service.printBatch({ payslipIds: ['ps-1', 'ps-missing'] }, admin, ctx),
       ).rejects.toThrow(NotFoundException);
@@ -1569,7 +1516,12 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       const { service, prisma, audit, ctx } = createHarness();
       prisma.payslip.findMany.mockResolvedValueOnce([
         makePayslipRecord({ id: 'ps-1', employeeId: 'emp-1', employeeNoSnapshot: 'NV001' }),
-        makePayslipRecord({ id: 'ps-2', employeeId: 'emp-2', employeeNoSnapshot: 'NV002', branchId: 'branch-2' }),
+        makePayslipRecord({
+          id: 'ps-2',
+          employeeId: 'emp-2',
+          employeeNoSnapshot: 'NV002',
+          branchId: 'branch-2',
+        }),
       ]);
 
       const res = await service.printBatch(
@@ -1622,11 +1574,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       ]);
 
       await expect(
-        service.printBatch(
-          { payslipIds: ['ps-1', 'ps-other'] },
-          makeManagerUser('branch-1'),
-          ctx,
-        ),
+        service.printBatch({ payslipIds: ['ps-1', 'ps-other'] }, makeManagerUser('branch-1'), ctx),
       ).rejects.toThrow(ForbiddenException);
 
       expect(prisma.payslipHistory.createMany).not.toHaveBeenCalled();
@@ -1641,16 +1589,12 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       prisma.payslip.findMany.mockResolvedValueOnce([
         makePayslipRecord({ id: 'ps-own', employeeId: 'emp-1' }),
       ]);
-      const ok = await service.printBatch(
-        { payslipIds: ['ps-own'] },
-        employee,
-        ctx,
-      );
+      const ok = await service.printBatch({ payslipIds: ['ps-own'] }, employee, ctx);
       expect(ok.total).toBe(1);
       expect(ok.items[0].id).toBe('ps-own');
 
       // Mixed with colleague -> 403 Forbidden
-      jest.clearAllMocks();
+      vi.clearAllMocks();
       prisma.payslip.findMany.mockResolvedValueOnce([
         makePayslipRecord({ id: 'ps-own', employeeId: 'emp-1' }),
         makePayslipRecord({ id: 'ps-colleague', employeeId: 'emp-2' }),
@@ -1700,12 +1644,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
 
       // Missing reason for OTHER_PENALTY -> 400
       await expect(
-        service.addLineItem(
-          'ps-1',
-          { type: 'OTHER_PENALTY', amount: 50000 },
-          admin,
-          ctx,
-        ),
+        service.addLineItem('ps-1', { type: 'OTHER_PENALTY', amount: 50000 }, admin, ctx),
       ).rejects.toThrow(BadRequestException);
 
       // Missing advanceDate for SALARY_ADVANCE -> 400
@@ -1773,16 +1712,11 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       await expect(
         service.updateLineItem('ps-1', 'li-1', { amount: 200000 }, admin, ctx),
       ).rejects.toThrow(ConflictException);
+      await expect(service.deleteLineItem('ps-1', 'li-1', admin, ctx)).rejects.toThrow(
+        ConflictException,
+      );
       await expect(
-        service.deleteLineItem('ps-1', 'li-1', admin, ctx),
-      ).rejects.toThrow(ConflictException);
-      await expect(
-        service.replaceLineItems(
-          'ps-1',
-          { type: 'OTHER_BONUS', items: [] },
-          admin,
-          ctx,
-        ),
+        service.replaceLineItems('ps-1', { type: 'OTHER_BONUS', items: [] }, admin, ctx),
       ).rejects.toThrow(ConflictException);
 
       // DRAFT payslip, but TimesheetPeriod overlapping 2026-12 is LOCKED -> 409 on ALL edit/recalc operations
@@ -1810,16 +1744,11 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       await expect(
         service.updateLineItem('ps-1', 'li-1', { amount: 200000 }, admin, ctx),
       ).rejects.toThrow(ConflictException);
+      await expect(service.deleteLineItem('ps-1', 'li-1', admin, ctx)).rejects.toThrow(
+        ConflictException,
+      );
       await expect(
-        service.deleteLineItem('ps-1', 'li-1', admin, ctx),
-      ).rejects.toThrow(ConflictException);
-      await expect(
-        service.replaceLineItems(
-          'ps-1',
-          { type: 'OTHER_BONUS', items: [] },
-          admin,
-          ctx,
-        ),
+        service.replaceLineItems('ps-1', { type: 'OTHER_BONUS', items: [] }, admin, ctx),
       ).rejects.toThrow(ConflictException);
       await expect(
         service.updateInputs(
@@ -1868,13 +1797,19 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
           ctx,
         ),
       ).rejects.toThrow(ForbiddenException);
-      await expect(
-        service.deleteLineItem('ps-1', 'li-1', foreignManager, ctx),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.deleteLineItem('ps-1', 'li-1', foreignManager, ctx)).rejects.toThrow(
+        ForbiddenException,
+      );
 
       // IDOR: itemId does not belong to ps-1 -> 404 NotFoundException
       await expect(
-        service.updateLineItem('ps-1', 'li-from-other-payslip', { amount: 200000 }, ownManager, ctx),
+        service.updateLineItem(
+          'ps-1',
+          'li-from-other-payslip',
+          { amount: 200000 },
+          ownManager,
+          ctx,
+        ),
       ).rejects.toThrow(NotFoundException);
       await expect(
         service.deleteLineItem('ps-1', 'li-from-other-payslip', ownManager, ctx),
@@ -1893,7 +1828,12 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
         .mockResolvedValueOnce(makePayslipRecord({ lineItems: [] }))
         .mockResolvedValueOnce(afterRecord);
       engine.calculateForEmployeeMonth.mockResolvedValueOnce(
-        makeCalcResult({ otherBonus: 150000, totalBonus: 650000, grossPay: 4850000, netPay: 4100000 }),
+        makeCalcResult({
+          otherBonus: 150000,
+          totalBonus: 650000,
+          grossPay: 4850000,
+          netPay: 4100000,
+        }),
       );
 
       const added = await service.addLineItem(
@@ -1939,7 +1879,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       expect(added.fieldSources.otherBonus).toBe('MANUAL');
 
       // Legacy PATCH /:id/inputs bridge for salary advance (>0 -> 1 line item, 0/resetToAuto -> delete)
-      jest.clearAllMocks();
+      vi.clearAllMocks();
       prisma.payslip.findUnique
         .mockResolvedValueOnce(makePayslipRecord({ lineItems: [] }))
         .mockResolvedValueOnce(

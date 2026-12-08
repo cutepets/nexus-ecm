@@ -5,24 +5,24 @@ import {
   Injectable,
   NotFoundException,
   Optional,
-} from "@nestjs/common";
-import { Prisma } from "@nexus/database";
-import { PrismaService } from "../../core/prisma/prisma.service";
-import { AuditContext, AuditService } from "../../core/audit/audit.service";
-import { StorageService } from "../../core/storage/storage.service";
+} from '@nestjs/common';
+import { Prisma } from '@nexus/database';
+import { PrismaService } from '../../core/prisma/prisma.service';
+import { AuditContext, AuditService } from '../../core/audit/audit.service';
+import { StorageService } from '../../core/storage/storage.service';
 import {
   branchIdsForPeriod,
   permissionScope,
   RequestUser,
-} from "../../common/decorators/current-user.decorator";
+} from '../../common/decorators/current-user.decorator';
 import {
   isoDateInTimeZone,
   loadCompanyTimezone,
   resolveSafeTimezone,
   workDateFromIsoDate,
   zonedDayBoundsUtc,
-} from "../../common/utils/company-time";
-import { DailyAttendanceCalculator } from "./payslips/daily-attendance.calculator";
+} from '../../common/utils/company-time';
+import { DailyAttendanceCalculator } from './payslips/daily-attendance.calculator';
 import {
   TimesheetAttendanceApprovalHistoryItem,
   TimesheetAttendanceApprovalItem,
@@ -34,7 +34,7 @@ import {
   TimesheetSafeActor,
   TimesheetSafeBranch,
   TimesheetSafeLocation,
-} from "./dto/timesheet.dto";
+} from './dto/timesheet.dto';
 
 type AttendanceApprovalUpdatePayload = {
   reviewState?: string;
@@ -57,27 +57,21 @@ export class TimesheetsService {
   async list() {
     return this.prisma.timesheetPeriod.findMany({
       include: { _count: { select: { entries: true } } },
-      orderBy: { startDate: "desc" },
+      orderBy: { startDate: 'desc' },
     });
   }
 
-  async create(
-    startDateValue: string,
-    endDateValue: string,
-    ctx: AuditContext,
-  ) {
+  async create(startDateValue: string, endDateValue: string, ctx: AuditContext) {
     const startDate = this.day(startDateValue);
     const endDate = this.day(endDateValue);
     if (endDate < startDate)
-      throw new BadRequestException(
-        "Ngày kết thúc kỳ công phải sau ngày bắt đầu",
-      );
+      throw new BadRequestException('Ngày kết thúc kỳ công phải sau ngày bắt đầu');
     const period = await this.prisma.timesheetPeriod.create({
       data: { startDate, endDate },
     });
     await this.audit.record({
-      action: "CREATE",
-      entity: "TimesheetPeriod",
+      action: 'CREATE',
+      entity: 'TimesheetPeriod',
       entityId: period.id,
       after: period,
       ctx,
@@ -87,14 +81,12 @@ export class TimesheetsService {
 
   async remove(id: string, ctx: AuditContext) {
     const period = await this.getPeriod(id);
-    if (period.status !== "DRAFT")
-      throw new BadRequestException(
-        "Chỉ có thể xóa kỳ bảng công ở trạng thái nháp",
-      );
+    if (period.status !== 'DRAFT')
+      throw new BadRequestException('Chỉ có thể xóa kỳ bảng công ở trạng thái nháp');
     await this.prisma.timesheetPeriod.delete({ where: { id } });
     await this.audit.record({
-      action: "DELETE",
-      entity: "TimesheetPeriod",
+      action: 'DELETE',
+      entity: 'TimesheetPeriod',
       entityId: id,
       before: period,
       ctx,
@@ -107,40 +99,30 @@ export class TimesheetsService {
     const where: Prisma.TimesheetEntryWhereInput = { periodId: id };
 
     if (user) {
-      const scope = permissionScope(user, "timesheet:read");
-      if (scope === "NONE") {
-        throw new ForbiddenException("Không có quyền xem bảng công");
+      const scope = permissionScope(user, 'timesheet:read');
+      if (scope === 'NONE') {
+        throw new ForbiddenException('Không có quyền xem bảng công');
       }
-      if (scope === "SELF") {
+      if (scope === 'SELF') {
         if (!user.employeeId) {
-          throw new ForbiddenException("Tài khoản chưa liên kết nhân viên");
+          throw new ForbiddenException('Tài khoản chưa liên kết nhân viên');
         }
         if (employeeId && employeeId !== user.employeeId) {
-          throw new ForbiddenException(
-            "Chỉ được xem bảng công của chính mình",
-          );
+          throw new ForbiddenException('Chỉ được xem bảng công của chính mình');
         }
         where.employeeId = user.employeeId;
-      } else if (scope === "BRANCH") {
-        const periodBranches = branchIdsForPeriod(
-          user,
-          period.startDate,
-          period.endDate,
-        );
+      } else if (scope === 'BRANCH') {
+        const periodBranches = branchIdsForPeriod(user, period.startDate, period.endDate);
         const baseBranchIds = periodBranches.length
           ? periodBranches
-          : [
-              ...new Set(
-                (user.branchAssignments ?? []).map((item) => item.branchId),
-              ),
-            ];
+          : [...new Set((user.branchAssignments ?? []).map((item) => item.branchId))];
         const allowedBranchIds = user.primaryBranchId
           ? [...new Set([...baseBranchIds, user.primaryBranchId])]
           : baseBranchIds;
         if (!allowedBranchIds.length) {
           if (employeeId) {
             throw new ForbiddenException(
-              "Không có quyền xem bảng công ngoài chi nhánh được phân quyền",
+              'Không có quyền xem bảng công ngoài chi nhánh được phân quyền',
             );
           }
           return [];
@@ -153,10 +135,7 @@ export class TimesheetsService {
                 some: {
                   branchId: { in: allowedBranchIds },
                   effectiveFrom: { lte: period.endDate },
-                  OR: [
-                    { effectiveTo: null },
-                    { effectiveTo: { gte: period.startDate } },
-                  ],
+                  OR: [{ effectiveTo: null }, { effectiveTo: { gte: period.startDate } }],
                 },
               },
             },
@@ -169,7 +148,7 @@ export class TimesheetsService {
           });
           if (!allowed) {
             throw new ForbiddenException(
-              "Không có quyền xem bảng công ngoài chi nhánh được phân quyền",
+              'Không có quyền xem bảng công ngoài chi nhánh được phân quyền',
             );
           }
           where.employeeId = employeeId;
@@ -195,39 +174,35 @@ export class TimesheetsService {
           },
         },
       },
-      orderBy: [{ employee: { fullName: "asc" } }, { workDate: "asc" }],
+      orderBy: [{ employee: { fullName: 'asc' } }, { workDate: 'asc' }],
     });
     return rows.map((row) => {
       const snap = this.asPlainObject(row.sourceSnapshot);
       const snapMode =
-        snap?.workUnitMode === "HOURLY"
-          ? ("HOURLY" as const)
-          : snap?.workUnitMode === "DAILY"
-            ? ("DAILY" as const)
-            : row.employee?.employmentType === "PART_TIME"
-              ? ("HOURLY" as const)
-              : ("DAILY" as const);
-      const workUnitLabel: "ngày" | "giờ" =
-        snapMode === "HOURLY" ? "giờ" : "ngày";
+        snap?.workUnitMode === 'HOURLY'
+          ? ('HOURLY' as const)
+          : snap?.workUnitMode === 'DAILY'
+            ? ('DAILY' as const)
+            : row.employee?.employmentType === 'PART_TIME'
+              ? ('HOURLY' as const)
+              : ('DAILY' as const);
+      const workUnitLabel: 'ngày' | 'giờ' = snapMode === 'HOURLY' ? 'giờ' : 'ngày';
       return {
         ...row,
         workUnitMode: snapMode,
         workUnitLabel,
         gracePoolSummary:
-          snap && typeof snap.gracePoolSummary === "object" && snap.gracePoolSummary !== null
+          snap && typeof snap.gracePoolSummary === 'object' && snap.gracePoolSummary !== null
             ? snap.gracePoolSummary
             : null,
       };
     });
   }
 
-  async getEntryDetail(
-    entryId: string,
-    user: RequestUser,
-  ): Promise<TimesheetEntryDetailResponse> {
-    const scope = permissionScope(user, "timesheet:read");
-    if (scope === "NONE") {
-      throw new ForbiddenException("Không có quyền xem chi tiết bảng công");
+  async getEntryDetail(entryId: string, user: RequestUser): Promise<TimesheetEntryDetailResponse> {
+    const scope = permissionScope(user, 'timesheet:read');
+    if (scope === 'NONE') {
+      throw new ForbiddenException('Không có quyền xem chi tiết bảng công');
     }
 
     const entry = await this.prisma.timesheetEntry.findUnique({
@@ -291,7 +266,7 @@ export class TimesheetsService {
                 effectiveTo: true,
                 branch: { select: { id: true, code: true, name: true } },
               },
-              orderBy: { effectiveFrom: "desc" },
+              orderBy: { effectiveFrom: 'desc' },
             },
           },
         },
@@ -299,17 +274,14 @@ export class TimesheetsService {
     });
 
     if (!entry) {
-      throw new NotFoundException("Không tìm thấy dòng bảng công");
+      throw new NotFoundException('Không tìm thấy dòng bảng công');
     }
 
     const companyTimezone = await loadCompanyTimezone(this.prisma);
     const workDateIso = isoDateInTimeZone(entry.workDate, companyTimezone);
     const workDateDb = workDateFromIsoDate(workDateIso);
     const workDateEnd = new Date(workDateDb.getTime() + 86_400_000 - 1);
-    const { start: vnDayStart, end: vnDayEnd } = zonedDayBoundsUtc(
-      workDateIso,
-      companyTimezone,
-    );
+    const { start: vnDayStart, end: vnDayEnd } = zonedDayBoundsUtc(workDateIso, companyTimezone);
 
     const activeBranchAssignments = (entry.employee.branchAssignments ?? []).filter(
       (assignment) =>
@@ -317,29 +289,23 @@ export class TimesheetsService {
         (!assignment.effectiveTo || assignment.effectiveTo >= workDateDb),
     );
 
-    if (scope === "SELF") {
+    if (scope === 'SELF') {
       if (!user.employeeId || entry.employeeId !== user.employeeId) {
-        throw new ForbiddenException(
-          "Chỉ được xem chi tiết bảng công của chính mình",
-        );
+        throw new ForbiddenException('Chỉ được xem chi tiết bảng công của chính mình');
       }
-    } else if (scope === "BRANCH") {
+    } else if (scope === 'BRANCH') {
       const periodBranchIds = branchIdsForPeriod(user, workDateDb, workDateEnd);
       const allowedBranchIds = user.primaryBranchId
         ? [...new Set([...periodBranchIds, user.primaryBranchId])]
         : periodBranchIds;
       const employeeBranchIds = new Set<string>([
-        ...(entry.employee.primaryBranchId
-          ? [entry.employee.primaryBranchId]
-          : []),
+        ...(entry.employee.primaryBranchId ? [entry.employee.primaryBranchId] : []),
         ...activeBranchAssignments.map((assignment) => assignment.branchId),
       ]);
-      const hasBranchAccess = allowedBranchIds.some((branchId) =>
-        employeeBranchIds.has(branchId),
-      );
+      const hasBranchAccess = allowedBranchIds.some((branchId) => employeeBranchIds.has(branchId));
       if (!hasBranchAccess) {
         throw new ForbiddenException(
-          "Không có quyền xem chi tiết bảng công ngoài chi nhánh được phân quyền",
+          'Không có quyền xem chi tiết bảng công ngoài chi nhánh được phân quyền',
         );
       }
     }
@@ -381,7 +347,7 @@ export class TimesheetsService {
       status: true,
       createdAt: true,
       sessions: {
-        orderBy: [{ checkInAt: "asc" as const }, { sequence: "asc" as const }],
+        orderBy: [{ checkInAt: 'asc' as const }, { sequence: 'asc' as const }],
         select: {
           id: true,
           attendanceId: true,
@@ -424,52 +390,51 @@ export class TimesheetsService {
         select: attendanceSelect,
       }));
 
-    const rawCorrectionRequests =
-      await this.prisma.attendanceCorrectionRequest.findMany({
-        where: {
-          employeeId: entry.employeeId,
-          OR: [
-            ...(attendanceRecord ? [{ attendanceId: attendanceRecord.id }] : []),
-            { workDate: workDateDb },
-            { proposedCheckIn: { gte: vnDayStart, lt: vnDayEnd } },
-            {
-              AND: [
-                { proposedCheckIn: null },
-                { proposedCheckOut: { gte: vnDayStart, lt: vnDayEnd } },
-              ],
-            },
-          ],
-        },
-        select: {
-          id: true,
-          employeeId: true,
-          attendanceId: true,
-          workDate: true,
-          proposedCheckIn: true,
-          proposedCheckOut: true,
-          reason: true,
-          evidencePhotoUrl: true,
-          evidencePhotoUrls: true,
-          status: true,
-          reviewedById: true,
-          reviewedAt: true,
-          reviewNote: true,
-          createdAt: true,
-          updatedAt: true,
-          history: {
-            select: {
-              id: true,
-              action: true,
-              actorId: true,
-              note: true,
-              snapshot: true,
-              createdAt: true,
-            },
-            orderBy: { createdAt: "asc" },
+    const rawCorrectionRequests = await this.prisma.attendanceCorrectionRequest.findMany({
+      where: {
+        employeeId: entry.employeeId,
+        OR: [
+          ...(attendanceRecord ? [{ attendanceId: attendanceRecord.id }] : []),
+          { workDate: workDateDb },
+          { proposedCheckIn: { gte: vnDayStart, lt: vnDayEnd } },
+          {
+            AND: [
+              { proposedCheckIn: null },
+              { proposedCheckOut: { gte: vnDayStart, lt: vnDayEnd } },
+            ],
           },
+        ],
+      },
+      select: {
+        id: true,
+        employeeId: true,
+        attendanceId: true,
+        workDate: true,
+        proposedCheckIn: true,
+        proposedCheckOut: true,
+        reason: true,
+        evidencePhotoUrl: true,
+        evidencePhotoUrls: true,
+        status: true,
+        reviewedById: true,
+        reviewedAt: true,
+        reviewNote: true,
+        createdAt: true,
+        updatedAt: true,
+        history: {
+          select: {
+            id: true,
+            action: true,
+            actorId: true,
+            note: true,
+            snapshot: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: 'asc' },
         },
-        orderBy: { createdAt: "desc" },
-      });
+      },
+      orderBy: { createdAt: 'desc' },
+    });
 
     const correctionRequestsForDay = rawCorrectionRequests.filter((request) => {
       if (attendanceRecord && request.attendanceId === attendanceRecord.id) {
@@ -544,7 +509,7 @@ export class TimesheetsService {
       attendanceRecord
         ? this.prisma.auditLog.findMany({
             where: {
-              entity: "AttendanceApprovalRequest",
+              entity: 'AttendanceApprovalRequest',
               entityId: attendanceRecord.id,
             },
             select: {
@@ -554,7 +519,7 @@ export class TimesheetsService {
               createdAt: true,
               actor: { select: { id: true, fullName: true, email: true } },
             },
-            orderBy: { createdAt: "asc" },
+            orderBy: { createdAt: 'asc' },
           })
         : Promise.resolve([]),
     ]);
@@ -585,9 +550,7 @@ export class TimesheetsService {
     );
 
     const orderedSessions = [...(attendanceRecord?.sessions ?? [])].sort(
-      (a, b) =>
-        a.checkInAt.getTime() - b.checkInAt.getTime() ||
-        a.sequence - b.sequence,
+      (a, b) => a.checkInAt.getTime() - b.checkInAt.getTime() || a.sequence - b.sequence,
     );
 
     const sessions: TimesheetEntryDetailSession[] = await Promise.all(
@@ -601,12 +564,11 @@ export class TimesheetsService {
         const sessionBranchName =
           [
             ...new Set(
-              [
-                checkInLocationDetail?.branchName,
-                checkOutLocationDetail?.branchName,
-              ].filter((name): name is string => Boolean(name)),
+              [checkInLocationDetail?.branchName, checkOutLocationDetail?.branchName].filter(
+                (name): name is string => Boolean(name),
+              ),
             ),
-          ].join(", ") || null;
+          ].join(', ') || null;
 
         return {
           id: session.id,
@@ -638,63 +600,57 @@ export class TimesheetsService {
       }),
     );
 
-    const correctionRequests: TimesheetEntryDetailCorrectionRequest[] =
-      await Promise.all(
-        correctionRequestsForDay.map(async (request) => {
-          const uniquePhotoKeys = [
-            ...new Set(
-              [
-                request.evidencePhotoUrl,
-                ...(request.evidencePhotoUrls ?? []),
-              ].filter((key): key is string => Boolean(key)),
+    const correctionRequests: TimesheetEntryDetailCorrectionRequest[] = await Promise.all(
+      correctionRequestsForDay.map(async (request) => {
+        const uniquePhotoKeys = [
+          ...new Set(
+            [request.evidencePhotoUrl, ...(request.evidencePhotoUrls ?? [])].filter(
+              (key): key is string => Boolean(key),
             ),
-          ];
-          const signedPhotos = (
-            await Promise.all(uniquePhotoKeys.map((key) => this.signPhoto(key)))
-          ).filter((url): url is string => Boolean(url));
+          ),
+        ];
+        const signedPhotos = (
+          await Promise.all(uniquePhotoKeys.map((key) => this.signPhoto(key)))
+        ).filter((url): url is string => Boolean(url));
 
-          const reviewedBy = request.reviewedById
-            ? (actorById.get(request.reviewedById) ?? null)
-            : null;
-          const approvedBy = request.status === "APPROVED" ? reviewedBy : null;
+        const reviewedBy = request.reviewedById
+          ? (actorById.get(request.reviewedById) ?? null)
+          : null;
+        const approvedBy = request.status === 'APPROVED' ? reviewedBy : null;
 
-          return {
-            id: request.id,
-            employeeId: request.employeeId,
-            attendanceId: request.attendanceId ?? null,
-            workDate: isoDateInTimeZone(request.workDate, companyTimezone),
-            proposedCheckIn: request.proposedCheckIn
-              ? request.proposedCheckIn.toISOString()
-              : null,
-            proposedCheckOut: request.proposedCheckOut
-              ? request.proposedCheckOut.toISOString()
-              : null,
-            reason: request.reason,
-            evidencePhoto: signedPhotos[0] ?? null,
-            evidencePhotos: signedPhotos,
-            hasEvidencePhoto: signedPhotos.length > 0,
-            status: request.status,
-            reviewedById: request.reviewedById ?? null,
-            reviewedBy,
-            approvedBy,
-            reviewedAt: request.reviewedAt
-              ? request.reviewedAt.toISOString()
-              : null,
-            reviewNote: request.reviewNote ?? null,
-            approvals: request.history.map((item) => ({
-              id: item.id,
-              action: item.action,
-              actorId: item.actorId ?? null,
-              actor: item.actorId ? (actorById.get(item.actorId) ?? null) : null,
-              note: item.note ?? null,
-              snapshot: this.asPlainObject(item.snapshot),
-              createdAt: item.createdAt.toISOString(),
-            })),
-            createdAt: request.createdAt.toISOString(),
-            updatedAt: request.updatedAt.toISOString(),
-          };
-        }),
-      );
+        return {
+          id: request.id,
+          employeeId: request.employeeId,
+          attendanceId: request.attendanceId ?? null,
+          workDate: isoDateInTimeZone(request.workDate, companyTimezone),
+          proposedCheckIn: request.proposedCheckIn ? request.proposedCheckIn.toISOString() : null,
+          proposedCheckOut: request.proposedCheckOut
+            ? request.proposedCheckOut.toISOString()
+            : null,
+          reason: request.reason,
+          evidencePhoto: signedPhotos[0] ?? null,
+          evidencePhotos: signedPhotos,
+          hasEvidencePhoto: signedPhotos.length > 0,
+          status: request.status,
+          reviewedById: request.reviewedById ?? null,
+          reviewedBy,
+          approvedBy,
+          reviewedAt: request.reviewedAt ? request.reviewedAt.toISOString() : null,
+          reviewNote: request.reviewNote ?? null,
+          approvals: request.history.map((item) => ({
+            id: item.id,
+            action: item.action,
+            actorId: item.actorId ?? null,
+            actor: item.actorId ? (actorById.get(item.actorId) ?? null) : null,
+            note: item.note ?? null,
+            snapshot: this.asPlainObject(item.snapshot),
+            createdAt: item.createdAt.toISOString(),
+          })),
+          createdAt: request.createdAt.toISOString(),
+          updatedAt: request.updatedAt.toISOString(),
+        };
+      }),
+    );
 
     const approvalUpdate =
       (this.asPlainObject(
@@ -717,49 +673,41 @@ export class TimesheetsService {
         : attendanceRecord?.exceptionType
           ? [attendanceRecord.exceptionType]
           : [];
-    const lateArrivalItem = approvalItems.find(
-      (item) => item.type === "LATE_ARRIVAL",
-    );
-    const missedPunchItem = approvalItems.find(
-      (item) => item.type === "MISSED_PUNCH",
-    );
+    const lateArrivalItem = approvalItems.find((item) => item.type === 'LATE_ARRIVAL');
+    const missedPunchItem = approvalItems.find((item) => item.type === 'MISSED_PUNCH');
     const approvedMissedPunch = approvalItems.find(
-      (item) => item.type === "MISSED_PUNCH" && item.decision === "APPROVED",
+      (item) => item.type === 'MISSED_PUNCH' && item.decision === 'APPROVED',
     );
 
-    const approvalHistory: TimesheetAttendanceApprovalHistoryItem[] =
-      rawApprovalAuditLogs.map((log) => {
+    const approvalHistory: TimesheetAttendanceApprovalHistoryItem[] = rawApprovalAuditLogs.map(
+      (log) => {
         const after = this.asPlainObject(log.after) ?? {};
-        const operation =
-          typeof after.operation === "string" ? after.operation : undefined;
-        const status =
-          typeof after.approvalStatus === "string"
-            ? after.approvalStatus
-            : undefined;
+        const operation = typeof after.operation === 'string' ? after.operation : undefined;
+        const status = typeof after.approvalStatus === 'string' ? after.approvalStatus : undefined;
         const detailAction =
           operation ??
-          (log.action === "CREATE"
-            ? "CREATE"
-            : log.action === "APPROVE"
-              ? "APPROVE"
-              : log.action === "REJECT"
-                ? "REJECT"
-                : log.action === "DELETE"
-                  ? "DELETE"
-                  : after.action === "CANCEL_APPROVAL"
-                    ? "CANCEL_APPROVAL"
-                    : status === "NEEDS_MORE_INFO"
-                      ? "NEEDS_MORE_INFO"
-                      : status === "APPROVED"
-                        ? "APPROVE"
-                        : status === "REJECTED"
-                          ? "REJECT"
-                          : "UPDATE");
+          (log.action === 'CREATE'
+            ? 'CREATE'
+            : log.action === 'APPROVE'
+              ? 'APPROVE'
+              : log.action === 'REJECT'
+                ? 'REJECT'
+                : log.action === 'DELETE'
+                  ? 'DELETE'
+                  : after.action === 'CANCEL_APPROVAL'
+                    ? 'CANCEL_APPROVAL'
+                    : status === 'NEEDS_MORE_INFO'
+                      ? 'NEEDS_MORE_INFO'
+                      : status === 'APPROVED'
+                        ? 'APPROVE'
+                        : status === 'REJECTED'
+                          ? 'REJECT'
+                          : 'UPDATE');
         return {
           id: log.id,
           action: log.action,
           detailAction,
-          note: typeof after.note === "string" ? after.note : null,
+          note: typeof after.note === 'string' ? after.note : null,
           createdAt: log.createdAt.toISOString(),
           actor: log.actor
             ? {
@@ -769,7 +717,8 @@ export class TimesheetsService {
               }
             : null,
         };
-      });
+      },
+    );
 
     let attendance: TimesheetEntryDetailAttendance | null = null;
     if (attendanceRecord) {
@@ -785,13 +734,10 @@ export class TimesheetsService {
             [
               checkInLocation?.branchName,
               checkOutLocation?.branchName,
-              ...sessions.flatMap((session) => [
-                session.checkInLocation,
-                session.checkOutLocation,
-              ]),
+              ...sessions.flatMap((session) => [session.checkInLocation, session.checkOutLocation]),
             ].filter((name): name is string => Boolean(name)),
           ),
-        ].join(", ") || null;
+        ].join(', ') || null;
 
       const latestCorrection = correctionRequests[0];
       const approvalDisplayStatus =
@@ -803,22 +749,16 @@ export class TimesheetsService {
           : null);
 
       const fallbackCheckInKey =
-        attendanceRecord.checkInPhotoUrl ??
-        orderedSessions[0]?.checkInPhotoUrl ??
-        null;
+        attendanceRecord.checkInPhotoUrl ?? orderedSessions[0]?.checkInPhotoUrl ?? null;
       const fallbackCheckOutKey =
         attendanceRecord.checkOutPhotoUrl ??
-        [...orderedSessions]
-          .reverse()
-          .find((session) => Boolean(session.checkOutPhotoUrl))
+        [...orderedSessions].reverse().find((session) => Boolean(session.checkOutPhotoUrl))
           ?.checkOutPhotoUrl ??
         null;
 
       const approvalEvidencePhotos = (
         await Promise.all(
-          (attendanceRecord.approvalEvidencePhotoUrls ?? []).map((key) =>
-            this.signPhoto(key),
-          ),
+          (attendanceRecord.approvalEvidencePhotoUrls ?? []).map((key) => this.signPhoto(key)),
         )
       ).filter((url): url is string => Boolean(url));
 
@@ -827,12 +767,8 @@ export class TimesheetsService {
         employeeId: attendanceRecord.employeeId,
         workDate: isoDateInTimeZone(attendanceRecord.workDate, companyTimezone),
         status: attendanceRecord.status,
-        checkInAt: attendanceRecord.checkInAt
-          ? attendanceRecord.checkInAt.toISOString()
-          : null,
-        checkOutAt: attendanceRecord.checkOutAt
-          ? attendanceRecord.checkOutAt.toISOString()
-          : null,
+        checkInAt: attendanceRecord.checkInAt ? attendanceRecord.checkInAt.toISOString() : null,
+        checkOutAt: attendanceRecord.checkOutAt ? attendanceRecord.checkOutAt.toISOString() : null,
         checkInPhoto: await this.signPhoto(fallbackCheckInKey),
         checkOutPhoto: await this.signPhoto(fallbackCheckOutKey),
         checkInLat: attendanceRecord.checkInLat ?? null,
@@ -864,9 +800,7 @@ export class TimesheetsService {
             ? Number(approvalUpdate.manualLatePenalty)
             : null,
         manualReward:
-          approvalUpdate.manualReward !== undefined
-            ? Number(approvalUpdate.manualReward)
-            : null,
+          approvalUpdate.manualReward !== undefined ? Number(approvalUpdate.manualReward) : null,
         missingPunchPenaltyOverride:
           missedPunchItem?.missingPunchPenalty !== undefined
             ? Number(missedPunchItem.missingPunchPenalty)
@@ -892,11 +826,11 @@ export class TimesheetsService {
 
     const sourceSnapshot = this.asPlainObject(entry.sourceSnapshot);
     const snapshotWaiverNote =
-      sourceSnapshot && typeof sourceSnapshot.latePenaltyWaiverNote === "string"
+      sourceSnapshot && typeof sourceSnapshot.latePenaltyWaiverNote === 'string'
         ? sourceSnapshot.latePenaltyWaiverNote
         : null;
     const snapshotPenaltyNote =
-      sourceSnapshot && typeof sourceSnapshot.penaltyNote === "string"
+      sourceSnapshot && typeof sourceSnapshot.penaltyNote === 'string'
         ? sourceSnapshot.penaltyNote
         : null;
 
@@ -916,8 +850,7 @@ export class TimesheetsService {
     const missingPunchPenaltyWaived = Boolean(
       (entry.missingPunch || approvedMissedPunch) &&
         missingPunchPenaltyNumber === 0 &&
-        (approvedMissedPunch?.missingPunchPenalty === 0 ||
-          Boolean(approvedMissedPunch)),
+        (approvedMissedPunch?.missingPunchPenalty === 0 || Boolean(approvedMissedPunch)),
     );
 
     const penaltyNotes = [
@@ -927,46 +860,35 @@ export class TimesheetsService {
           approvedMissedPunch?.note,
           attendance?.approvalReviewNote,
           snapshotPenaltyNote,
-        ].filter(
-          (note): note is string =>
-            typeof note === "string" && note.trim().length > 0,
-        ),
+        ].filter((note): note is string => typeof note === 'string' && note.trim().length > 0),
       ),
     ];
 
-    const periodStartIso = isoDateInTimeZone(
-      entry.period.startDate,
-      companyTimezone,
-    );
-    const periodEndIso = isoDateInTimeZone(
-      entry.period.endDate,
-      companyTimezone,
-    );
-    const [periodYearStr, periodMonthStr] = periodEndIso.split("-");
+    const periodStartIso = isoDateInTimeZone(entry.period.startDate, companyTimezone);
+    const periodEndIso = isoDateInTimeZone(entry.period.endDate, companyTimezone);
+    const [periodYearStr, periodMonthStr] = periodEndIso.split('-');
 
     const resolvedBranch: TimesheetSafeBranch | null =
-      entry.employee.primaryBranch ??
-      activeBranchAssignments[0]?.branch ??
-      null;
+      entry.employee.primaryBranch ?? activeBranchAssignments[0]?.branch ?? null;
 
-    const resolvedWorkUnitMode: "DAILY" | "HOURLY" =
-      sourceSnapshot?.workUnitMode === "HOURLY"
-        ? "HOURLY"
-        : sourceSnapshot?.workUnitMode === "DAILY"
-          ? "DAILY"
-          : entry.employee.employmentType === "PART_TIME"
-            ? "HOURLY"
-            : "DAILY";
-    const resolvedWorkUnitLabel: "ngày" | "giờ" =
-      resolvedWorkUnitMode === "HOURLY" ? "giờ" : "ngày";
+    const resolvedWorkUnitMode: 'DAILY' | 'HOURLY' =
+      sourceSnapshot?.workUnitMode === 'HOURLY'
+        ? 'HOURLY'
+        : sourceSnapshot?.workUnitMode === 'DAILY'
+          ? 'DAILY'
+          : entry.employee.employmentType === 'PART_TIME'
+            ? 'HOURLY'
+            : 'DAILY';
+    const resolvedWorkUnitLabel: 'ngày' | 'giờ' =
+      resolvedWorkUnitMode === 'HOURLY' ? 'giờ' : 'ngày';
     const resolvedGracePoolSummary =
       sourceSnapshot &&
-      typeof sourceSnapshot.gracePoolSummary === "object" &&
+      typeof sourceSnapshot.gracePoolSummary === 'object' &&
       sourceSnapshot.gracePoolSummary !== null
-        ? (sourceSnapshot.gracePoolSummary as TimesheetEntryDetailResponse["entry"]["gracePoolSummary"])
+        ? (sourceSnapshot.gracePoolSummary as TimesheetEntryDetailResponse['entry']['gracePoolSummary'])
         : null;
     const resolvedHolidayName =
-      sourceSnapshot && typeof sourceSnapshot.holidayName === "string"
+      sourceSnapshot && typeof sourceSnapshot.holidayName === 'string'
         ? sourceSnapshot.holidayName
         : null;
 
@@ -988,8 +910,7 @@ export class TimesheetsService {
         lateMinutes: entry.lateMinutes,
         earlyLeaveMinutes: entry.earlyLeaveMinutes,
         effectiveLateMinutes: entry.effectiveLateMinutes ?? entry.lateMinutes,
-        effectiveEarlyLeaveMinutes:
-          entry.effectiveEarlyLeaveMinutes ?? entry.earlyLeaveMinutes,
+        effectiveEarlyLeaveMinutes: entry.effectiveEarlyLeaveMinutes ?? entry.earlyLeaveMinutes,
         latePenalty: Number(entry.latePenalty),
         earlyLeavePenalty: Number(entry.earlyLeavePenalty ?? 0),
         latePenaltyWaived,
@@ -997,7 +918,7 @@ export class TimesheetsService {
         missingPunch: entry.missingPunch,
         missingPunchPenalty: missingPunchPenaltyNumber,
         missingPunchPenaltyWaived,
-        penaltyNote: penaltyNotes.length ? penaltyNotes.join("; ") : null,
+        penaltyNote: penaltyNotes.length ? penaltyNotes.join('; ') : null,
         manualReward: attendance?.manualReward ?? null,
         overtimeMinutes: entry.overtimeMinutes,
         overtimeApprovedMinutes: entry.overtimeApprovedMinutes,
@@ -1016,12 +937,8 @@ export class TimesheetsService {
           month: Number(periodMonthStr),
           year: Number(periodYearStr),
           status: entry.period.status,
-          lockedAt: entry.period.lockedAt
-            ? entry.period.lockedAt.toISOString()
-            : null,
-          reopenedAt: entry.period.reopenedAt
-            ? entry.period.reopenedAt.toISOString()
-            : null,
+          lockedAt: entry.period.lockedAt ? entry.period.lockedAt.toISOString() : null,
+          reopenedAt: entry.period.reopenedAt ? entry.period.reopenedAt.toISOString() : null,
           reopenReason: entry.period.reopenReason ?? null,
         },
         employee: {
@@ -1055,25 +972,23 @@ export class TimesheetsService {
 
   async recalculate(id: string, ctx: AuditContext) {
     const period = await this.getPeriod(id);
-    if (period.status === "LOCKED")
-      throw new ConflictException(
-        "Kỳ bảng công đã chốt; hãy mở lại trước khi tính lại",
-      );
+    if (period.status === 'LOCKED')
+      throw new ConflictException('Kỳ bảng công đã chốt; hãy mở lại trước khi tính lại');
     const [activeEmployees, attendanceEmployees, config] = await Promise.all([
       this.prisma.employee.findMany({
         where: {
           deletedAt: null,
-          workStatus: { notIn: ["INACTIVE", "ABANDONED"] },
+          workStatus: { notIn: ['INACTIVE', 'ABANDONED'] },
         },
         select: { id: true },
       }),
       this.prisma.attendance.findMany({
         where: { workDate: { gte: period.startDate, lte: period.endDate } },
         select: { employeeId: true },
-        distinct: ["employeeId"],
+        distinct: ['employeeId'],
       }),
       this.prisma.companySetting.findUniqueOrThrow({
-        where: { id: "default" },
+        where: { id: 'default' },
         select: {
           timezone: true,
           workUnitMode: true,
@@ -1090,8 +1005,7 @@ export class TimesheetsService {
       ]),
     ];
 
-    const calculator =
-      this.dailyAttendance ?? new DailyAttendanceCalculator(this.prisma);
+    const calculator = this.dailyAttendance ?? new DailyAttendanceCalculator(this.prisma);
     const dailyMap = await calculator.calculateRange({
       employeeIds,
       startDate: period.startDate,
@@ -1114,8 +1028,7 @@ export class TimesheetsService {
           lateMinutes: day.lateMinutes,
           earlyLeaveMinutes: day.earlyLeaveMinutes,
           effectiveLateMinutes: day.effectiveLateMinutes ?? day.lateMinutes,
-          effectiveEarlyLeaveMinutes:
-            day.effectiveEarlyLeaveMinutes ?? day.earlyLeaveMinutes,
+          effectiveEarlyLeaveMinutes: day.effectiveEarlyLeaveMinutes ?? day.earlyLeaveMinutes,
           latePenalty: new Prisma.Decimal(day.latePenalty),
           earlyLeavePenalty: new Prisma.Decimal(day.earlyLeavePenalty ?? 0),
           missingPunch: day.missingPunch,
@@ -1130,10 +1043,9 @@ export class TimesheetsService {
             scheduleSource: day.scheduleSource,
             attendanceId: day.approvedAttendanceId,
             latePenaltyWaived: day.latePenaltyWaived,
-            workUnitMode: day.workUnitMode ?? "DAILY",
-            workUnitLabel: day.workUnitLabel ?? "ngày",
-            roundedRegularMinutes:
-              day.roundedRegularMinutes ?? day.regularWorkedMinutes,
+            workUnitMode: day.workUnitMode ?? 'DAILY',
+            workUnitLabel: day.workUnitLabel ?? 'ngày',
+            roundedRegularMinutes: day.roundedRegularMinutes ?? day.regularWorkedMinutes,
             holidayName: day.holidayName ?? null,
             gracePoolSummary: day.gracePoolSummary ?? null,
           } as Prisma.InputJsonValue,
@@ -1166,8 +1078,8 @@ export class TimesheetsService {
       where: { periodId: period.id, id: { notIn: retainedEntryIds } },
     });
     await this.audit.record({
-      action: "UPDATE",
-      entity: "TimesheetPeriod",
+      action: 'UPDATE',
+      entity: 'TimesheetPeriod',
       entityId: period.id,
       after: { recalculated: true, entries: written },
       ctx,
@@ -1177,15 +1089,15 @@ export class TimesheetsService {
 
   async submitReview(id: string, ctx: AuditContext) {
     const period = await this.getPeriod(id);
-    if (period.status !== "DRAFT")
-      throw new BadRequestException("Chỉ kỳ nháp mới có thể gửi duyệt");
+    if (period.status !== 'DRAFT')
+      throw new BadRequestException('Chỉ kỳ nháp mới có thể gửi duyệt');
     const updated = await this.prisma.timesheetPeriod.update({
       where: { id },
-      data: { status: "REVIEW" },
+      data: { status: 'REVIEW' },
     });
     await this.audit.record({
-      action: "UPDATE",
-      entity: "TimesheetPeriod",
+      action: 'UPDATE',
+      entity: 'TimesheetPeriod',
       entityId: id,
       before: { status: period.status },
       after: { status: updated.status },
@@ -1196,17 +1108,15 @@ export class TimesheetsService {
 
   async lock(id: string, ctx: AuditContext) {
     const period = await this.getPeriod(id);
-    if (period.status !== "REVIEW")
-      throw new BadRequestException(
-        "Kỳ công phải ở trạng thái chờ duyệt trước khi chốt",
-      );
+    if (period.status !== 'REVIEW')
+      throw new BadRequestException('Kỳ công phải ở trạng thái chờ duyệt trước khi chốt');
     const updated = await this.prisma.timesheetPeriod.update({
       where: { id },
-      data: { status: "LOCKED", lockedAt: new Date(), lockedById: ctx.actorId },
+      data: { status: 'LOCKED', lockedAt: new Date(), lockedById: ctx.actorId },
     });
     await this.audit.record({
-      action: "APPROVE",
-      entity: "TimesheetPeriod",
+      action: 'APPROVE',
+      entity: 'TimesheetPeriod',
       entityId: id,
       before: { status: period.status },
       after: { status: updated.status },
@@ -1217,12 +1127,12 @@ export class TimesheetsService {
 
   async reopen(id: string, reason: string, ctx: AuditContext) {
     const period = await this.getPeriod(id);
-    if (period.status !== "LOCKED")
-      throw new BadRequestException("Chỉ kỳ công đã chốt mới có thể mở lại");
+    if (period.status !== 'LOCKED')
+      throw new BadRequestException('Chỉ kỳ công đã chốt mới có thể mở lại');
     const updated = await this.prisma.timesheetPeriod.update({
       where: { id },
       data: {
-        status: "DRAFT",
+        status: 'DRAFT',
         reopenedAt: new Date(),
         reopenedById: ctx.actorId,
         reopenReason: reason,
@@ -1231,8 +1141,8 @@ export class TimesheetsService {
       },
     });
     await this.audit.record({
-      action: "UPDATE",
-      entity: "TimesheetPeriod",
+      action: 'UPDATE',
+      entity: 'TimesheetPeriod',
       entityId: id,
       before: { status: period.status },
       after: { status: updated.status, reason },
@@ -1245,7 +1155,7 @@ export class TimesheetsService {
     const period = await this.prisma.timesheetPeriod.findUnique({
       where: { id },
     });
-    if (!period) throw new NotFoundException("Không tìm thấy kỳ bảng công");
+    if (!period) throw new NotFoundException('Không tìm thấy kỳ bảng công');
     return period;
   }
 
@@ -1254,7 +1164,7 @@ export class TimesheetsService {
   }
 
   private asPlainObject(value: unknown): Record<string, unknown> | null {
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
       return null;
     }
     return value as Record<string, unknown>;

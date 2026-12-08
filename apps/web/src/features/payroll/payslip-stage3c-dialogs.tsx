@@ -1,31 +1,16 @@
-"use client";
+'use client';
 
-import { useEffect, useMemo, useState } from "react";
-import {
-  AlertTriangle,
-  BellRing,
-  CheckCircle2,
-  Clock,
-  CreditCard,
-  Loader2,
-} from "lucide-react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
-import { formatVnd } from "@/features/payroll/api";
-import { COMPANY_TIMEZONE } from "@/lib/vn-time";
-import { PAYROLL_MESSAGES } from "./payroll-messages";
-import {
-  summarizeBulkPayTargets,
-  type BulkPayCandidate,
-} from "./payslip-stage3c-utils";
+import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, BellRing, CheckCircle2, Clock, CreditCard, Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { formatVnd } from '@/features/payroll/api';
+import { COMPANY_TIMEZONE } from '@/lib/vn-time';
+import { PAYROLL_MESSAGES } from './payroll-messages';
+import { summarizeBulkPayTargets, type BulkPayCandidate } from './payslip-stage3c-utils';
 import {
   PAYMENT_METHODS,
   PAYMENT_METHOD_LABELS,
@@ -37,21 +22,21 @@ import {
   type PayBatchPayslipsResponse,
   type PaymentMethod,
   type RemindConfirmPayslipsResponse,
-} from "./payslips-api";
+} from './payslips-api';
 
 function vnNowDateTimeLocal(date = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: COMPANY_TIMEZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
   }).formatToParts(date);
   const get = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value ?? "";
-  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
+    parts.find((part) => part.type === type)?.value ?? '';
+  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`;
 }
 
 function toVnIsoString(localDateTime: string): string | undefined {
@@ -90,26 +75,20 @@ export function PayBatchPayslipsDialog({
 }: PayBatchPayslipsDialogProps) {
   const payBatchMutation = usePayBatchPayslips();
 
-  const [paymentMethod, setPaymentMethod] =
-    useState<PaymentMethod>("BANK_TRANSFER");
-  const [paidAtLocal, setPaidAtLocal] = useState("");
-  const [note, setNote] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('BANK_TRANSFER');
+  const [paidAtLocal, setPaidAtLocal] = useState('');
+  const [note, setNote] = useState('');
   const [settleNegativeAsDebt, setSettleNegativeAsDebt] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<PayBatchPayslipsResponse | null>(null);
 
-  const summary = useMemo(
-    () => summarizeBulkPayTargets(candidates),
-    [candidates],
-  );
+  const summary = useMemo(() => summarizeBulkPayTargets(candidates), [candidates]);
 
   useEffect(() => {
     if (open) {
-      setPaymentMethod("BANK_TRANSFER");
+      setPaymentMethod('BANK_TRANSFER');
       setPaidAtLocal(vnNowDateTimeLocal());
-      setNote(
-        `${PAYROLL_MESSAGES.payDialog.defaultPositiveNote} ${payrollMonth}`,
-      );
+      setNote(`${PAYROLL_MESSAGES.payDialog.defaultPositiveNote} ${payrollMonth}`);
       setSettleNegativeAsDebt(false);
       setError(null);
       setResult(null);
@@ -123,16 +102,10 @@ export function PayBatchPayslipsDialog({
       ids.push(...summary.negativeConfirmedIds);
     }
     return ids;
-  }, [
-    isExplicitSelection,
-    settleNegativeAsDebt,
-    summary.negativeConfirmedIds,
-    summary.payableIds,
-  ]);
+  }, [isExplicitSelection, settleNegativeAsDebt, summary.negativeConfirmedIds, summary.payableIds]);
 
   const effectiveTargetCount =
-    summary.payableCount +
-    (settleNegativeAsDebt ? summary.negativeConfirmedCount : 0);
+    summary.payableCount + (settleNegativeAsDebt ? summary.negativeConfirmedCount : 0);
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -197,9 +170,7 @@ export function PayBatchPayslipsDialog({
     >
       <DialogContent className="max-h-[92dvh] max-w-md overflow-y-auto p-5 sm:p-6">
         <DialogTitle>
-          {result
-            ? PAYROLL_MESSAGES.bulkPay.resultTitle
-            : PAYROLL_MESSAGES.bulkPay.dialogTitle}
+          {result ? PAYROLL_MESSAGES.bulkPay.resultTitle : PAYROLL_MESSAGES.bulkPay.dialogTitle}
         </DialogTitle>
         <DialogDescription className="sr-only">
           {PAYROLL_MESSAGES.bulkPay.dialogDescription}
@@ -221,8 +192,7 @@ export function PayBatchPayslipsDialog({
             {result.skipped.length > 0 ? (
               <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950">
                 <p className="font-semibold">
-                  {PAYROLL_MESSAGES.confirmBatchDialog.skippedTitle} (
-                  {result.skipped.length})
+                  {PAYROLL_MESSAGES.confirmBatchDialog.skippedTitle} ({result.skipped.length})
                 </p>
                 <ul className="max-h-48 space-y-1.5 overflow-y-auto">
                   {result.skipped.map((item) => (
@@ -232,7 +202,7 @@ export function PayBatchPayslipsDialog({
                     >
                       <span className="font-medium">
                         {item.fullName} ({item.employeeNo}):
-                      </span>{" "}
+                      </span>{' '}
                       <span className="text-ink-muted">{item.reason}</span>
                     </li>
                   ))}
@@ -255,21 +225,15 @@ export function PayBatchPayslipsDialog({
                   formatVnd(summary.totalPayableAmount),
                 )}
               </p>
-              <p className="text-ink-muted">
-                {formatPayrollMonthLabel(payrollMonth)}
-              </p>
+              <p className="text-ink-muted">{formatPayrollMonthLabel(payrollMonth)}</p>
               {summary.negativeConfirmedCount > 0 ? (
                 <p className="text-orange-700">
-                  {PAYROLL_MESSAGES.bulkPay.negativeSummary(
-                    summary.negativeConfirmedCount,
-                  )}
+                  {PAYROLL_MESSAGES.bulkPay.negativeSummary(summary.negativeConfirmedCount)}
                 </p>
               ) : null}
               {isExplicitSelection && summary.ineligibleCount > 0 ? (
                 <p className="text-amber-700">
-                  {PAYROLL_MESSAGES.bulkPay.ineligibleNotice(
-                    summary.ineligibleCount,
-                  )}
+                  {PAYROLL_MESSAGES.bulkPay.ineligibleNotice(summary.ineligibleCount)}
                 </p>
               ) : null}
             </div>
@@ -282,9 +246,7 @@ export function PayBatchPayslipsDialog({
                 required
                 disabled={payBatchMutation.isPending}
                 value={paymentMethod}
-                onChange={(event) =>
-                  setPaymentMethod(event.target.value as PaymentMethod)
-                }
+                onChange={(event) => setPaymentMethod(event.target.value as PaymentMethod)}
               >
                 {PAYMENT_METHODS.map((method) => (
                   <option key={method} value={method}>
@@ -325,9 +287,7 @@ export function PayBatchPayslipsDialog({
                   className="size-4 shrink-0 accent-ink"
                   disabled={payBatchMutation.isPending}
                   checked={settleNegativeAsDebt}
-                  onChange={(event) =>
-                    setSettleNegativeAsDebt(event.target.checked)
-                  }
+                  onChange={(event) => setSettleNegativeAsDebt(event.target.checked)}
                 />
                 <span>{PAYROLL_MESSAGES.bulkPay.settleNegativeLabel}</span>
               </label>
@@ -356,7 +316,7 @@ export function PayBatchPayslipsDialog({
                   <Loader2 className="size-4 animate-spin" />
                 ) : (
                   <CreditCard className="size-4" />
-                )}{" "}
+                )}{' '}
                 {PAYROLL_MESSAGES.bulkPay.confirmSubmit}
               </Button>
             </div>
@@ -396,9 +356,7 @@ export function RemindConfirmPayslipsDialog({
   const isPending = remindMutation.isPending || autoConfirmMutation.isPending;
 
   const [force, setForce] = useState(false);
-  const [result, setResult] = useState<RemindConfirmPayslipsResponse | null>(
-    null,
-  );
+  const [result, setResult] = useState<RemindConfirmPayslipsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -452,10 +410,7 @@ export function RemindConfirmPayslipsDialog({
       onSuccess: (res) => {
         onCompleted?.();
         toast.success(
-          PAYROLL_MESSAGES.automation.autoConfirmRunSuccess(
-            res.confirmedCount,
-            res.remindedCount,
-          ),
+          PAYROLL_MESSAGES.automation.autoConfirmRunSuccess(res.confirmedCount, res.remindedCount),
         );
         if (res.skippedDisputedCount > 0 || res.skippedLockedCount > 0) {
           toast.info(
@@ -482,9 +437,7 @@ export function RemindConfirmPayslipsDialog({
       }}
     >
       <DialogContent className="max-h-[92dvh] max-w-md overflow-y-auto p-5 sm:p-6">
-        <DialogTitle>
-          {PAYROLL_MESSAGES.automation.remindDialogTitle}
-        </DialogTitle>
+        <DialogTitle>{PAYROLL_MESSAGES.automation.remindDialogTitle}</DialogTitle>
         <DialogDescription className="sr-only">
           {PAYROLL_MESSAGES.automation.remindDialogDescription}
         </DialogDescription>
@@ -504,9 +457,7 @@ export function RemindConfirmPayslipsDialog({
                 <div className="flex items-center gap-1.5 font-semibold">
                   <AlertTriangle className="size-3.5 text-amber-600" />
                   <span>
-                    {PAYROLL_MESSAGES.automation.remindSkippedHeading(
-                      result.skipped.length,
-                    )}
+                    {PAYROLL_MESSAGES.automation.remindSkippedHeading(result.skipped.length)}
                   </span>
                 </div>
                 <ul className="max-h-44 space-y-1 overflow-y-auto">
@@ -517,7 +468,7 @@ export function RemindConfirmPayslipsDialog({
                     >
                       <span className="font-medium">
                         {item.fullName} ({item.employeeNo}):
-                      </span>{" "}
+                      </span>{' '}
                       <span className="text-ink-muted">{item.reason}</span>
                     </li>
                   ))}
@@ -574,7 +525,7 @@ export function RemindConfirmPayslipsDialog({
                     <Loader2 className="size-3.5 animate-spin" />
                   ) : (
                     <CheckCircle2 className="size-3.5" />
-                  )}{" "}
+                  )}{' '}
                   {PAYROLL_MESSAGES.actions.runAutoConfirm}
                 </Button>
               ) : (
@@ -590,15 +541,12 @@ export function RemindConfirmPayslipsDialog({
                 >
                   {PAYROLL_MESSAGES.actions.cancel}
                 </Button>
-                <Button
-                  type="submit"
-                  disabled={isPending || pendingIds.length === 0}
-                >
+                <Button type="submit" disabled={isPending || pendingIds.length === 0}>
                   {remindMutation.isPending ? (
                     <Loader2 className="size-4 animate-spin" />
                   ) : (
                     <BellRing className="size-4" />
-                  )}{" "}
+                  )}{' '}
                   {PAYROLL_MESSAGES.actions.remindConfirm}
                 </Button>
               </div>

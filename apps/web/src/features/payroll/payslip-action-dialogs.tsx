@@ -1,6 +1,6 @@
-"use client";
+'use client';
 
-import { useEffect, useState } from "react";
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
@@ -10,28 +10,23 @@ import {
   MessageSquareWarning,
   ReceiptText,
   Undo2,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { MoneyInput } from "@/components/ui/money-input";
-import { Select } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import { formatVnd } from "@/features/payroll/api";
-import { cn } from "@/lib/utils";
-import { COMPANY_TIMEZONE } from "@/lib/vn-time";
-import { PAYROLL_MESSAGES } from "./payroll-messages";
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { MoneyInput } from '@/components/ui/money-input';
+import { Select } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { formatVnd } from '@/features/payroll/api';
+import { cn } from '@/lib/utils';
+import { COMPANY_TIMEZONE } from '@/lib/vn-time';
+import { PAYROLL_MESSAGES } from './payroll-messages';
 import {
   getReopenTargetStatuses,
   type PayslipStatusConfigOverrides,
   type ReopenTargetStatus,
-} from "./payroll-status-config";
-import { PayslipStatusBadge } from "./payslip-print-preview";
+} from './payroll-status-config';
+import { PayslipStatusBadge } from './payslip-print-preview';
 import {
   PAYMENT_METHODS,
   PAYMENT_METHOD_LABELS,
@@ -48,7 +43,7 @@ import {
   type PaymentMethod,
   type PayslipDetailResponse,
   type PayslipStatus,
-} from "./payslips-api";
+} from './payslips-api';
 
 export interface PayslipActionTarget {
   id: string;
@@ -62,18 +57,18 @@ export interface PayslipActionTarget {
 }
 
 function vnNowDateTimeLocal(date = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: COMPANY_TIMEZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
   }).formatToParts(date);
   const get = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value ?? "";
-  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
+    parts.find((part) => part.type === type)?.value ?? '';
+  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`;
 }
 
 function toVnIsoString(localDateTime: string): string | undefined {
@@ -109,10 +104,7 @@ function TargetSummaryHeader({
       <div className="mt-1.5 flex items-center justify-between text-xs text-ink-muted">
         <span>{formatPayrollMonthLabel(target.payrollMonth)}</span>
         <span
-          className={cn(
-            "font-bold tabular-nums",
-            target.netPay < 0 ? "text-red-600" : "text-ink",
-          )}
+          className={cn('font-bold tabular-nums', target.netPay < 0 ? 'text-red-600' : 'text-ink')}
         >
           {formatVnd(target.netPay)}
         </span>
@@ -131,23 +123,22 @@ export function EmployeeConfirmPayslipDialog({
   onSuccess,
 }: {
   target: PayslipActionTarget | null;
-  mode: "self" | "onBehalf";
+  mode: 'self' | 'onBehalf';
   onOpenChange: (open: boolean) => void;
   onSuccess?: (updated: PayslipDetailResponse) => void;
 }) {
   const confirmMyMutation = useConfirmMyPayslip();
   const employeeConfirmMutation = useEmployeeConfirmPayslip();
-  const isPending =
-    confirmMyMutation.isPending || employeeConfirmMutation.isPending;
+  const isPending = confirmMyMutation.isPending || employeeConfirmMutation.isPending;
 
-  const [reason, setReason] = useState("");
-  const [note, setNote] = useState("");
+  const [reason, setReason] = useState('');
+  const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (target) {
-      setReason("");
-      setNote("");
+      setReason('');
+      setNote('');
       setError(null);
     }
   }, [target, mode]);
@@ -156,7 +147,7 @@ export function EmployeeConfirmPayslipDialog({
     event.preventDefault();
     if (!target || isPending) return;
 
-    if (mode === "onBehalf") {
+    if (mode === 'onBehalf') {
       const trimmedReason = reason.trim();
       if (trimmedReason.length < 3) {
         setError(PAYROLL_MESSAGES.employeeConfirmDialog.reasonTooShort);
@@ -212,12 +203,12 @@ export function EmployeeConfirmPayslipDialog({
     >
       <DialogContent className="max-w-md p-5 sm:p-6">
         <DialogTitle>
-          {mode === "onBehalf"
+          {mode === 'onBehalf'
             ? PAYROLL_MESSAGES.employeeConfirmDialog.onBehalfTitle
             : PAYROLL_MESSAGES.employeeConfirmDialog.selfTitle}
         </DialogTitle>
         <DialogDescription className="sr-only">
-          {mode === "onBehalf"
+          {mode === 'onBehalf'
             ? PAYROLL_MESSAGES.employeeConfirmDialog.onBehalfDescription
             : PAYROLL_MESSAGES.employeeConfirmDialog.selfDescription}
         </DialogDescription>
@@ -226,7 +217,7 @@ export function EmployeeConfirmPayslipDialog({
           <form className="mt-4 space-y-4" onSubmit={handleSubmit}>
             <TargetSummaryHeader target={target} />
 
-            {mode === "onBehalf" ? (
+            {mode === 'onBehalf' ? (
               <label className="block space-y-1.5">
                 <span className="text-sm font-medium text-ink">
                   {PAYROLL_MESSAGES.employeeConfirmDialog.reasonLabel}
@@ -240,9 +231,7 @@ export function EmployeeConfirmPayslipDialog({
                     setReason(event.target.value);
                     if (error) setError(null);
                   }}
-                  placeholder={
-                    PAYROLL_MESSAGES.employeeConfirmDialog.reasonPlaceholder
-                  }
+                  placeholder={PAYROLL_MESSAGES.employeeConfirmDialog.reasonPlaceholder}
                 />
               </label>
             ) : (
@@ -254,9 +243,7 @@ export function EmployeeConfirmPayslipDialog({
                   disabled={isPending}
                   value={note}
                   onChange={(event) => setNote(event.target.value)}
-                  placeholder={
-                    PAYROLL_MESSAGES.employeeConfirmDialog.notePlaceholder
-                  }
+                  placeholder={PAYROLL_MESSAGES.employeeConfirmDialog.notePlaceholder}
                 />
               </label>
             )}
@@ -281,8 +268,8 @@ export function EmployeeConfirmPayslipDialog({
                   <Loader2 className="size-4 animate-spin" />
                 ) : (
                   <CheckCircle2 className="size-4" />
-                )}{" "}
-                {mode === "onBehalf"
+                )}{' '}
+                {mode === 'onBehalf'
                   ? PAYROLL_MESSAGES.employeeConfirmDialog.onBehalfSubmit
                   : PAYROLL_MESSAGES.employeeConfirmDialog.selfSubmit}
               </Button>
@@ -310,15 +297,14 @@ export function FeedbackPayslipDialog({
 }) {
   const feedbackMyMutation = useFeedbackMyPayslip();
   const feedbackMutation = useFeedbackPayslip();
-  const isPending =
-    feedbackMyMutation.isPending || feedbackMutation.isPending;
+  const isPending = feedbackMyMutation.isPending || feedbackMutation.isPending;
 
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (target) {
-      setReason("");
+      setReason('');
       setError(null);
     }
   }, [target]);
@@ -406,7 +392,7 @@ export function FeedbackPayslipDialog({
                   <Loader2 className="size-4 animate-spin" />
                 ) : (
                   <MessageSquareWarning className="size-4" />
-                )}{" "}
+                )}{' '}
                 {PAYROLL_MESSAGES.feedbackDialog.confirmSubmit}
               </Button>
             </div>
@@ -430,16 +416,15 @@ export function PayPayslipDialog({
   onSuccess?: (updated: PayslipDetailResponse) => void;
 }) {
   const payMutation = usePayPayslip();
-  const [paymentMethod, setPaymentMethod] =
-    useState<PaymentMethod>("BANK_TRANSFER");
-  const [paidAmount, setPaidAmount] = useState("");
-  const [paidAtLocal, setPaidAtLocal] = useState("");
-  const [note, setNote] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('BANK_TRANSFER');
+  const [paidAmount, setPaidAmount] = useState('');
+  const [paidAtLocal, setPaidAtLocal] = useState('');
+  const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (target) {
-      setPaymentMethod("BANK_TRANSFER");
+      setPaymentMethod('BANK_TRANSFER');
       setPaidAmount(String(Math.max(0, Math.round(target.netPay))));
       setPaidAtLocal(vnNowDateTimeLocal());
       setNote(PAYROLL_MESSAGES.payDialog.defaultPositiveNote);
@@ -516,9 +501,7 @@ export function PayPayslipDialog({
                 required
                 disabled={payMutation.isPending}
                 value={paymentMethod}
-                onChange={(event) =>
-                  setPaymentMethod(event.target.value as PaymentMethod)
-                }
+                onChange={(event) => setPaymentMethod(event.target.value as PaymentMethod)}
               >
                 {PAYMENT_METHODS.map((method) => (
                   <option key={method} value={method}>
@@ -602,7 +585,7 @@ export function PayPayslipDialog({
                   <Loader2 className="size-4 animate-spin" />
                 ) : (
                   <CreditCard className="size-4" />
-                )}{" "}
+                )}{' '}
                 {isPartial
                   ? PAYROLL_MESSAGES.payDialog.confirmPartialSubmit
                   : PAYROLL_MESSAGES.payDialog.confirmSubmit}
@@ -628,19 +611,18 @@ export function MarkDebtPayslipDialog({
   onSuccess?: (updated: PayslipDetailResponse) => void;
 }) {
   const markDebtMutation = useMarkDebtPayslip();
-  const [paidAmount, setPaidAmount] = useState("");
-  const [paymentMethod, setPaymentMethod] =
-    useState<PaymentMethod>("BANK_TRANSFER");
-  const [paidAtLocal, setPaidAtLocal] = useState("");
-  const [note, setNote] = useState("");
+  const [paidAmount, setPaidAmount] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('BANK_TRANSFER');
+  const [paidAtLocal, setPaidAtLocal] = useState('');
+  const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (target) {
-      setPaidAmount("");
-      setPaymentMethod("BANK_TRANSFER");
+      setPaidAmount('');
+      setPaymentMethod('BANK_TRANSFER');
       setPaidAtLocal(vnNowDateTimeLocal());
-      setNote("");
+      setNote('');
       setError(null);
     }
   }, [target]);
@@ -708,9 +690,7 @@ export function MarkDebtPayslipDialog({
 
             {!isPositiveNet ? (
               <div className="rounded-xl border border-orange-200 bg-orange-50 p-3 text-xs text-orange-950">
-                {PAYROLL_MESSAGES.markDebtDialog.negativeSummary(
-                  formatVnd(target.netPay),
-                )}
+                {PAYROLL_MESSAGES.markDebtDialog.negativeSummary(formatVnd(target.netPay))}
               </div>
             ) : (
               <>
@@ -741,9 +721,7 @@ export function MarkDebtPayslipDialog({
                         required
                         disabled={markDebtMutation.isPending}
                         value={paymentMethod}
-                        onChange={(event) =>
-                          setPaymentMethod(event.target.value as PaymentMethod)
-                        }
+                        onChange={(event) => setPaymentMethod(event.target.value as PaymentMethod)}
                       >
                         {PAYMENT_METHODS.map((method) => (
                           <option key={method} value={method}>
@@ -773,9 +751,7 @@ export function MarkDebtPayslipDialog({
                         formatVnd(numericPaid),
                         formatVnd(remaining),
                       )
-                    : PAYROLL_MESSAGES.markDebtDialog.unpaidPreview(
-                        formatVnd(target.netPay),
-                      )}
+                    : PAYROLL_MESSAGES.markDebtDialog.unpaidPreview(formatVnd(target.netPay))}
                 </div>
               </>
             )}
@@ -813,7 +789,7 @@ export function MarkDebtPayslipDialog({
                   <Loader2 className="size-4 animate-spin" />
                 ) : (
                   <ReceiptText className="size-4" />
-                )}{" "}
+                )}{' '}
                 {PAYROLL_MESSAGES.markDebtDialog.confirmSubmit}
               </Button>
             </div>
@@ -837,12 +813,12 @@ export function MarkNotPaidPayslipDialog({
   onSuccess?: (updated: PayslipDetailResponse) => void;
 }) {
   const markNotPaidMutation = useMarkNotPaidPayslip();
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (target) {
-      setReason("");
+      setReason('');
       setError(null);
     }
   }, [target]);
@@ -905,9 +881,7 @@ export function MarkNotPaidPayslipDialog({
                   setReason(event.target.value);
                   if (error) setError(null);
                 }}
-                placeholder={
-                  PAYROLL_MESSAGES.markNotPaidDialog.reasonPlaceholder
-                }
+                placeholder={PAYROLL_MESSAGES.markNotPaidDialog.reasonPlaceholder}
               />
             </label>
 
@@ -926,16 +900,12 @@ export function MarkNotPaidPayslipDialog({
               >
                 {PAYROLL_MESSAGES.actions.cancel}
               </Button>
-              <Button
-                type="submit"
-                variant="danger"
-                disabled={markNotPaidMutation.isPending}
-              >
+              <Button type="submit" variant="danger" disabled={markNotPaidMutation.isPending}>
                 {markNotPaidMutation.isPending ? (
                   <Loader2 className="size-4 animate-spin" />
                 ) : (
                   <Ban className="size-4" />
-                )}{" "}
+                )}{' '}
                 {PAYROLL_MESSAGES.markNotPaidDialog.confirmSubmit}
               </Button>
             </div>
@@ -967,9 +937,8 @@ export function ReopenPayslipDialog({
   onSuccess?: (updated: PayslipDetailResponse) => void;
 }) {
   const reopenMutation = useReopenPayslip();
-  const [reason, setReason] = useState("");
-  const [targetStatus, setTargetStatus] =
-    useState<ReopenTargetStatus>("DRAFT");
+  const [reason, setReason] = useState('');
+  const [targetStatus, setTargetStatus] = useState<ReopenTargetStatus>('DRAFT');
   const [error, setError] = useState<string | null>(null);
 
   const targetOptions = target ? getReopenTargetStatuses(target.status) : [];
@@ -977,8 +946,8 @@ export function ReopenPayslipDialog({
   useEffect(() => {
     if (target) {
       const opts = getReopenTargetStatuses(target.status);
-      setReason("");
-      setTargetStatus(opts[0] ?? "DRAFT");
+      setReason('');
+      setTargetStatus(opts[0] ?? 'DRAFT');
       setError(null);
     }
   }, [target]);
@@ -1028,10 +997,7 @@ export function ReopenPayslipDialog({
 
         {target ? (
           <form className="mt-4 space-y-4" onSubmit={handleSubmit}>
-            <TargetSummaryHeader
-              target={target}
-              statusConfigOverrides={statusConfigOverrides}
-            />
+            <TargetSummaryHeader target={target} statusConfigOverrides={statusConfigOverrides} />
 
             {targetOptions.length > 1 ? (
               <label className="block space-y-1.5">
@@ -1041,9 +1007,7 @@ export function ReopenPayslipDialog({
                 <Select
                   disabled={reopenMutation.isPending}
                   value={targetStatus}
-                  onChange={(event) =>
-                    setTargetStatus(event.target.value as ReopenTargetStatus)
-                  }
+                  onChange={(event) => setTargetStatus(event.target.value as ReopenTargetStatus)}
                 >
                   {targetOptions.map((st) => (
                     <option key={st} value={st}>
@@ -1091,7 +1055,7 @@ export function ReopenPayslipDialog({
                   <Loader2 className="size-4 animate-spin" />
                 ) : (
                   <Undo2 className="size-4" />
-                )}{" "}
+                )}{' '}
                 {PAYROLL_MESSAGES.reopenDialog.confirmSubmit}
               </Button>
             </div>

@@ -1,6 +1,6 @@
-"use client";
+'use client';
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ChevronLeft,
@@ -12,32 +12,27 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
-} from "lucide-react";
-import { EmptyState } from "@/components/shared/empty-state";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Textarea } from "@/components/ui/textarea";
-import { useEmployeeBranches } from "@/features/employees/api";
-import { getPayrollPermissionScope } from "@/features/payroll/api";
-import { MonthSelectPicker } from "@/features/reward-penalty/month-select-picker";
-import { cn } from "@/lib/utils";
-import { useAuthStore } from "@/stores/auth-store";
-import { PAYROLL_MESSAGES } from "./payroll-messages";
+} from 'lucide-react';
+import { EmptyState } from '@/components/shared/empty-state';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Textarea } from '@/components/ui/textarea';
+import { useEmployeeBranches } from '@/features/employees/api';
+import { getPayrollPermissionScope } from '@/features/payroll/api';
+import { MonthSelectPicker } from '@/features/reward-penalty/month-select-picker';
+import { cn } from '@/lib/utils';
+import { useAuthStore } from '@/stores/auth-store';
+import { PAYROLL_MESSAGES } from './payroll-messages';
 import {
   canOpenPayslipDispute,
   canReplyPayslipDispute,
   canRevertPayslipOnDisputeUpdate,
   getDisputeStatusConfig,
-} from "./payslip-stage3c-utils";
+} from './payslip-stage3c-utils';
 import {
   PAYSLIP_DISPUTE_STATUSES,
   PAYSLIP_DISPUTE_STATUS_LABELS,
@@ -53,7 +48,7 @@ import {
   type PayslipDisputeRecord,
   type PayslipDisputeStatus,
   type PayslipStatus,
-} from "./payslips-api";
+} from './payslips-api';
 
 export function PayslipDisputeStatusBadge({
   status,
@@ -93,16 +88,16 @@ export function CreatePayslipDisputeDialog({
   onSuccess?: (created: PayslipDisputeRecord) => void;
 }) {
   const createMutation = useCreatePayslipDispute();
-  const [subject, setSubject] = useState("");
-  const [content, setContent] = useState("");
+  const [subject, setSubject] = useState('');
+  const [content, setContent] = useState('');
   const [revertToDraft, setRevertToDraft] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (target) {
-      setSubject("");
-      setContent("");
-      setRevertToDraft(target.status === "PENDING_CONFIRM");
+      setSubject('');
+      setContent('');
+      setRevertToDraft(target.status === 'PENDING_CONFIRM');
       setError(null);
     }
   }, [target]);
@@ -123,7 +118,7 @@ export function CreatePayslipDisputeDialog({
         payload: {
           content: trimmedContent,
           ...(subject.trim() ? { subject: subject.trim() } : {}),
-          ...(target.status === "PENDING_CONFIRM" ? { revertToDraft } : {}),
+          ...(target.status === 'PENDING_CONFIRM' ? { revertToDraft } : {}),
         },
       },
       {
@@ -194,7 +189,7 @@ export function CreatePayslipDisputeDialog({
               />
             </label>
 
-            {target.status === "PENDING_CONFIRM" ? (
+            {target.status === 'PENDING_CONFIRM' ? (
               <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2.5 text-xs text-amber-950">
                 <input
                   type="checkbox"
@@ -227,7 +222,7 @@ export function CreatePayslipDisputeDialog({
                   <Loader2 className="size-4 animate-spin" />
                 ) : (
                   <MessageSquarePlus className="size-4" />
-                )}{" "}
+                )}{' '}
                 {PAYROLL_MESSAGES.actions.dispute}
               </Button>
             </div>
@@ -263,21 +258,17 @@ function DisputeThreadCard({
   const replyMutation = useReplyPayslipDispute();
   const statusMutation = useUpdatePayslipDisputeStatus();
 
-  const [replyText, setReplyText] = useState("");
+  const [replyText, setReplyText] = useState('');
   const [replyError, setReplyError] = useState<string | null>(null);
 
-  const [nextStatus, setNextStatus] = useState<PayslipDisputeStatus>(
-    dispute.status,
-  );
-  const [resolutionNote, setResolutionNote] = useState(
-    dispute.resolutionNote ?? "",
-  );
+  const [nextStatus, setNextStatus] = useState<PayslipDisputeStatus>(dispute.status);
+  const [resolutionNote, setResolutionNote] = useState(dispute.resolutionNote ?? '');
   const [revertToDraft, setRevertToDraft] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
 
   useEffect(() => {
     setNextStatus(dispute.status);
-    setResolutionNote(dispute.resolutionNote ?? "");
+    setResolutionNote(dispute.resolutionNote ?? '');
     setRevertToDraft(false);
     setStatusError(null);
   }, [dispute.id, dispute.status, dispute.resolutionNote]);
@@ -312,7 +303,7 @@ function DisputeThreadCard({
       },
       {
         onSuccess: () => {
-          setReplyText("");
+          setReplyText('');
           onMutated?.();
         },
         onError: (err) => {
@@ -332,9 +323,7 @@ function DisputeThreadCard({
         disputeId: dispute.id,
         payload: {
           status: nextStatus,
-          ...(resolutionNote.trim()
-            ? { resolutionNote: resolutionNote.trim() }
-            : {}),
+          ...(resolutionNote.trim() ? { resolutionNote: resolutionNote.trim() } : {}),
           ...(showRevertToggle && revertToDraft ? { revertToDraft: true } : {}),
         },
       },
@@ -366,9 +355,7 @@ function DisputeThreadCard({
             </span>
           </div>
           {dispute.subject ? (
-            <p className="mt-1 text-sm font-semibold text-ink">
-              {dispute.subject}
-            </p>
+            <p className="mt-1 text-sm font-semibold text-ink">{dispute.subject}</p>
           ) : null}
         </div>
         <span className="shrink-0 text-[11px] tabular-nums text-ink-subtle">
@@ -379,15 +366,15 @@ function DisputeThreadCard({
       {/* Message thread */}
       <ol className="space-y-2">
         {dispute.messages.map((msg) => {
-          const isManager = msg.senderRole === "MANAGER";
+          const isManager = msg.senderRole === 'MANAGER';
           return (
             <li
               key={msg.id}
               className={cn(
-                "rounded-xl border px-3 py-2 text-xs",
+                'rounded-xl border px-3 py-2 text-xs',
                 isManager
-                  ? "ml-3 border-cyan-200 bg-cyan-50/70 text-ink sm:ml-6"
-                  : "mr-3 border-border bg-card text-ink sm:mr-6",
+                  ? 'ml-3 border-cyan-200 bg-cyan-50/70 text-ink sm:ml-6'
+                  : 'mr-3 border-border bg-card text-ink sm:mr-6',
               )}
             >
               <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -408,9 +395,7 @@ function DisputeThreadCard({
                   {formatPayslipDateTime(msg.createdAt, timezone)}
                 </span>
               </div>
-              <p className="mt-1 whitespace-pre-wrap break-words text-ink">
-                {msg.content}
-              </p>
+              <p className="mt-1 whitespace-pre-wrap break-words text-ink">{msg.content}</p>
             </li>
           );
         })}
@@ -430,8 +415,7 @@ function DisputeThreadCard({
         </div>
       ) : null}
 
-      {dispute.status === "CLOSED" &&
-      (dispute.closedByName || dispute.closedAt) ? (
+      {dispute.status === 'CLOSED' && (dispute.closedByName || dispute.closedAt) ? (
         <p className="text-[11px] text-ink-subtle">
           {PAYROLL_MESSAGES.disputes.closedMeta(
             dispute.closedByName || PAYROLL_MESSAGES.history.systemActor,
@@ -466,7 +450,7 @@ function DisputeThreadCard({
                 <Loader2 className="size-3.5 animate-spin" />
               ) : (
                 <Send className="size-3.5" />
-              )}{" "}
+              )}{' '}
               {PAYROLL_MESSAGES.actions.sendReply}
             </Button>
           </div>
@@ -495,9 +479,7 @@ function DisputeThreadCard({
               <Select
                 disabled={statusMutation.isPending}
                 value={nextStatus}
-                onChange={(event) =>
-                  setNextStatus(event.target.value as PayslipDisputeStatus)
-                }
+                onChange={(event) => setNextStatus(event.target.value as PayslipDisputeStatus)}
                 className="h-9 text-xs"
               >
                 {PAYSLIP_DISPUTE_STATUSES.map((st) => (
@@ -541,15 +523,8 @@ function DisputeThreadCard({
           ) : null}
 
           <div className="flex justify-end">
-            <Button
-              type="submit"
-              size="sm"
-              variant="secondary"
-              disabled={statusMutation.isPending}
-            >
-              {statusMutation.isPending ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : null}
+            <Button type="submit" size="sm" variant="secondary" disabled={statusMutation.isPending}>
+              {statusMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : null}
               {PAYROLL_MESSAGES.disputes.updateStatusAction}
             </Button>
           </div>
@@ -590,22 +565,16 @@ export function PayslipDisputesSection({
   onChanged,
 }: PayslipDisputesSectionProps) {
   const user = useAuthStore((s) => s.user);
-  const updateScope = getPayrollPermissionScope(
-    user,
-    PAYSLIP_PERMISSIONS.UPDATE,
-  );
-  const confirmScope = getPayrollPermissionScope(
-    user,
-    PAYSLIP_PERMISSIONS.CONFIRM,
-  );
+  const updateScope = getPayrollPermissionScope(user, PAYSLIP_PERMISSIONS.UPDATE);
+  const confirmScope = getPayrollPermissionScope(user, PAYSLIP_PERMISSIONS.CONFIRM);
 
   const canManageStatus =
     !selfMode &&
-    (updateScope === "ALL" ||
-      updateScope === "BRANCH" ||
-      confirmScope === "ALL" ||
-      confirmScope === "BRANCH");
-  const isAllScope = updateScope === "ALL" || confirmScope === "ALL";
+    (updateScope === 'ALL' ||
+      updateScope === 'BRANCH' ||
+      confirmScope === 'ALL' ||
+      confirmScope === 'BRANCH');
+  const isAllScope = updateScope === 'ALL' || confirmScope === 'ALL';
 
   const disputesQuery = usePayslipDisputes(payslipId, Boolean(payslipId), {
     selfMode,
@@ -630,10 +599,7 @@ export function PayslipDisputesSection({
         </h3>
         <div className="flex items-center gap-1.5">
           {disputesQuery.isFetching ? (
-            <Loader2
-              className="size-3.5 animate-spin text-ink-subtle"
-              aria-hidden="true"
-            />
+            <Loader2 className="size-3.5 animate-spin text-ink-subtle" aria-hidden="true" />
           ) : null}
           {canOpen ? (
             <Button
@@ -643,8 +609,7 @@ export function PayslipDisputesSection({
               className="h-8 px-2.5 text-xs"
               onClick={() => setCreateOpen(true)}
             >
-              <MessageSquarePlus className="size-3.5" />{" "}
-              {PAYROLL_MESSAGES.actions.openDispute}
+              <MessageSquarePlus className="size-3.5" /> {PAYROLL_MESSAGES.actions.openDispute}
             </Button>
           ) : null}
         </div>
@@ -670,9 +635,7 @@ export function PayslipDisputesSection({
           ))}
         </div>
       ) : (
-        <p className="text-xs text-ink-muted">
-          {PAYROLL_MESSAGES.disputes.emptySection}
-        </p>
+        <p className="text-xs text-ink-muted">{PAYROLL_MESSAGES.disputes.emptySection}</p>
       )}
 
       <CreatePayslipDisputeDialog
@@ -712,18 +675,15 @@ export function PayrollDisputesTab({
 }) {
   const user = useAuthStore((s) => s.user);
   const readScope = getPayrollPermissionScope(user, PAYSLIP_PERMISSIONS.READ);
-  const isSelfScope = readScope === "SELF";
+  const isSelfScope = readScope === 'SELF';
 
   const [month, setMonth] = useState(defaultMonth);
-  const [branchId, setBranchId] = useState("");
-  const [status, setStatus] = useState<PayslipDisputeStatus | "">("");
+  const [branchId, setBranchId] = useState('');
+  const [status, setStatus] = useState<PayslipDisputeStatus | ''>('');
   const [page, setPage] = useState(1);
 
   const branchesQuery = useEmployeeBranches();
-  const branchOptions = useMemo(
-    () => branchesQuery.data ?? [],
-    [branchesQuery.data],
-  );
+  const branchOptions = useMemo(() => branchesQuery.data ?? [], [branchesQuery.data]);
 
   const disputesQuery = usePayslipDisputesList({
     payrollMonth: month || undefined,
@@ -777,7 +737,7 @@ export function PayrollDisputesTab({
           <Select
             value={status}
             onChange={(event) => {
-              setStatus(event.target.value as PayslipDisputeStatus | "");
+              setStatus(event.target.value as PayslipDisputeStatus | '');
               setPage(1);
             }}
             aria-label={PAYROLL_MESSAGES.filters.statusAria}
@@ -797,13 +757,12 @@ export function PayrollDisputesTab({
               variant="ghost"
               size="sm"
               onClick={() => {
-                setBranchId("");
-                setStatus("");
+                setBranchId('');
+                setStatus('');
                 setPage(1);
               }}
             >
-              <RotateCcw className="size-3.5" />{" "}
-              {PAYROLL_MESSAGES.actions.clearFilters}
+              <RotateCcw className="size-3.5" /> {PAYROLL_MESSAGES.actions.clearFilters}
             </Button>
           ) : null}
         </div>
@@ -817,20 +776,12 @@ export function PayrollDisputesTab({
           <div className="flex items-start gap-2.5">
             <AlertCircle className="mt-0.5 size-4 shrink-0 text-red-600" />
             <div className="space-y-1">
-              <p className="font-semibold">
-                {PAYROLL_MESSAGES.disputes.loadErrorTitle}
-              </p>
-              <p className="text-xs text-red-800">
-                {getPayslipErrorMessage(disputesQuery.error)}
-              </p>
+              <p className="font-semibold">{PAYROLL_MESSAGES.disputes.loadErrorTitle}</p>
+              <p className="text-xs text-red-800">{getPayslipErrorMessage(disputesQuery.error)}</p>
             </div>
           </div>
           <div className="mt-3 flex justify-end">
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => void disputesQuery.refetch()}
-            >
+            <Button type="button" size="sm" onClick={() => void disputesQuery.refetch()}>
               <RefreshCw className="size-3.5" /> {PAYROLL_MESSAGES.actions.retry}
             </Button>
           </div>
@@ -851,8 +802,7 @@ export function PayrollDisputesTab({
           {/* Mobile cards */}
           <div className="space-y-2.5 md:hidden">
             {items.map((dispute) => {
-              const latestMsg =
-                dispute.messages[dispute.messages.length - 1]?.content ?? "";
+              const latestMsg = dispute.messages[dispute.messages.length - 1]?.content ?? '';
               return (
                 <div
                   key={dispute.id}
@@ -860,7 +810,7 @@ export function PayrollDisputesTab({
                   tabIndex={0}
                   onClick={() => onOpenPayslip(dispute.payslipId)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
+                    if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault();
                       onOpenPayslip(dispute.payslipId);
                     }
@@ -881,27 +831,19 @@ export function PayrollDisputesTab({
                           dispute.branchName,
                         ]
                           .filter(Boolean)
-                          .join(" · ")}
+                          .join(' · ')}
                       </p>
                     </div>
                     <PayslipDisputeStatusBadge status={dispute.status} />
                   </div>
                   {dispute.subject ? (
-                    <p className="mt-2 text-xs font-semibold text-ink">
-                      {dispute.subject}
-                    </p>
+                    <p className="mt-2 text-xs font-semibold text-ink">{dispute.subject}</p>
                   ) : null}
                   {latestMsg ? (
-                    <p className="mt-1 line-clamp-2 text-xs text-ink-muted">
-                      {latestMsg}
-                    </p>
+                    <p className="mt-1 line-clamp-2 text-xs text-ink-muted">{latestMsg}</p>
                   ) : null}
                   <div className="mt-2.5 flex items-center justify-between border-t border-border/60 pt-2 text-[11px] text-ink-subtle">
-                    <span>
-                      {PAYROLL_MESSAGES.disputes.messageCount(
-                        dispute.messageCount,
-                      )}
-                    </span>
+                    <span>{PAYROLL_MESSAGES.disputes.messageCount(dispute.messageCount)}</span>
                     <span className="tabular-nums">
                       {formatPayslipDateTime(dispute.lastMessageAt)}
                     </span>
@@ -917,41 +859,27 @@ export function PayrollDisputesTab({
               <table className="w-full min-w-[760px] border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-border bg-canvas/50 text-left text-xs font-medium text-ink-subtle">
-                    <th className="px-3 py-3">
-                      {PAYROLL_MESSAGES.disputes.colEmployee}
-                    </th>
-                    <th className="px-3 py-3">
-                      {PAYROLL_MESSAGES.disputes.colMonth}
-                    </th>
-                    <th className="px-3 py-3">
-                      {PAYROLL_MESSAGES.disputes.colSubject}
-                    </th>
+                    <th className="px-3 py-3">{PAYROLL_MESSAGES.disputes.colEmployee}</th>
+                    <th className="px-3 py-3">{PAYROLL_MESSAGES.disputes.colMonth}</th>
+                    <th className="px-3 py-3">{PAYROLL_MESSAGES.disputes.colSubject}</th>
                     <th className="px-3 py-3 text-right">
                       {PAYROLL_MESSAGES.disputes.colMessages}
                     </th>
-                    <th className="px-3 py-3">
-                      {PAYROLL_MESSAGES.disputes.colStatus}
-                    </th>
-                    <th className="px-3 py-3">
-                      {PAYROLL_MESSAGES.disputes.colUpdatedAt}
-                    </th>
-                    <th className="px-3 py-3 text-right">
-                      {PAYROLL_MESSAGES.disputes.colActions}
-                    </th>
+                    <th className="px-3 py-3">{PAYROLL_MESSAGES.disputes.colStatus}</th>
+                    <th className="px-3 py-3">{PAYROLL_MESSAGES.disputes.colUpdatedAt}</th>
+                    <th className="px-3 py-3 text-right">{PAYROLL_MESSAGES.disputes.colActions}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {items.map((dispute) => {
-                    const latestMsg =
-                      dispute.messages[dispute.messages.length - 1]?.content ??
-                      "";
+                    const latestMsg = dispute.messages[dispute.messages.length - 1]?.content ?? '';
                     return (
                       <tr
                         key={dispute.id}
                         tabIndex={0}
                         onClick={() => onOpenPayslip(dispute.payslipId)}
                         onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") {
+                          if (event.key === 'Enter' || event.key === ' ') {
                             event.preventDefault();
                             onOpenPayslip(dispute.payslipId);
                           }
@@ -960,13 +888,10 @@ export function PayrollDisputesTab({
                       >
                         <td className="whitespace-nowrap px-3 py-2.5">
                           <div className="font-medium text-ink">
-                            {dispute.employeeFullName ||
-                              PAYROLL_MESSAGES.table.dash}
+                            {dispute.employeeFullName || PAYROLL_MESSAGES.table.dash}
                           </div>
                           <div className="text-xs text-ink-muted">
-                            {[dispute.employeeNo, dispute.branchName]
-                              .filter(Boolean)
-                              .join(" · ")}
+                            {[dispute.employeeNo, dispute.branchName].filter(Boolean).join(' · ')}
                           </div>
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5 text-ink-muted">
@@ -976,9 +901,7 @@ export function PayrollDisputesTab({
                         </td>
                         <td className="max-w-xs px-3 py-2.5">
                           {dispute.subject ? (
-                            <p className="truncate font-medium text-ink">
-                              {dispute.subject}
-                            </p>
+                            <p className="truncate font-medium text-ink">{dispute.subject}</p>
                           ) : null}
                           <p className="truncate text-xs text-ink-muted">
                             {latestMsg || PAYROLL_MESSAGES.table.dash}
@@ -1003,8 +926,7 @@ export function PayrollDisputesTab({
                             variant="secondary"
                             onClick={() => onOpenPayslip(dispute.payslipId)}
                           >
-                            <Eye className="size-3.5" />{" "}
-                            {PAYROLL_MESSAGES.actions.openSlip}
+                            <Eye className="size-3.5" /> {PAYROLL_MESSAGES.actions.openSlip}
                           </Button>
                         </td>
                       </tr>
@@ -1022,7 +944,7 @@ export function PayrollDisputesTab({
                   page,
                   Math.max(1, totalPages),
                   total,
-                  "khiếu nại",
+                  'khiếu nại',
                 )}
               </span>
               <div className="flex items-center gap-1.5">
@@ -1033,22 +955,16 @@ export function PayrollDisputesTab({
                   disabled={page <= 1 || disputesQuery.isFetching}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                 >
-                  <ChevronLeft className="size-3.5" />{" "}
-                  {PAYROLL_MESSAGES.actions.prevPage}
+                  <ChevronLeft className="size-3.5" /> {PAYROLL_MESSAGES.actions.prevPage}
                 </Button>
                 <Button
                   type="button"
                   size="sm"
                   variant="secondary"
-                  disabled={
-                    page >= Math.max(1, totalPages) || disputesQuery.isFetching
-                  }
-                  onClick={() =>
-                    setPage((p) => Math.min(Math.max(1, totalPages), p + 1))
-                  }
+                  disabled={page >= Math.max(1, totalPages) || disputesQuery.isFetching}
+                  onClick={() => setPage((p) => Math.min(Math.max(1, totalPages), p + 1))}
                 >
-                  {PAYROLL_MESSAGES.actions.nextPage}{" "}
-                  <ChevronRight className="size-3.5" />
+                  {PAYROLL_MESSAGES.actions.nextPage} <ChevronRight className="size-3.5" />
                 </Button>
               </div>
             </div>

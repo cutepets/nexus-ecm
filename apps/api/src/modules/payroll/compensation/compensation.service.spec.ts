@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import { plainToInstance } from 'class-transformer';
@@ -48,20 +49,20 @@ function makeInMemoryHarness(options?: {
 
   const prisma = {
     employee: {
-      findFirst: jest.fn(async ({ where }: { where: { id: string; deletedAt: null } }) => {
+      findFirst: vi.fn(async ({ where }: { where: { id: string; deletedAt: null } }) => {
         const found = employees.find((e) => e.id === where.id && !e.deletedAt);
         return found ? { id: found.id } : null;
       }),
     },
     payrollSettings: {
-      findUnique: jest.fn(async () =>
+      findUnique: vi.fn(async () =>
         options?.defaultHoursPerWorkUnit !== undefined
           ? { defaultHoursPerWorkUnit: new Prisma.Decimal(options.defaultHoursPerWorkUnit) }
           : null,
       ),
     },
     employeeCompensation: {
-      findMany: jest.fn(async ({ where }: { where?: { employeeId?: string } } = {}) => {
+      findMany: vi.fn(async ({ where }: { where?: { employeeId?: string } } = {}) => {
         return store
           .filter((row) => (!where?.employeeId ? true : row.employeeId === where.employeeId))
           .sort(
@@ -71,7 +72,7 @@ function makeInMemoryHarness(options?: {
           )
           .map(withEmployee);
       }),
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({
           where,
         }: {
@@ -94,12 +95,8 @@ function makeInMemoryHarness(options?: {
           return found ? withEmployee(found) : null;
         },
       ),
-      findFirst: jest.fn(
-        async ({
-          where,
-        }: {
-          where: { employeeId: string; effectiveFrom: { lte: Date } };
-        }) => {
+      findFirst: vi.fn(
+        async ({ where }: { where: { employeeId: string; effectiveFrom: { lte: Date } } }) => {
           const matches = store
             .filter(
               (row) =>
@@ -114,7 +111,7 @@ function makeInMemoryHarness(options?: {
           return matches[0] ? withEmployee(matches[0]) : null;
         },
       ),
-      create: jest.fn(async ({ data }: { data: Omit<StoredCompensation, 'id' | 'createdAt'> }) => {
+      create: vi.fn(async ({ data }: { data: Omit<StoredCompensation, 'id' | 'createdAt'> }) => {
         seq += 1;
         const row: StoredCompensation = {
           id: `comp-${seq}`,
@@ -124,7 +121,7 @@ function makeInMemoryHarness(options?: {
         store.push(row);
         return withEmployee(row);
       }),
-      update: jest.fn(
+      update: vi.fn(
         async ({
           where,
           data,
@@ -141,7 +138,7 @@ function makeInMemoryHarness(options?: {
     },
   };
 
-  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const service = new CompensationService(
     prisma as unknown as PrismaService,
     audit as unknown as AuditService,
@@ -518,9 +515,9 @@ describe('CompensationService', () => {
         ctx,
       );
 
-      await expect(
-        service.update(first.id, { effectiveFrom: '2026-06-01' }, ctx),
-      ).rejects.toThrow(ConflictException);
+      await expect(service.update(first.id, { effectiveFrom: '2026-06-01' }, ctx)).rejects.toThrow(
+        ConflictException,
+      );
 
       const updated = await service.update(
         first.id,

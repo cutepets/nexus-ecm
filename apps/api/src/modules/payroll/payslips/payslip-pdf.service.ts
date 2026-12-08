@@ -1,15 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as fs from 'fs';
 import PDFDocument from 'pdfkit';
-import {
-  isoDateInTimeZone,
-  resolveSafeTimezone,
-} from '../../../common/utils/company-time';
-import {
-  PAYMENT_METHOD_LABELS,
-  PAYSLIP_STATUS_LABELS,
-  type PayslipDetailResponse,
-} from './dto';
+import { isoDateInTimeZone, resolveSafeTimezone } from '../../../common/utils/company-time';
+import { PAYMENT_METHOD_LABELS, PAYSLIP_STATUS_LABELS, type PayslipDetailResponse } from './dto';
 
 @Injectable()
 export class PayslipPdfService {
@@ -151,12 +144,10 @@ export class PayslipPdfService {
         .font(fontBold)
         .fontSize(15)
         .fillColor('#0F172A')
-        .text(
-          `PHIẾU LƯƠNG THÁNG ${this.formatMonthVn(detail.payrollMonth)}`,
-          left,
-          doc.y + 6,
-          { width: pageWidth, align: 'center' },
-        );
+        .text(`PHIẾU LƯƠNG THÁNG ${this.formatMonthVn(detail.payrollMonth)}`, left, doc.y + 6, {
+          width: pageWidth,
+          align: 'center',
+        });
       doc.moveDown(0.5);
 
       // 3. Employee Info Box
@@ -178,9 +169,7 @@ export class PayslipPdfService {
         `Tài khoản nhận lương: ${bankText}`,
       ];
 
-      doc
-        .roundedRect(left, infoStartY, pageWidth, 68, 4)
-        .fillAndStroke('#F8FAFC', '#E2E8F0');
+      doc.roundedRect(left, infoStartY, pageWidth, 68, 4).fillAndStroke('#F8FAFC', '#E2E8F0');
 
       doc
         .font(fontRegular)
@@ -243,10 +232,7 @@ export class PayslipPdfService {
       if (detail.otherBonus > 0) {
         earningRows.push(['Thưởng khác', this.formatVnd(detail.otherBonus)]);
         for (const item of detail.otherBonusItems ?? []) {
-          earningRows.push([
-            `   • ${item.reason || 'Thưởng khác'}`,
-            this.formatVnd(item.amount),
-          ]);
+          earningRows.push([`   • ${item.reason || 'Thưởng khác'}`, this.formatVnd(item.amount)]);
         }
       }
 
@@ -310,14 +296,9 @@ export class PayslipPdfService {
         }
       }
       if (detail.advanceDeduction > 0) {
-        deductionRows.push([
-          'Trừ tạm ứng lương',
-          `-${this.formatVnd(detail.advanceDeduction)}`,
-        ]);
+        deductionRows.push(['Trừ tạm ứng lương', `-${this.formatVnd(detail.advanceDeduction)}`]);
         for (const item of detail.salaryAdvanceItems ?? []) {
-          const datePart = item.advanceDate
-            ? ` (${this.formatIsoShort(item.advanceDate)})`
-            : '';
+          const datePart = item.advanceDate ? ` (${this.formatIsoShort(item.advanceDate)})` : '';
           deductionRows.push([
             `   • ${item.reason || 'Tạm ứng'}${datePart}`,
             `-${this.formatVnd(item.amount)}`,
@@ -377,9 +358,7 @@ export class PayslipPdfService {
       }
 
       const boxHeight = Math.max(54, 42 + paymentLines.length * 13);
-      doc
-        .roundedRect(left, netBoxY, pageWidth, boxHeight, 5)
-        .fillAndStroke('#EFF6FF', '#93C5FD');
+      doc.roundedRect(left, netBoxY, pageWidth, boxHeight, 5).fillAndStroke('#EFF6FF', '#93C5FD');
 
       doc
         .font(fontBold)
@@ -539,21 +518,9 @@ export class PayslipPdfService {
     doc.y = ty + 24;
   }
 
-  private drawDivider(
-    doc: PDFKit.PDFDocument,
-    x1: number,
-    x2: number,
-    color: string,
-  ): void {
+  private drawDivider(doc: PDFKit.PDFDocument, x1: number, x2: number, color: string): void {
     const y = doc.y;
-    doc
-      .save()
-      .moveTo(x1, y)
-      .lineTo(x2, y)
-      .lineWidth(0.6)
-      .strokeColor(color)
-      .stroke()
-      .restore();
+    doc.save().moveTo(x1, y).lineTo(x2, y).lineWidth(0.6).strokeColor(color).stroke().restore();
   }
 
   private ensurePageSpace(doc: PDFKit.PDFDocument, neededHeight: number): void {
@@ -578,7 +545,9 @@ export class PayslipPdfService {
   private formatVnd(value: number): string {
     const rounded = Math.round(Number(value) || 0);
     const sign = rounded < 0 ? '-' : '';
-    const abs = Math.abs(rounded).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const abs = Math.abs(rounded)
+      .toString()
+      .replace(/\B(?=(\d{3})+(?!\d))/g, '.');
     return `${sign}${abs} đ`;
   }
 

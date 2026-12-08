@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import {
   BadRequestException,
   ConflictException,
@@ -681,20 +682,20 @@ function createAcceptanceHarness() {
   };
 
   const dbClient = {
-    $queryRaw: jest.fn(async (_strings: TemplateStringsArray, ...values: unknown[]) => {
+    $queryRaw: vi.fn(async (_strings: TemplateStringsArray, ...values: unknown[]) => {
       const ym = String(values[0]);
       const next = (state.sequences.get(ym) ?? 0) + 1;
       state.sequences.set(ym, next);
       return [{ lastSeq: next }];
     }),
     branch: {
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         const b = branches.get(where.id);
         return b ? { ...b } : null;
       }),
     },
     employee: {
-      findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => {
+      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => {
         const ids = where?.id?.in ?? [];
         return ids
           .map((id) => employees.get(id))
@@ -703,7 +704,7 @@ function createAcceptanceHarness() {
       }),
     },
     user: {
-      findMany: jest.fn(async () => {
+      findMany: vi.fn(async () => {
         return [...users.values()]
           .filter((u) => u.isActive && u.deletedAt === null)
           .map((u) => ({
@@ -721,11 +722,11 @@ function createAcceptanceHarness() {
       }),
     },
     storageUpload: {
-      findUnique: jest.fn(async ({ where }: { where: { key: string } }) => {
+      findUnique: vi.fn(async ({ where }: { where: { key: string } }) => {
         const u = [...state.uploads.values()].find((item) => item.key === where.key);
         return u ? { ...u } : null;
       }),
-      findMany: jest.fn(async ({ where }: { where?: Record<string, unknown> } = {}) => {
+      findMany: vi.fn(async ({ where }: { where?: Record<string, unknown> } = {}) => {
         const all = [...state.uploads.values()];
         if (where?.key && typeof where.key === 'object' && 'in' in where.key) {
           const keys = (where.key as { in: string[] }).in;
@@ -737,7 +738,7 @@ function createAcceptanceHarness() {
           .filter((u) => u.claimedAt === null && u.deletedAt === null && u.expiresAt <= now)
           .map((u) => ({ ...u }));
       }),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -762,34 +763,41 @@ function createAcceptanceHarness() {
           return { count };
         },
       ),
-      update: jest.fn(async ({ where, data }: { where: { id: string }; data: Partial<StoredUpload> }) => {
-        const u = state.uploads.get(where.id);
-        if (u) Object.assign(u, data);
-        return u ? { ...u } : null;
-      }),
-      deleteMany: jest.fn(async () => ({ count: 0 })),
+      update: vi.fn(
+        async ({ where, data }: { where: { id: string }; data: Partial<StoredUpload> }) => {
+          const u = state.uploads.get(where.id);
+          if (u) Object.assign(u, data);
+          return u ? { ...u } : null;
+        },
+      ),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
     },
     storageDeletionJob: {
-      findMany: jest.fn(async () =>
+      findMany: vi.fn(async () =>
         [...state.deletionJobs.values()].filter((j) => j.deletedAt === null).map((j) => ({ ...j })),
       ),
-      updateMany: jest.fn(async ({ where, data }: { where: { id: string }; data: Partial<StoredDeletionJob> }) => {
-        const job = state.deletionJobs.get(where.id);
-        if (!job || job.deletedAt !== null) return { count: 0 };
-        Object.assign(job, data);
-        return { count: 1 };
-      }),
-      update: jest.fn(async ({ where, data }: { where: { id: string }; data: Partial<StoredDeletionJob> }) => {
-        const job = state.deletionJobs.get(where.id);
-        if (job) Object.assign(job, data);
-        return job ? { ...job } : null;
-      }),
+      updateMany: vi.fn(
+        async ({ where, data }: { where: { id: string }; data: Partial<StoredDeletionJob> }) => {
+          const job = state.deletionJobs.get(where.id);
+          if (!job || job.deletedAt !== null) return { count: 0 };
+          Object.assign(job, data);
+          return { count: 1 };
+        },
+      ),
+      update: vi.fn(
+        async ({ where, data }: { where: { id: string }; data: Partial<StoredDeletionJob> }) => {
+          const job = state.deletionJobs.get(where.id);
+          if (job) Object.assign(job, data);
+          return job ? { ...job } : null;
+        },
+      ),
     },
     rewardPenaltySlip: {
-      count: jest.fn(async ({ where }: { where?: Record<string, unknown> } = {}) =>
-        [...state.slips.values()].filter((s) => matchesSlipWhere(s, where)).length,
+      count: vi.fn(
+        async ({ where }: { where?: Record<string, unknown> } = {}) =>
+          [...state.slips.values()].filter((s) => matchesSlipWhere(s, where)).length,
       ),
-      findMany: jest.fn(
+      findMany: vi.fn(
         async ({
           where,
           include,
@@ -813,13 +821,19 @@ function createAcceptanceHarness() {
           return list.map((s) => hydrateSlip(s, include));
         },
       ),
-      findUnique: jest.fn(
-        async ({ where, include }: { where: { id: string }; include?: Record<string, unknown> }) => {
+      findUnique: vi.fn(
+        async ({
+          where,
+          include,
+        }: {
+          where: { id: string };
+          include?: Record<string, unknown>;
+        }) => {
           const s = state.slips.get(where.id);
           return s ? hydrateSlip(s, include) : null;
         },
       ),
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         const now = new Date();
         const id = nextId('slip');
         const slip: StoredSlip = {
@@ -848,7 +862,8 @@ function createAcceptanceHarness() {
         };
         state.slips.set(id, slip);
 
-        const linesCreate = (data.lines as { create?: Array<Record<string, unknown>> })?.create ?? [];
+        const linesCreate =
+          (data.lines as { create?: Array<Record<string, unknown>> })?.create ?? [];
         for (const l of linesCreate) {
           const lineId = nextId('line');
           state.lines.set(lineId, {
@@ -905,7 +920,7 @@ function createAcceptanceHarness() {
 
         return { id };
       }),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -926,7 +941,7 @@ function createAcceptanceHarness() {
       ),
     },
     rewardPenaltyLine: {
-      findMany: jest.fn(async ({ where }: { where?: Record<string, unknown> } = {}) => {
+      findMany: vi.fn(async ({ where }: { where?: Record<string, unknown> } = {}) => {
         return [...state.lines.values()]
           .filter((l) => {
             if (where?.employeeId !== undefined) {
@@ -954,7 +969,7 @@ function createAcceptanceHarness() {
             };
           });
       }),
-      deleteMany: jest.fn(
+      deleteMany: vi.fn(
         async ({ where }: { where: { slipId: string; id?: { notIn: string[] } } }) => {
           let count = 0;
           for (const [id, line] of state.lines.entries()) {
@@ -966,12 +981,14 @@ function createAcceptanceHarness() {
           return { count };
         },
       ),
-      update: jest.fn(async ({ where, data }: { where: { id: string }; data: Partial<StoredLine> }) => {
-        const line = state.lines.get(where.id)!;
-        Object.assign(line, data);
-        return { ...line };
-      }),
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      update: vi.fn(
+        async ({ where, data }: { where: { id: string }; data: Partial<StoredLine> }) => {
+          const line = state.lines.get(where.id)!;
+          Object.assign(line, data);
+          return { ...line };
+        },
+      ),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         const now = new Date();
         const id = nextId('line');
         const line: StoredLine = {
@@ -992,7 +1009,7 @@ function createAcceptanceHarness() {
         state.lines.set(id, line);
         return { ...line };
       }),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -1026,7 +1043,7 @@ function createAcceptanceHarness() {
       ),
     },
     rewardPenaltyAttachment: {
-      deleteMany: jest.fn(
+      deleteMany: vi.fn(
         async ({ where }: { where: { slipId: string; storageKey?: { in: string[] } } }) => {
           let count = 0;
           for (const [id, att] of state.attachments.entries()) {
@@ -1038,14 +1055,14 @@ function createAcceptanceHarness() {
           return { count };
         },
       ),
-      update: jest.fn(
+      update: vi.fn(
         async ({ where, data }: { where: { id: string }; data: Partial<StoredAttachment> }) => {
           const att = state.attachments.get(where.id)!;
           Object.assign(att, data);
           return { ...att };
         },
       ),
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         const id = nextId('att');
         const att: StoredAttachment = {
           id,
@@ -1062,12 +1079,13 @@ function createAcceptanceHarness() {
         state.attachments.set(id, att);
         return { ...att };
       }),
-      count: jest.fn(async ({ where }: { where: { storageKey: string } }) =>
-        [...state.attachments.values()].filter((a) => a.storageKey === where.storageKey).length,
+      count: vi.fn(
+        async ({ where }: { where: { storageKey: string } }) =>
+          [...state.attachments.values()].filter((a) => a.storageKey === where.storageKey).length,
       ),
     },
     rewardPenaltySlipEvent: {
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         const evt: StoredEvent = {
           id: nextId('evt'),
           slipId: data.slipId as string,
@@ -1087,10 +1105,10 @@ function createAcceptanceHarness() {
   };
 
   // Unused models for StorageCleanupService.isReferenced
-  const zeroModel = { count: jest.fn().mockResolvedValue(0) };
+  const zeroModel = { count: vi.fn().mockResolvedValue(0) };
   const prisma = {
     ...dbClient,
-    $transaction: jest.fn(async <T>(fn: (tx: typeof dbClient) => Promise<T>): Promise<T> => {
+    $transaction: vi.fn(async <T>(fn: (tx: typeof dbClient) => Promise<T>): Promise<T> => {
       const snapshot = cloneState(state);
       try {
         return await fn(dbClient);
@@ -1112,21 +1130,21 @@ function createAcceptanceHarness() {
     companySetting: zeroModel,
     messageAttachment: zeroModel,
     // Keep user & employee count returning 0 for StorageCleanupService.isReferenced
-    user: { ...dbClient.user, count: jest.fn().mockResolvedValue(0) },
-    employee: { ...dbClient.employee, count: jest.fn().mockResolvedValue(0) },
+    user: { ...dbClient.user, count: vi.fn().mockResolvedValue(0) },
+    employee: { ...dbClient.employee, count: vi.fn().mockResolvedValue(0) },
   };
 
   const audit = {
-    record: jest.fn().mockResolvedValue(undefined),
+    record: vi.fn().mockResolvedValue(undefined),
   };
 
   let uploadSeq = 0;
   const storage = {
-    buildKey: jest.fn((folder: string, name: string) => {
+    buildKey: vi.fn((folder: string, name: string) => {
       uploadSeq += 1;
       return `${folder}/u${uploadSeq}-${name}`;
     }),
-    presignedUpload: jest.fn(async (key: string, ttl: number) => {
+    presignedUpload: vi.fn(async (key: string, ttl: number) => {
       const id = nextId('upl');
       state.uploads.set(id, {
         id,
@@ -1144,15 +1162,15 @@ function createAcceptanceHarness() {
         expiresIn: ttl,
       };
     }),
-    presignedDownload: jest.fn(
+    presignedDownload: vi.fn(
       async (key: string) =>
         `http://localhost:4100/api/v1/storage/download?key=${encodeURIComponent(key)}`,
     ),
-    removeStrict: jest.fn().mockResolvedValue(undefined),
+    removeStrict: vi.fn().mockResolvedValue(undefined),
   };
 
   const storageCleanup = {
-    enqueueMany: jest.fn(async (keys: string[]) => {
+    enqueueMany: vi.fn(async (keys: string[]) => {
       for (const key of keys) {
         const id = nextId('deljob');
         state.deletionJobs.set(id, {
@@ -1168,7 +1186,7 @@ function createAcceptanceHarness() {
   };
 
   const notifications = {
-    notifyUser: jest.fn().mockResolvedValue(undefined),
+    notifyUser: vi.fn().mockResolvedValue(undefined),
   };
 
   const service = new RewardPenaltyService(
@@ -1206,12 +1224,12 @@ function createAcceptanceHarness() {
 describe('RewardPenalty GĐ2 Acceptance Tests (Mục 10)', () => {
   describe('Mục 10.1 — Phiếu 3 nhân viên, 3 số tiền khác nhau, áp cùng số tiền & ràng buộc dữ liệu', () => {
     beforeEach(() => {
-      jest.useFakeTimers();
-      jest.setSystemTime(new Date('2026-12-04T09:30:00+07:00'));
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-04T09:30:00+07:00'));
     });
 
     afterEach(() => {
-      jest.useRealTimers();
+      vi.useRealTimers();
     });
 
     it('tạo phiếu 3 NV (100k, 250k, 500k) => totalAmount=850_000, lineCount=3, mã RP-202612-0001; sửa DRAFT áp cùng số tiền 150k => totalAmount=450_000 và giữ nguyên mã', async () => {
@@ -1548,7 +1566,7 @@ describe('RewardPenalty GĐ2 Acceptance Tests (Mục 10)', () => {
       );
 
       // Locked payroll period on approve -> 409
-      const lockSpy = jest
+      const lockSpy = vi
         .spyOn(service, 'assertPayrollMonthOpen')
         .mockRejectedValueOnce(new ConflictException('Kỳ lương 2026-12 đã chốt'));
       await expect(service.approve(draft.id, {}, hrUser, ctxFor(hrUser))).rejects.toThrow(
@@ -1586,7 +1604,13 @@ describe('RewardPenalty GĐ2 Acceptance Tests (Mục 10)', () => {
       ).rejects.toThrow(ConflictException);
 
       // Settle line 0, then double-click mark-collected -> 409
-      await service.markLineCollected(approved.id, approved.lines[0].id, {}, hrUser, ctxFor(hrUser));
+      await service.markLineCollected(
+        approved.id,
+        approved.lines[0].id,
+        {},
+        hrUser,
+        ctxFor(hrUser),
+      );
       await expect(
         service.markLineCollected(approved.id, approved.lines[0].id, {}, hrUser, ctxFor(hrUser)),
       ).rejects.toThrow(ConflictException);
@@ -2103,17 +2127,17 @@ describe('RewardPenalty GĐ2 Acceptance Tests (Mục 10)', () => {
           emp1User,
         ),
       ).rejects.toThrow(ForbiddenException);
-      await expect(
-        controller.update(slip.id, { reason: 'Tự sửa' }, emp1User),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(controller.update(slip.id, { reason: 'Tự sửa' }, emp1User)).rejects.toThrow(
+        ForbiddenException,
+      );
       await expect(controller.submit(slip.id, {}, emp1User)).rejects.toThrow(ForbiddenException);
       await expect(
         controller.returnToDraft(slip.id, { reason: 'Tự trả lại' }, emp1User),
       ).rejects.toThrow(ForbiddenException);
       await expect(controller.approve(slip.id, {}, emp1User)).rejects.toThrow(ForbiddenException);
-      await expect(
-        controller.cancel(slip.id, { reason: 'Tự hủy' }, emp1User),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(controller.cancel(slip.id, { reason: 'Tự hủy' }, emp1User)).rejects.toThrow(
+        ForbiddenException,
+      );
       await expect(
         controller.markLineCollected(slip.id, emp3Line.id, {}, emp1User),
       ).rejects.toThrow(ForbiddenException);
@@ -2236,27 +2260,41 @@ describe('RewardPenalty GĐ2 Acceptance Tests (Mục 10)', () => {
       await expect(service.getById(branchBSlip.id, managerBranchA)).rejects.toThrow(
         ForbiddenException,
       );
+      await expect(service.list({ branchId: 'branch-b' }, managerBranchA)).rejects.toThrow(
+        ForbiddenException,
+      );
       await expect(
-        service.list({ branchId: 'branch-b' }, managerBranchA),
+        service.summarizeForPayroll(
+          { payrollMonth: '2026-12', branchId: 'branch-b' },
+          managerBranchA,
+        ),
       ).rejects.toThrow(ForbiddenException);
       await expect(
-        service.summarizeForPayroll({ payrollMonth: '2026-12', branchId: 'branch-b' }, managerBranchA),
-      ).rejects.toThrow(ForbiddenException);
-      await expect(
-        service.update(branchBSlip.id, { reason: 'Sửa trái phép' }, managerBranchA, ctxFor(managerBranchA)),
+        service.update(
+          branchBSlip.id,
+          { reason: 'Sửa trái phép' },
+          managerBranchA,
+          ctxFor(managerBranchA),
+        ),
       ).rejects.toThrow(ForbiddenException);
       await expect(
         service.submit(branchBSlip.id, {}, managerBranchA, ctxFor(managerBranchA)),
       ).rejects.toThrow(ForbiddenException);
       await expect(
-        service.cancel(branchBSlip.id, { reason: 'Hủy trái phép' }, managerBranchA, ctxFor(managerBranchA)),
+        service.cancel(
+          branchBSlip.id,
+          { reason: 'Hủy trái phép' },
+          managerBranchA,
+          ctxFor(managerBranchA),
+        ),
       ).rejects.toThrow(ForbiddenException);
     });
   });
 
   describe('Mục 10.5 & 10.6 — Ảnh đính kèm, StorageCleanupService.isReferenced, Audit & Thông báo', () => {
     it('Mục 10.5: kiểm tra giới hạn 5 ảnh / 5 MB / MIME, claim claimedAt, chặn hijack 409, dọn ảnh gỡ ở PUT và hủy DRAFT, và StorageCleanupService.isReferenced', async () => {
-      const { service, cleanupWorker, storage, storageCleanup, getState } = createAcceptanceHarness();
+      const { service, cleanupWorker, storage, storageCleanup, getState } =
+        createAcceptanceHarness();
 
       // Reject bad MIME & > 5 MB on presignUpload
       await expect(
@@ -2274,11 +2312,26 @@ describe('RewardPenalty GĐ2 Acceptance Tests (Mục 10)', () => {
 
       // Presign 5 valid images (jpeg, png, webp) at up to 5 MB exact
       const uploads = await Promise.all([
-        service.presignUpload({ fileName: 'p1.jpg', mimeType: 'image/jpeg', sizeBytes: 5 * 1024 * 1024 }, hrUser),
-        service.presignUpload({ fileName: 'p2.png', mimeType: 'image/png', sizeBytes: 20_000 }, hrUser),
-        service.presignUpload({ fileName: 'p3.webp', mimeType: 'image/webp', sizeBytes: 15_000 }, hrUser),
-        service.presignUpload({ fileName: 'p4.jpg', mimeType: 'image/jpeg', sizeBytes: 12_000 }, hrUser),
-        service.presignUpload({ fileName: 'p5.png', mimeType: 'image/png', sizeBytes: 10_000 }, hrUser),
+        service.presignUpload(
+          { fileName: 'p1.jpg', mimeType: 'image/jpeg', sizeBytes: 5 * 1024 * 1024 },
+          hrUser,
+        ),
+        service.presignUpload(
+          { fileName: 'p2.png', mimeType: 'image/png', sizeBytes: 20_000 },
+          hrUser,
+        ),
+        service.presignUpload(
+          { fileName: 'p3.webp', mimeType: 'image/webp', sizeBytes: 15_000 },
+          hrUser,
+        ),
+        service.presignUpload(
+          { fileName: 'p4.jpg', mimeType: 'image/jpeg', sizeBytes: 12_000 },
+          hrUser,
+        ),
+        service.presignUpload(
+          { fileName: 'p5.png', mimeType: 'image/png', sizeBytes: 10_000 },
+          hrUser,
+        ),
       ]);
       const extraUpload = await service.presignUpload(
         { fileName: 'p6.jpg', mimeType: 'image/jpeg', sizeBytes: 10_000 },
@@ -2321,7 +2374,12 @@ describe('RewardPenalty GĐ2 Acceptance Tests (Mục 10)', () => {
           attachments: uploads.map((u, idx) => ({
             storageKey: u.storageKey,
             fileName: `img-${idx}.jpg`,
-            mimeType: idx === 1 || idx === 4 ? ('image/png' as const) : idx === 2 ? ('image/webp' as const) : ('image/jpeg' as const),
+            mimeType:
+              idx === 1 || idx === 4
+                ? ('image/png' as const)
+                : idx === 2
+                  ? ('image/webp' as const)
+                  : ('image/jpeg' as const),
             sizeBytes: 10_000,
           })),
         },
