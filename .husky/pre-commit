@@ -1,0 +1,61 @@
+#!/usr/bin/env sh
+# Dev2 Fast & Hard Pre-Commit Hook (<8s, Windows Git Bash + Linux/macOS compatible)
+# PATCH ARTIFACT: C:\Dev2\.reports\remote-approval-patch\pre-commit.sh
+
+set -e
+
+STAGED_ANY=$(git diff --cached --name-only)
+if [ -z "$STAGED_ANY" ]; then
+  exit 0
+fi
+
+HOOK_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+# 1. Deterministic Dev2 Pre-Commit Guard (Protected Paths, Mass Delete, Destructive SQL, Merge Markers, Secrets, Remote Approval)
+GUARD_SCRIPT=""
+if [ -f "./scripts/quality-gate/pre-commit-guard.mjs" ]; then
+  GUARD_SCRIPT="./scripts/quality-gate/pre-commit-guard.mjs"
+elif [ -f "$HOOK_DIR/pre-commit-guard.mjs" ]; then
+  GUARD_SCRIPT="$HOOK_DIR/pre-commit-guard.mjs"
+elif [ -f "C:/Dev2/_workspace/hooks/pre-commit-guard.mjs" ]; then
+  GUARD_SCRIPT="C:/Dev2/_workspace/hooks/pre-commit-guard.mjs"
+fi
+
+if [ -n "$GUARD_SCRIPT" ]; then
+  node "$GUARD_SCRIPT"
+fi
+
+STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACMR)
+if [ -z "$STAGED_FILES" ]; then
+  echo "[pre-commit] PASS"
+  exit 0
+fi
+
+# 2. Biome check on staged JS/TS/JSON/CSS/MD files (<1.5s)
+if [ -x "./node_modules/.bin/biome" ] || [ -f "./node_modules/.bin/biome.cmd" ]; then
+  echo "[pre-commit] Running Biome check on staged files..."
+  npx biome check --staged --no-errors-on-unmatched --enforce-assist=false
+fi
+
+# 3. Gitleaks secret check on staged diff (if gitleaks installed)
+if command -v gitleaks >/dev/null 2>&1; then
+  echo "[pre-commit] Running Gitleaks on staged diff..."
+  if [ -f ".gitleaks.toml" ]; then
+    gitleaks protect --staged --redact --config .gitleaks.toml
+  else
+    gitleaks protect --staged --redact
+  fi
+fi
+
+# 4. Destructive SQL migration auditor on staged .sql files (if synced in repo)
+STAGED_SQL=$(printf '%s\n' "$STAGED_FILES" | grep -E '\.sql$' || true)
+if [ -n "$STAGED_SQL" ] && [ -f "./scripts/quality-gate/qg-audit-migrations.mjs" ]; then
+  printf '%s\n' "$STAGED_SQL" | while IFS= read -r f; do
+    if [ -n "$f" ] && [ -f "$f" ]; then
+      echo "[pre-commit] Auditing staged SQL migration: $f"
+      node ./scripts/quality-gate/qg-audit-migrations.mjs --path "$f"
+    fi
+  done
+fi
+
+echo "[pre-commit] PASS"
