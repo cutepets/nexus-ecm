@@ -1,0 +1,132 @@
+# Dev2 Shared CI Template — Profile: monorepo-nest-next (pnpm + Turborepo)
+# Managed by C:\Dev2\_workspace\templates\quality-gate
+# Zero `continue-on-error: true` on mandatory gates.
+
+name: Quality Gate CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "22"
+  PNPM_VERSION: "10.33.0"
+
+jobs:
+  static-analysis:
+    name: Static Analysis (Biome, Next ESLint, Typecheck, ast-grep, Knip, DepCruiser)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Biome check (format + core lint + noFloatingPromises)
+        run: npx biome check .
+      - name: Thin ESLint (Next.js App Router only)
+        if: hashFiles('eslint.next.mjs') != ''
+        run: npx eslint --config eslint.next.mjs apps/web
+      - name: ast-grep fast structural security rules
+        run: npx ast-grep scan --error
+      - name: TypeScript check
+        run: pnpm type-check || pnpm typecheck
+      - name: Knip dead code & unused dependencies
+        run: npx knip
+      - name: Dependency Cruiser architecture boundaries
+        run: npx depcruise --config .dependency-cruiser.base.cjs apps packages
+      - name: Doc hygiene audit
+        run: node scripts/quality-gate/doc-hygiene.mjs --audit .
+
+  security:
+    name: Security (Semgrep OSS, Gitleaks, OSV-Scanner, Migration Guard)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Semgrep OSS (OWASP + Dev2 rules)
+        uses: returntocorp/semgrep-action@v1
+        with:
+          config: >-
+            p/owasp-top-ten
+            .semgrep/common-security.yml
+            .semgrep/prisma-tenant.yml
+            .semgrep/nest-guards.yml
+      - name: OSV-Scanner lockfile CVE check
+        uses: google/osv-scanner-action/osv-scanner-action@v2
+        with:
+          scan-args: --lockfile=pnpm-lock.yaml
+      - name: Destructive SQL migration guard
+        run: node scripts/quality-gate/qg-audit-migrations.mjs --cwd .
+
+  test-vitest:
+    name: Unit & Integration Tests (Vitest 100%)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: test_db
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test_password
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Run Vitest workspace suite
+        env:
+          DATABASE_URL: postgresql://postgres:test_password@localhost:5432/test_db
+        run: pnpm test
+
+  build-e2e:
+    name: Production Build & Playwright Smoke
+    runs-on: ubuntu-latest
+    needs: [static-analysis, security, test-vitest]
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build all apps & packages
+        run: pnpm build
+      - name: Playwright E2E smoke (main PRs / UI changes)
+        if: github.base_ref == 'main' || github.ref == 'refs/heads/main'
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test

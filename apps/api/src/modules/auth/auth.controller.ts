@@ -63,7 +63,9 @@ export class AuthController {
 
   @Get('password-requirements')
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Get current password complexity requirements for any authenticated user' })
+  @ApiOperation({
+    summary: 'Get current password complexity requirements for any authenticated user',
+  })
   passwordRequirements() {
     return this.auth.getPasswordRequirements();
   }

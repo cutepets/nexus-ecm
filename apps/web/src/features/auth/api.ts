@@ -28,7 +28,8 @@ export function useLogin() {
     onSuccess: async ({ rememberMe, ...data }) => {
       await queryClient.cancelQueries();
       queryClient.clear();
-      if (typeof window !== 'undefined') sessionStorage.removeItem(`password-change-dismissed:${data.user.id}`);
+      if (typeof window !== 'undefined')
+        sessionStorage.removeItem(`password-change-dismissed:${data.user.id}`);
       setAuth(data, rememberMe);
     },
   });

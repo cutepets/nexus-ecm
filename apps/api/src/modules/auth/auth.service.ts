@@ -1,9 +1,4 @@
-import {
-  ForbiddenException,
-  Injectable,
-  Optional,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { ForbiddenException, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomUUID } from 'node:crypto';
 import { PrismaService } from '../../core/prisma/prisma.service';
@@ -289,10 +284,7 @@ export class AuthService {
         revokedAt: null,
         expiresAt: { gt: now },
       },
-      orderBy: [
-        { lastActivityAt: { sort: 'asc', nulls: 'first' } },
-        { createdAt: 'asc' },
-      ],
+      orderBy: [{ lastActivityAt: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }],
       select: { id: true },
     });
 

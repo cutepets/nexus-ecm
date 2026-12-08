@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
-import { AuthService } from './auth.service';
+import { describe, expect, it, vi } from 'vitest';
 import { IpSecurityService } from '../security/ip-security.service';
+import { AuthService } from './auth.service';
 
 describe('AuthService', () => {
   const refreshToken = 'refresh-token-for-session-a';
@@ -9,10 +10,16 @@ describe('AuthService', () => {
 
   function createService() {
     const prisma = {
-      refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      auditLog: { create: jest.fn().mockResolvedValue({}) },
+      refreshToken: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
     };
-    const service = new AuthService({} as never, prisma as never, {} as never, {} as never, {} as never);
+    const service = new AuthService(
+      {} as never,
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
     return { service, prisma };
   }
 
@@ -35,14 +42,14 @@ describe('AuthService', () => {
     const controls = new Map<string, Record<string, unknown>>();
     const prisma = {
       ipSecuritySettings: {
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           id: 'default',
           autoUnblockMinutes: 60,
           allowlistOnly: false,
           maxFailedAttempts: 5,
           failureWindowMinutes: 60,
         }),
-        upsert: jest.fn().mockResolvedValue({
+        upsert: vi.fn().mockResolvedValue({
           id: 'default',
           autoUnblockMinutes: 60,
           allowlistOnly: false,
@@ -50,41 +57,59 @@ describe('AuthService', () => {
           failureWindowMinutes: 60,
         }),
       },
-      ipAllowlistEntry: { findMany: jest.fn().mockResolvedValue([]) },
+      ipAllowlistEntry: { findMany: vi.fn().mockResolvedValue([]) },
       loginIpControl: {
-        findUnique: jest.fn(async (args: { where: { ipAddress: string } }) =>
-          controls.get(args.where.ipAddress) ?? null,
+        findUnique: vi.fn(
+          async (args: { where: { ipAddress: string } }) =>
+            controls.get(args.where.ipAddress) ?? null,
         ),
-        upsert: jest.fn(async (args: { where: { ipAddress: string }; create: Record<string, unknown> }) => {
-          controls.set(args.where.ipAddress, args.create);
-          return args.create;
-        }),
+        upsert: vi.fn(
+          async (args: { where: { ipAddress: string }; create: Record<string, unknown> }) => {
+            controls.set(args.where.ipAddress, args.create);
+            return args.create;
+          },
+        ),
       },
-      $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
         fn({
-          $queryRaw: jest.fn().mockResolvedValue([]),
+          $queryRaw: vi.fn().mockResolvedValue([]),
           loginIpControl: prisma.loginIpControl,
         }),
       ),
-      user: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      refreshToken: { create: jest.fn().mockResolvedValue({ id: 'rt-1' }) },
-      auditLog: { create: jest.fn().mockResolvedValue({}) },
+      user: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      refreshToken: { create: vi.fn().mockResolvedValue({ id: 'rt-1' }) },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
     };
-    const ipSecurity = new IpSecurityService(prisma as never, { record: jest.fn() } as never);
+    const ipSecurity = new IpSecurityService(prisma as never, { record: vi.fn() } as never);
 
-    const accounts: Record<string, { id: string; email: string; isActive: boolean; passwordHash: string; roles: string[] }> = {
-      'alice@store.vn': { id: 'u-alice', email: 'alice@store.vn', isActive: true, passwordHash: 'h1', roles: [] },
-      'bob@store.vn': { id: 'u-bob', email: 'bob@store.vn', isActive: true, passwordHash: 'h2', roles: [] },
+    const accounts: Record<
+      string,
+      { id: string; email: string; isActive: boolean; passwordHash: string; roles: string[] }
+    > = {
+      'alice@store.vn': {
+        id: 'u-alice',
+        email: 'alice@store.vn',
+        isActive: true,
+        passwordHash: 'h1',
+        roles: [],
+      },
+      'bob@store.vn': {
+        id: 'u-bob',
+        email: 'bob@store.vn',
+        isActive: true,
+        passwordHash: 'h2',
+        roles: [],
+      },
     };
     const users = {
-      findByLoginIdentifier: jest.fn(async (id: string) => accounts[id] ?? null),
+      findByLoginIdentifier: vi.fn(async (id: string) => accounts[id] ?? null),
     };
     const password = {
-      verify: jest.fn(async (_hash: string, plain: string) => plain === 'correct-pass'),
+      verify: vi.fn(async (_hash: string, plain: string) => plain === 'correct-pass'),
     };
     const jwt = {
-      signAsync: jest.fn().mockResolvedValue('signed-token'),
-      decode: jest.fn().mockReturnValue(null),
+      signAsync: vi.fn().mockResolvedValue('signed-token'),
+      decode: vi.fn().mockReturnValue(null),
     };
 
     const service = new AuthService(

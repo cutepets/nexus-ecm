@@ -1,0 +1,30 @@
+rules:
+  - id: dev2.security.no-eval
+    patterns:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: new Function(...)
+    message: "Dynamic code execution (`eval`/`new Function`) is forbidden."
+    languages: [typescript, javascript]
+    severity: ERROR
+
+  - id: dev2.security.no-reject-unauthorized-false
+    pattern: "{ rejectUnauthorized: false }"
+    message: "Disabling TLS certificate verification (`rejectUnauthorized: false`) is forbidden."
+    languages: [typescript, javascript]
+    severity: ERROR
+
+  - id: dev2.security.no-hardcoded-jwt-secret-fallback
+    pattern-either:
+      - pattern: process.env.JWT_SECRET || "$SECRET"
+      - pattern: process.env.JWT_SECRET ?? "$SECRET"
+    message: "Never hardcode a fallback JWT secret; fail fast at startup if JWT_SECRET is missing."
+    languages: [typescript, javascript]
+    severity: ERROR
+
+  - id: dev2.security.no-empty-catch-swallow
+    pattern: |
+      try { ... } catch ($E) {}
+    message: "Empty catch block silently swallows errors; handle or explicitly log."
+    languages: [typescript, javascript]
+    severity: WARNING

@@ -1,0 +1,32 @@
+rules:
+  - id: dev2.nest.controller-missing-use-guards
+    patterns:
+      - pattern: |
+          @Controller(...)
+          export class $CLASS {
+            ...
+          }
+      - pattern-not: |
+          @UseGuards(...)
+          @Controller(...)
+          export class $CLASS {
+            ...
+          }
+      - pattern-not: |
+          @Controller(...)
+          @UseGuards(...)
+          export class $CLASS {
+            ...
+          }
+      - pattern-not: |
+          @Public(...)
+          @Controller(...)
+          export class $CLASS {
+            ...
+          }
+      - metavariable-regex:
+          metavariable: $CLASS
+          regex: "^(?!.*Health).*Controller$"
+    message: "NestJS Controller `$CLASS` is missing class-level `@UseGuards(...)` or explicit `@Public()`."
+    languages: [typescript]
+    severity: WARNING

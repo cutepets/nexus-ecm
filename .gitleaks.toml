@@ -1,0 +1,37 @@
+# Dev2 Shared Gitleaks Configuration
+# Managed by C:\Dev2\_workspace\templates\quality-gate
+
+title = "Dev2 AI Team Secret Guard"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "dev2-generic-jwt-secret"
+description = "Hardcoded JWT secret fallback in application code"
+regex = '''(?i)(jwt_secret|jwtSecret)\s*[:=]\s*['"][A-Za-z0-9_\-!@#$%^&*]{8,}['"]'''
+tags = ["secret", "jwt"]
+
+[[rules]]
+id = "dev2-postgres-connection-string"
+description = "PostgreSQL connection URI with embedded credentials"
+regex = '''postgres(?:ql)?://[^:\s'"`]+:[^@\s'"`]+@(?!localhost|127\.0\.0\.1|postgres|db)[^\s'"`]+'''
+tags = ["secret", "database"]
+
+[allowlist]
+description = "Ignore lockfiles, example env files, and explicit test fixtures"
+paths = [
+  '''pnpm-lock\.yaml$''',
+  '''package-lock\.json$''',
+  '''\.env(\.[a-z0-9-]+)?\.example$''',
+  '''\.env(\.[a-z0-9-]+)?\.template$''',
+  '''_fixtures/''',
+  '''\.spec\.(ts|tsx|js)$''',
+  '''\.test\.(ts|tsx|js)$''',
+]
+regexes = [
+  '''test_password''',
+  '''changeme''',
+  '''your-secret-here''',
+  '''dummy-[a-z0-9-]+''',
+]

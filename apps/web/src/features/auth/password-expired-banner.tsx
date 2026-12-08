@@ -4,12 +4,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { AlertTriangle, KeyRound, ShieldCheck, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { usePasswordRequirements } from '@/features/settings/api';
 import { extractApiErrorMessage } from '@/features/settings/ui';
@@ -38,8 +33,7 @@ export function PasswordExpiredBanner() {
       setDismissed(false);
       return;
     }
-    const stored =
-      sessionStorage.getItem(`password-expired-dismissed:${user.id}`) === '1';
+    const stored = sessionStorage.getItem(`password-expired-dismissed:${user.id}`) === '1';
     setDismissed(stored);
   }, [user?.id, user?.passwordExpired]);
 
@@ -79,10 +73,7 @@ export function PasswordExpiredBanner() {
       toast.success('Đã đổi mật khẩu.');
     } catch (error) {
       toast.error(
-        extractApiErrorMessage(
-          error,
-          'Không thể đổi mật khẩu. Kiểm tra lại mật khẩu hiện tại.',
-        ),
+        extractApiErrorMessage(error, 'Không thể đổi mật khẩu. Kiểm tra lại mật khẩu hiện tại.'),
       );
     }
   };
@@ -94,22 +85,13 @@ export function PasswordExpiredBanner() {
         className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-2.5 text-sm text-amber-950 print:hidden"
       >
         <div className="flex min-w-0 items-center gap-2.5">
-          <AlertTriangle
-            className="size-4 shrink-0 text-amber-700"
-            aria-hidden="true"
-          />
+          <AlertTriangle className="size-4 shrink-0 text-amber-700" aria-hidden="true" />
           <span className="text-xs sm:text-sm">
-            Mật khẩu của bạn đã quá hạn đổi định kỳ. Hãy cập nhật mật khẩu mới
-            để bảo vệ tài khoản.
+            Mật khẩu của bạn đã quá hạn đổi định kỳ. Hãy cập nhật mật khẩu mới để bảo vệ tài khoản.
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            onClick={() => setDialogOpen(true)}
-          >
+          <Button type="button" size="sm" variant="secondary" onClick={() => setDialogOpen(true)}>
             <KeyRound className="size-3.5" /> Đổi mật khẩu
           </Button>
           <button

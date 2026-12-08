@@ -1,0 +1,25 @@
+rules:
+  - id: dev2.prisma.no-raw-unsafe
+    pattern-either:
+      - pattern: $PRISMA.$queryRawUnsafe(...)
+      - pattern: $PRISMA.$executeRawUnsafe(...)
+    message: "Use parameterized `$queryRaw` / `$executeRaw` instead of `*Unsafe` to prevent SQL injection."
+    languages: [typescript, javascript]
+    severity: ERROR
+
+  - id: dev2.prisma.no-fail-open-tenant-scope
+    patterns:
+      - pattern-either:
+          - pattern: |
+              function workspaceScope(...) {
+                ...
+                return {};
+              }
+          - pattern: |
+              function tenantScope(...) {
+                ...
+                return {};
+              }
+    message: "Tenant scope helper MUST fail-closed (throw Unauthorized/Forbidden), never return `{}`."
+    languages: [typescript, javascript]
+    severity: ERROR
