@@ -325,6 +325,7 @@ export function formatPayslipDateTime(
     timeZone: resolvePayslipTimezone(timezone),
     dateStyle,
     timeStyle: "short",
+    hourCycle: "h23",
   }).format(date);
 }
 

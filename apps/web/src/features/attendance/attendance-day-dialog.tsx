@@ -852,48 +852,56 @@ function ApprovalItemsReviewer({
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <label className="text-xs text-ink-muted">
                   In 1
-                  <Input
-                    type="time"
+                  <TimeInput
+                    aria-label="In 1"
+                    showSeconds={false}
+                    className="mt-1"
                     value={inputTimeOf(item.proposedCheckIn)}
-                    onChange={(event) =>
+                    onChange={(proposedCheckIn) =>
                       updateItem({
-                        proposedCheckIn: event.target.value,
+                        proposedCheckIn,
                       })
                     }
                   />
                 </label>
                 <label className="text-xs text-ink-muted">
                   Out 1
-                  <Input
-                    type="time"
+                  <TimeInput
+                    aria-label="Out 1"
+                    showSeconds={false}
+                    className="mt-1"
                     value={inputTimeOf(item.proposedCheckOut)}
-                    onChange={(event) =>
+                    onChange={(proposedCheckOut) =>
                       updateItem({
-                        proposedCheckOut: event.target.value,
+                        proposedCheckOut,
                       })
                     }
                   />
                 </label>
                 <label className="text-xs text-ink-muted">
                   In 2
-                  <Input
-                    type="time"
+                  <TimeInput
+                    aria-label="In 2"
+                    showSeconds={false}
+                    className="mt-1"
                     value={inputTimeOf(item.proposedCheckIn2)}
-                    onChange={(event) =>
+                    onChange={(proposedCheckIn2) =>
                       updateItem({
-                        proposedCheckIn2: event.target.value,
+                        proposedCheckIn2,
                       })
                     }
                   />
                 </label>
                 <label className="text-xs text-ink-muted">
                   Out 2
-                  <Input
-                    type="time"
+                  <TimeInput
+                    aria-label="Out 2"
+                    showSeconds={false}
+                    className="mt-1"
                     value={inputTimeOf(item.proposedCheckOut2)}
-                    onChange={(event) =>
+                    onChange={(proposedCheckOut2) =>
                       updateItem({
-                        proposedCheckOut2: event.target.value,
+                        proposedCheckOut2,
                       })
                     }
                   />
@@ -1695,15 +1703,16 @@ export function AttendanceDayDialog({
                           ).map(([key, label]) => (
                             <label key={key} className="text-sm font-medium">
                               {label}
-                              <Input
+                              <TimeInput
+                                aria-label={label}
+                                showSeconds={false}
                                 className="mt-1"
-                                type="time"
                                 required
                                 value={manualScheduleTimes[key]}
-                                onChange={(event) =>
+                                onChange={(nextValue) =>
                                   setManualScheduleTimes((current) => ({
                                     ...current,
-                                    [key]: event.target.value,
+                                    [key]: nextValue,
                                   }))
                                 }
                               />

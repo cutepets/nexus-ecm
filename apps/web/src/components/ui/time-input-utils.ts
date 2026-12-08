@@ -187,6 +187,124 @@ export function normalizeTimeSegments(
   };
 }
 
+export interface PendingSegmentDigit {
+  segment: TimeSegmentKey;
+  digit: string;
+}
+
+export interface ProcessSegmentInputOptions {
+  currentValue: string;
+  segment: TimeSegmentKey;
+  rawTargetValue: string;
+  insertedData?: string | null;
+  inputType?: string | null;
+  pendingDigit: PendingSegmentDigit | null;
+  showSeconds?: boolean;
+}
+
+export interface ProcessSegmentInputResult {
+  value: string;
+  segments: TimeSegments;
+  advance: boolean;
+  pendingDigit: PendingSegmentDigit | null;
+}
+
+/**
+ * Pure 24h segment input state transition handling:
+ * - Multi-digit hours `00..23` (`10..23` two-step typing without stale blur overwrite)
+ * - Overwriting an existing 2-digit segment even when mobile touch collapses selection (e.g. `"08"` + `"1"` -> `"1"`)
+ * - Single-backspace clear of a completed segment so `"08"` doesn't leave a lingering `"0"` prefix
+ */
+export function processTimeSegmentInput(
+  options: ProcessSegmentInputOptions,
+): ProcessSegmentInputResult {
+  const {
+    currentValue,
+    segment,
+    rawTargetValue,
+    insertedData,
+    inputType,
+    pendingDigit,
+    showSeconds = true,
+  } = options;
+
+  const currentSegments = parseTimeSegments(currentValue, showSeconds);
+  const prevSegVal = currentSegments[segment];
+  const rawDigits = rawTargetValue.replace(/\D/g, "");
+  const isDeletion =
+    Boolean(inputType?.startsWith("delete")) ||
+    rawDigits.length < prevSegVal.length;
+
+  if (isDeletion) {
+    const clearedSegments: TimeSegments = {
+      ...currentSegments,
+      [segment]: "",
+    };
+    return {
+      segments: clearedSegments,
+      value: serializeTimeSegments(clearedSegments, showSeconds),
+      advance: false,
+      pendingDigit: null,
+    };
+  }
+
+  const insertedDigits =
+    typeof insertedData === "string" ? insertedData.replace(/\D/g, "") : "";
+
+  if (insertedDigits.length === 1) {
+    const digit = insertedDigits;
+    if (pendingDigit?.segment === segment) {
+      const combined = `${pendingDigit.digit}${digit}`;
+      const res = applyTimeSegmentChange(currentSegments, segment, combined, {
+        isDeletion: false,
+        showSeconds,
+      });
+      return {
+        ...res,
+        pendingDigit: null,
+      };
+    }
+    const res = applyTimeSegmentChange(currentSegments, segment, digit, {
+      isDeletion: false,
+      showSeconds,
+    });
+    return {
+      ...res,
+      pendingDigit: res.advance ? null : { segment, digit },
+    };
+  }
+
+  if (insertedDigits.length >= 2) {
+    const res = applyTimeSegmentChange(
+      currentSegments,
+      segment,
+      insertedDigits,
+      {
+        isDeletion: false,
+        showSeconds,
+      },
+    );
+    return {
+      ...res,
+      pendingDigit: null,
+    };
+  }
+
+  const fallbackRaw =
+    rawDigits.length > 2 ? rawDigits.slice(-2) : rawTargetValue;
+  const res = applyTimeSegmentChange(currentSegments, segment, fallbackRaw, {
+    isDeletion: false,
+    showSeconds,
+  });
+  return {
+    ...res,
+    pendingDigit:
+      !res.advance && res.segments[segment].length === 1
+        ? { segment, digit: res.segments[segment] }
+        : null,
+  };
+}
+
 export function applyTimePaste(
   current: TimeSegments,
   activeSegment: TimeSegmentKey,

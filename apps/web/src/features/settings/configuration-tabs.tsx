@@ -10,6 +10,7 @@ import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
 import { Input } from "@/components/ui/input";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
+import { TimeInput } from "@/components/ui/time-input";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   type AttendancePolicy,
@@ -472,33 +473,33 @@ function SchedulePanel() {
           value={form.name}
           onChange={(e) => setForm({ ...form, name: e.target.value })}
         />
-        <Input
+        <TimeInput
           required
-          type="time"
+          showSeconds={false}
           aria-label="Bắt đầu ca thứ nhất"
           value={form.startTime}
-          onChange={(e) => setForm({ ...form, startTime: e.target.value })}
+          onChange={(startTime) => setForm({ ...form, startTime })}
         />
-        <Input
+        <TimeInput
           required
-          type="time"
+          showSeconds={false}
           aria-label="Kết thúc ca thứ nhất"
           value={form.endTime}
-          onChange={(e) => setForm({ ...form, endTime: e.target.value })}
+          onChange={(endTime) => setForm({ ...form, endTime })}
         />
-        <Input
-          type="time"
+        <TimeInput
+          showSeconds={false}
           aria-label="Bắt đầu ca thứ hai"
           value={form.secondStartTime}
-          onChange={(e) =>
-            setForm({ ...form, secondStartTime: e.target.value })
+          onChange={(secondStartTime) =>
+            setForm({ ...form, secondStartTime })
           }
         />
-        <Input
-          type="time"
+        <TimeInput
+          showSeconds={false}
           aria-label="Kết thúc ca thứ hai"
           value={form.secondEndTime}
-          onChange={(e) => setForm({ ...form, secondEndTime: e.target.value })}
+          onChange={(secondEndTime) => setForm({ ...form, secondEndTime })}
         />
             <div className="flex justify-end gap-2 sm:col-span-2">
               <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)} disabled={create.isPending}>Hủy</Button>
@@ -617,30 +618,34 @@ function ScheduleEditor({
         value={form.name}
         onChange={(e) => setForm({ ...form, name: e.target.value })}
       />
-      <Input
+      <TimeInput
         required
-        type="time"
+        showSeconds={false}
+        aria-label="Bắt đầu ca thứ nhất"
         value={form.startTime}
-        onChange={(e) => setForm({ ...form, startTime: e.target.value })}
+        onChange={(startTime) => setForm({ ...form, startTime })}
       />
-      <Input
+      <TimeInput
         required
-        type="time"
+        showSeconds={false}
+        aria-label="Kết thúc ca thứ nhất"
         value={form.endTime}
-        onChange={(e) => setForm({ ...form, endTime: e.target.value })}
+        onChange={(endTime) => setForm({ ...form, endTime })}
       />
-      <Input
-        type="time"
+      <TimeInput
+        showSeconds={false}
+        aria-label="Bắt đầu ca thứ hai"
         value={form.secondStartTime ?? ""}
-        onChange={(e) =>
-          setForm({ ...form, secondStartTime: e.target.value || null })
+        onChange={(secondStartTime) =>
+          setForm({ ...form, secondStartTime: secondStartTime || null })
         }
       />
-      <Input
-        type="time"
+      <TimeInput
+        showSeconds={false}
+        aria-label="Kết thúc ca thứ hai"
         value={form.secondEndTime ?? ""}
-        onChange={(e) =>
-          setForm({ ...form, secondEndTime: e.target.value || null })
+        onChange={(secondEndTime) =>
+          setForm({ ...form, secondEndTime: secondEndTime || null })
         }
       />
       <div className="sm:col-span-4 flex gap-2">

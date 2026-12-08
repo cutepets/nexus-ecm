@@ -42,6 +42,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { TimeInput } from '@/components/ui/time-input';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth-store';
 import {
@@ -882,12 +883,12 @@ export function RewardPenaltyDetailView({
                     value={collectDate}
                     onChange={(event) => setCollectDate(event.target.value)}
                   />
-                  <Input
+                  <TimeInput
                     id="rp-collect-time"
-                    type="time"
                     aria-label="Giờ thu/chi"
+                    showSeconds={false}
                     value={collectTime}
-                    onChange={(event) => setCollectTime(event.target.value)}
+                    onChange={setCollectTime}
                   />
                 </div>
               </div>

@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { TimeInput } from "@/components/ui/time-input";
 import { useCreateLeave, useLeaveTypes } from "@/features/leave/api";
 import {
   useAttendanceList,
@@ -43,8 +44,14 @@ function todayInVietnam() {
   return `${value("year")}-${value("month")}-${value("day")}`;
 }
 
+function isComplete24hTime(value: string) {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(value.trim());
+}
+
 function isoTime(date: string, time: string) {
-  return time ? new Date(`${date}T${time}:00+07:00`).toISOString() : undefined;
+  return isComplete24hTime(time)
+    ? new Date(`${date}T${time.trim()}:00+07:00`).toISOString()
+    : undefined;
 }
 
 function dateRange(from: string, to: string, maxDays: number) {
@@ -255,12 +262,15 @@ export function WorkPermissionDialog({
     pending ||
     !noteValid ||
     !dates.length ||
-    (kind === "MISSED_PUNCH" && !checkIn && !checkOut) ||
+    (kind === "MISSED_PUNCH" &&
+      ((!isComplete24hTime(checkIn) && !isComplete24hTime(checkOut)) ||
+        (Boolean(checkIn.trim()) && !isComplete24hTime(checkIn)) ||
+        (Boolean(checkOut.trim()) && !isComplete24hTime(checkOut)))) ||
     (kind === "WRONG_SCHEDULE" &&
       (!workScheduleId || branchIds.some((id) => !id))) ||
     (kind === "OVERTIME" &&
       (!record?.checkOutAt || Number(overtimeMinutes) < 1)) ||
-    (kind === "LATE_ARRIVAL" && !lateArrivalTime) ||
+    (kind === "LATE_ARRIVAL" && !isComplete24hTime(lateArrivalTime)) ||
     (kind === "LEAVE" &&
       (!leaveTypeId ||
         (selectedLeaveType?.requiresDoc && !evidencePhotos.length)));
@@ -338,20 +348,22 @@ export function WorkPermissionDialog({
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-sm">
                 Giờ vào
-                <input
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-card px-3"
-                  type="time"
+                <TimeInput
+                  aria-label="Giờ vào"
+                  showSeconds={false}
+                  className="mt-1 h-10"
                   value={checkIn}
-                  onChange={(event) => setCheckIn(event.target.value)}
+                  onChange={setCheckIn}
                 />
               </label>
               <label className="text-sm">
                 Giờ ra
-                <input
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-card px-3"
-                  type="time"
+                <TimeInput
+                  aria-label="Giờ ra"
+                  showSeconds={false}
+                  className="mt-1 h-10"
                   value={checkOut}
-                  onChange={(event) => setCheckOut(event.target.value)}
+                  onChange={setCheckOut}
                 />
               </label>
             </div>
@@ -360,11 +372,12 @@ export function WorkPermissionDialog({
           {kind === "LATE_ARRIVAL" ? (
             <label className="block text-sm">
               Giờ dự kiến đến
-              <input
-                className="mt-1 h-10 w-full rounded-xl border border-border bg-card px-3"
-                type="time"
+              <TimeInput
+                aria-label="Giờ dự kiến đến"
+                showSeconds={false}
+                className="mt-1 h-10"
                 value={lateArrivalTime}
-                onChange={(event) => setLateArrivalTime(event.target.value)}
+                onChange={setLateArrivalTime}
               />
             </label>
           ) : null}

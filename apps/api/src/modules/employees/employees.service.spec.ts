@@ -473,4 +473,48 @@ describe('EmployeesService officialDate lifecycle', () => {
     );
     expect((listed.items[0] as Record<string, unknown>).faceProfiles).toBeUndefined();
   });
+
+  it('allows workScheduleId update when canManageScheduleAssignment = true while still blocking branchIds when canManageAssignments = false', async () => {
+    const { service, tx } = makeLifecycleHarness();
+    (tx as Record<string, unknown>).workSchedule = {
+      findUnique: jest.fn().mockResolvedValue({
+        id: 'sched-2',
+        startTime: '13:00',
+        endTime: '22:00',
+        secondStartTime: null,
+        secondEndTime: null,
+      }),
+      findMany: jest.fn().mockResolvedValue([{ id: 'sched-2', name: 'Ca chiều' }]),
+    };
+
+    await expect(
+      service.update(
+        'emp-1',
+        {
+          workScheduleId: 'sched-2',
+          effectiveDate: '2026-12-08',
+          changeReason: 'Đổi ca làm mặc định',
+        },
+        { actorId: 'u-mgr' },
+        false,
+        false,
+        true,
+      ),
+    ).resolves.toBeDefined();
+
+    await expect(
+      service.update(
+        'emp-1',
+        {
+          branchIds: ['branch-1'],
+          effectiveDate: '2026-12-08',
+          changeReason: 'Đổi chi nhánh',
+        },
+        { actorId: 'u-mgr' },
+        false,
+        false,
+        true,
+      ),
+    ).rejects.toThrow('Cần quyền quản trị chi nhánh và ca làm để thay đổi phân công');
+  });
 });

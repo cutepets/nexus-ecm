@@ -1097,6 +1097,7 @@ export class TimesheetsService {
       startDate: period.startDate,
       endDate: period.endDate,
       timezone: resolveSafeTimezone(config.timezone),
+      asOfDate: new Date(),
     });
 
     let written = 0;

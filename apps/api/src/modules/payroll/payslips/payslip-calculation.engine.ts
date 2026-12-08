@@ -52,6 +52,7 @@ const PAYROLL_MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 export interface CalculateForEmployeeMonthOptions {
   payslipId?: string;
+  asOfDate?: Date | string;
   manualInputsOverride?: PayslipEngineInputOverride[];
   lineItemsOverride?: PayslipEngineLineItemInput[];
 }
@@ -142,6 +143,7 @@ export class PayslipCalculationEngine {
         startDate: monthStartIso,
         endDate: monthEndIso,
         timezone: companyTimezone,
+        asOfDate: options?.asOfDate ?? new Date(),
       }),
       this.rewardPenalty.getPayrollSummaryByMonth(payrollMonth, [employeeId]),
       options?.manualInputsOverride && options?.lineItemsOverride

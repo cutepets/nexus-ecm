@@ -40,8 +40,10 @@ function formatDate(value?: string | null) {
 
 function formatDateTime(value: string) {
   return new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
     dateStyle: 'short',
     timeStyle: 'short',
+    hourCycle: 'h23',
   }).format(new Date(value));
 }
 

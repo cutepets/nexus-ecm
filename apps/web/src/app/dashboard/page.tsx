@@ -131,10 +131,10 @@ function CompanyDashboard() {
                           <div className="flex min-w-20 flex-col items-end gap-1">
                             <Badge tone={statusTone}>{statusLabel}</Badge>
                             <p className="text-right text-xs tabular-nums text-ink-muted">
-                              Vào {attendance?.checkInAt ? new Date(attendance.checkInAt).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }) : ''}
+                              Vào {attendance?.checkInAt ? new Date(attendance.checkInAt).toLocaleTimeString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : ''}
                             </p>
                             <p className="text-right text-xs tabular-nums text-ink-muted">
-                              Ra {attendance?.checkOutAt ? new Date(attendance.checkOutAt).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }) : ''}
+                              Ra {attendance?.checkOutAt ? new Date(attendance.checkOutAt).toLocaleTimeString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : ''}
                             </p>
                           </div>
                         </div>

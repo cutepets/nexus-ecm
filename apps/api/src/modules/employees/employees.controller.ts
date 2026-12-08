@@ -80,14 +80,12 @@ export class EmployeesController {
       'jobTitle',
       'primaryBranchId',
       'branchIds',
-      'workScheduleId',
-      'employmentType',
       'probationDays',
       'officialDate',
     ];
     if (restrictedEmploymentFields.some((field) => dto[field] !== undefined)) {
       throw new ForbiddenException(
-        'Quản lý chỉ được cập nhật trạng thái tạm nghỉ hoặc cho thôi việc',
+        'Quản lý chỉ được đổi ca làm mặc định, đổi loại hình làm việc, tạm nghỉ hoặc cho thôi việc',
       );
     }
     if (dto.workStatus !== undefined && dto.workStatus !== 'ON_LEAVE') {
@@ -123,9 +121,13 @@ export class EmployeesController {
       if (profileFields.some((field) => dto[field] !== undefined)) {
         throw new ForbiddenException('Không có quyền chỉnh sửa thông tin hồ sơ nhân viên');
       }
-      if (dto.workStatus !== 'ON_LEAVE') {
+      const hasAllowedManagerHistoryChange =
+        dto.workStatus === 'ON_LEAVE' ||
+        dto.workScheduleId !== undefined ||
+        dto.employmentType !== undefined;
+      if (!hasAllowedManagerHistoryChange) {
         throw new ForbiddenException(
-          'Quản lý chỉ được chuyển trạng thái sang Tạm nghỉ hoặc thực hiện Cho thôi việc',
+          'Quản lý chỉ được đổi ca làm mặc định, đổi loại hình làm việc, tạm nghỉ hoặc cho thôi việc',
         );
       }
     }
@@ -280,12 +282,18 @@ export class EmployeesController {
         throw new ForbiddenException('Chỉ được chuyển nhân viên trong các chi nhánh được phân quyền');
       }
     }
+    const canManageBranchAssignments =
+      permissionScope(user, 'branch:create') !== 'NONE' &&
+      permissionScope(user, 'attendance-policy:update') !== 'NONE';
+    const canManageScheduleAssignment =
+      canManageBranchAssignments || ['ALL', 'BRANCH'].includes(scope);
     return this.employees.update(
       id,
       dto,
       { actorId: user.id },
       ['ALL', 'BRANCH'].includes(permissionScope(user, 'payroll:update')),
-      permissionScope(user, 'branch:create') !== 'NONE' && permissionScope(user, 'attendance-policy:update') !== 'NONE',
+      canManageBranchAssignments,
+      canManageScheduleAssignment,
     );
   }
 

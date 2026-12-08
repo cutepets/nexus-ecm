@@ -49,6 +49,7 @@ import { Label } from '@/components/ui/label';
 import { MoneyInput } from '@/components/ui/money-input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { TimeInput } from '@/components/ui/time-input';
 import { useAuthStore } from '@/stores/auth-store';
 import { useEmployeeBranches, useEmployees } from '@/features/employees/api';
 import {
@@ -851,12 +852,12 @@ export function RewardPenaltySlipForm({
                 onChange={(event) => setOccurredDate(event.target.value)}
                 required
               />
-              <Input
+              <TimeInput
                 id="rp-occurred-time"
-                type="time"
                 aria-label="Giờ phát sinh"
+                showSeconds={false}
                 value={occurredTime}
-                onChange={(event) => setOccurredTime(event.target.value)}
+                onChange={setOccurredTime}
                 required
               />
             </div>

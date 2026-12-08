@@ -50,6 +50,7 @@ export function formatVnDateTime(
     timeZone: COMPANY_TIMEZONE,
     dateStyle,
     timeStyle: "short",
+    hourCycle: "h23",
   }).format(date);
 }
 

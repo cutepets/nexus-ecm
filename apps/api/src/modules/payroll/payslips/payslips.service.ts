@@ -382,8 +382,39 @@ export class PayslipsService {
     const summary = this.computeListSummary(summaryRows);
     const total = summary.totalCount;
 
+    const todayIso = isoDateInTimeZone(new Date(), companyTimezone);
+    const staleEmployeeIds: string[] = [];
+    const items = rows.map((row) => {
+      if (
+        row.status === 'DRAFT' &&
+        this.hasTodayMissingPunchWarning(row.warnings, todayIso)
+      ) {
+        staleEmployeeIds.push(row.employeeId);
+      }
+      return this.serializeListItem(row, todayIso);
+    });
+    if (
+      staleEmployeeIds.length > 0 &&
+      typeof this.payslipSync?.markNeedsRecalc === 'function'
+    ) {
+      const staleMonths = [
+        ...new Set(
+          rows
+            .filter((r) => staleEmployeeIds.includes(r.employeeId))
+            .map((r) => r.payrollMonth),
+        ),
+      ];
+      void this.payslipSync
+        .markNeedsRecalc(
+          [...new Set(staleEmployeeIds)],
+          staleMonths,
+          'api:self-heal-today-open-shift',
+        )
+        .catch(() => undefined);
+    }
+
     return {
-      items: rows.map((row) => this.serializeListItem(row)),
+      items,
       total,
       page,
       pageSize,
@@ -934,10 +965,20 @@ export class PayslipsService {
       this.loadOpenDisputeCountsSafe(rowIds),
     ]);
 
+    const todayIso = isoDateInTimeZone(new Date(), companyInfo.timezone);
+    const staleMonths = new Set<string>();
     const items: PayslipSelfListItem[] = rows.map((row) => {
       const grossPay = this.toNumber(row.grossPay);
       const isLocked = lockedMonths.has(row.payrollMonth);
       const openDisputeCount = openDisputeCountMap.get(row.id) ?? 0;
+      const rawWarnings = this.parseJsonArray<PayslipWarning>(row.warnings);
+      const warnings =
+        row.status === 'DRAFT'
+          ? this.stripTodayMissingPunchWarning(rawWarnings, todayIso)
+          : rawWarnings;
+      if (warnings.length !== rawWarnings.length || warnings !== rawWarnings) {
+        staleMonths.add(row.payrollMonth);
+      }
       return {
         id: row.id,
         idLabel: row.idLabel,
@@ -985,7 +1026,7 @@ export class PayslipsService {
         pdfDownloadUrl: `/api/v1/payroll/payslips/me/${row.id}/pdf`,
         notPaidReason: row.notPaidReason ?? null,
         feedbackNote: row.feedbackNote ?? null,
-        warnings: this.parseJsonArray<PayslipWarning>(row.warnings),
+        warnings,
         needsRecalc: row.needsRecalc,
         calculatedAt: row.calculatedAt?.toISOString() ?? null,
         timesheetConfirmedAt: row.timesheetConfirmedAt?.toISOString() ?? null,
@@ -994,6 +1035,19 @@ export class PayslipsService {
         updatedAt: row.updatedAt.toISOString(),
       };
     });
+
+    if (
+      staleMonths.size > 0 &&
+      typeof this.payslipSync?.markNeedsRecalc === 'function'
+    ) {
+      void this.payslipSync
+        .markNeedsRecalc(
+          [user.employeeId],
+          [...staleMonths],
+          'api:self-heal-today-open-shift',
+        )
+        .catch(() => undefined);
+    }
 
     return {
       items,
@@ -1021,10 +1075,11 @@ export class PayslipsService {
     if (!user.employeeId) {
       throw new ForbiddenException('Tài khoản hiện tại không gắn với hồ sơ nhân viên');
     }
-    const record = await this.loadDetailOrThrow(id);
+    let record = await this.loadDetailOrThrow(id);
     if (record.employeeId !== user.employeeId) {
       throw new ForbiddenException('Chỉ được xem phiếu lương của chính mình');
     }
+    record = await this.maybeRefreshDraftTodayMissingPunch(record);
     return this.buildDetailResponse(record);
   }
 
@@ -1611,8 +1666,9 @@ export class PayslipsService {
    * approved GĐ2 reward/penalty lines for this employee-month, and history.
    */
   async getDetailById(id: string, user: RequestUser): Promise<PayslipDetailResponse> {
-    const record = await this.loadDetailOrThrow(id);
+    let record = await this.loadDetailOrThrow(id);
     this.assertCanRead(record, user);
+    record = await this.maybeRefreshDraftTodayMissingPunch(record);
     return this.buildDetailResponse(record);
   }
 
@@ -4727,12 +4783,105 @@ export class PayslipsService {
     return summary;
   }
 
-  private serializeListItem(row: PayslipListRow): PayslipListItem {
+  private hasTodayMissingPunchWarning(
+    rawWarnings: unknown,
+    todayIso: string,
+  ): boolean {
+    const parsed = this.parseJsonArray<PayslipWarning>(rawWarnings);
+    return parsed.some(
+      (w) =>
+        w.code === 'MISSING_PUNCH' &&
+        Array.isArray(w.dates) &&
+        w.dates.includes(todayIso),
+    );
+  }
+
+  private stripTodayMissingPunchWarning(
+    warnings: PayslipWarning[],
+    todayIso: string,
+  ): PayslipWarning[] {
+    let changed = false;
+    const filtered: PayslipWarning[] = [];
+    for (const warning of warnings) {
+      if (
+        warning.code === 'MISSING_PUNCH' &&
+        Array.isArray(warning.dates) &&
+        warning.dates.includes(todayIso)
+      ) {
+        changed = true;
+        const remainingDates = warning.dates.filter((d) => d < todayIso);
+        if (remainingDates.length > 0) {
+          filtered.push({
+            ...warning,
+            dates: remainingDates,
+            count: remainingDates.length,
+            message: `Phát hiện ${remainingDates.length} ngày quên chấm công`,
+          });
+        }
+      } else {
+        filtered.push(warning);
+      }
+    }
+    return changed ? filtered : warnings;
+  }
+
+  private async maybeRefreshDraftTodayMissingPunch(
+    record: PayslipDetailRecord,
+  ): Promise<PayslipDetailRecord> {
+    if (record.status !== 'DRAFT') return record;
+    const companyTimezone = await loadCompanyTimezone(this.prisma);
+    const todayIso = isoDateInTimeZone(new Date(), companyTimezone);
+    if (!this.hasTodayMissingPunchWarning(record.warnings, todayIso)) {
+      return record;
+    }
+    try {
+      const result = await this.engine.calculateForEmployeeMonth(
+        record.employeeId,
+        record.payrollMonth,
+        { payslipId: record.id },
+      );
+      const now = new Date();
+      const computedData = this.buildComputedUpdateData(result, now, {
+        syncNote: false,
+      });
+      if (this.prisma.payslip?.updateMany) {
+        const updated = await this.prisma.payslip.updateMany({
+          where: { id: record.id, status: 'DRAFT' },
+          data: {
+            ...computedData,
+            needsRecalc: false,
+            dirtySince: null,
+            recalcLockedAt: null,
+            recalcError: null,
+            recalcUpdatedAt: now,
+            recalcVersion: { increment: 1 },
+          },
+        });
+        if (updated.count > 0) {
+          return this.loadDetailOrThrow(record.id);
+        }
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Auto-refresh stale today missingPunch failed for payslip ${record.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    return record;
+  }
+
+  private serializeListItem(
+    row: PayslipListRow,
+    todayIso?: string,
+  ): PayslipListItem {
     const compensationSnapshot = this.parseCompensationSnapshot(
       row.compensationSnapshot,
     );
     const segments: PayslipSalarySegment[] = compensationSnapshot?.segments ?? [];
-    const warnings = this.parseJsonArray<PayslipWarning>(row.warnings);
+    const rawWarnings = this.parseJsonArray<PayslipWarning>(row.warnings);
+    const warnings =
+      row.status === 'DRAFT' && todayIso
+        ? this.stripTodayMissingPunchWarning(rawWarnings, todayIso)
+        : rawWarnings;
     const grossPay = this.toNumber(row.grossPay);
     const fieldSources = this.computeFieldSources(
       row.inputs ?? [],

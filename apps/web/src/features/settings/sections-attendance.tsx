@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { TimeInput } from "@/components/ui/time-input";
 import { useAuthStore } from "@/stores/auth-store";
 import {
   type AttendancePolicy,
@@ -151,36 +152,40 @@ export function SchedulesSettingsSection({ canRead }: { canRead: boolean }) {
               />
             </SettingsField>
             <SettingsField label="Bắt đầu khung 1">
-              <Input
+              <TimeInput
                 required
-                type="time"
+                showSeconds={false}
+                aria-label="Bắt đầu khung 1"
                 value={form.startTime}
-                onChange={(e) => setForm({ ...form, startTime: e.target.value })}
+                onChange={(startTime) => setForm({ ...form, startTime })}
               />
             </SettingsField>
             <SettingsField label="Kết thúc khung 1">
-              <Input
+              <TimeInput
                 required
-                type="time"
+                showSeconds={false}
+                aria-label="Kết thúc khung 1"
                 value={form.endTime}
-                onChange={(e) => setForm({ ...form, endTime: e.target.value })}
+                onChange={(endTime) => setForm({ ...form, endTime })}
               />
             </SettingsField>
             <SettingsField label="Bắt đầu khung 2 (nếu ca gãy)">
-              <Input
-                type="time"
+              <TimeInput
+                showSeconds={false}
+                aria-label="Bắt đầu khung 2"
                 value={form.secondStartTime}
-                onChange={(e) =>
-                  setForm({ ...form, secondStartTime: e.target.value })
+                onChange={(secondStartTime) =>
+                  setForm({ ...form, secondStartTime })
                 }
               />
             </SettingsField>
             <SettingsField label="Kết thúc khung 2 (nếu ca gãy)">
-              <Input
-                type="time"
+              <TimeInput
+                showSeconds={false}
+                aria-label="Kết thúc khung 2"
                 value={form.secondEndTime}
-                onChange={(e) =>
-                  setForm({ ...form, secondEndTime: e.target.value })
+                onChange={(secondEndTime) =>
+                  setForm({ ...form, secondEndTime })
                 }
               />
             </SettingsField>
@@ -438,30 +443,34 @@ function ScheduleEditor({
         value={form.name}
         onChange={(e) => setForm({ ...form, name: e.target.value })}
       />
-      <Input
+      <TimeInput
         required
-        type="time"
+        showSeconds={false}
+        aria-label="Bắt đầu khung 1"
         value={form.startTime}
-        onChange={(e) => setForm({ ...form, startTime: e.target.value })}
+        onChange={(startTime) => setForm({ ...form, startTime })}
       />
-      <Input
+      <TimeInput
         required
-        type="time"
+        showSeconds={false}
+        aria-label="Kết thúc khung 1"
         value={form.endTime}
-        onChange={(e) => setForm({ ...form, endTime: e.target.value })}
+        onChange={(endTime) => setForm({ ...form, endTime })}
       />
-      <Input
-        type="time"
+      <TimeInput
+        showSeconds={false}
+        aria-label="Bắt đầu khung 2"
         value={form.secondStartTime ?? ""}
-        onChange={(e) =>
-          setForm({ ...form, secondStartTime: e.target.value || null })
+        onChange={(secondStartTime) =>
+          setForm({ ...form, secondStartTime: secondStartTime || null })
         }
       />
-      <Input
-        type="time"
+      <TimeInput
+        showSeconds={false}
+        aria-label="Kết thúc khung 2"
         value={form.secondEndTime ?? ""}
-        onChange={(e) =>
-          setForm({ ...form, secondEndTime: e.target.value || null })
+        onChange={(secondEndTime) =>
+          setForm({ ...form, secondEndTime: secondEndTime || null })
         }
       />
       <div className="flex gap-2 sm:col-span-4">

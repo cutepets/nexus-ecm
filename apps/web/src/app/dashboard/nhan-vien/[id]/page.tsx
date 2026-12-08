@@ -946,7 +946,7 @@ function EmployeeDetailPageContent() {
           </form>
         </DialogContent>
       </Dialog>
-      <EmploymentUpdateDialog employeeId={id} currentStatus={data.workStatus} probationDays={data.probationDays ?? 20} onOpen={employmentUpdateOpen} onClose={() => setEmploymentUpdateOpen(false)} onSaved={() => { void refetch(); }} />
+      <EmploymentUpdateDialog employeeId={id} currentStatus={data.workStatus} currentEmploymentType={data.employmentType} probationDays={data.probationDays ?? 20} onOpen={employmentUpdateOpen} onClose={() => setEmploymentUpdateOpen(false)} onSaved={() => { void refetch(); }} />
     </div>
   );
 }

@@ -8773,8 +8773,12 @@ export class AttendanceService {
         );
         const formatTime = (value?: Date | string | null) =>
           value
-            ? new Date(value).toLocaleTimeString("vi-VN", {
+            ? new Date(value).toLocaleTimeString("en-GB", {
                 timeZone: exportTimezone,
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit",
+                hourCycle: "h23",
               })
             : "";
         const statusLabels: Record<string, string> = {

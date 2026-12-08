@@ -28,9 +28,18 @@ const FULL_CHOICES: { value: ChangeType; label: string }[] = [
 ];
 
 const MANAGER_CHOICES: { value: ChangeType; label: string }[] = [
+  { value: 'SCHEDULE', label: 'Đổi ca làm mặc định' },
+  { value: 'EMPLOYMENT_TYPE', label: 'Đổi loại hình làm việc' },
   { value: 'WORK_STATUS', label: 'Tạm nghỉ' },
   { value: 'TERMINATION', label: 'Cho thôi việc' },
 ];
+
+const MANAGER_ALLOWED_TYPES: ReadonlySet<ChangeType> = new Set([
+  'SCHEDULE',
+  'EMPLOYMENT_TYPE',
+  'WORK_STATUS',
+  'TERMINATION',
+]);
 
 export function canFullEmploymentHistoryUpdate(user: AuthUser | null | undefined): boolean {
   if (!user) return false;
@@ -41,8 +50,8 @@ export function canFullEmploymentHistoryUpdate(user: AuthUser | null | undefined
   return isHrOnly && getPermissionScope(user, 'employee:manage:update') === 'ALL';
 }
 
-export function EmploymentUpdateDialog({ employeeId, currentStatus, probationDays, onOpen, onClose, onSaved }: {
-  employeeId: string; currentStatus: string; probationDays: number; onOpen: boolean; onClose: () => void; onSaved: () => void;
+export function EmploymentUpdateDialog({ employeeId, currentStatus, currentEmploymentType, probationDays, onOpen, onClose, onSaved }: {
+  employeeId: string; currentStatus: string; currentEmploymentType?: 'FULL_TIME' | 'PART_TIME'; probationDays: number; onOpen: boolean; onClose: () => void; onSaved: () => void;
 }) {
   const user = useAuthStore((state) => state.user);
   const canFullEmployment = canFullEmploymentHistoryUpdate(user);
@@ -53,7 +62,7 @@ export function EmploymentUpdateDialog({ employeeId, currentStatus, probationDay
   );
   const defaultChangeType: ChangeType = canFullEmployment
     ? 'PROMOTION'
-    : (currentStatus === 'ON_LEAVE' ? 'TERMINATION' : 'WORK_STATUS');
+    : 'SCHEDULE';
   const [changeType, setChangeType] = useState<ChangeType>(defaultChangeType);
   const [departmentId, setDepartmentId] = useState('');
   const [files, setFiles] = useState<File[]>([]);
@@ -66,7 +75,7 @@ export function EmploymentUpdateDialog({ employeeId, currentStatus, probationDay
   const update = useUpdateEmployee(employeeId);
   const terminate = useTerminateEmployee();
   const { data: branches } = useBranches(onOpen && canFullEmployment && canManageBranchAssignments);
-  const { data: schedules } = useWorkSchedules(onOpen && canFullEmployment);
+  const { data: schedules } = useWorkSchedules(onOpen);
   const { data: departments } = useDepartments();
   const { data: positions } = usePositions(canFullEmployment && departmentId ? departmentId : undefined);
   const busy = update.isPending || terminate.isPending;
@@ -81,8 +90,8 @@ export function EmploymentUpdateDialog({ employeeId, currentStatus, probationDay
       toast.error('Nhập ngày hiệu lực.');
       return;
     }
-    if (!canFullEmployment && changeType !== 'WORK_STATUS' && changeType !== 'TERMINATION') {
-      toast.error('Quản lý chỉ được cập nhật Tạm nghỉ hoặc Cho thôi việc.');
+    if (!canFullEmployment && !MANAGER_ALLOWED_TYPES.has(changeType)) {
+      toast.error('Quản lý chỉ được đổi ca làm mặc định, đổi loại hình làm việc, tạm nghỉ hoặc cho thôi việc.');
       return;
     }
     if (!canFullEmployment && changeType === 'WORK_STATUS' && currentStatus === 'ON_LEAVE') {
@@ -95,9 +104,13 @@ export function EmploymentUpdateDialog({ employeeId, currentStatus, probationDay
       const fallbackReason =
         changeType === 'TERMINATION'
           ? 'Cho thôi việc'
-          : !canFullEmployment
-            ? 'Tạm nghỉ'
-            : 'Cập nhật thông tin nhân sự';
+          : changeType === 'SCHEDULE'
+            ? 'Đổi ca làm mặc định'
+            : changeType === 'EMPLOYMENT_TYPE'
+              ? 'Đổi loại hình làm việc'
+              : !canFullEmployment
+                ? 'Tạm nghỉ'
+                : 'Cập nhật thông tin nhân sự';
       const metadata = { effectiveDate, changeReason: details || fallbackReason, decisionNumber, historyDocuments };
       if (changeType === 'TERMINATION') {
         terminate.mutate({ id: employeeId, terminationDate: effectiveDate, terminationReason: metadata.changeReason, decisionNumber, historyDocuments }, {
@@ -153,8 +166,8 @@ export function EmploymentUpdateDialog({ employeeId, currentStatus, probationDay
             {canManageBranchAssignments && (<div className="sm:col-span-2"><Label>Chi nhánh chính mới</Label><Select name="primaryBranchId" defaultValue=""><option value="">Giữ nguyên</option>{branches?.filter((item) => item.isActive).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></div>)}
             <div><Label>Số ngày thử việc</Label><Input name="probationDays" type="number" min={0} step={1} defaultValue={probationDays} /></div>
           </>}
-          {canFullEmployment && changeType === 'SCHEDULE' && <div className="sm:col-span-2"><Label>Ca làm mặc định mới</Label><Select name="workScheduleId" defaultValue=""><option value="">Chọn ca</option><option value="__EMPTY__">Trống</option>{[...(schedules ?? [])].sort((left, right) => left.displayOrder - right.displayOrder).map((item) => <option key={item.id} value={item.id}>{item.name} · {item.startTime}–{item.endTime}</option>)}</Select></div>}
-          {canFullEmployment && changeType === 'EMPLOYMENT_TYPE' && <div className="sm:col-span-2"><Label>Loại hình mới</Label><Select name="employmentType"><option value="FULL_TIME">Full Time</option><option value="PART_TIME">Part Time</option></Select></div>}
+          {changeType === 'SCHEDULE' && <div className="sm:col-span-2"><Label>Ca làm mặc định mới</Label><Select name="workScheduleId" defaultValue=""><option value="">Chọn ca</option><option value="__EMPTY__">Trống</option>{[...(schedules ?? [])].sort((left, right) => left.displayOrder - right.displayOrder).map((item) => <option key={item.id} value={item.id}>{item.name} · {item.startTime}–{item.endTime}{item.secondStartTime && item.secondEndTime ? ` · ${item.secondStartTime}–${item.secondEndTime}` : ''}</option>)}</Select></div>}
+          {changeType === 'EMPLOYMENT_TYPE' && <div className="sm:col-span-2"><Label>Loại hình mới</Label><Select key={currentEmploymentType ?? 'default'} name="employmentType" defaultValue={currentEmploymentType === 'FULL_TIME' ? 'PART_TIME' : currentEmploymentType === 'PART_TIME' ? 'FULL_TIME' : 'FULL_TIME'}><option value="FULL_TIME">Full Time</option><option value="PART_TIME">Part Time</option></Select></div>}
           {changeType === 'WORK_STATUS' && (
             canFullEmployment ? (
               <div className="sm:col-span-2"><Label>Trạng thái làm việc</Label><Select name="workStatus" defaultValue={currentStatus === 'ON_LEAVE' ? 'PERMANENT' : currentStatus}><option value="PROBATION">Thử việc</option><option value="PERMANENT">Chính thức</option><option value="ON_LEAVE">Tạm nghỉ</option><option value="ABANDONED">Bỏ việc</option></Select></div>

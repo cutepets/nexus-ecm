@@ -204,7 +204,7 @@ describe('Employees read scope enforcement (excel/export & :id/assets)', () => {
   });
 
   describe('Manager employment update restrictions (EmployeesController.update & terminate)', () => {
-    it('allows manager with employee-history:update = ALL to set ON_LEAVE and terminate any employee', async () => {
+    it('allows manager with employee-history:update = ALL to update workScheduleId, employmentType, set ON_LEAVE, and terminate any employee', async () => {
       const { controller, employees } = makeHarness();
       const updateSpy = jest
         .spyOn(employees, 'update')
@@ -225,6 +225,38 @@ describe('Employees read scope enforcement (excel/export & :id/assets)', () => {
       await expect(
         controller.update(
           'emp-any',
+          { workScheduleId: 'sched-2', effectiveDate: '2026-12-08', changeReason: 'Đổi ca làm mặc định' },
+          managerUser,
+        ),
+      ).resolves.toMatchObject({ id: 'emp-any' });
+      expect(updateSpy).toHaveBeenCalledWith(
+        'emp-any',
+        expect.objectContaining({ workScheduleId: 'sched-2' }),
+        { actorId: 'u-mgr' },
+        false,
+        false,
+        true,
+      );
+
+      await expect(
+        controller.update(
+          'emp-any',
+          { employmentType: 'PART_TIME', effectiveDate: '2026-12-08', changeReason: 'Đổi loại hình làm việc' },
+          managerUser,
+        ),
+      ).resolves.toMatchObject({ id: 'emp-any' });
+      expect(updateSpy).toHaveBeenCalledWith(
+        'emp-any',
+        expect.objectContaining({ employmentType: 'PART_TIME' }),
+        { actorId: 'u-mgr' },
+        false,
+        false,
+        true,
+      );
+
+      await expect(
+        controller.update(
+          'emp-any',
           { workStatus: 'ON_LEAVE', effectiveDate: '2026-12-06', changeReason: 'Tạm nghỉ cá nhân' },
           managerUser,
         ),
@@ -235,6 +267,7 @@ describe('Employees read scope enforcement (excel/export & :id/assets)', () => {
         { actorId: 'u-mgr' },
         false,
         false,
+        true,
       );
 
       await expect(
@@ -251,7 +284,7 @@ describe('Employees read scope enforcement (excel/export & :id/assets)', () => {
       );
     });
 
-    it('rejects promotion, schedule, salary, employmentType, or non-ON_LEAVE workStatus from manager even with employee:manage:update', async () => {
+    it('rejects promotion, branch transfer, salary, probationDays, or non-ON_LEAVE workStatus from manager even with employee:manage:update', async () => {
       const { controller, employees } = makeHarness();
       const updateSpy = jest.spyOn(employees, 'update');
 
@@ -273,23 +306,29 @@ describe('Employees read scope enforcement (excel/export & :id/assets)', () => {
           { positionId: 'pos-2', changeReason: 'Bổ nhiệm' },
           managerWithManagePerm,
         ),
-      ).rejects.toThrow('Quản lý chỉ được cập nhật trạng thái tạm nghỉ hoặc cho thôi việc');
+      ).rejects.toThrow(
+        'Quản lý chỉ được đổi ca làm mặc định, đổi loại hình làm việc, tạm nghỉ hoặc cho thôi việc',
+      );
 
       await expect(
         controller.update(
           'emp-any',
-          { workScheduleId: 'sched-2', changeReason: 'Đổi ca' },
+          { primaryBranchId: 'branch-2', branchIds: ['branch-2'], changeReason: 'Chuyển chi nhánh' },
           managerWithManagePerm,
         ),
-      ).rejects.toThrow('Quản lý chỉ được cập nhật trạng thái tạm nghỉ hoặc cho thôi việc');
+      ).rejects.toThrow(
+        'Quản lý chỉ được đổi ca làm mặc định, đổi loại hình làm việc, tạm nghỉ hoặc cho thôi việc',
+      );
 
       await expect(
         controller.update(
           'emp-any',
-          { employmentType: 'PART_TIME', changeReason: 'Đổi loại hình' },
+          { basicSalary: 12000000, changeReason: 'Tăng lương' },
           managerWithManagePerm,
         ),
-      ).rejects.toThrow('Quản lý chỉ được cập nhật trạng thái tạm nghỉ hoặc cho thôi việc');
+      ).rejects.toThrow(
+        'Quản lý chỉ được đổi ca làm mặc định, đổi loại hình làm việc, tạm nghỉ hoặc cho thôi việc',
+      );
 
       await expect(
         controller.update(

@@ -17,6 +17,7 @@ import { hasScopeAll } from "./permissions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { formatVnDateTime } from "@/lib/vn-time";
 
 type BlockedIp = {
   ipAddress: string;
@@ -457,7 +458,7 @@ export function SecurityAccessSettings() {
                         {entry.createdBy?.fullName ?? "Hệ thống / CLI"}
                       </td>
                       <td className="p-3 tabular-nums text-ink-muted">
-                        {new Date(entry.createdAt).toLocaleString("vi-VN")}
+                        {formatVnDateTime(entry.createdAt)}
                       </td>
                       <td className="p-3 text-right">
                         {canUpdateSettings ? (
@@ -677,7 +678,7 @@ export function SecurityAccessSettings() {
                         {entry.failedAttempts} lần
                       </td>
                       <td className="p-3 tabular-nums text-ink-muted">
-                        {new Date(entry.expiresAt).toLocaleString("vi-VN")}
+                        {formatVnDateTime(entry.expiresAt)}
                       </td>
                       <td className="p-3 text-right">
                         {canUpdateSettings ? (
@@ -737,7 +738,7 @@ export function SecurityAccessSettings() {
                       <td className="p-3">
                         {entry.isPermanent || !entry.expiresAt
                           ? "Không tự mở"
-                          : new Date(entry.expiresAt).toLocaleString("vi-VN")}
+                          : formatVnDateTime(entry.expiresAt)}
                       </td>
                       <td className="p-3 text-right">
                         {canUpdateSettings ? (

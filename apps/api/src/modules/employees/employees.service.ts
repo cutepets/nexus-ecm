@@ -667,9 +667,20 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     return employee;
   }
 
-  async update(id: string, dto: UpdateEmployeeDto, ctx: AuditContext, canManageCompensation = false, canManageAssignments = false) {
+  async update(
+    id: string,
+    dto: UpdateEmployeeDto,
+    ctx: AuditContext,
+    canManageCompensation = false,
+    canManageAssignments = false,
+    canManageScheduleAssignment = canManageAssignments,
+  ) {
     this.ensureMayManageCompensation(dto, canManageCompensation);
-    this.ensureMayManageAssignments(dto, canManageAssignments);
+    this.ensureMayManageAssignments(
+      dto,
+      canManageAssignments,
+      canManageScheduleAssignment,
+    );
     const before = await this.prisma.employee.findFirst({ where: { id, deletedAt: null } });
     if (!before) throw new NotFoundException('Không tìm thấy nhân viên');
 
@@ -1520,9 +1531,17 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private ensureMayManageAssignments(dto: Pick<CreateEmployeeDto, 'branchIds' | 'workScheduleId'>, canManageAssignments: boolean) {
-    if (canManageAssignments || (dto.branchIds === undefined && dto.workScheduleId === undefined)) return;
-    throw new ForbiddenException('Cần quyền quản trị chi nhánh và ca làm để thay đổi phân công');
+  private ensureMayManageAssignments(
+    dto: Pick<CreateEmployeeDto, 'branchIds' | 'workScheduleId'>,
+    canManageAssignments: boolean,
+    canManageScheduleAssignment = canManageAssignments,
+  ) {
+    if (dto.branchIds !== undefined && !canManageAssignments) {
+      throw new ForbiddenException('Cần quyền quản trị chi nhánh và ca làm để thay đổi phân công');
+    }
+    if (dto.workScheduleId !== undefined && !canManageScheduleAssignment) {
+      throw new ForbiddenException('Cần quyền quản trị chi nhánh và ca làm để thay đổi phân công');
+    }
   }
 
   private async assertPrimaryBranch(db: PrismaService | Prisma.TransactionClient, branchId: string | undefined) {

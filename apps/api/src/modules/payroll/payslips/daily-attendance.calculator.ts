@@ -33,6 +33,7 @@ const DEFAULT_TIMEZONE = DEFAULT_COMPANY_TIMEZONE;
 
 interface ComputeDayConfig {
   timezone: string;
+  asOfDate?: Date | string;
   workUnitMode: 'DAILY' | 'HOURLY';
   latePenaltyPerMinute: number;
   missingPunchPenalty: number;
@@ -468,6 +469,7 @@ export class DailyAttendanceCalculator {
             leave,
             config: {
               timezone,
+              asOfDate: params.asOfDate,
               workUnitMode: policy.workUnitMode,
               latePenaltyPerMinute: policy.latePenaltyAmount,
               missingPunchPenalty: policy.missingPunchPenalty,
@@ -618,8 +620,12 @@ export class DailyAttendanceCalculator {
     const workedMinutes = regularWorkedMinutes + overtimeApprovedMinutes;
     const roundedWorkMinutes = roundedRegularMinutes + overtimeApprovedMinutes;
 
+    const asOfDateIso = this.resolveAsOfDateIso(config.asOfDate, config.timezone);
+    const isDayStillOpen = Boolean(asOfDateIso && dateIso >= asOfDateIso);
+
     const missingPunch = Boolean(
-      approvedAttendance &&
+      !isDayStillOpen &&
+        approvedAttendance &&
         sessions.length > 0 &&
         sessions.some((session) => !session.checkOutAt),
     );
@@ -968,6 +974,20 @@ export class DailyAttendanceCalculator {
   private timeMinutes(value: string): number {
     const [hours, minutes] = value.split(':').map(Number);
     return hours * 60 + minutes;
+  }
+
+  private resolveAsOfDateIso(
+    value: Date | string | undefined,
+    timeZone = DEFAULT_TIMEZONE,
+  ): string | undefined {
+    if (value === undefined) return undefined;
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (!trimmed) return undefined;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+      return isoDateInTimeZone(new Date(trimmed), resolveSafeTimezone(timeZone));
+    }
+    return isoDateInTimeZone(value, resolveSafeTimezone(timeZone));
   }
 
   private normalizeIsoDate(

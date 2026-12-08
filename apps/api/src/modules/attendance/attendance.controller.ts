@@ -1715,9 +1715,20 @@ export class AttendanceController {
   }
 
   @Get("schedules")
-  @RequirePermissions("attendance-policy:read")
   @ApiOperation({ summary: "List work schedules" })
-  listSchedules() {
+  listSchedules(@CurrentUser() user: RequestUser) {
+    const canReadSchedules =
+      user.isSuperAdmin ||
+      [
+        "attendance-policy:read",
+        "employee-history:update",
+        "employee:manage:update",
+        "employee:create",
+        "attendance:read",
+      ].some((key) => permissionScope(user, key) !== "NONE");
+    if (!canReadSchedules) {
+      throw new ForbiddenException("Missing permission: attendance-policy:read");
+    }
     return this.schedules.list();
   }
 

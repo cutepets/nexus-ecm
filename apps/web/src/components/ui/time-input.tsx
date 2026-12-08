@@ -12,11 +12,12 @@ import {
 import { cn } from "@/lib/utils";
 import {
   applyTimePaste,
-  applyTimeSegmentChange,
   blurTimeSegment,
   normalizeTimeSegments,
   parseTimeSegments,
+  processTimeSegmentInput,
   stepTimeSegment,
+  type PendingSegmentDigit,
   type TimeSegmentKey,
 } from "./time-input-utils";
 
@@ -27,8 +28,12 @@ export {
   clampTimeSegment,
   normalizeTimeSegments,
   parseTimeSegments,
+  processTimeSegmentInput,
   serializeTimeSegments,
   stepTimeSegment,
+  type PendingSegmentDigit,
+  type ProcessSegmentInputOptions,
+  type ProcessSegmentInputResult,
   type SegmentChangeResult,
   type TimeSegmentKey,
   type TimeSegments,
@@ -72,11 +77,19 @@ export function TimeInput({
     seconds: null,
   });
   const justFocusedRef = useRef<TimeSegmentKey | null>(null);
+  const latestValueRef = useRef(value);
+  latestValueRef.current = value;
+  const pendingDigitRef = useRef<PendingSegmentDigit | null>(null);
 
   const visibleSegments: TimeSegmentKey[] = showSeconds
     ? ["hours", "minutes", "seconds"]
     : ["hours", "minutes"];
   const segments = parseTimeSegments(value, showSeconds);
+
+  const emitChange = (nextValue: string) => {
+    latestValueRef.current = nextValue;
+    onChange(nextValue);
+  };
 
   const focusSegment = (segment: TimeSegmentKey) => {
     const el = inputRefs.current[segment];
@@ -90,8 +103,21 @@ export function TimeInput({
     if (disabled) return;
     if (event.target instanceof HTMLInputElement) return;
     event.preventDefault();
-    const firstEmpty = visibleSegments.find((seg) => !segments[seg]);
-    focusSegment(firstEmpty ?? "hours");
+    const active = document.activeElement;
+    if (
+      active instanceof HTMLInputElement &&
+      containerRef.current?.contains(active)
+    ) {
+      return;
+    }
+    const currentSegments = parseTimeSegments(
+      latestValueRef.current,
+      showSeconds,
+    );
+    const firstIncomplete = visibleSegments.find(
+      (seg) => currentSegments[seg].length < 2,
+    );
+    focusSegment(firstIncomplete ?? "hours");
   };
 
   const handleSegmentChange = (
@@ -99,12 +125,17 @@ export function TimeInput({
     event: ChangeEvent<HTMLInputElement>,
   ) => {
     const native = event.nativeEvent as InputEvent | undefined;
-    const isDeletion = Boolean(native?.inputType?.startsWith("delete"));
-    const result = applyTimeSegmentChange(segments, segment, event.target.value, {
-      isDeletion,
+    const result = processTimeSegmentInput({
+      currentValue: latestValueRef.current,
+      segment,
+      rawTargetValue: event.target.value,
+      insertedData: native?.data,
+      inputType: native?.inputType,
+      pendingDigit: pendingDigitRef.current,
       showSeconds,
     });
-    onChange(result.value);
+    pendingDigitRef.current = result.pendingDigit;
+    emitChange(result.value);
     if (result.advance) {
       const idx = visibleSegments.indexOf(segment);
       const nextSegment = visibleSegments[idx + 1];
@@ -120,12 +151,15 @@ export function TimeInput({
   ) => {
     const idx = visibleSegments.indexOf(segment);
     const el = event.currentTarget;
+    const currentVal = latestValueRef.current;
+    const currentSegments = parseTimeSegments(currentVal, showSeconds);
 
     if (event.key === ":") {
       event.preventDefault();
-      const padded = blurTimeSegment(segments, segment, showSeconds);
-      if (padded.value !== value) {
-        onChange(padded.value);
+      pendingDigitRef.current = null;
+      const padded = blurTimeSegment(currentSegments, segment, showSeconds);
+      if (padded.value !== currentVal) {
+        emitChange(padded.value);
       }
       const nextSegment = visibleSegments[idx + 1];
       if (nextSegment) {
@@ -146,9 +180,10 @@ export function TimeInput({
         const nextSegment = visibleSegments[idx + 1];
         if (nextSegment) {
           event.preventDefault();
-          const padded = blurTimeSegment(segments, segment, showSeconds);
-          if (padded.value !== value) {
-            onChange(padded.value);
+          pendingDigitRef.current = null;
+          const padded = blurTimeSegment(currentSegments, segment, showSeconds);
+          if (padded.value !== currentVal) {
+            emitChange(padded.value);
           }
           focusSegment(nextSegment);
         }
@@ -166,9 +201,10 @@ export function TimeInput({
         const prevSegment = visibleSegments[idx - 1];
         if (prevSegment) {
           event.preventDefault();
-          const padded = blurTimeSegment(segments, segment, showSeconds);
-          if (padded.value !== value) {
-            onChange(padded.value);
+          pendingDigitRef.current = null;
+          const padded = blurTimeSegment(currentSegments, segment, showSeconds);
+          if (padded.value !== currentVal) {
+            emitChange(padded.value);
           }
           focusSegment(prevSegment);
         }
@@ -184,6 +220,7 @@ export function TimeInput({
         const prevSegment = visibleSegments[idx - 1];
         if (prevSegment) {
           event.preventDefault();
+          pendingDigitRef.current = null;
           focusSegment(prevSegment);
         }
       }
@@ -192,9 +229,15 @@ export function TimeInput({
 
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
+      pendingDigitRef.current = null;
       const delta = event.key === "ArrowUp" ? 1 : -1;
-      const stepped = stepTimeSegment(segments, segment, delta, showSeconds);
-      onChange(stepped.value);
+      const stepped = stepTimeSegment(
+        currentSegments,
+        segment,
+        delta,
+        showSeconds,
+      );
+      emitChange(stepped.value);
       requestAnimationFrame(() => el.select());
       return;
     }
@@ -215,10 +258,15 @@ export function TimeInput({
     event: ClipboardEvent<HTMLInputElement>,
   ) => {
     event.preventDefault();
+    pendingDigitRef.current = null;
+    const currentSegments = parseTimeSegments(
+      latestValueRef.current,
+      showSeconds,
+    );
     const pasted = event.clipboardData.getData("text");
-    const result = applyTimePaste(segments, segment, pasted, showSeconds);
+    const result = applyTimePaste(currentSegments, segment, pasted, showSeconds);
     if (!result) return;
-    onChange(result.value);
+    emitChange(result.value);
     const lastSegment = visibleSegments[visibleSegments.length - 1];
     if (pasted.includes(":") || pasted.replace(/\D/g, "").length > 2) {
       focusSegment(lastSegment);
@@ -234,19 +282,22 @@ export function TimeInput({
     event: FocusEvent<HTMLInputElement>,
   ) => {
     justFocusedRef.current = null;
+    pendingDigitRef.current = null;
+    const currentVal = latestValueRef.current;
+    const currentSegments = parseTimeSegments(currentVal, showSeconds);
     const nextTarget = event.relatedTarget as Node | null;
     const stayingInside =
       Boolean(nextTarget) && Boolean(containerRef.current?.contains(nextTarget));
     if (stayingInside) {
-      const padded = blurTimeSegment(segments, segment, showSeconds);
-      if (padded.value !== value) {
-        onChange(padded.value);
+      const padded = blurTimeSegment(currentSegments, segment, showSeconds);
+      if (padded.value !== currentVal) {
+        emitChange(padded.value);
       }
       return;
     }
-    const normalized = normalizeTimeSegments(segments, showSeconds);
-    if (normalized.value !== value) {
-      onChange(normalized.value);
+    const normalized = normalizeTimeSegments(currentSegments, showSeconds);
+    if (normalized.value !== currentVal) {
+      emitChange(normalized.value);
     }
     onBlur?.();
   };
@@ -279,11 +330,10 @@ export function TimeInput({
             }}
             id={index === 0 ? id : undefined}
             name={index === 0 ? name : undefined}
-            required={index === 0 ? required : undefined}
+            required={required}
             type="text"
             inputMode="numeric"
             autoComplete="off"
-            maxLength={2}
             disabled={disabled}
             placeholder="--"
             aria-label={
@@ -295,9 +345,25 @@ export function TimeInput({
             onChange={(event) => handleSegmentChange(segment, event)}
             onKeyDown={(event) => handleSegmentKeyDown(segment, event)}
             onPaste={(event) => handleSegmentPaste(segment, event)}
+            onMouseDown={() => {
+              const currentSegments = parseTimeSegments(
+                latestValueRef.current,
+                showSeconds,
+              );
+              if (currentSegments[segment].length >= 2) {
+                pendingDigitRef.current = null;
+              }
+            }}
             onFocus={(event) => {
               justFocusedRef.current = segment;
-              event.currentTarget.select();
+              pendingDigitRef.current = null;
+              const target = event.currentTarget;
+              target.select();
+              requestAnimationFrame(() => {
+                if (document.activeElement === target) {
+                  target.select();
+                }
+              });
             }}
             onMouseUp={(event) => {
               if (justFocusedRef.current === segment) {

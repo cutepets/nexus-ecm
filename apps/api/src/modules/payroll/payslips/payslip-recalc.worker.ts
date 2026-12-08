@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import {
+  isoDateInTimeZone,
   loadCompanyTimezone,
   workDateFromIsoDate,
   zonedDateParts,
@@ -397,11 +398,43 @@ export class PayslipRecalcWorkerService
             payrollMonth: targetMonth,
             employeeId: { in: employeeIds },
           },
-          select: { employeeId: true },
+          select: {
+            employeeId: true,
+            status: true,
+            needsRecalc: true,
+            calculatedAt: true,
+          },
         });
         const existingSet = new Set(
           existingPayslips.map((row) => row.employeeId),
         );
+        const staleDraftEmployeeIds = existingPayslips
+          .filter(
+            (
+              row,
+            ): row is {
+              employeeId: string;
+              status: 'DRAFT';
+              needsRecalc: boolean;
+              calculatedAt: Date;
+            } =>
+              row.status === 'DRAFT' &&
+              !row.needsRecalc &&
+              row.calculatedAt instanceof Date &&
+              isoDateInTimeZone(row.calculatedAt, companyTimezone) < dateKey,
+          )
+          .map((row) => row.employeeId);
+
+        if (
+          staleDraftEmployeeIds.length > 0 &&
+          typeof this.payslipSync.markNeedsRecalc === 'function'
+        ) {
+          await this.payslipSync.markNeedsRecalc(
+            staleDraftEmployeeIds,
+            [targetMonth],
+            'worker:nightly-sweep',
+          );
+        }
 
         for (const employeeId of employeeIds) {
           if (existingSet.has(employeeId)) continue;

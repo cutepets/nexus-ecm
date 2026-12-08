@@ -410,4 +410,98 @@ describe('DailyAttendanceCalculator', () => {
     });
     expect(strict).toBeNull();
   });
+
+  it('does NOT mark today in-progress shift (checkOutAt = null) as missingPunch before the day ends, and DOES mark it once the next day starts', async () => {
+    const prisma = createPrismaMock({
+      dailySchedules: [
+        {
+          employeeId: 'emp-1',
+          workDate: utcDate('2026-12-07'),
+          scheduleName: SHIFT_8_13.name,
+          workSchedule: SHIFT_8_13,
+          segments: [{ startTime: '08:00', endTime: '13:00' }],
+        },
+        {
+          employeeId: 'emp-1',
+          workDate: utcDate('2026-12-08'),
+          scheduleName: SHIFT_8_13.name,
+          workSchedule: SHIFT_8_13,
+          segments: [{ startTime: '08:00', endTime: '13:00' }],
+        },
+      ],
+      attendances: [
+        // Yesterday completed normally
+        {
+          id: 'att-dec07',
+          employeeId: 'emp-1',
+          workDate: utcDate('2026-12-07'),
+          approvalStatus: 'APPROVED',
+          latePenaltyWaived: false,
+          sessions: [
+            {
+              checkInAt: vnTime('2026-12-07', '08:00'),
+              checkOutAt: vnTime('2026-12-07', '13:00'),
+            },
+          ],
+        },
+        // Today (2026-12-08) checked in at 08:00, still working (checkOutAt = null)
+        {
+          id: 'att-dec08',
+          employeeId: 'emp-1',
+          workDate: utcDate('2026-12-08'),
+          approvalStatus: 'APPROVED',
+          latePenaltyWaived: false,
+          sessions: [
+            {
+              checkInAt: vnTime('2026-12-08', '08:00'),
+              checkOutAt: null,
+            },
+          ],
+        },
+      ],
+    });
+
+    const calculator = new DailyAttendanceCalculator(
+      prisma as unknown as PrismaService,
+    );
+
+    // 1. During 2026-12-08 (even early morning 02:15 ICT when UTC is still 2026-12-07, or 09:33 ICT):
+    const duringTodayEarly = (
+      await calculator.calculateRange({
+        employeeIds: ['emp-1'],
+        startDate: '2026-12-07',
+        endDate: '2026-12-08',
+        timezone: 'Asia/Ho_Chi_Minh',
+        asOfDate: new Date('2026-12-08T02:15:00+07:00'),
+      })
+    ).get('emp-1')!;
+    expect(duringTodayEarly[1].date).toBe('2026-12-08');
+    expect(duringTodayEarly[1].missingPunch).toBe(false);
+    expect(duringTodayEarly[1].missingPunchPenalty).toBe(0);
+
+    const duringTodayMidShift = (
+      await calculator.calculateRange({
+        employeeIds: ['emp-1'],
+        startDate: '2026-12-07',
+        endDate: '2026-12-08',
+        timezone: 'Asia/Ho_Chi_Minh',
+        asOfDate: new Date('2026-12-08T09:33:56+07:00'),
+      })
+    ).get('emp-1')!;
+    expect(duringTodayMidShift[1].missingPunch).toBe(false);
+    expect(duringTodayMidShift[1].missingPunchPenalty).toBe(0);
+
+    // 2. Once tomorrow (2026-12-09) arrives in Asia/Ho_Chi_Minh and Dec 08 still has checkOutAt = null:
+    const nextDay = (
+      await calculator.calculateRange({
+        employeeIds: ['emp-1'],
+        startDate: '2026-12-07',
+        endDate: '2026-12-08',
+        timezone: 'Asia/Ho_Chi_Minh',
+        asOfDate: new Date('2026-12-09T00:05:00+07:00'),
+      })
+    ).get('emp-1')!;
+    expect(nextDay[1].missingPunch).toBe(true);
+    expect(nextDay[1].missingPunchPenalty).toBe(50000);
+  });
 });

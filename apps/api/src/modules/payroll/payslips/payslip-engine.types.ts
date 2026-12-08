@@ -266,6 +266,7 @@ export interface DailyAttendanceRangeParams {
   startDate: Date | string;
   endDate: Date | string;
   timezone?: string;
+  asOfDate?: Date | string;
   workUnitMode?: 'DAILY' | 'HOURLY';
   latePenaltyPerMinute?: number;
   missingPunchPenalty?: number;
