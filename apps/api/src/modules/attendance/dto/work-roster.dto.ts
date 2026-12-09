@@ -1,12 +1,16 @@
+import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsDateString,
+  IsObject,
   IsOptional,
   IsString,
   MaxLength,
+  ValidateNested,
 } from 'class-validator';
+import { ManualScheduleTimesDto } from './attendance.dto';
 
 export class GenerateWorkRosterDto {
   /** YYYY-MM */
@@ -26,8 +30,20 @@ export class UpdateDailyScheduleDto {
   @IsString()
   workDate!: string;
 
+  @IsOptional()
   @IsString()
-  workScheduleId!: string;
+  workScheduleId?: string;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ManualScheduleTimesDto)
+  manualScheduleTimes?: ManualScheduleTimesDto;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  scheduleName?: string;
 
   /** One store for a regular shift, two stores for a split shift. */
   @IsArray()
@@ -54,8 +70,20 @@ export class ApplyWorkScheduleRangeDto {
   @IsString()
   toDate!: string;
 
+  @IsOptional()
   @IsString()
-  workScheduleId!: string;
+  workScheduleId?: string;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ManualScheduleTimesDto)
+  manualScheduleTimes?: ManualScheduleTimesDto;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  scheduleName?: string;
 
   /** One branch is selected in the UI and used for each shift segment. */
   @IsArray()

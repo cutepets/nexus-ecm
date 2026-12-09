@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Plus, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { ATTENDANCE_CORRECTION_TYPES, type AttendanceCorrectionType } from '@nexus/shared';
+import { MANUAL_SCHEDULE_OPTION_VALUE } from '@/features/approvals/correction-request-display';
 import { EvidencePhotoAddButton, EvidencePhotoGrid } from '@/components/shared/evidence-photo-grid';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -145,13 +146,18 @@ export function WorkApprovalRequestDialog({
   const [checkIn2, setCheckIn2] = useState<string>('');
   const [checkOut2, setCheckOut2] = useState<string>('');
 
-  // Đi muộn / Làm thêm giờ (ca thủ công)
+  // Đi muộn / Làm thêm giờ / Đổi sang ca thủ công
   const [lateArrivalTime, setLateArrivalTime] = useState<string>('');
   const [otShowShift2, setOtShowShift2] = useState<boolean>(false);
   const [otStart1, setOtStart1] = useState<string>('');
   const [otEnd1, setOtEnd1] = useState<string>('');
   const [otStart2, setOtStart2] = useState<string>('');
   const [otEnd2, setOtEnd2] = useState<string>('');
+  const [wsManualShowShift2, setWsManualShowShift2] = useState<boolean>(false);
+  const [wsManualStart1, setWsManualStart1] = useState<string>('');
+  const [wsManualEnd1, setWsManualEnd1] = useState<string>('');
+  const [wsManualStart2, setWsManualStart2] = useState<string>('');
+  const [wsManualEnd2, setWsManualEnd2] = useState<string>('');
   const [submitError, setSubmitError] = useState<string>('');
 
   // Chế độ đơn sự cố chấm công điền sẵn (chỉ mở từ gợi ý sau 3 lần lỗi)
@@ -312,16 +318,23 @@ export function WorkApprovalRequestDialog({
     );
   }, [leaveBalances, selectedLeaveType, workDate]);
 
+  const isManualWrongSchedule =
+    attendanceType === 'WRONG_SCHEDULE' && workScheduleId === MANUAL_SCHEDULE_OPTION_VALUE;
   const selectedSchedule = useMemo(
-    () => schedules?.find((item) => item.id === workScheduleId),
+    () =>
+      workScheduleId && workScheduleId !== MANUAL_SCHEDULE_OPTION_VALUE
+        ? schedules?.find((item) => item.id === workScheduleId)
+        : undefined,
     [schedules, workScheduleId],
   );
-  const scheduleIsSplit = Boolean(
-    selectedSchedule?.secondStartTime && selectedSchedule?.secondEndTime,
-  );
-  const effectiveSplitShift = selectedSchedule
-    ? scheduleIsSplit
-    : Boolean(suggestions?.isSplitShift);
+  const scheduleIsSplit = isManualWrongSchedule
+    ? wsManualShowShift2
+    : Boolean(selectedSchedule?.secondStartTime && selectedSchedule?.secondEndTime);
+  const effectiveSplitShift = isManualWrongSchedule
+    ? wsManualShowShift2
+    : selectedSchedule
+      ? scheduleIsSplit
+      : Boolean(suggestions?.isSplitShift);
 
   // Initialize form state when dialog opens
   useEffect(() => {
@@ -385,6 +398,11 @@ export function WorkApprovalRequestDialog({
       setOtEnd1('');
       setOtStart2('');
       setOtEnd2('');
+      setWsManualShowShift2(false);
+      setWsManualStart1('');
+      setWsManualEnd1('');
+      setWsManualStart2('');
+      setWsManualEnd2('');
       setPickedEmployeeId(incidentPrefill.targetEmployeeId ?? lockedEmployeeId ?? ownEmployeeId);
       return;
     }
@@ -405,6 +423,11 @@ export function WorkApprovalRequestDialog({
     setOtEnd1('');
     setOtStart2('');
     setOtEnd2('');
+    setWsManualShowShift2(false);
+    setWsManualStart1('');
+    setWsManualEnd1('');
+    setWsManualStart2('');
+    setWsManualEnd2('');
     setIncidentAppliesTo('CHECK_IN');
     setIncidentTime('');
     setIncidentBranchLocationId('');
@@ -499,19 +522,19 @@ export function WorkApprovalRequestDialog({
     workDate,
   ]);
 
-  // Auto-prefill manual shift times from actual punches on selected workDate for OVERTIME
+  // Auto-prefill manual shift times from actual punches / suggested schedule on selected workDate for OVERTIME
   useEffect(() => {
     if (!open || attendanceType !== 'OVERTIME') return;
     if (!manualOtShift2Ref.current) {
       setOtShowShift2(sortedDaySessions.length >= 2 || Boolean(effectiveSplitShift));
     }
-    const dateKey = `${targetEmployeeId}:${workDate}:${dayRecord?.id ?? 'none'}:${sortedDaySessions.length}:${actualPunches.in1}:${actualPunches.out1}`;
+    const dateKey = `${targetEmployeeId}:${workDate}:${dayRecord?.id ?? 'none'}:${sortedDaySessions.length}:${actualPunches.in1}:${actualPunches.out1}:${suggestions?.startTime ?? ''}:${suggestions?.endTime ?? ''}`;
     if (manualOtTimesKeyRef.current === dateKey) return;
     manualOtTimesKeyRef.current = dateKey;
-    setOtStart1(actualPunches.in1);
-    setOtEnd1(actualPunches.out1);
-    setOtStart2(actualPunches.in2);
-    setOtEnd2(actualPunches.out2);
+    setOtStart1(actualPunches.in1 || suggestions?.startTime || '');
+    setOtEnd1(actualPunches.out1 || suggestions?.endTime || '');
+    setOtStart2(actualPunches.in2 || suggestions?.secondStartTime || '');
+    setOtEnd2(actualPunches.out2 || suggestions?.secondEndTime || '');
   }, [
     actualPunches.in1,
     actualPunches.in2,
@@ -522,6 +545,10 @@ export function WorkApprovalRequestDialog({
     effectiveSplitShift,
     open,
     sortedDaySessions.length,
+    suggestions?.endTime,
+    suggestions?.secondEndTime,
+    suggestions?.secondStartTime,
+    suggestions?.startTime,
     targetEmployeeId,
     workDate,
   ]);
@@ -694,104 +721,37 @@ export function WorkApprovalRequestDialog({
       (!showShift2 || (isCompleteTime(checkIn2) && isCompleteTime(checkOut2))),
   );
 
-  const missingPunchSupplementState = useMemo(() => {
-    if (attendanceType !== 'WRONG_SCHEDULE' && attendanceType !== 'LATE_ARRIVAL') {
-      return {
-        needsShift1: false,
-        needsShift2: false,
-        error: '',
-      };
+  const wrongScheduleManualTimeError = useMemo(() => {
+    if (!isManualWrongSchedule) return '';
+    const requiredFields = wsManualShowShift2
+      ? [wsManualStart1, wsManualEnd1, wsManualStart2, wsManualEnd2]
+      : [wsManualStart1, wsManualEnd1];
+    if (requiredFields.some((v) => !isCompleteTime(v))) {
+      return wsManualShowShift2
+        ? 'Vui lòng điền đủ giờ bắt đầu và kết thúc cho cả Ca 1 và Ca 2.'
+        : 'Vui lòng điền đủ giờ bắt đầu và kết thúc ca thủ công (HH:mm).';
     }
-    if (!workDate || workDate > today) {
-      return {
-        needsShift1: false,
-        needsShift2: false,
-        error: '',
-      };
+    if (timeToMinutes(wsManualEnd1) <= timeToMinutes(wsManualStart1)) {
+      return wsManualShowShift2
+        ? 'Giờ kết thúc Ca 1 phải sau giờ bắt đầu Ca 1.'
+        : 'Giờ kết thúc ca phải sau giờ bắt đầu ca.';
     }
-    const nowHm = formatVnTime(new Date(), { seconds: false });
-    const schedEnd1 =
-      (attendanceType === 'WRONG_SCHEDULE' ? selectedSchedule?.endTime : undefined) ??
-      suggestions?.endTime ??
-      selectedSchedule?.endTime ??
-      '';
-    const schedEnd2 =
-      (attendanceType === 'WRONG_SCHEDULE' ? selectedSchedule?.secondEndTime : undefined) ??
-      suggestions?.secondEndTime ??
-      selectedSchedule?.secondEndTime ??
-      '';
-    const isPastDate = workDate < today;
-    const isTodayDate = workDate === today;
-    const shift1EndedToday = Boolean(
-      isTodayDate &&
-        isCompleteTime(schedEnd1) &&
-        isCompleteTime(nowHm) &&
-        timeToMinutes(nowHm) > timeToMinutes(schedEnd1),
-    );
-    const shift2EndedToday = Boolean(
-      isTodayDate &&
-        isCompleteTime(schedEnd2) &&
-        isCompleteTime(nowHm) &&
-        timeToMinutes(nowHm) > timeToMinutes(schedEnd2),
-    );
-    const hasTwoShifts =
-      attendanceType === 'WRONG_SCHEDULE'
-        ? scheduleIsSplit || actualPunches.hasShift2
-        : effectiveSplitShift || actualPunches.hasShift2;
-
-    const needsShift1 =
-      (isPastDate || shift1EndedToday || (!actualPunches.in1 && Boolean(actualPunches.out1))) &&
-      (!actualPunches.in1 || !actualPunches.out1);
-    const needsShift2 =
-      hasTwoShifts &&
-      (isPastDate ||
-        shift2EndedToday ||
-        Boolean(actualPunches.in2) !== Boolean(actualPunches.out2)) &&
-      (!actualPunches.in2 || !actualPunches.out2);
-
-    let error = '';
-    if (needsShift1) {
-      const effIn1 =
-        attendanceType === 'LATE_ARRIVAL' && !isCompleteTime(checkIn1) ? lateArrivalTime : checkIn1;
-      if (!isCompleteTime(effIn1) || !isCompleteTime(checkOut1)) {
-        error = 'Chấm thiếu: cần nhập đủ giờ In và giờ Out (HH:mm).';
-      } else if (timeToMinutes(checkOut1) <= timeToMinutes(effIn1)) {
-        error = 'Giờ Out phải sau giờ In.';
+    if (wsManualShowShift2) {
+      if (timeToMinutes(wsManualEnd2) <= timeToMinutes(wsManualStart2)) {
+        return 'Giờ kết thúc Ca 2 phải sau giờ bắt đầu Ca 2.';
+      }
+      if (timeToMinutes(wsManualStart2) < timeToMinutes(wsManualEnd1)) {
+        return 'Giờ bắt đầu Ca 2 không được trước giờ kết thúc Ca 1.';
       }
     }
-    if (!error && needsShift2) {
-      if (!isCompleteTime(checkIn2) || !isCompleteTime(checkOut2)) {
-        error = 'Chấm thiếu ca 2: cần nhập đủ giờ In 2 và giờ Out 2 (HH:mm).';
-      } else if (timeToMinutes(checkOut2) <= timeToMinutes(checkIn2)) {
-        error = 'Giờ Out ca 2 phải sau giờ In ca 2.';
-      } else {
-        const refOut1 = isCompleteTime(checkOut1) ? checkOut1 : actualPunches.out1;
-        if (isCompleteTime(refOut1) && timeToMinutes(checkIn2) < timeToMinutes(refOut1)) {
-          error = 'Giờ In ca 2 không được trước giờ Out ca 1.';
-        }
-      }
-    }
-    return { needsShift1, needsShift2, error };
+    return '';
   }, [
-    actualPunches.hasShift2,
-    actualPunches.in1,
-    actualPunches.in2,
-    actualPunches.out1,
-    actualPunches.out2,
-    attendanceType,
-    checkIn1,
-    checkIn2,
-    checkOut1,
-    checkOut2,
-    effectiveSplitShift,
-    lateArrivalTime,
-    scheduleIsSplit,
-    selectedSchedule?.endTime,
-    selectedSchedule?.secondEndTime,
-    suggestions?.endTime,
-    suggestions?.secondEndTime,
-    today,
-    workDate,
+    isManualWrongSchedule,
+    wsManualEnd1,
+    wsManualEnd2,
+    wsManualShowShift2,
+    wsManualStart1,
+    wsManualStart2,
   ]);
 
   const overtimeTimeError = useMemo(() => {
@@ -801,20 +761,20 @@ export function WorkApprovalRequestDialog({
       : [otStart1, otEnd1];
     if (requiredFields.some((v) => !isCompleteTime(v))) {
       return overtimeHasTwoShifts
-        ? 'Vui lòng điền đủ giờ In và Out cho cả Ca 1 và Ca 2.'
-        : 'Vui lòng điền đủ giờ In và Out (HH:mm).';
+        ? 'Vui lòng điền đủ giờ bắt đầu và kết thúc ca thủ công cho cả Ca 1 và Ca 2.'
+        : 'Vui lòng điền đủ giờ bắt đầu và kết thúc ca thủ công (HH:mm).';
     }
     if (timeToMinutes(otEnd1) <= timeToMinutes(otStart1)) {
       return overtimeHasTwoShifts
-        ? 'Giờ Out Ca 1 phải sau giờ In Ca 1.'
-        : 'Giờ Out phải sau giờ In.';
+        ? 'Giờ kết thúc Ca 1 phải sau giờ bắt đầu Ca 1.'
+        : 'Giờ kết thúc ca phải sau giờ bắt đầu ca.';
     }
     if (overtimeHasTwoShifts) {
       if (timeToMinutes(otEnd2) <= timeToMinutes(otStart2)) {
-        return 'Giờ Out Ca 2 phải sau giờ In Ca 2.';
+        return 'Giờ kết thúc Ca 2 phải sau giờ bắt đầu Ca 2.';
       }
       if (timeToMinutes(otStart2) < timeToMinutes(otEnd1)) {
-        return 'Giờ In Ca 2 không được trước giờ Out Ca 1.';
+        return 'Giờ bắt đầu Ca 2 không được trước giờ kết thúc Ca 1.';
       }
     }
     return '';
@@ -870,7 +830,9 @@ export function WorkApprovalRequestDialog({
 
     if (attendanceType === 'MISSED_PUNCH') {
       if (workDate > today) return true;
-      if (!workScheduleId || !branchId) return true;
+      if (!workScheduleId || workScheduleId === MANUAL_SCHEDULE_OPTION_VALUE || !branchId) {
+        return true;
+      }
       if (!hasMissedPunchTime || missedPunchTimeError) return true;
       return false;
     }
@@ -878,19 +840,21 @@ export function WorkApprovalRequestDialog({
     if (attendanceType === 'WRONG_SCHEDULE') {
       if (!workScheduleId || !branchId) return true;
       if (scheduleIsSplit && !secondBranchId) return true;
-      if (missingPunchSupplementState.error) return true;
+      if (isManualWrongSchedule && wrongScheduleManualTimeError) return true;
       return false;
     }
 
     if (attendanceType === 'LATE_ARRIVAL') {
-      if (!workScheduleId || !branchId) return true;
+      if (!workScheduleId || workScheduleId === MANUAL_SCHEDULE_OPTION_VALUE || !branchId) {
+        return true;
+      }
       if (!isCompleteTime(lateArrivalTime)) return true;
-      if (missingPunchSupplementState.error) return true;
       return false;
     }
 
     if (attendanceType === 'OVERTIME') {
-      if (!workScheduleId || !branchId) return true;
+      if (!branchId) return true;
+      if (overtimeHasTwoShifts && !secondBranchId) return true;
       return workDate > today || Boolean(overtimeTimeError);
     }
 
@@ -907,11 +871,12 @@ export function WorkApprovalRequestDialog({
     incidentTime,
     isIncidentMode,
     isLeaveMode,
+    isManualWrongSchedule,
     lateArrivalTime,
     leaveDays,
     leaveExceedsQuota,
     missedPunchTimeError,
-    missingPunchSupplementState.error,
+    overtimeHasTwoShifts,
     overtimeTimeError,
     pending,
     reason,
@@ -922,6 +887,7 @@ export function WorkApprovalRequestDialog({
     today,
     workDate,
     workScheduleId,
+    wrongScheduleManualTimeError,
   ]);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -1015,34 +981,25 @@ export function WorkApprovalRequestDialog({
           workDate,
           action: 'REVIEW',
           exceptionType: 'WRONG_SCHEDULE',
-          workScheduleId,
+          ...(isManualWrongSchedule
+            ? {
+                manualScheduleTimes: {
+                  startTime: wsManualStart1.trim(),
+                  endTime: wsManualEnd1.trim(),
+                  ...(wsManualShowShift2
+                    ? {
+                        secondStartTime: wsManualStart2.trim(),
+                        secondEndTime: wsManualEnd2.trim(),
+                      }
+                    : {}),
+                },
+              }
+            : { workScheduleId }),
           workScheduleBranchIds: scheduleIsSplit ? [branchId, secondBranchId] : [branchId],
-          ...(missingPunchSupplementState.needsShift1 && isCompleteTime(checkIn1)
-            ? { proposedCheckIn: vnIsoFromWorkDateAndTime(workDate, checkIn1) }
-            : {}),
-          ...(missingPunchSupplementState.needsShift1 && isCompleteTime(checkOut1)
-            ? {
-                proposedCheckOut: vnIsoFromWorkDateAndTime(workDate, checkOut1),
-              }
-            : {}),
-          ...(missingPunchSupplementState.needsShift2 && isCompleteTime(checkIn2)
-            ? {
-                proposedCheckIn2: vnIsoFromWorkDateAndTime(workDate, checkIn2),
-              }
-            : {}),
-          ...(missingPunchSupplementState.needsShift2 && isCompleteTime(checkOut2)
-            ? {
-                proposedCheckOut2: vnIsoFromWorkDateAndTime(workDate, checkOut2),
-              }
-            : {}),
           note: trimmedReason,
           evidencePhotos,
         });
       } else if (attendanceType === 'LATE_ARRIVAL') {
-        const effectiveLateIn =
-          missingPunchSupplementState.needsShift1 && isCompleteTime(checkIn1)
-            ? checkIn1
-            : lateArrivalTime;
         await createApproval.mutateAsync({
           employeeId: targetEmployeeId,
           ...(dayRecord ? { attendanceId: dayRecord.id } : {}),
@@ -1052,35 +1009,20 @@ export function WorkApprovalRequestDialog({
           workScheduleId,
           workScheduleBranchIds:
             scheduleIsSplit && secondBranchId ? [branchId, secondBranchId] : [branchId],
-          proposedCheckIn: vnIsoFromWorkDateAndTime(workDate, effectiveLateIn),
-          ...(missingPunchSupplementState.needsShift1 && isCompleteTime(checkOut1)
-            ? {
-                proposedCheckOut: vnIsoFromWorkDateAndTime(workDate, checkOut1),
-              }
-            : {}),
-          ...(missingPunchSupplementState.needsShift2 && isCompleteTime(checkIn2)
-            ? {
-                proposedCheckIn2: vnIsoFromWorkDateAndTime(workDate, checkIn2),
-              }
-            : {}),
-          ...(missingPunchSupplementState.needsShift2 && isCompleteTime(checkOut2)
-            ? {
-                proposedCheckOut2: vnIsoFromWorkDateAndTime(workDate, checkOut2),
-              }
-            : {}),
+          proposedCheckIn: vnIsoFromWorkDateAndTime(workDate, lateArrivalTime),
           note: trimmedReason,
           evidencePhotos,
         });
       } else if (attendanceType === 'OVERTIME') {
-        const otMissingShift1 = !actualPunches.in1 || !actualPunches.out1;
-        const otMissingShift2 = overtimeHasTwoShifts && (!actualPunches.in2 || !actualPunches.out2);
         await createApproval.mutateAsync({
           employeeId: targetEmployeeId,
           ...(dayRecord ? { attendanceId: dayRecord.id } : {}),
           workDate,
           action: 'REVIEW',
           exceptionType: 'OVERTIME',
-          workScheduleId,
+          ...(workScheduleId && workScheduleId !== MANUAL_SCHEDULE_OPTION_VALUE
+            ? { workScheduleId }
+            : {}),
           workScheduleBranchIds:
             overtimeHasTwoShifts && secondBranchId ? [branchId, secondBranchId] : [branchId],
           manualScheduleTimes: {
@@ -1093,18 +1035,6 @@ export function WorkApprovalRequestDialog({
                 }
               : {}),
           },
-          ...(otMissingShift1
-            ? {
-                proposedCheckIn: vnIsoFromWorkDateAndTime(workDate, otStart1.trim()),
-                proposedCheckOut: vnIsoFromWorkDateAndTime(workDate, otEnd1.trim()),
-              }
-            : {}),
-          ...(otMissingShift2
-            ? {
-                proposedCheckIn2: vnIsoFromWorkDateAndTime(workDate, otStart2.trim()),
-                proposedCheckOut2: vnIsoFromWorkDateAndTime(workDate, otEnd2.trim()),
-              }
-            : {}),
           note: trimmedReason,
           evidencePhotos,
         });
@@ -1336,7 +1266,16 @@ export function WorkApprovalRequestDialog({
                 id="work-approval-type"
                 className="mt-1"
                 value={selectedValue}
-                onChange={(event) => setSelectedValue(event.target.value)}
+                onChange={(event) => {
+                  const nextVal = event.target.value;
+                  if (
+                    nextVal !== 'WRONG_SCHEDULE' &&
+                    workScheduleId === MANUAL_SCHEDULE_OPTION_VALUE
+                  ) {
+                    setWorkScheduleId(suggestions?.workScheduleId || schedules?.[0]?.id || '');
+                  }
+                  setSelectedValue(nextVal);
+                }}
               >
                 {canCreateLeave ? (
                   <optgroup label="Nghỉ phép">
@@ -1686,10 +1625,25 @@ export function WorkApprovalRequestDialog({
                   value={workScheduleId}
                   onChange={(event) => {
                     manualScheduleRef.current = true;
-                    setWorkScheduleId(event.target.value);
+                    const nextVal = event.target.value;
+                    setWorkScheduleId(nextVal);
+                    if (nextVal === MANUAL_SCHEDULE_OPTION_VALUE) {
+                      if (!wsManualStart1 && (suggestions?.startTime || actualPunches.in1)) {
+                        setWsManualStart1(suggestions?.startTime || actualPunches.in1);
+                      }
+                      if (!wsManualEnd1 && (suggestions?.endTime || actualPunches.out1)) {
+                        setWsManualEnd1(suggestions?.endTime || actualPunches.out1);
+                      }
+                      if (suggestions?.secondStartTime && suggestions?.secondEndTime) {
+                        setWsManualShowShift2(true);
+                        if (!wsManualStart2) setWsManualStart2(suggestions.secondStartTime);
+                        if (!wsManualEnd2) setWsManualEnd2(suggestions.secondEndTime);
+                      }
+                    }
                   }}
                 >
                   <option value="">— Chọn ca muốn đổi sang —</option>
+                  <option value={MANUAL_SCHEDULE_OPTION_VALUE}>Ca thủ công (ca đặc biệt)</option>
                   {(schedules ?? []).map((schedule) => (
                     <option key={schedule.id} value={schedule.id}>
                       {schedule.name} · {schedule.startTime}–{schedule.endTime}
@@ -1700,6 +1654,105 @@ export function WorkApprovalRequestDialog({
                   ))}
                 </Select>
               </div>
+
+              {isManualWrongSchedule ? (
+                <div className="space-y-3 rounded-xl border border-border bg-canvas/40 p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium text-ink">
+                      Khung giờ ca thủ công (ca đặc biệt)
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <Label htmlFor="wa-ws-m-start1">
+                        {wsManualShowShift2 ? 'Bắt đầu ca 1 *' : 'Bắt đầu ca *'}
+                      </Label>
+                      <TimeInput
+                        id="wa-ws-m-start1"
+                        aria-label="Bắt đầu ca 1"
+                        showSeconds={false}
+                        className="mt-1 h-11 bg-white"
+                        value={wsManualStart1}
+                        onChange={setWsManualStart1}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="wa-ws-m-end1">
+                        {wsManualShowShift2 ? 'Kết thúc ca 1 *' : 'Kết thúc ca *'}
+                      </Label>
+                      <TimeInput
+                        id="wa-ws-m-end1"
+                        aria-label="Kết thúc ca 1"
+                        showSeconds={false}
+                        className="mt-1 h-11 bg-white"
+                        value={wsManualEnd1}
+                        onChange={setWsManualEnd1}
+                      />
+                    </div>
+                  </div>
+                  {wsManualShowShift2 ? (
+                    <div className="space-y-2.5 rounded-xl border border-dashed border-border bg-white/70 p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-medium text-ink">Ca 2</span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-8 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                          onClick={() => {
+                            setWsManualShowShift2(false);
+                            setWsManualStart2('');
+                            setWsManualEnd2('');
+                          }}
+                        >
+                          <Trash2 className="size-3.5" /> Xóa ca 2
+                        </Button>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <Label htmlFor="wa-ws-m-start2">Bắt đầu ca 2 *</Label>
+                          <TimeInput
+                            id="wa-ws-m-start2"
+                            aria-label="Bắt đầu ca 2"
+                            showSeconds={false}
+                            className="mt-1 h-11 bg-white"
+                            value={wsManualStart2}
+                            onChange={setWsManualStart2}
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="wa-ws-m-end2">Kết thúc ca 2 *</Label>
+                          <TimeInput
+                            id="wa-ws-m-end2"
+                            aria-label="Kết thúc ca 2"
+                            showSeconds={false}
+                            className="mt-1 h-11 bg-white"
+                            value={wsManualEnd2}
+                            onChange={setWsManualEnd2}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          setWsManualShowShift2(true);
+                          if (!secondBranchId && branchId) setSecondBranchId(branchId);
+                        }}
+                      >
+                        <Plus className="size-4" /> Thêm ca 2
+                      </Button>
+                    </div>
+                  )}
+                  {wrongScheduleManualTimeError ? (
+                    <p className="text-xs text-rose-600">{wrongScheduleManualTimeError}</p>
+                  ) : null}
+                </div>
+              ) : null}
 
               {scheduleIsSplit ? (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1763,88 +1816,6 @@ export function WorkApprovalRequestDialog({
                   </Select>
                 </div>
               )}
-
-              {missingPunchSupplementState.needsShift1 ||
-              missingPunchSupplementState.needsShift2 ? (
-                <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-amber-950">
-                      Bổ sung giờ chấm thiếu *
-                    </span>
-                    <span className="text-xs text-amber-800">
-                      Đã chấm: In {actualPunches.in1 || '--:--'} · Out{' '}
-                      {actualPunches.out1 || '--:--'}
-                    </span>
-                  </div>
-                  {missingPunchSupplementState.needsShift1 ? (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <Label htmlFor="wa-ws-in1">In 1 *</Label>
-                        <TimeInput
-                          id="wa-ws-in1"
-                          aria-label="In 1"
-                          showSeconds={false}
-                          className="mt-1 h-11 bg-white"
-                          value={checkIn1}
-                          onChange={(val) => {
-                            manualEditedPunchesRef.current.in1 = true;
-                            setCheckIn1(val);
-                          }}
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="wa-ws-out1">Out 1 *</Label>
-                        <TimeInput
-                          id="wa-ws-out1"
-                          aria-label="Out 1"
-                          showSeconds={false}
-                          className="mt-1 h-11 bg-white"
-                          value={checkOut1}
-                          onChange={(val) => {
-                            manualEditedPunchesRef.current.out1 = true;
-                            setCheckOut1(val);
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ) : null}
-                  {missingPunchSupplementState.needsShift2 ? (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <Label htmlFor="wa-ws-in2">In 2 *</Label>
-                        <TimeInput
-                          id="wa-ws-in2"
-                          aria-label="In 2"
-                          showSeconds={false}
-                          className="mt-1 h-11 bg-white"
-                          value={checkIn2}
-                          onChange={(val) => {
-                            manualEditedPunchesRef.current.in2 = true;
-                            setCheckIn2(val);
-                          }}
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="wa-ws-out2">Out 2 *</Label>
-                        <TimeInput
-                          id="wa-ws-out2"
-                          aria-label="Out 2"
-                          showSeconds={false}
-                          className="mt-1 h-11 bg-white"
-                          value={checkOut2}
-                          onChange={(val) => {
-                            manualEditedPunchesRef.current.out2 = true;
-                            setCheckOut2(val);
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ) : null}
-                  {missingPunchSupplementState.error ? (
-                    <p className="text-xs text-rose-600">{missingPunchSupplementState.error}</p>
-                  ) : null}
-                </div>
-              ) : null}
             </div>
           ) : null}
 
@@ -1864,10 +1835,10 @@ export function WorkApprovalRequestDialog({
                   />
                 </div>
                 <div>
-                  <Label htmlFor="wa-late-time">In (Giờ đến) *</Label>
+                  <Label htmlFor="wa-late-time">Giờ dự kiến đến *</Label>
                   <TimeInput
                     id="wa-late-time"
-                    aria-label="In"
+                    aria-label="Giờ dự kiến đến"
                     showSeconds={false}
                     required
                     className="mt-1 h-11"
@@ -1875,9 +1846,6 @@ export function WorkApprovalRequestDialog({
                     onChange={(val) => {
                       manualLateArrivalRef.current = true;
                       setLateArrivalTime(val);
-                      if (!actualPunches.in1 && !manualEditedPunchesRef.current.in1) {
-                        setCheckIn1(val);
-                      }
                     }}
                   />
                 </div>
@@ -1933,88 +1901,6 @@ export function WorkApprovalRequestDialog({
                   {lateDiffMinutes !== null ? ` (muộn dự kiến ~${lateDiffMinutes} phút)` : ''}
                 </p>
               ) : null}
-
-              {missingPunchSupplementState.needsShift1 ||
-              missingPunchSupplementState.needsShift2 ? (
-                <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-amber-950">
-                      Bổ sung giờ chấm thiếu *
-                    </span>
-                    <span className="text-xs text-amber-800">
-                      Đã chấm: In {actualPunches.in1 || '--:--'} · Out{' '}
-                      {actualPunches.out1 || '--:--'}
-                    </span>
-                  </div>
-                  {missingPunchSupplementState.needsShift1 ? (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <Label htmlFor="wa-late-in1">In 1 *</Label>
-                        <TimeInput
-                          id="wa-late-in1"
-                          aria-label="In 1"
-                          showSeconds={false}
-                          className="mt-1 h-11 bg-white"
-                          value={checkIn1 || lateArrivalTime}
-                          onChange={(val) => {
-                            manualEditedPunchesRef.current.in1 = true;
-                            setCheckIn1(val);
-                          }}
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="wa-late-out1">Out 1 *</Label>
-                        <TimeInput
-                          id="wa-late-out1"
-                          aria-label="Out 1"
-                          showSeconds={false}
-                          className="mt-1 h-11 bg-white"
-                          value={checkOut1}
-                          onChange={(val) => {
-                            manualEditedPunchesRef.current.out1 = true;
-                            setCheckOut1(val);
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ) : null}
-                  {missingPunchSupplementState.needsShift2 ? (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <Label htmlFor="wa-late-in2">In 2 *</Label>
-                        <TimeInput
-                          id="wa-late-in2"
-                          aria-label="In 2"
-                          showSeconds={false}
-                          className="mt-1 h-11 bg-white"
-                          value={checkIn2}
-                          onChange={(val) => {
-                            manualEditedPunchesRef.current.in2 = true;
-                            setCheckIn2(val);
-                          }}
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="wa-late-out2">Out 2 *</Label>
-                        <TimeInput
-                          id="wa-late-out2"
-                          aria-label="Out 2"
-                          showSeconds={false}
-                          className="mt-1 h-11 bg-white"
-                          value={checkOut2}
-                          onChange={(val) => {
-                            manualEditedPunchesRef.current.out2 = true;
-                            setCheckOut2(val);
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ) : null}
-                  {missingPunchSupplementState.error ? (
-                    <p className="text-xs text-rose-600">{missingPunchSupplementState.error}</p>
-                  ) : null}
-                </div>
-              ) : null}
             </div>
           ) : null}
 
@@ -2038,83 +1924,94 @@ export function WorkApprovalRequestDialog({
                   />
                 </div>
                 <div>
-                  <Label htmlFor="wa-ot-schedule">Ca làm *</Label>
+                  <Label>Ca gốc hiện tại</Label>
+                  <div className="mt-1 flex min-h-11 items-center rounded-xl border border-border bg-canvas/60 px-3 text-sm text-ink-muted">
+                    {suggestions?.workScheduleName
+                      ? `${suggestions.workScheduleName}${
+                          suggestions.startTime && suggestions.endTime
+                            ? ` (${suggestions.startTime}–${suggestions.endTime})`
+                            : ''
+                        }`
+                      : 'Chưa có lịch ca'}
+                  </div>
+                </div>
+              </div>
+
+              <div
+                className={
+                  overtimeHasTwoShifts
+                    ? 'grid grid-cols-1 gap-4 sm:grid-cols-2'
+                    : 'grid grid-cols-1 gap-4'
+                }
+              >
+                <div>
+                  <Label htmlFor="wa-ot-branch">
+                    {overtimeHasTwoShifts ? 'Chi nhánh ca 1 *' : 'Chi nhánh *'}
+                  </Label>
                   <Select
-                    id="wa-ot-schedule"
+                    id="wa-ot-branch"
                     className="mt-1 min-h-11"
-                    value={workScheduleId}
+                    value={branchId}
                     onChange={(event) => {
-                      manualScheduleRef.current = true;
-                      setWorkScheduleId(event.target.value);
+                      manualBranchRef.current = true;
+                      const next = event.target.value;
+                      setBranchId(next);
+                      if (!secondBranchId) setSecondBranchId(next);
                     }}
                   >
-                    <option value="">— Chọn ca làm —</option>
-                    {(schedules ?? []).map((schedule) => (
-                      <option key={schedule.id} value={schedule.id}>
-                        {schedule.name} · {schedule.startTime}–{schedule.endTime}
-                        {schedule.secondStartTime && schedule.secondEndTime
-                          ? ` · ${schedule.secondStartTime}–${schedule.secondEndTime}`
-                          : ''}
+                    <option value="">— Chọn chi nhánh —</option>
+                    {(branches ?? []).map((branch) => (
+                      <option key={branch.id} value={branch.id}>
+                        {branch.name}
                       </option>
                     ))}
                   </Select>
                 </div>
+                {overtimeHasTwoShifts ? (
+                  <div>
+                    <Label htmlFor="wa-ot-branch2">Chi nhánh ca 2 *</Label>
+                    <Select
+                      id="wa-ot-branch2"
+                      className="mt-1 min-h-11"
+                      value={secondBranchId}
+                      onChange={(event) => {
+                        manualSecondBranchRef.current = true;
+                        setSecondBranchId(event.target.value);
+                      }}
+                    >
+                      <option value="">— Chọn chi nhánh ca 2 —</option>
+                      {(branches ?? []).map((branch) => (
+                        <option key={branch.id} value={branch.id}>
+                          {branch.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                ) : null}
               </div>
 
-              <div>
-                <Label htmlFor="wa-ot-branch">Chi nhánh *</Label>
-                <Select
-                  id="wa-ot-branch"
-                  className="mt-1 min-h-11"
-                  value={branchId}
-                  onChange={(event) => {
-                    manualBranchRef.current = true;
-                    setBranchId(event.target.value);
-                  }}
-                >
-                  <option value="">— Chọn chi nhánh —</option>
-                  {(branches ?? []).map((branch) => (
-                    <option key={branch.id} value={branch.id}>
-                      {branch.name}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              {actualPunches.in1 && actualPunches.out1 ? (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-                  {overtimeHasTwoShifts ? (
-                    <span>
-                      Đã chấm · Ca 1: In {actualPunches.in1 || '—'} · Out{' '}
-                      {actualPunches.out1 || '—'} · Ca 2: In {actualPunches.in2 || '—'} · Out{' '}
-                      {actualPunches.out2 || '—'}
-                    </span>
-                  ) : (
-                    <span>
-                      Đã chấm: In {actualPunches.in1} · Out {actualPunches.out1}
-                      {suggestions?.startTime && suggestions?.endTime
-                        ? ` · Ca gốc: ${suggestions.startTime} – ${suggestions.endTime}`
-                        : ''}
-                    </span>
-                  )}
-                </div>
-              ) : (
-                <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                  Chấm thiếu (In {actualPunches.in1 || '--:--'} · Out{' '}
-                  {actualPunches.out1 || '--:--'}) · Điền đủ giờ In/Out bên dưới.
+              {actualPunches.in1 || actualPunches.out1 ? (
+                <p className="rounded-xl border border-border bg-canvas/70 px-3 py-2 text-xs text-ink-muted">
+                  Giờ đã chấm tham khảo: In {actualPunches.in1 || '--:--'} · Out{' '}
+                  {actualPunches.out1 || '--:--'}
+                  {actualPunches.hasShift2
+                    ? ` · Ca 2: In ${actualPunches.in2 || '--:--'} · Out ${actualPunches.out2 || '--:--'}`
+                    : ''}
                 </p>
-              )}
+              ) : null}
 
               {overtimeHasTwoShifts ? (
                 <div className="space-y-3">
                   <div className="space-y-2.5 rounded-xl border border-border bg-canvas/40 p-3.5">
-                    <span className="text-sm font-medium text-ink">Ca 1</span>
+                    <span className="text-sm font-medium text-ink">
+                      Khung giờ ca thủ công — Ca 1
+                    </span>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <Label htmlFor="wa-ot-s1-start">In 1 *</Label>
+                        <Label htmlFor="wa-ot-s1-start">Bắt đầu ca 1 *</Label>
                         <TimeInput
                           id="wa-ot-s1-start"
-                          aria-label="In 1"
+                          aria-label="Bắt đầu ca 1"
                           showSeconds={false}
                           className="mt-1 h-11"
                           value={otStart1}
@@ -2122,10 +2019,10 @@ export function WorkApprovalRequestDialog({
                         />
                       </div>
                       <div>
-                        <Label htmlFor="wa-ot-s1-end">Out 1 *</Label>
+                        <Label htmlFor="wa-ot-s1-end">Kết thúc ca 1 *</Label>
                         <TimeInput
                           id="wa-ot-s1-end"
-                          aria-label="Out 1"
+                          aria-label="Kết thúc ca 1"
                           showSeconds={false}
                           className="mt-1 h-11"
                           value={otEnd1}
@@ -2136,7 +2033,9 @@ export function WorkApprovalRequestDialog({
                   </div>
                   <div className="space-y-2.5 rounded-xl border border-dashed border-border bg-canvas/20 p-3.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-medium text-ink">Ca 2</span>
+                      <span className="text-sm font-medium text-ink">
+                        Khung giờ ca thủ công — Ca 2
+                      </span>
                       {sortedDaySessions.length < 2 ? (
                         <Button
                           type="button"
@@ -2156,10 +2055,10 @@ export function WorkApprovalRequestDialog({
                     </div>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <Label htmlFor="wa-ot-s2-start">In 2 *</Label>
+                        <Label htmlFor="wa-ot-s2-start">Bắt đầu ca 2 *</Label>
                         <TimeInput
                           id="wa-ot-s2-start"
-                          aria-label="In 2"
+                          aria-label="Bắt đầu ca 2"
                           showSeconds={false}
                           className="mt-1 h-11"
                           value={otStart2}
@@ -2167,10 +2066,10 @@ export function WorkApprovalRequestDialog({
                         />
                       </div>
                       <div>
-                        <Label htmlFor="wa-ot-s2-end">Out 2 *</Label>
+                        <Label htmlFor="wa-ot-s2-end">Kết thúc ca 2 *</Label>
                         <TimeInput
                           id="wa-ot-s2-end"
-                          aria-label="Out 2"
+                          aria-label="Kết thúc ca 2"
                           showSeconds={false}
                           className="mt-1 h-11"
                           value={otEnd2}
@@ -2182,13 +2081,16 @@ export function WorkApprovalRequestDialog({
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  <div className="rounded-xl border border-border bg-canvas/40 p-3.5">
+                  <div className="space-y-2.5 rounded-xl border border-border bg-canvas/40 p-3.5">
+                    <span className="text-sm font-medium text-ink">
+                      Khung giờ ca thủ công (bao gồm thời gian làm thêm)
+                    </span>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <Label htmlFor="wa-ot-start">In *</Label>
+                        <Label htmlFor="wa-ot-start">Bắt đầu ca *</Label>
                         <TimeInput
                           id="wa-ot-start"
-                          aria-label="In"
+                          aria-label="Bắt đầu ca"
                           showSeconds={false}
                           className="mt-1 h-11"
                           value={otStart1}
@@ -2196,10 +2098,10 @@ export function WorkApprovalRequestDialog({
                         />
                       </div>
                       <div>
-                        <Label htmlFor="wa-ot-end">Out *</Label>
+                        <Label htmlFor="wa-ot-end">Kết thúc ca *</Label>
                         <TimeInput
                           id="wa-ot-end"
-                          aria-label="Out"
+                          aria-label="Kết thúc ca"
                           showSeconds={false}
                           className="mt-1 h-11"
                           value={otEnd1}
@@ -2216,6 +2118,7 @@ export function WorkApprovalRequestDialog({
                       onClick={() => {
                         manualOtShift2Ref.current = true;
                         setOtShowShift2(true);
+                        if (!secondBranchId && branchId) setSecondBranchId(branchId);
                       }}
                     >
                       <Plus className="size-4" /> Thêm ca 2

@@ -2,6 +2,27 @@ import type { AttendanceCorrectionType } from '@nexus/shared';
 import type { ActualAttendanceShiftTimes } from '@/features/approvals/work-approval-edit-api';
 import type { AttendanceRecord } from '@/features/attendance/api';
 
+export const MANUAL_SCHEDULE_OPTION_VALUE = '__MANUAL_SCHEDULE__';
+
+const IN_OUT_PROPOSABLE_TYPES = new Set<string>([
+  'MISSED_PUNCH',
+  'GPS_UNAVAILABLE',
+  'GPS_PERMISSION_DENIED',
+  'OUTSIDE_GEOFENCE',
+  'CAMERA_PERMISSION_DENIED',
+  'FACE_UNRECOGNIZED',
+  'MANUAL_ATTENDANCE',
+]);
+
+/**
+ * Returns true ONLY for request/exception types allowed to propose or edit In/Out punches:
+ * - MISSED_PUNCH (Quên chấm công / Bù công)
+ * - App/device incidents (GPS_*, OUTSIDE_GEOFENCE, CAMERA_PERMISSION_DENIED, FACE_UNRECOGNIZED, MANUAL_ATTENDANCE)
+ */
+export function canProposeInOutForType(type?: string | null): boolean {
+  return Boolean(type && IN_OUT_PROPOSABLE_TYPES.has(type));
+}
+
 export type CurrentAttendanceStatusTone = 'neutral' | 'amber' | 'mint';
 
 export interface CurrentAttendanceDisplay {

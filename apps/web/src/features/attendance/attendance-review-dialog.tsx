@@ -1,5 +1,6 @@
 'use client';
 
+import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { EvidencePhotoAddButton, EvidencePhotoGrid } from '@/components/shared/evidence-photo-grid';
 import { Button } from '@/components/ui/button';
@@ -14,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { TimeInput } from '@/components/ui/time-input';
+import { MANUAL_SCHEDULE_OPTION_VALUE } from '@/features/approvals/correction-request-display';
 import { extractActualPunchTimes } from '@/features/approvals/work-approval-edit-api';
 import { useEmployees } from '@/features/employees/api';
 import { vnIsoFromWorkDateAndTime, vnTodayIso } from '@/lib/vn-time';
@@ -93,6 +95,11 @@ export function AttendanceReviewDialog({
   const [reviewCheckInTime, setReviewCheckInTime] = useState('');
   const [reviewCheckOutTime, setReviewCheckOutTime] = useState('');
   const [reviewLateArrivalTime, setReviewLateArrivalTime] = useState('');
+  const [manualShowShift2, setManualShowShift2] = useState(false);
+  const [manualStart1, setManualStart1] = useState('');
+  const [manualEnd1, setManualEnd1] = useState('');
+  const [manualStart2, setManualStart2] = useState('');
+  const [manualEnd2, setManualEnd2] = useState('');
   const [reviewEvidencePhotos, setReviewEvidencePhotos] = useState<string[]>([]);
   const [compressingPhotos, setCompressingPhotos] = useState(false);
 
@@ -126,7 +133,21 @@ export function AttendanceReviewDialog({
     setReviewCheckInTime(actualPunches.in1);
     setReviewCheckOutTime(actualPunches.out1);
     setReviewLateArrivalTime(actualPunches.in1 || inputTimeOf(record.checkInAt));
-  }, [actualPunches.in1, actualPunches.out1, open, record.checkInAt, record.workDate]);
+    setManualStart1(actualPunches.in1);
+    setManualEnd1(actualPunches.out1);
+    setManualStart2(actualPunches.in2);
+    setManualEnd2(actualPunches.out2);
+    setManualShowShift2(actualPunches.hasShift2);
+  }, [
+    actualPunches.hasShift2,
+    actualPunches.in1,
+    actualPunches.in2,
+    actualPunches.out1,
+    actualPunches.out2,
+    open,
+    record.checkInAt,
+    record.workDate,
+  ]);
 
   const { data: employees } = useEmployees(
     { pageSize: 100, sortBy: 'fullName', sortOrder: 'asc' },
@@ -144,9 +165,52 @@ export function AttendanceReviewDialog({
     reviewWorkDate,
   );
 
+  const isManualWrongSchedule =
+    reviewReason === 'WRONG_SCHEDULE' && reviewWorkScheduleId === MANUAL_SCHEDULE_OPTION_VALUE;
   const selectedSchedule = workSchedules?.find((schedule) => schedule.id === reviewWorkScheduleId);
-  const scheduleSegmentCount =
-    selectedSchedule?.secondStartTime && selectedSchedule?.secondEndTime ? 2 : 1;
+  const scheduleSegmentCount = isManualWrongSchedule
+    ? manualShowShift2
+      ? 2
+      : 1
+    : selectedSchedule?.secondStartTime && selectedSchedule?.secondEndTime
+      ? 2
+      : 1;
+
+  const manualTimesError = useMemo(() => {
+    if (!isManualWrongSchedule) return '';
+    const reqFields = manualShowShift2
+      ? [manualStart1, manualEnd1, manualStart2, manualEnd2]
+      : [manualStart1, manualEnd1];
+    if (reqFields.some((v) => !isCompleteTime(v))) {
+      return manualShowShift2
+        ? 'Vui lòng điền đủ giờ bắt đầu và kết thúc cho Ca 1 và Ca 2.'
+        : 'Vui lòng điền đủ giờ bắt đầu và kết thúc ca (HH:mm).';
+    }
+    if (timeToMinutes(manualEnd1) <= timeToMinutes(manualStart1)) {
+      return manualShowShift2
+        ? 'Giờ kết thúc Ca 1 phải sau giờ bắt đầu Ca 1.'
+        : 'Giờ kết thúc ca phải sau giờ bắt đầu ca.';
+    }
+    if (manualShowShift2) {
+      if (timeToMinutes(manualEnd2) <= timeToMinutes(manualStart2)) {
+        return 'Giờ kết thúc Ca 2 phải sau giờ bắt đầu Ca 2.';
+      }
+      if (timeToMinutes(manualStart2) < timeToMinutes(manualEnd1)) {
+        return 'Giờ bắt đầu Ca 2 không được trước giờ kết thúc Ca 1.';
+      }
+    }
+    return '';
+  }, [isManualWrongSchedule, manualEnd1, manualEnd2, manualShowShift2, manualStart1, manualStart2]);
+
+  useEffect(() => {
+    if (
+      reviewReason !== 'WRONG_SCHEDULE' &&
+      reviewWorkScheduleId === MANUAL_SCHEDULE_OPTION_VALUE
+    ) {
+      manualScheduleRef.current = false;
+      setReviewWorkScheduleId('');
+    }
+  }, [reviewReason, reviewWorkScheduleId]);
 
   // Auto-prefill schedule, branch, and location from actual attendance record + suggestions
   useEffect(() => {
@@ -198,14 +262,14 @@ export function AttendanceReviewDialog({
   ]);
 
   useEffect(() => {
-    if (!selectedSchedule || !branches?.length) return;
+    if ((!selectedSchedule && !isManualWrongSchedule) || !branches?.length) return;
     setReviewWorkScheduleBranchIds((current) =>
       Array.from(
         { length: scheduleSegmentCount },
         (_, index) => current[index] || branches[0]?.id || '',
       ),
     );
-  }, [branches, scheduleSegmentCount, selectedSchedule]);
+  }, [branches, isManualWrongSchedule, scheduleSegmentCount, selectedSchedule]);
 
   useEffect(() => {
     if (reviewReason !== 'LATE_ARRIVAL' || manualLateTimeRef.current) return;
@@ -289,7 +353,20 @@ export function AttendanceReviewDialog({
         ...((reviewReason === 'WRONG_SCHEDULE' || reviewReason === 'LATE_ARRIVAL') &&
         reviewWorkScheduleId
           ? {
-              workScheduleId: reviewWorkScheduleId,
+              ...(isManualWrongSchedule
+                ? {
+                    manualScheduleTimes: {
+                      startTime: manualStart1.trim(),
+                      endTime: manualEnd1.trim(),
+                      ...(manualShowShift2
+                        ? {
+                            secondStartTime: manualStart2.trim(),
+                            secondEndTime: manualEnd2.trim(),
+                          }
+                        : {}),
+                    },
+                  }
+                : { workScheduleId: reviewWorkScheduleId }),
               workScheduleBranchIds: reviewWorkScheduleBranchIds.slice(0, scheduleSegmentCount),
             }
           : {}),
@@ -388,6 +465,7 @@ export function AttendanceReviewDialog({
                   }}
                 >
                   <option value="">Chọn ca cần đổi sang</option>
+                  <option value={MANUAL_SCHEDULE_OPTION_VALUE}>Ca thủ công (ca đặc biệt)</option>
                   {workSchedules?.map((schedule) => (
                     <option key={schedule.id} value={schedule.id}>
                       {schedule.name} · {schedule.startTime}–{schedule.endTime}
@@ -398,6 +476,97 @@ export function AttendanceReviewDialog({
                   ))}
                 </Select>
               </div>
+              {isManualWrongSchedule ? (
+                <div className="space-y-2.5 rounded-xl border border-border bg-canvas/50 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-ink-muted">
+                      Khung giờ ca thủ công
+                    </span>
+                    {!manualShowShift2 ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        className="h-7 text-xs"
+                        onClick={() => setManualShowShift2(true)}
+                      >
+                        <Plus className="size-3.5" /> Thêm ca 2
+                      </Button>
+                    ) : null}
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <Label htmlFor="review-manual-s1-in">
+                        {manualShowShift2 ? 'Bắt đầu ca 1 *' : 'Bắt đầu ca *'}
+                      </Label>
+                      <TimeInput
+                        id="review-manual-s1-in"
+                        showSeconds={false}
+                        className="mt-1 h-10"
+                        value={manualStart1}
+                        onChange={setManualStart1}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="review-manual-s1-out">
+                        {manualShowShift2 ? 'Kết thúc ca 1 *' : 'Kết thúc ca *'}
+                      </Label>
+                      <TimeInput
+                        id="review-manual-s1-out"
+                        showSeconds={false}
+                        className="mt-1 h-10"
+                        value={manualEnd1}
+                        onChange={setManualEnd1}
+                      />
+                    </div>
+                  </div>
+                  {manualShowShift2 ? (
+                    <div className="space-y-2 rounded-lg border border-dashed border-border bg-card p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-ink-muted">Ca 2</span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                          onClick={() => {
+                            setManualShowShift2(false);
+                            setManualStart2('');
+                            setManualEnd2('');
+                          }}
+                        >
+                          <Trash2 className="size-3.5" /> Xóa ca 2
+                        </Button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <Label htmlFor="review-manual-s2-in">Bắt đầu ca 2 *</Label>
+                          <TimeInput
+                            id="review-manual-s2-in"
+                            showSeconds={false}
+                            className="mt-1 h-10"
+                            value={manualStart2}
+                            onChange={setManualStart2}
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="review-manual-s2-out">Kết thúc ca 2 *</Label>
+                          <TimeInput
+                            id="review-manual-s2-out"
+                            showSeconds={false}
+                            className="mt-1 h-10"
+                            value={manualEnd2}
+                            onChange={setManualEnd2}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+                  {manualTimesError ? (
+                    <p className="text-xs text-rose-600">{manualTimesError}</p>
+                  ) : null}
+                </div>
+              ) : null}
               {reviewWorkScheduleId ? (
                 <div
                   className={scheduleSegmentCount === 2 ? 'grid gap-3 sm:grid-cols-2' : 'space-y-3'}
@@ -484,10 +653,10 @@ export function AttendanceReviewDialog({
                 </div>
               </div>
               <div>
-                <Label htmlFor="review-late-time">In (Giờ đến) *</Label>
+                <Label htmlFor="review-late-time">Giờ dự kiến đến *</Label>
                 <TimeInput
                   id="review-late-time"
-                  aria-label="In"
+                  aria-label="Giờ dự kiến đến"
                   showSeconds={false}
                   required
                   className="mt-1 h-10"
@@ -651,6 +820,7 @@ export function AttendanceReviewDialog({
                 (reviewReason === 'GPS_UNAVAILABLE' && !reviewBranchLocationId) ||
                 (reviewReason === 'WRONG_SCHEDULE' &&
                   (!reviewWorkScheduleId ||
+                    Boolean(manualTimesError) ||
                     reviewWorkScheduleBranchIds
                       .slice(0, scheduleSegmentCount)
                       .some((id) => !id))) ||

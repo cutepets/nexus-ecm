@@ -4,8 +4,8 @@ import type { RequestUser } from '../../common/decorators/current-user.decorator
 import { LeaveService } from '../leave/leave.service';
 import { AttendanceController } from './attendance.controller';
 import { AttendanceService } from './attendance.service';
-import { SchedulesService } from './schedules.service';
-import { WorkRosterService } from './work-roster.service';
+import type { SchedulesService } from './schedules.service';
+import type { WorkRosterService } from './work-roster.service';
 
 type MutableRecord = Record<string, unknown>;
 
@@ -1355,21 +1355,38 @@ describe('PUT /attendance/work-approval-requests/:source/:id (Item 160 Stage 2a)
     });
   });
 
-  describe('reviewApproval punch application', () => {
-    it('applies edited Ca 1 and newly added Ca 2 punch times when approving WRONG_SCHEDULE', async () => {
+  describe('reviewApproval punch application & WRONG_SCHEDULE boundary', () => {
+    it('rejects proposed In/Out edits on WRONG_SCHEDULE, supports manualScheduleTimes on WRONG_SCHEDULE, and applies Ca 1 + Ca 2 punches on MISSED_PUNCH', async () => {
       const h = makeEditHarness();
 
+      // 1. WRONG_SCHEDULE must reject proposedCheckIn / proposedCheckOut
+      await expect(
+        h.controller.updateWorkApprovalRequest(
+          'attendance',
+          'att-1',
+          {
+            exceptionType: 'WRONG_SCHEDULE',
+            workScheduleId: 'sched-split',
+            proposedCheckIn: '2026-12-02T08:05:00+07:00',
+            proposedCheckOut: '2026-12-02T12:00:00+07:00',
+            editNote: 'Thử sửa giờ In/Out trên đơn đổi ca',
+          },
+          h.managerA,
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      // 2. Switching to MISSED_PUNCH allows editing Ca 1 + Ca 2 and applies sessions on approval
       await h.controller.updateWorkApprovalRequest(
         'attendance',
         'att-1',
         {
-          exceptionType: 'WRONG_SCHEDULE',
+          exceptionType: 'MISSED_PUNCH',
           workScheduleId: 'sched-split',
           proposedCheckIn: '2026-12-02T08:05:00+07:00',
           proposedCheckOut: '2026-12-02T12:00:00+07:00',
           proposedCheckIn2: '2026-12-02T13:30:00+07:00',
           proposedCheckOut2: '2026-12-02T17:35:00+07:00',
-          editNote: 'Cập nhật đủ giờ vào ra thực tế 2 ca',
+          editNote: 'Đổi sang quên chấm công và cập nhật đủ giờ thực tế 2 ca',
         },
         h.managerA,
       );
@@ -1378,7 +1395,6 @@ describe('PUT /attendance/work-approval-requests/:source/:id (Item 160 Stage 2a)
         'att-1',
         {
           decision: 'APPROVED',
-          workScheduleId: 'sched-split',
           proposedCheckIn: '2026-12-02T08:05:00+07:00',
           proposedCheckOut: '2026-12-02T12:00:00+07:00',
           proposedCheckIn2: '2026-12-02T13:30:00+07:00',

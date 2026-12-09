@@ -7,11 +7,11 @@ import {
 } from '@nestjs/common';
 import type { Prisma } from '@nexus/database';
 import { resolveSafeTimezone, workDateInTimeZone } from '../../common/utils/company-time';
-import { AuditContext, AuditService } from '../../core/audit/audit.service';
+import { AuditService, type AuditContext } from '../../core/audit/audit.service';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { PayslipSyncService } from '../payroll/payslips/payslip-sync.service';
-import {
+import type {
   ApplyWorkScheduleRangeDto,
   BulkDeleteWorkRosterDto,
   CopyWorkRosterDayDto,
@@ -551,17 +551,33 @@ export class WorkRosterService {
 
   async updateDay(dto: UpdateDailyScheduleDto, ctx: AuditContext) {
     const workDate = this.workDate(dto.workDate);
+    const hasManualOpts = Boolean(dto.manualScheduleTimes || dto.scheduleName);
     const record = await this.prisma.$transaction((tx) =>
-      this.upsertDay(
-        tx,
-        dto.employeeId,
-        workDate,
-        dto.workScheduleId,
-        dto.branchIds,
-        dto.note,
-        'MANAGER_EDITED',
-        ctx.actorId,
-      ),
+      hasManualOpts
+        ? this.upsertDay(
+            tx,
+            dto.employeeId,
+            workDate,
+            dto.workScheduleId,
+            dto.branchIds,
+            dto.note,
+            'MANAGER_EDITED',
+            ctx.actorId,
+            {
+              manualScheduleTimes: dto.manualScheduleTimes,
+              scheduleName: dto.scheduleName,
+            },
+          )
+        : this.upsertDay(
+            tx,
+            dto.employeeId,
+            workDate,
+            dto.workScheduleId,
+            dto.branchIds,
+            dto.note,
+            'MANAGER_EDITED',
+            ctx.actorId,
+          ),
     );
     await this.audit.record({
       action: 'UPDATE',
@@ -569,7 +585,8 @@ export class WorkRosterService {
       entityId: record.id,
       after: {
         workDate: dto.workDate,
-        workScheduleId: dto.workScheduleId,
+        workScheduleId: dto.workScheduleId ?? null,
+        ...(dto.manualScheduleTimes ? { manualScheduleTimes: dto.manualScheduleTimes } : {}),
         branchIds: dto.branchIds,
       },
       ctx,
@@ -586,11 +603,11 @@ export class WorkRosterService {
     const fromDate = this.workDate(dto.fromDate);
     const toDate = this.workDate(dto.toDate);
     if (fromDate > toDate)
-      throw new BadRequestException('NgÃ y káº¿t thÃºc pháº£i tá»« ngÃ y báº¯t Ä‘áº§u trá»Ÿ Ä‘i');
+      throw new BadRequestException('Ngày kết thúc phải từ ngày bắt đầu trở đi');
     const dayCount = Math.floor((toDate.getTime() - fromDate.getTime()) / 86_400_000) + 1;
-    if (dayCount > 366)
-      throw new BadRequestException('Khoáº£ng ngÃ y khÃ´ng Ä‘Æ°á»£c vÆ°á»£t quÃ¡ 366 ngÃ y');
+    if (dayCount > 366) throw new BadRequestException('Khoảng ngày không được vượt quá 366 ngày');
 
+    const hasManualOpts = Boolean(dto.manualScheduleTimes || dto.scheduleName);
     const result = await this.prisma.$transaction(async (tx) => {
       let created = 0;
       let replaced = 0;
@@ -601,24 +618,46 @@ export class WorkRosterService {
         workDate.setUTCDate(workDate.getUTCDate() + offset);
         const existing = await tx.employeeDailySchedule.findUnique({
           where: { employeeId_workDate: { employeeId: dto.employeeId, workDate } },
-          select: { id: true, workScheduleId: true },
+          select: { id: true, workScheduleId: true, scheduleName: true },
         });
 
-        if (existing?.workScheduleId === dto.workScheduleId) {
+        if (
+          !dto.manualScheduleTimes &&
+          dto.workScheduleId &&
+          existing?.workScheduleId === dto.workScheduleId &&
+          existing?.scheduleName !== 'Ca thủ công'
+        ) {
           unchanged += 1;
           continue;
         }
 
-        await this.upsertDay(
-          tx,
-          dto.employeeId,
-          workDate,
-          dto.workScheduleId,
-          dto.branchIds,
-          undefined,
-          'MANAGER_EDITED',
-          ctx.actorId,
-        );
+        if (hasManualOpts) {
+          await this.upsertDay(
+            tx,
+            dto.employeeId,
+            workDate,
+            dto.workScheduleId,
+            dto.branchIds,
+            undefined,
+            'MANAGER_EDITED',
+            ctx.actorId,
+            {
+              manualScheduleTimes: dto.manualScheduleTimes,
+              scheduleName: dto.scheduleName,
+            },
+          );
+        } else {
+          await this.upsertDay(
+            tx,
+            dto.employeeId,
+            workDate,
+            dto.workScheduleId,
+            dto.branchIds,
+            undefined,
+            'MANAGER_EDITED',
+            ctx.actorId,
+          );
+        }
         if (existing) replaced += 1;
         else created += 1;
       }
@@ -633,7 +672,8 @@ export class WorkRosterService {
       after: {
         fromDate: dto.fromDate,
         toDate: dto.toDate,
-        workScheduleId: dto.workScheduleId,
+        workScheduleId: dto.workScheduleId ?? null,
+        ...(dto.manualScheduleTimes ? { manualScheduleTimes: dto.manualScheduleTimes } : {}),
         branchIds: dto.branchIds,
         ...result,
       },
@@ -726,16 +766,50 @@ export class WorkRosterService {
             where: { employeeId_workDate: { employeeId: entry.employeeId, workDate: targetDate } },
             select: { id: true },
           });
-          await this.upsertDay(
-            tx,
-            entry.employeeId,
-            targetDate,
-            entry.workScheduleId,
-            entry.segments.map((segment) => segment.branchId),
-            entry.note ?? undefined,
-            'MANAGER_EDITED',
-            ctx.actorId,
+          const firstSeg = entry.segments[0] as
+            | { branchId: string; startTime?: string; endTime?: string }
+            | undefined;
+          const secondSeg = entry.segments[1] as
+            | { branchId: string; startTime?: string; endTime?: string }
+            | undefined;
+          const isManualSourceEntry = Boolean(
+            (entry as { scheduleName?: string }).scheduleName === 'Ca thủ công' &&
+              firstSeg?.startTime &&
+              firstSeg?.endTime,
           );
+          if (isManualSourceEntry && firstSeg?.startTime && firstSeg?.endTime) {
+            await this.upsertDay(
+              tx,
+              entry.employeeId,
+              targetDate,
+              entry.workScheduleId,
+              entry.segments.map((segment) => segment.branchId),
+              entry.note ?? undefined,
+              'MANAGER_EDITED',
+              ctx.actorId,
+              {
+                manualScheduleTimes: {
+                  startTime: firstSeg.startTime,
+                  endTime: firstSeg.endTime,
+                  ...(secondSeg?.startTime && secondSeg?.endTime
+                    ? { secondStartTime: secondSeg.startTime, secondEndTime: secondSeg.endTime }
+                    : {}),
+                },
+                scheduleName: 'Ca thủ công',
+              },
+            );
+          } else {
+            await this.upsertDay(
+              tx,
+              entry.employeeId,
+              targetDate,
+              entry.workScheduleId,
+              entry.segments.map((segment) => segment.branchId),
+              entry.note ?? undefined,
+              'MANAGER_EDITED',
+              ctx.actorId,
+            );
+          }
           if (existing) replaced += 1;
           else created += 1;
         }
@@ -791,24 +865,152 @@ export class WorkRosterService {
       throw new BadRequestException('Chá»‰ Ä‘Æ°á»£c thao tÃ¡c tá»‘i Ä‘a 31 ngÃ y má»™t láº§n');
   }
 
+  private normalizeManualScheduleTimes(input: {
+    startTime: string;
+    endTime: string;
+    secondStartTime?: string | null;
+    secondEndTime?: string | null;
+  }): {
+    startTime: string;
+    endTime: string;
+    secondStartTime?: string;
+    secondEndTime?: string;
+  } {
+    const isHhMm = (val?: string | null): val is string =>
+      Boolean(val && /^([01]\d|2[0-3]):[0-5]\d$/.test(val.trim()));
+    if (!isHhMm(input.startTime) || !isHhMm(input.endTime)) {
+      throw new BadRequestException('Giờ bắt đầu và kết thúc ca không hợp lệ');
+    }
+    const toMinutes = (val: string) => {
+      const [h, m] = val.trim().split(':').map(Number);
+      return h * 60 + m;
+    };
+    const startTime = input.startTime.trim();
+    const endTime = input.endTime.trim();
+    if (toMinutes(endTime) <= toMinutes(startTime)) {
+      throw new BadRequestException('Giờ kết thúc ca phải sau giờ bắt đầu ca');
+    }
+    const rawSecondStart = input.secondStartTime?.trim() || '';
+    const rawSecondEnd = input.secondEndTime?.trim() || '';
+    const hasSecondStart = rawSecondStart.length > 0;
+    const hasSecondEnd = rawSecondEnd.length > 0;
+    if (hasSecondStart !== hasSecondEnd) {
+      throw new BadRequestException('Cần nhập đủ giờ bắt đầu và kết thúc ca 2');
+    }
+    if (hasSecondStart && hasSecondEnd) {
+      if (!isHhMm(rawSecondStart) || !isHhMm(rawSecondEnd)) {
+        throw new BadRequestException('Giờ ca 2 không hợp lệ');
+      }
+      if (toMinutes(rawSecondEnd) <= toMinutes(rawSecondStart)) {
+        throw new BadRequestException('Giờ kết thúc ca 2 phải sau giờ bắt đầu ca 2');
+      }
+      if (toMinutes(rawSecondStart) < toMinutes(endTime)) {
+        throw new BadRequestException('Giờ bắt đầu ca 2 không được trước giờ kết thúc ca 1');
+      }
+      return {
+        startTime,
+        endTime,
+        secondStartTime: rawSecondStart,
+        secondEndTime: rawSecondEnd,
+      };
+    }
+    return { startTime, endTime };
+  }
+
   async upsertDay(
     tx: DbClient,
     employeeId: string,
     workDate: Date,
-    workScheduleId: string,
+    workScheduleId: string | null | undefined,
     branchIds: string[],
     note: string | undefined,
     source: 'MANAGER_EDITED' | 'SHIFT_CHANGE_APPROVED',
     actorId?: string,
+    options?: {
+      manualScheduleTimes?: {
+        startTime: string;
+        endTime: string;
+        secondStartTime?: string | null;
+        secondEndTime?: string | null;
+      };
+      scheduleName?: string;
+    },
   ) {
     const roster = await this.ensureMonth(tx, this.firstOfMonth(workDate));
-    const [employee, schedule] = await Promise.all([
-      tx.employee.findFirst({ where: { id: employeeId, deletedAt: null }, select: { id: true } }),
-      tx.workSchedule.findUnique({ where: { id: workScheduleId } }),
-    ]);
+    const employee = await tx.employee.findFirst({
+      where: { id: employeeId, deletedAt: null },
+      select: { id: true },
+    });
     if (!employee) throw new NotFoundException('Không tìm thấy nhân viên');
-    if (!schedule) throw new NotFoundException('Không tìm thấy ca làm');
-    const segments = this.segmentTimes(schedule);
+
+    let resolvedWorkScheduleId = '';
+    let resolvedScheduleName = '';
+    let segments: Array<{ sequence: number; startTime: string; endTime: string }> = [];
+
+    if (options?.manualScheduleTimes) {
+      const normalized = this.normalizeManualScheduleTimes(options.manualScheduleTimes);
+      segments = [
+        { sequence: 1, startTime: normalized.startTime, endTime: normalized.endTime },
+        ...(normalized.secondStartTime && normalized.secondEndTime
+          ? [
+              {
+                sequence: 2,
+                startTime: normalized.secondStartTime,
+                endTime: normalized.secondEndTime,
+              },
+            ]
+          : []),
+      ];
+      resolvedScheduleName = options.scheduleName?.trim() || 'Ca thủ công';
+
+      if (workScheduleId && workScheduleId !== 'MANUAL') {
+        const direct = await tx.workSchedule.findUnique({
+          where: { id: workScheduleId },
+          select: { id: true },
+        });
+        if (direct) resolvedWorkScheduleId = direct.id;
+      }
+      if (!resolvedWorkScheduleId && typeof tx.employeeDailySchedule?.findUnique === 'function') {
+        const existingDay = await tx.employeeDailySchedule.findUnique({
+          where: { employeeId_workDate: { employeeId, workDate } },
+          select: { workScheduleId: true },
+        });
+        if (existingDay?.workScheduleId) resolvedWorkScheduleId = existingDay.workScheduleId;
+      }
+      if (
+        !resolvedWorkScheduleId &&
+        typeof tx.employeeWorkScheduleAssignment?.findFirst === 'function'
+      ) {
+        const assigned = await tx.employeeWorkScheduleAssignment.findFirst({
+          where: { employeeId },
+          orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
+          select: { workScheduleId: true },
+        });
+        if (assigned?.workScheduleId) resolvedWorkScheduleId = assigned.workScheduleId;
+      }
+      if (!resolvedWorkScheduleId && typeof tx.workSchedule?.findFirst === 'function') {
+        const anySchedule = await tx.workSchedule.findFirst({
+          orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
+          select: { id: true },
+        });
+        if (anySchedule?.id) resolvedWorkScheduleId = anySchedule.id;
+      }
+      if (!resolvedWorkScheduleId) {
+        throw new BadRequestException(
+          'Hệ thống cần có ít nhất một mẫu ca cơ sở trước khi lưu ca thủ công',
+        );
+      }
+    } else {
+      if (!workScheduleId) {
+        throw new BadRequestException('Hãy chọn mẫu ca hoặc nhập khung giờ ca thủ công');
+      }
+      const schedule = await tx.workSchedule.findUnique({ where: { id: workScheduleId } });
+      if (!schedule) throw new NotFoundException('Không tìm thấy ca làm');
+      resolvedWorkScheduleId = schedule.id;
+      resolvedScheduleName = schedule.name;
+      segments = this.segmentTimes(schedule);
+    }
+
     if (branchIds.length !== segments.length)
       throw new BadRequestException(
         `Ca ${segments.length === 2 ? 'gãy cần chọn cửa hàng cho cả hai khung giờ' : 'cần chọn một cửa hàng'}`,
@@ -825,8 +1027,8 @@ export class WorkRosterService {
         rosterMonthId: roster.id,
         employeeId,
         workDate,
-        workScheduleId,
-        scheduleName: schedule.name,
+        workScheduleId: resolvedWorkScheduleId,
+        scheduleName: resolvedScheduleName,
         source,
         note,
         createdById: actorId,
@@ -836,8 +1038,8 @@ export class WorkRosterService {
       },
       update: {
         rosterMonthId: roster.id,
-        workScheduleId,
-        scheduleName: schedule.name,
+        workScheduleId: resolvedWorkScheduleId,
+        scheduleName: resolvedScheduleName,
         source,
         note,
         createdById: actorId,

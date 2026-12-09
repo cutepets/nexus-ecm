@@ -18,6 +18,7 @@ import {
 } from '@/features/approvals/approval-detail-modal-shell';
 import { unifiedItemToCorrectionRequest } from '@/features/approvals/unified-approvals-adapter';
 import {
+  canProposeInOutForType,
   resolveCurrentAttendanceDisplay,
   resolveProposedShiftsDisplay,
   type ProposedPunchSlot,
@@ -497,8 +498,23 @@ export function CorrectionRequestDialog({
     open,
   ]);
 
+  const requestTypeForValidation: AttendanceCorrectionType =
+    detailed?.requestType ?? ATTENDANCE_CORRECTION_TYPES[0];
+  const canEditInOut = canProposeInOutForType(requestTypeForValidation);
+
   const editTimeError = useMemo(() => {
     if (!editing && !managerEditing) return '';
+    if (requestTypeForValidation === 'LATE_ARRIVAL') {
+      return checkIn1.trim().length > 0 && !isCompleteTime(checkIn1)
+        ? 'Vui lòng nhập đủ giờ và phút (HH:mm).'
+        : '';
+    }
+    if (requestTypeForValidation === 'EARLY_LEAVE') {
+      return checkOut1.trim().length > 0 && !isCompleteTime(checkOut1)
+        ? 'Vui lòng nhập đủ giờ và phút (HH:mm).'
+        : '';
+    }
+    if (!canEditInOut) return '';
     const fields = [checkIn1, checkOut1, ...(showShift2 ? [checkIn2, checkOut2] : [])];
     const filled = fields.filter((v) => v.trim().length > 0);
     if (filled.some((v) => !isCompleteTime(v))) {
@@ -520,7 +536,17 @@ export function CorrectionRequestDialog({
       return 'Giờ Out ca 2 phải sau giờ In ca 2.';
     }
     return '';
-  }, [checkIn1, checkIn2, checkOut1, checkOut2, editing, managerEditing, showShift2]);
+  }, [
+    canEditInOut,
+    checkIn1,
+    checkIn2,
+    checkOut1,
+    checkOut2,
+    editing,
+    managerEditing,
+    requestTypeForValidation,
+    showShift2,
+  ]);
 
   if (!detailed) return null;
 
@@ -552,20 +578,9 @@ export function CorrectionRequestDialog({
     if (requestType === 'EARLY_LEAVE') return !isCompleteTime(checkOut1);
     if (requestType === 'OVERTIME') {
       const ot = Number(overtimeMinutes);
-      const validOt = Number.isInteger(ot) && ot >= 1 && ot <= 1440;
-      const validFullShift =
-        isCompleteTime(checkIn1) &&
-        isCompleteTime(checkOut1) &&
-        (!showShift2 || (isCompleteTime(checkIn2) && isCompleteTime(checkOut2)));
-      return !validOt && !validFullShift;
+      return !(Number.isInteger(ot) && ot >= 1 && ot <= 1440);
     }
     if (requestType === 'SCHEDULE_CHANGE') {
-      if (showShift2 && (Boolean(checkIn2.trim()) || Boolean(checkOut2.trim()))) {
-        if (!isCompleteTime(checkIn2) || !isCompleteTime(checkOut2)) return true;
-      }
-      if (checkIn1.trim() || checkOut1.trim()) {
-        if (!isCompleteTime(checkIn1) || !isCompleteTime(checkOut1)) return true;
-      }
       return false;
     }
     return !hasAnyTime;
@@ -589,20 +604,42 @@ export function CorrectionRequestDialog({
         workScheduleId: workScheduleId || null,
         branchId: branchId || null,
         secondBranchId: showShift2 && secondBranchId ? secondBranchId : null,
-        proposedCheckIn: isCompleteTime(checkIn1)
-          ? vnIsoFromWorkDateAndTime(workDate, checkIn1)
-          : null,
-        proposedCheckOut: isCompleteTime(checkOut1)
-          ? vnIsoFromWorkDateAndTime(workDate, checkOut1)
-          : null,
-        proposedCheckIn2:
-          showShift2 && isCompleteTime(checkIn2)
-            ? vnIsoFromWorkDateAndTime(workDate, checkIn2)
-            : null,
-        proposedCheckOut2:
-          showShift2 && isCompleteTime(checkOut2)
-            ? vnIsoFromWorkDateAndTime(workDate, checkOut2)
-            : null,
+        ...(canEditInOut
+          ? {
+              proposedCheckIn: isCompleteTime(checkIn1)
+                ? vnIsoFromWorkDateAndTime(workDate, checkIn1)
+                : null,
+              proposedCheckOut: isCompleteTime(checkOut1)
+                ? vnIsoFromWorkDateAndTime(workDate, checkOut1)
+                : null,
+              proposedCheckIn2:
+                showShift2 && isCompleteTime(checkIn2)
+                  ? vnIsoFromWorkDateAndTime(workDate, checkIn2)
+                  : null,
+              proposedCheckOut2:
+                showShift2 && isCompleteTime(checkOut2)
+                  ? vnIsoFromWorkDateAndTime(workDate, checkOut2)
+                  : null,
+            }
+          : requestType === 'LATE_ARRIVAL'
+            ? {
+                proposedCheckIn: isCompleteTime(checkIn1)
+                  ? vnIsoFromWorkDateAndTime(workDate, checkIn1)
+                  : null,
+                proposedCheckOut: null,
+                proposedCheckIn2: null,
+                proposedCheckOut2: null,
+              }
+            : requestType === 'EARLY_LEAVE'
+              ? {
+                  proposedCheckIn: null,
+                  proposedCheckOut: isCompleteTime(checkOut1)
+                    ? vnIsoFromWorkDateAndTime(workDate, checkOut1)
+                    : null,
+                  proposedCheckIn2: null,
+                  proposedCheckOut2: null,
+                }
+              : {}),
         ...(requestType === 'OVERTIME' && overtimeMinutes
           ? { overtimeMinutes: Number(overtimeMinutes) }
           : {}),
@@ -704,10 +741,11 @@ export function CorrectionRequestDialog({
         detailed.proposedCheckOut2,
     );
     const shouldIncludeProposedTimes =
-      anyTimeEdited ||
-      prevHadProposedTimes ||
-      ['MISSED_PUNCH', 'LATE_ARRIVAL', 'EARLY_LEAVE'].includes(requestType) ||
-      (showShift2 && Boolean(nextIn2 || nextOut2) && !actualTimes.hasShift2);
+      canEditInOut &&
+      (anyTimeEdited ||
+        prevHadProposedTimes ||
+        requestType === 'MISSED_PUNCH' ||
+        (showShift2 && Boolean(nextIn2 || nextOut2) && !actualTimes.hasShift2));
 
     const payload: UpdateWorkApprovalRequestInput = {
       requestType,
@@ -730,7 +768,19 @@ export function CorrectionRequestDialog({
               ? (vnIsoFromWorkDateAndTime(editWorkDate, nextOut2) ?? null)
               : null,
           }
-        : {}),
+        : requestType === 'LATE_ARRIVAL'
+          ? {
+              proposedCheckIn: nextIn1
+                ? (vnIsoFromWorkDateAndTime(editWorkDate, nextIn1) ?? null)
+                : null,
+            }
+          : requestType === 'EARLY_LEAVE'
+            ? {
+                proposedCheckOut: nextOut1
+                  ? (vnIsoFromWorkDateAndTime(editWorkDate, nextOut1) ?? null)
+                  : null,
+              }
+            : {}),
       overtimeMinutes: nextOt,
       reason: reason.trim(),
       editNote: editNote.trim() || null,
@@ -1019,138 +1069,195 @@ export function CorrectionRequestDialog({
               </Select>
             </div>
 
-            <div className="space-y-2.5 rounded-xl border border-border bg-white/80 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-medium text-ink-muted">Giờ In / Out Ca 1</p>
-                {formatActualShiftHint(actualTimes.in1, actualTimes.out1) ? (
-                  <span className="text-xs tabular-nums text-ink-muted">
-                    {formatActualShiftHint(actualTimes.in1, actualTimes.out1)}
-                  </span>
-                ) : null}
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <Label htmlFor="cr-mgr-in1">In 1</Label>
-                  <TimeInput
-                    id="cr-mgr-in1"
-                    aria-label="In 1"
-                    showSeconds={false}
-                    className="mt-1 h-11 bg-white"
-                    value={checkIn1}
-                    onChange={(val) => {
-                      editedTimeFieldsRef.current.in1 = true;
-                      setCheckIn1(val);
-                    }}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="cr-mgr-out1">Out 1</Label>
-                  <TimeInput
-                    id="cr-mgr-out1"
-                    aria-label="Out 1"
-                    showSeconds={false}
-                    className="mt-1 h-11 bg-white"
-                    value={checkOut1}
-                    onChange={(val) => {
-                      editedTimeFieldsRef.current.out1 = true;
-                      setCheckOut1(val);
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {showShift2 ? (
-              <div className="space-y-2.5 rounded-xl border border-dashed border-border bg-white/70 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-xs font-medium text-ink-muted">Ca 2 (tùy chọn)</p>
-                    {formatActualShiftHint(actualTimes.in2, actualTimes.out2) ? (
+            {canEditInOut ? (
+              <>
+                <div className="space-y-2.5 rounded-xl border border-border bg-white/80 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-medium text-ink-muted">Giờ In / Out Ca 1</p>
+                    {formatActualShiftHint(actualTimes.in1, actualTimes.out1) ? (
                       <span className="text-xs tabular-nums text-ink-muted">
-                        {formatActualShiftHint(actualTimes.in2, actualTimes.out2)}
+                        {formatActualShiftHint(actualTimes.in1, actualTimes.out1)}
                       </span>
                     ) : null}
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                    onClick={() => {
-                      editedTimeFieldsRef.current.in2 = true;
-                      editedTimeFieldsRef.current.out2 = true;
-                      setShowShift2(false);
-                      setSecondBranchId('');
-                      setCheckIn2('');
-                      setCheckOut2('');
-                    }}
-                  >
-                    <Trash2 className="size-3.5" /> Xóa ca 2
-                  </Button>
-                </div>
-                <div>
-                  <Label htmlFor="cr-mgr-branch2">Chi nhánh ca 2</Label>
-                  <Select
-                    id="cr-mgr-branch2"
-                    className="mt-1 min-h-11 bg-white"
-                    value={secondBranchId}
-                    onChange={(event) => setSecondBranchId(event.target.value)}
-                  >
-                    <option value="">Cùng chi nhánh ca 1</option>
-                    {detailed.secondBranch &&
-                    !(branches ?? []).some((b) => b.id === detailed.secondBranch!.id) ? (
-                      <option value={detailed.secondBranch.id}>{detailed.secondBranch.name}</option>
-                    ) : null}
-                    {(branches ?? []).map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <Label htmlFor="cr-mgr-in2">In 2</Label>
-                    <TimeInput
-                      id="cr-mgr-in2"
-                      aria-label="In 2"
-                      showSeconds={false}
-                      className="mt-1 h-11 bg-white"
-                      value={checkIn2}
-                      onChange={(val) => {
-                        editedTimeFieldsRef.current.in2 = true;
-                        setCheckIn2(val);
-                      }}
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="cr-mgr-out2">Out 2</Label>
-                    <TimeInput
-                      id="cr-mgr-out2"
-                      aria-label="Out 2"
-                      showSeconds={false}
-                      className="mt-1 h-11 bg-white"
-                      value={checkOut2}
-                      onChange={(val) => {
-                        editedTimeFieldsRef.current.out2 = true;
-                        setCheckOut2(val);
-                      }}
-                    />
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <Label htmlFor="cr-mgr-in1">In 1</Label>
+                      <TimeInput
+                        id="cr-mgr-in1"
+                        aria-label="In 1"
+                        showSeconds={false}
+                        className="mt-1 h-11 bg-white"
+                        value={checkIn1}
+                        onChange={(val) => {
+                          editedTimeFieldsRef.current.in1 = true;
+                          setCheckIn1(val);
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="cr-mgr-out1">Out 1</Label>
+                      <TimeInput
+                        id="cr-mgr-out1"
+                        aria-label="Out 1"
+                        showSeconds={false}
+                        className="mt-1 h-11 bg-white"
+                        value={checkOut1}
+                        onChange={(val) => {
+                          editedTimeFieldsRef.current.out1 = true;
+                          setCheckOut1(val);
+                        }}
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
-            ) : (
+
+                {showShift2 ? (
+                  <div className="space-y-2.5 rounded-xl border border-dashed border-border bg-white/70 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-xs font-medium text-ink-muted">Ca 2 (tùy chọn)</p>
+                        {formatActualShiftHint(actualTimes.in2, actualTimes.out2) ? (
+                          <span className="text-xs tabular-nums text-ink-muted">
+                            {formatActualShiftHint(actualTimes.in2, actualTimes.out2)}
+                          </span>
+                        ) : null}
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                        onClick={() => {
+                          editedTimeFieldsRef.current.in2 = true;
+                          editedTimeFieldsRef.current.out2 = true;
+                          setShowShift2(false);
+                          setSecondBranchId('');
+                          setCheckIn2('');
+                          setCheckOut2('');
+                        }}
+                      >
+                        <Trash2 className="size-3.5" /> Xóa ca 2
+                      </Button>
+                    </div>
+                    <div>
+                      <Label htmlFor="cr-mgr-branch2">Chi nhánh ca 2</Label>
+                      <Select
+                        id="cr-mgr-branch2"
+                        className="mt-1 min-h-11 bg-white"
+                        value={secondBranchId}
+                        onChange={(event) => setSecondBranchId(event.target.value)}
+                      >
+                        <option value="">Cùng chi nhánh ca 1</option>
+                        {detailed.secondBranch &&
+                        !(branches ?? []).some((b) => b.id === detailed.secondBranch!.id) ? (
+                          <option value={detailed.secondBranch.id}>
+                            {detailed.secondBranch.name}
+                          </option>
+                        ) : null}
+                        {(branches ?? []).map((branch) => (
+                          <option key={branch.id} value={branch.id}>
+                            {branch.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <Label htmlFor="cr-mgr-in2">In 2</Label>
+                        <TimeInput
+                          id="cr-mgr-in2"
+                          aria-label="In 2"
+                          showSeconds={false}
+                          className="mt-1 h-11 bg-white"
+                          value={checkIn2}
+                          onChange={(val) => {
+                            editedTimeFieldsRef.current.in2 = true;
+                            setCheckIn2(val);
+                          }}
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="cr-mgr-out2">Out 2</Label>
+                        <TimeInput
+                          id="cr-mgr-out2"
+                          aria-label="Out 2"
+                          showSeconds={false}
+                          className="mt-1 h-11 bg-white"
+                          value={checkOut2}
+                          onChange={(val) => {
+                            editedTimeFieldsRef.current.out2 = true;
+                            setCheckOut2(val);
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setShowShift2(true)}
+                    >
+                      <Plus className="size-3.5" /> Thêm ca 2
+                    </Button>
+                  </div>
+                )}
+              </>
+            ) : requestType === 'LATE_ARRIVAL' ? (
               <div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => setShowShift2(true)}
-                >
-                  <Plus className="size-3.5" /> Thêm ca 2
-                </Button>
+                <Label htmlFor="cr-mgr-late">Giờ dự kiến đến *</Label>
+                <TimeInput
+                  id="cr-mgr-late"
+                  aria-label="Giờ dự kiến đến"
+                  showSeconds={false}
+                  className="mt-1 h-11 bg-white"
+                  value={checkIn1}
+                  onChange={(val) => {
+                    editedTimeFieldsRef.current.in1 = true;
+                    setCheckIn1(val);
+                  }}
+                />
               </div>
-            )}
+            ) : requestType === 'EARLY_LEAVE' ? (
+              <div>
+                <Label htmlFor="cr-mgr-early">Giờ dự kiến về *</Label>
+                <TimeInput
+                  id="cr-mgr-early"
+                  aria-label="Giờ dự kiến về"
+                  showSeconds={false}
+                  className="mt-1 h-11 bg-white"
+                  value={checkOut1}
+                  onChange={(val) => {
+                    editedTimeFieldsRef.current.out1 = true;
+                    setCheckOut1(val);
+                  }}
+                />
+              </div>
+            ) : showShift2 ? (
+              <div>
+                <Label htmlFor="cr-mgr-branch2">Chi nhánh ca 2</Label>
+                <Select
+                  id="cr-mgr-branch2"
+                  className="mt-1 min-h-11 bg-white"
+                  value={secondBranchId}
+                  onChange={(event) => setSecondBranchId(event.target.value)}
+                >
+                  <option value="">Cùng chi nhánh ca 1</option>
+                  {detailed.secondBranch &&
+                  !(branches ?? []).some((b) => b.id === detailed.secondBranch!.id) ? (
+                    <option value={detailed.secondBranch.id}>{detailed.secondBranch.name}</option>
+                  ) : null}
+                  {(branches ?? []).map((branch) => (
+                    <option key={branch.id} value={branch.id}>
+                      {branch.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            ) : null}
 
             {requestType === 'OVERTIME' || overtimeMinutes !== '' ? (
               <div>
@@ -1271,134 +1378,185 @@ export function CorrectionRequestDialog({
               </div>
             </div>
 
-            <div className="space-y-3 rounded-xl border border-border bg-white/80 p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-medium text-ink">Ca 1</p>
-                {formatActualShiftHint(actualTimes.in1, actualTimes.out1) ? (
-                  <span className="text-xs tabular-nums text-ink-muted">
-                    {formatActualShiftHint(actualTimes.in1, actualTimes.out1)}
-                  </span>
-                ) : null}
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <Label htmlFor="cr-edit-in1">In 1</Label>
-                  <TimeInput
-                    id="cr-edit-in1"
-                    aria-label="In 1"
-                    showSeconds={false}
-                    className="mt-1 h-11 bg-white"
-                    value={checkIn1}
-                    onChange={(val) => {
-                      editedTimeFieldsRef.current.in1 = true;
-                      setCheckIn1(val);
-                    }}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="cr-edit-out1">Out 1</Label>
-                  <TimeInput
-                    id="cr-edit-out1"
-                    aria-label="Out 1"
-                    showSeconds={false}
-                    className="mt-1 h-11 bg-white"
-                    value={checkOut1}
-                    onChange={(val) => {
-                      editedTimeFieldsRef.current.out1 = true;
-                      setCheckOut1(val);
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {showShift2 ? (
-              <div className="space-y-3 rounded-xl border border-dashed border-border bg-white/70 p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-medium text-ink">Ca 2 (tùy chọn)</p>
-                    {formatActualShiftHint(actualTimes.in2, actualTimes.out2) ? (
+            {canEditInOut ? (
+              <>
+                <div className="space-y-3 rounded-xl border border-border bg-white/80 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-medium text-ink">Ca 1</p>
+                    {formatActualShiftHint(actualTimes.in1, actualTimes.out1) ? (
                       <span className="text-xs tabular-nums text-ink-muted">
-                        {formatActualShiftHint(actualTimes.in2, actualTimes.out2)}
+                        {formatActualShiftHint(actualTimes.in1, actualTimes.out1)}
                       </span>
                     ) : null}
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-8 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                    onClick={() => {
-                      editedTimeFieldsRef.current.in2 = true;
-                      editedTimeFieldsRef.current.out2 = true;
-                      setShowShift2(false);
-                      setSecondBranchId('');
-                      setCheckIn2('');
-                      setCheckOut2('');
-                    }}
-                  >
-                    <Trash2 className="size-3.5" /> Xóa ca 2
-                  </Button>
-                </div>
-                <div>
-                  <Label htmlFor="cr-edit-branch2">Chi nhánh ca 2</Label>
-                  <Select
-                    id="cr-edit-branch2"
-                    className="mt-1 min-h-11 bg-white"
-                    value={secondBranchId}
-                    onChange={(event) => setSecondBranchId(event.target.value)}
-                  >
-                    <option value="">Cùng chi nhánh ca 1</option>
-                    {(branches ?? []).map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <Label htmlFor="cr-edit-in2">In 2</Label>
-                    <TimeInput
-                      id="cr-edit-in2"
-                      aria-label="In 2"
-                      showSeconds={false}
-                      className="mt-1 h-11 bg-white"
-                      value={checkIn2}
-                      onChange={(val) => {
-                        editedTimeFieldsRef.current.in2 = true;
-                        setCheckIn2(val);
-                      }}
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="cr-edit-out2">Out 2</Label>
-                    <TimeInput
-                      id="cr-edit-out2"
-                      aria-label="Out 2"
-                      showSeconds={false}
-                      className="mt-1 h-11 bg-white"
-                      value={checkOut2}
-                      onChange={(val) => {
-                        editedTimeFieldsRef.current.out2 = true;
-                        setCheckOut2(val);
-                      }}
-                    />
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <Label htmlFor="cr-edit-in1">In 1</Label>
+                      <TimeInput
+                        id="cr-edit-in1"
+                        aria-label="In 1"
+                        showSeconds={false}
+                        className="mt-1 h-11 bg-white"
+                        value={checkIn1}
+                        onChange={(val) => {
+                          editedTimeFieldsRef.current.in1 = true;
+                          setCheckIn1(val);
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="cr-edit-out1">Out 1</Label>
+                      <TimeInput
+                        id="cr-edit-out1"
+                        aria-label="Out 1"
+                        showSeconds={false}
+                        className="mt-1 h-11 bg-white"
+                        value={checkOut1}
+                        onChange={(val) => {
+                          editedTimeFieldsRef.current.out1 = true;
+                          setCheckOut1(val);
+                        }}
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
-            ) : (
+
+                {showShift2 ? (
+                  <div className="space-y-3 rounded-xl border border-dashed border-border bg-white/70 p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-medium text-ink">Ca 2 (tùy chọn)</p>
+                        {formatActualShiftHint(actualTimes.in2, actualTimes.out2) ? (
+                          <span className="text-xs tabular-nums text-ink-muted">
+                            {formatActualShiftHint(actualTimes.in2, actualTimes.out2)}
+                          </span>
+                        ) : null}
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-8 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                        onClick={() => {
+                          editedTimeFieldsRef.current.in2 = true;
+                          editedTimeFieldsRef.current.out2 = true;
+                          setShowShift2(false);
+                          setSecondBranchId('');
+                          setCheckIn2('');
+                          setCheckOut2('');
+                        }}
+                      >
+                        <Trash2 className="size-3.5" /> Xóa ca 2
+                      </Button>
+                    </div>
+                    <div>
+                      <Label htmlFor="cr-edit-branch2">Chi nhánh ca 2</Label>
+                      <Select
+                        id="cr-edit-branch2"
+                        className="mt-1 min-h-11 bg-white"
+                        value={secondBranchId}
+                        onChange={(event) => setSecondBranchId(event.target.value)}
+                      >
+                        <option value="">Cùng chi nhánh ca 1</option>
+                        {(branches ?? []).map((branch) => (
+                          <option key={branch.id} value={branch.id}>
+                            {branch.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <Label htmlFor="cr-edit-in2">In 2</Label>
+                        <TimeInput
+                          id="cr-edit-in2"
+                          aria-label="In 2"
+                          showSeconds={false}
+                          className="mt-1 h-11 bg-white"
+                          value={checkIn2}
+                          onChange={(val) => {
+                            editedTimeFieldsRef.current.in2 = true;
+                            setCheckIn2(val);
+                          }}
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="cr-edit-out2">Out 2</Label>
+                        <TimeInput
+                          id="cr-edit-out2"
+                          aria-label="Out 2"
+                          showSeconds={false}
+                          className="mt-1 h-11 bg-white"
+                          value={checkOut2}
+                          onChange={(val) => {
+                            editedTimeFieldsRef.current.out2 = true;
+                            setCheckOut2(val);
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setShowShift2(true)}
+                    >
+                      <Plus className="size-4" /> Thêm ca 2
+                    </Button>
+                  </div>
+                )}
+              </>
+            ) : requestType === 'LATE_ARRIVAL' ? (
               <div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => setShowShift2(true)}
-                >
-                  <Plus className="size-4" /> Thêm ca 2
-                </Button>
+                <Label htmlFor="cr-edit-late">Giờ dự kiến đến *</Label>
+                <TimeInput
+                  id="cr-edit-late"
+                  aria-label="Giờ dự kiến đến"
+                  showSeconds={false}
+                  className="mt-1 h-11 bg-white"
+                  value={checkIn1}
+                  onChange={(val) => {
+                    editedTimeFieldsRef.current.in1 = true;
+                    setCheckIn1(val);
+                  }}
+                />
               </div>
-            )}
+            ) : requestType === 'EARLY_LEAVE' ? (
+              <div>
+                <Label htmlFor="cr-edit-early">Giờ dự kiến về *</Label>
+                <TimeInput
+                  id="cr-edit-early"
+                  aria-label="Giờ dự kiến về"
+                  showSeconds={false}
+                  className="mt-1 h-11 bg-white"
+                  value={checkOut1}
+                  onChange={(val) => {
+                    editedTimeFieldsRef.current.out1 = true;
+                    setCheckOut1(val);
+                  }}
+                />
+              </div>
+            ) : showShift2 ? (
+              <div>
+                <Label htmlFor="cr-edit-branch2">Chi nhánh ca 2</Label>
+                <Select
+                  id="cr-edit-branch2"
+                  className="mt-1 min-h-11 bg-white"
+                  value={secondBranchId}
+                  onChange={(event) => setSecondBranchId(event.target.value)}
+                >
+                  <option value="">Cùng chi nhánh ca 1</option>
+                  {(branches ?? []).map((branch) => (
+                    <option key={branch.id} value={branch.id}>
+                      {branch.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            ) : null}
 
             {requestType === 'OVERTIME' ? (
               <div>
@@ -1519,7 +1677,8 @@ export function CorrectionRequestDialog({
               ) : null}
             </div>
 
-            {proposedShiftsDisplay.hasShift1 || proposedShiftsDisplay.showShift2 ? (
+            {canEditInOut &&
+            (proposedShiftsDisplay.hasShift1 || proposedShiftsDisplay.showShift2) ? (
               <div
                 className={
                   proposedShiftsDisplay.showShift2
@@ -1551,6 +1710,20 @@ export function CorrectionRequestDialog({
                     </p>
                   </div>
                 ) : null}
+              </div>
+            ) : requestType === 'LATE_ARRIVAL' && shift1In ? (
+              <div className="border-t border-sky-200/80 pt-3 text-sm">
+                <div className="rounded-lg border border-sky-200/80 bg-white px-3 py-2.5">
+                  <p className="text-xs font-medium text-ink-muted">Giờ dự kiến đến</p>
+                  <p className="mt-1 font-medium tabular-nums">{shift1In}</p>
+                </div>
+              </div>
+            ) : requestType === 'EARLY_LEAVE' && shift1Out ? (
+              <div className="border-t border-sky-200/80 pt-3 text-sm">
+                <div className="rounded-lg border border-sky-200/80 bg-white px-3 py-2.5">
+                  <p className="text-xs font-medium text-ink-muted">Giờ dự kiến về</p>
+                  <p className="mt-1 font-medium tabular-nums">{shift1Out}</p>
+                </div>
               </div>
             ) : null}
 

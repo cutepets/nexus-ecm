@@ -94,13 +94,22 @@ export function useGenerateWorkRoster(month: string) {
     onError: (error) => toast.error(errorMessage(error, 'Không thể tự động xếp lịch tháng.')),
   });
 }
+export interface ManualScheduleTimesInput {
+  startTime: string;
+  endTime: string;
+  secondStartTime?: string;
+  secondEndTime?: string;
+}
+
 export function useUpdateDailySchedule(month: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (payload: {
       employeeId: string;
       workDate: string;
-      workScheduleId: string;
+      workScheduleId?: string;
+      manualScheduleTimes?: ManualScheduleTimesInput;
+      scheduleName?: string;
       branchIds: string[];
       note?: string;
     }) => (await api.put('/attendance/roster/day', payload)).data,
@@ -119,7 +128,9 @@ export function useApplyWorkScheduleRange() {
       employeeId: string;
       fromDate: string;
       toDate: string;
-      workScheduleId: string;
+      workScheduleId?: string;
+      manualScheduleTimes?: ManualScheduleTimesInput;
+      scheduleName?: string;
       branchIds: string[];
     }) =>
       (

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 import {
+  canProposeInOutForType,
   resolveCurrentAttendanceDisplay,
   resolveProposedShiftsDisplay,
 } from './correction-request-display';
@@ -151,5 +152,33 @@ describe('correction-request-display — tách chấm công hiện tại và đ�
     assert.deepEqual(display.shift1.inSlot, { time: '08:30', source: 'proposed' });
     assert.deepEqual(display.shift1.outSlot, { time: '', source: 'not_applicable' });
     assert.equal(display.hasMissingRequiredOut, false);
+  });
+
+  it('chỉ cho phép đề xuất In/Out đối với quên chấm, bù công và các lỗi do ứng dụng/thiết bị', () => {
+    for (const allowed of [
+      'MISSED_PUNCH',
+      'GPS_UNAVAILABLE',
+      'GPS_PERMISSION_DENIED',
+      'OUTSIDE_GEOFENCE',
+      'CAMERA_PERMISSION_DENIED',
+      'FACE_UNRECOGNIZED',
+      'MANUAL_ATTENDANCE',
+    ]) {
+      assert.equal(canProposeInOutForType(allowed), true);
+    }
+
+    for (const forbidden of [
+      'WRONG_SCHEDULE',
+      'SCHEDULE_CHANGE',
+      'OVERTIME',
+      'LATE_ARRIVAL',
+      'EARLY_LEAVE',
+      'OTHER',
+      '',
+      null,
+      undefined,
+    ]) {
+      assert.equal(canProposeInOutForType(forbidden), false);
+    }
   });
 });

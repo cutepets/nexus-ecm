@@ -258,9 +258,9 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
     expect(computed.earlyLeaveMinutes).toBe(0);
   });
 
-  it('requires proposedCheckIn/proposedCheckOut when OVERTIME, WRONG_SCHEDULE, or LATE_ARRIVAL has missing punches, and syncs session on approval', async () => {
+  it('forbids proposedCheckIn/proposedCheckOut on OVERTIME & WRONG_SCHEDULE, allows manualScheduleTimes on both without touching punch sessions', async () => {
     const workDate = new Date('2026-12-04T00:00:00.000Z');
-    const checkInAt = new Date('2026-12-04T08:20:00.000Z'); // 15:20 VN (missing checkOutAt!)
+    const checkInAt = new Date('2026-12-04T08:20:00.000Z'); // 15:20 VN (missing checkOutAt)
 
     let storedSession: {
       id: string;
@@ -291,6 +291,8 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
       manualWorkScheduleName: null,
     };
 
+    const upsertDay = vi.fn(async () => ({ id: 'roster-day-1' }));
+
     const prisma: Record<string, unknown> = {
       companySetting: {
         findUnique: vi.fn().mockResolvedValue({
@@ -299,6 +301,9 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
           overtimeTriggerMinutes: 15,
           retroactiveApprovalMaxDays: 0,
         }),
+      },
+      branch: {
+        count: vi.fn().mockResolvedValue(1),
       },
       employee: {
         findFirst: vi.fn().mockResolvedValue({
@@ -367,14 +372,14 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
           },
         })),
       } as never,
-      {} as never,
+      { upsertDay } as never,
       {
         notifyPermission: vi.fn(async () => undefined),
         notifyEmployee: vi.fn(async () => undefined),
       } as never,
     );
 
-    // Without proposedCheckOut on missing checkOutAt -> rejected 400
+    // 1. Sending proposedCheckIn / proposedCheckOut on OVERTIME or WRONG_SCHEDULE is rejected 400
     await expect(
       service.createApprovalRequest(
         {
@@ -384,26 +389,27 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
           action: 'REVIEW',
           exceptionType: 'OVERTIME',
           manualScheduleTimes: { startTime: '15:20', endTime: '22:00' },
-          note: 'Làm thêm nhưng quên bấm chấm ra',
+          proposedCheckIn: '2026-12-04T08:20:00.000Z',
+          proposedCheckOut: '2026-12-04T15:00:00.000Z',
+          note: 'Cố tình gửi giờ In/Out trong đơn làm thêm',
           evidencePhotos: ['data:image/jpeg;base64,img1'],
         },
         { actorId: 'user-emp-1' },
         { now: new Date('2026-12-05T03:00:00.000Z') },
       ),
-    ).rejects.toThrow('Ngày chấm thiếu bắt buộc nhập đủ giờ vào và giờ ra');
+    ).rejects.toThrow('Chỉ đơn quên chấm, bù công hoặc lỗi ứng dụng mới được đề xuất giờ In/Out');
 
-    // With proposedCheckOut + evidencePhotos -> succeeds and reviewApproval fills session checkOutAt!
+    // 2. WRONG_SCHEDULE supports manualScheduleTimes (special custom shift) without workScheduleId or In/Out punches
     await service.createApprovalRequest(
       {
         employeeId: 'emp-1',
         attendanceId: 'att-missing',
         workDate: '2026-12-04',
         action: 'REVIEW',
-        exceptionType: 'OVERTIME',
-        manualScheduleTimes: { startTime: '15:20', endTime: '22:00' },
-        proposedCheckIn: '2026-12-04T08:20:00.000Z',
-        proposedCheckOut: '2026-12-04T15:00:00.000Z',
-        note: 'Làm thêm nhưng quên bấm chấm ra lúc 22:00',
+        exceptionType: 'WRONG_SCHEDULE',
+        manualScheduleTimes: { startTime: '06:30', endTime: '14:30' },
+        workScheduleBranchIds: ['b-1'],
+        note: 'Báo ca đặc biệt kiểm kho sáng sớm',
         evidencePhotos: ['data:image/jpeg;base64,img1'],
       },
       { actorId: 'user-emp-1' },
@@ -412,12 +418,26 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
 
     await service.reviewApproval(
       'att-missing',
-      { decision: 'APPROVED', note: 'Duyệt làm thêm và bổ sung giờ ra' },
+      { decision: 'APPROVED', note: 'Duyệt ca đặc biệt 06:30-14:30' },
       { actorId: 'user-admin' },
     );
 
-    expect(storedSession?.checkOutAt).toEqual(new Date('2026-12-04T15:00:00.000Z'));
-    expect(storedAttendance.checkOutAt).toEqual(new Date('2026-12-04T15:00:00.000Z'));
+    expect(upsertDay).toHaveBeenCalledWith(
+      expect.anything(),
+      'emp-1',
+      workDate,
+      null,
+      ['b-1'],
+      'Đổi sang ca thủ công đã được duyệt',
+      'SHIFT_CHANGE_APPROVED',
+      'user-admin',
+      {
+        manualScheduleTimes: { startTime: '06:30', endTime: '14:30' },
+        scheduleName: 'Ca thủ công',
+      },
+    );
     expect(storedAttendance.manualWorkScheduleName).toBe('Thủ công');
+    // Actual punch session was NOT fabricated or overwritten
+    expect(storedSession?.checkOutAt).toBeNull();
   });
 });

@@ -12,7 +12,7 @@ import { Prisma } from '@nexus/database';
 import ExcelJS from 'exceljs';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
-import { AuditService, AuditContext } from '../../core/audit/audit.service';
+import { AuditService, type AuditContext } from '../../core/audit/audit.service';
 import { ArcFaceService } from './arcface.service';
 import { FaceService } from './face.service';
 import { ScheduleResolverService } from './schedule-resolver.service';
@@ -23,52 +23,52 @@ import {
   applyPerShiftGrace,
   computePenaltyAmount,
   defaultEmploymentTypePolicy,
-  ResolvedEmploymentTypePolicy,
+  type ResolvedEmploymentTypePolicy,
   serializeEmploymentTypePolicyRecord,
 } from '../payroll/payslips/attendance-policy.util';
 import {
   ATTENDANCE_CORRECTION_TYPE_VALUES,
   ATTENDANCE_INCIDENT_LABELS,
   ATTENDANCE_INCIDENT_THRESHOLD,
-  AttendanceCorrectionQueryDto,
-  AttendanceCorrectionTypeDtoValue,
-  AttendanceIncidentAppliesToDtoValue,
-  AttendanceIncidentPrefill,
-  AttendanceIncidentState,
-  AttendanceIncidentStatusQueryDto,
-  AttendanceIncidentStatusResponse,
-  AttendanceIncidentTypeDtoValue,
-  CheckDto,
-  CreateAttendanceSessionDto,
-  AttendanceQueryDto,
-  CreateAttendanceApprovalRequestDto,
-  CreateAttendanceCorrectionDto,
-  CreateManualAttendanceRequestDto,
+  type AttendanceCorrectionQueryDto,
+  type AttendanceCorrectionTypeDtoValue,
+  type AttendanceIncidentAppliesToDtoValue,
+  type AttendanceIncidentPrefill,
+  type AttendanceIncidentState,
+  type AttendanceIncidentStatusQueryDto,
+  type AttendanceIncidentStatusResponse,
+  type AttendanceIncidentTypeDtoValue,
+  type CheckDto,
+  type CreateAttendanceSessionDto,
+  type AttendanceQueryDto,
+  type CreateAttendanceApprovalRequestDto,
+  type CreateAttendanceCorrectionDto,
+  type CreateManualAttendanceRequestDto,
   isAttendanceIncidentTypeValue,
   MANAGER_EDIT_ATTENDANCE_EXCEPTION_TYPE_VALUES,
-  ManualAttendanceSuggestion,
-  RecordAttendanceIncidentDto,
-  ReviewAttendanceCorrectionDto,
-  ReviewAttendanceDto,
-  UnifiedAttendanceApprovalDetailItem,
-  UnifiedAttendanceApprovalMeta,
-  UnifiedWorkApprovalItem,
-  UnifiedWorkApprovalStatus,
-  UpdateAttendanceCorrectionDto,
-  UpdateAttendanceAdjustmentDto,
-  UpdateAttendanceSessionDto,
-  UpdateWorkApprovalRequestDto,
+  type ManualAttendanceSuggestion,
+  type RecordAttendanceIncidentDto,
+  type ReviewAttendanceCorrectionDto,
+  type ReviewAttendanceDto,
+  type UnifiedAttendanceApprovalDetailItem,
+  type UnifiedAttendanceApprovalMeta,
+  type UnifiedWorkApprovalItem,
+  type UnifiedWorkApprovalStatus,
+  type UpdateAttendanceCorrectionDto,
+  type UpdateAttendanceAdjustmentDto,
+  type UpdateAttendanceSessionDto,
+  type UpdateWorkApprovalRequestDto,
   WORK_APPROVAL_CATEGORY_VALUES,
   WORK_APPROVAL_REQUEST_TYPE_VALUES,
   WORK_APPROVAL_SOURCE_VALUES,
   WORK_APPROVAL_STATUS_VALUES,
-  WorkApprovalCategoryDtoValue,
-  WorkApprovalCountsByStatus,
-  WorkApprovalHistoryChange,
-  WorkApprovalListResponse,
-  WorkApprovalQueryDto,
-  WorkApprovalRequestTypeDtoValue,
-  WorkApprovalSourceDtoValue,
+  type WorkApprovalCategoryDtoValue,
+  type WorkApprovalCountsByStatus,
+  type WorkApprovalHistoryChange,
+  type WorkApprovalListResponse,
+  type WorkApprovalQueryDto,
+  type WorkApprovalRequestTypeDtoValue,
+  type WorkApprovalSourceDtoValue,
 } from './dto/attendance.dto';
 import { distanceToConfidence, minDistance } from './embedding.util';
 import { haversineMeters } from './geofence';
@@ -278,6 +278,20 @@ const ATTENDANCE_EXCEPTION_VI_LABEL: Record<string, string> = {
   MANUAL_ATTENDANCE: 'Chấm công thủ công',
   OTHER: 'Lý do khác',
 };
+
+const IN_OUT_PROPOSABLE_ATTENDANCE_TYPES = new Set<string>([
+  'MISSED_PUNCH',
+  'GPS_UNAVAILABLE',
+  'GPS_PERMISSION_DENIED',
+  'OUTSIDE_GEOFENCE',
+  'CAMERA_PERMISSION_DENIED',
+  'FACE_UNRECOGNIZED',
+  'MANUAL_ATTENDANCE',
+]);
+
+function isInOutPunchProposableType(type: string): boolean {
+  return IN_OUT_PROPOSABLE_ATTENDANCE_TYPES.has(type);
+}
 
 function formatVnDateIso(isoDate: string): string {
   const [y, m, d] = isoDate.slice(0, 10).split('-');
@@ -683,12 +697,13 @@ export class AttendanceService {
       throw new BadRequestException('Chưa đủ điều kiện tạo yêu cầu chấm ra');
 
     const exceptionType = dto.exceptionType;
-    const normalizedOvertimeManualTimes =
-      exceptionType === 'OVERTIME' && dto.manualScheduleTimes
+    const normalizedManualTimes =
+      (exceptionType === 'OVERTIME' || exceptionType === 'WRONG_SCHEDULE') &&
+      dto.manualScheduleTimes
         ? this.normalizeManualScheduleTimes(dto.manualScheduleTimes)
         : undefined;
     if (exceptionType === 'OVERTIME') {
-      if (!normalizedOvertimeManualTimes) {
+      if (!normalizedManualTimes) {
         if (!existing?.checkOutAt)
           throw new BadRequestException('Chỉ có thể xin làm thêm sau khi đã chấm ra');
         if (!dto.overtimeMinutes || dto.overtimeMinutes < 1 || dto.overtimeMinutes > 1440)
@@ -728,20 +743,28 @@ export class AttendanceService {
       secondEndTime?: string | null;
     } | null = null;
     if (exceptionType === 'WRONG_SCHEDULE') {
-      if (!dto.workScheduleId) throw new BadRequestException('Hãy chọn ca làm thay thế');
-      requestedSchedule = await this.prisma.workSchedule.findUnique({
-        where: { id: dto.workScheduleId },
-        select: {
-          id: true,
-          name: true,
-          startTime: true,
-          endTime: true,
-          secondStartTime: true,
-          secondEndTime: true,
-        },
-      });
-      if (!requestedSchedule) throw new NotFoundException('Ca làm đã chọn không tồn tại');
-    } else if (dto.workScheduleId && isAttendanceIncidentTypeValue(exceptionType)) {
+      if (!normalizedManualTimes) {
+        if (!dto.workScheduleId)
+          throw new BadRequestException('Hãy chọn ca làm thay thế hoặc nhập khung giờ ca thủ công');
+        requestedSchedule = await this.prisma.workSchedule.findUnique({
+          where: { id: dto.workScheduleId },
+          select: {
+            id: true,
+            name: true,
+            startTime: true,
+            endTime: true,
+            secondStartTime: true,
+            secondEndTime: true,
+          },
+        });
+        if (!requestedSchedule) throw new NotFoundException('Ca làm đã chọn không tồn tại');
+      }
+    } else if (
+      dto.workScheduleId &&
+      (isAttendanceIncidentTypeValue(exceptionType) ||
+        exceptionType === 'LATE_ARRIVAL' ||
+        exceptionType === 'OVERTIME')
+    ) {
       requestedSchedule = await this.prisma.workSchedule.findUnique({
         where: { id: dto.workScheduleId },
         select: { id: true, name: true },
@@ -749,14 +772,13 @@ export class AttendanceService {
       if (!requestedSchedule) throw new NotFoundException('Ca làm đã chọn không tồn tại');
     }
     if (exceptionType === 'WRONG_SCHEDULE' && dto.workScheduleBranchIds?.length) {
-      const expectedSegments =
-        requestedSchedule ??
-        (await this.prisma.workSchedule.findUnique({
-          where: { id: dto.workScheduleId! },
-          select: { secondStartTime: true, secondEndTime: true },
-        }));
-      const expectedCount =
-        expectedSegments?.secondStartTime && expectedSegments.secondEndTime ? 2 : 1;
+      const expectedCount = normalizedManualTimes
+        ? normalizedManualTimes.secondStartTime && normalizedManualTimes.secondEndTime
+          ? 2
+          : 1
+        : requestedSchedule?.secondStartTime && requestedSchedule?.secondEndTime
+          ? 2
+          : 1;
       if (dto.workScheduleBranchIds.length !== expectedCount)
         throw new BadRequestException('Hãy chọn cửa hàng cho từng khung giờ của ca');
       const branches = await this.prisma.branch.count({
@@ -766,14 +788,39 @@ export class AttendanceService {
         throw new BadRequestException('Cửa hàng được chọn không hợp lệ');
     }
 
-    const requiresEvidenceAndMissingPunchPair = [
+    // Strict In/Out punch proposal boundary: ONLY MISSED_PUNCH and App-error incidents may propose In/Out punches.
+    if (!isInOutPunchProposableType(exceptionType)) {
+      if (exceptionType === 'LATE_ARRIVAL') {
+        if (dto.proposedCheckOut || dto.proposedCheckIn2 || dto.proposedCheckOut2) {
+          throw new BadRequestException('Đơn xin đi muộn không được đề xuất sửa giờ chấm In/Out');
+        }
+      } else if (
+        dto.proposedCheckIn ||
+        dto.proposedCheckOut ||
+        dto.proposedCheckIn2 ||
+        dto.proposedCheckOut2
+      ) {
+        throw new BadRequestException(
+          'Chỉ đơn quên chấm, bù công hoặc lỗi ứng dụng mới được đề xuất giờ In/Out',
+        );
+      }
+    }
+
+    const requiresEvidence = [
       'MISSED_PUNCH',
       'WRONG_SCHEDULE',
       'LATE_ARRIVAL',
       'OVERTIME',
     ].includes(exceptionType);
 
-    if (requiresEvidenceAndMissingPunchPair) {
+    if (exceptionType === 'LATE_ARRIVAL') {
+      const reqLateIn = dto.proposedCheckIn ? new Date(dto.proposedCheckIn) : null;
+      if (!reqLateIn || Number.isNaN(reqLateIn.getTime())) {
+        throw new BadRequestException('Cần nhập giờ dự kiến đến cho đơn xin đi muộn');
+      }
+    }
+
+    if (exceptionType === 'MISSED_PUNCH') {
       const s1 = existing?.sessions?.find((s) => s.sequence === 1) ?? existing?.sessions?.[0];
       const s2 =
         existing?.sessions?.find((s) => s.sequence === 2) ??
@@ -793,85 +840,20 @@ export class AttendanceService {
       const effIn2 = reqIn2 ?? recordedIn2;
       const effOut2 = reqOut2 ?? recordedOut2;
 
-      if (effIn1 && effOut1 && effOut1 <= effIn1) {
-        throw new BadRequestException('Giờ ra ca 1 phải sau giờ vào ca 1');
-      }
-      if (effIn2 && effOut2 && effOut2 <= effIn2) {
-        throw new BadRequestException('Giờ ra ca 2 phải sau giờ vào ca 2');
-      }
-
-      if (exceptionType === 'LATE_ARRIVAL' && !reqIn1) {
-        throw new BadRequestException('Cần nhập giờ dự kiến đến cho đơn xin đi muộn');
-      }
-
-      const isPastDate = workDate.getTime() < currentWorkDate.getTime();
-      const isTodayDate = workDate.getTime() === currentWorkDate.getTime();
-      let shift1EndedToday = false;
-      let shift2EndedToday = false;
-      let hasTwoShifts = Boolean(
-        s2 ||
-          reqIn2 ||
-          reqOut2 ||
-          normalizedOvertimeManualTimes?.secondStartTime ||
-          (requestedSchedule?.secondStartTime && requestedSchedule?.secondEndTime),
-      );
-
-      if (
-        (isTodayDate || isPastDate) &&
-        (exceptionType === 'LATE_ARRIVAL' || exceptionType === 'WRONG_SCHEDULE')
-      ) {
-        let schedEnd1 = requestedSchedule?.endTime ?? null;
-        let schedEnd2 =
-          requestedSchedule?.secondStartTime && requestedSchedule?.secondEndTime
-            ? requestedSchedule.secondEndTime
-            : null;
-        if (!schedEnd1 && typeof this.scheduleResolver?.resolve === 'function') {
-          const resolved = await this.scheduleResolver.resolve(employee.id, workDate);
-          schedEnd1 = resolved?.workSchedule?.endTime ?? null;
-          if (resolved?.workSchedule?.secondStartTime && resolved?.workSchedule?.secondEndTime) {
-            schedEnd2 = resolved.workSchedule.secondEndTime;
-            hasTwoShifts = true;
-          }
-        }
-        if (isTodayDate && schedEnd1) {
-          const tz = await this.companyTimezone();
-          const nowParts = new Intl.DateTimeFormat('en-GB', {
-            timeZone: tz,
-            hour: '2-digit',
-            minute: '2-digit',
-            hourCycle: 'h23',
-          }).format(now);
-          const toMins = (hhmm: string) => {
-            const [h, m] = hhmm.split(':').map(Number);
-            return h * 60 + m;
-          };
-          const nowMins = toMins(nowParts);
-          shift1EndedToday = nowMins > toMins(schedEnd1);
-          if (schedEnd2) {
-            shift2EndedToday = nowMins > toMins(schedEnd2);
-          }
-        }
-      }
-
-      const mustCompleteShift1 =
-        exceptionType === 'MISSED_PUNCH' ||
-        exceptionType === 'OVERTIME' ||
-        isPastDate ||
-        shift1EndedToday ||
-        Boolean(reqOut1);
-      if (mustCompleteShift1 && (!effIn1 || !effOut1)) {
+      if (!effIn1 || !effOut1) {
         throw new BadRequestException('Ngày chấm thiếu bắt buộc nhập đủ giờ vào và giờ ra');
       }
-
-      const mustCompleteShift2 =
-        hasTwoShifts &&
-        (exceptionType === 'MISSED_PUNCH' ||
-          exceptionType === 'OVERTIME' ||
-          isPastDate ||
-          shift2EndedToday ||
-          Boolean(reqIn2 || reqOut2));
-      if (mustCompleteShift2 && (!effIn2 || !effOut2)) {
-        throw new BadRequestException('Ca 2 chấm thiếu bắt buộc nhập đủ giờ vào 2 và giờ ra 2');
+      if (effOut1 <= effIn1) {
+        throw new BadRequestException('Giờ ra ca 1 phải sau giờ vào ca 1');
+      }
+      const hasTwoShifts = Boolean(s2 || reqIn2 || reqOut2);
+      if (hasTwoShifts) {
+        if (!effIn2 || !effOut2) {
+          throw new BadRequestException('Ca 2 chấm thiếu bắt buộc nhập đủ giờ vào 2 và giờ ra 2');
+        }
+        if (effOut2 <= effIn2) {
+          throw new BadRequestException('Giờ ra ca 2 phải sau giờ vào ca 2');
+        }
       }
     }
 
@@ -889,7 +871,7 @@ export class AttendanceService {
     if (existingEvidencePhotoUrls.length + (dto.evidencePhotos?.length ?? 0) > 5)
       throw new BadRequestException('Mỗi yêu cầu chỉ hỗ trợ tối đa 5 ảnh chứng minh');
     if (
-      requiresEvidenceAndMissingPunchPair &&
+      requiresEvidence &&
       existingEvidencePhotoUrls.length + (dto.evidencePhotos?.length ?? 0) + (dto.photo ? 1 : 0) < 1
     ) {
       throw new BadRequestException('Bắt buộc đính kèm ít nhất 1 ảnh minh chứng');
@@ -902,6 +884,7 @@ export class AttendanceService {
     const approvalEvidencePhotoUrls = [...existingEvidencePhotoUrls, ...addedEvidencePhotoUrls];
     const previousApprovalUpdate = (existing?.approvalUpdate ??
       {}) as unknown as AttendanceApprovalUpdate;
+    const allowProposedPunchStorage = isInOutPunchProposableType(exceptionType);
     const nextItem: NonNullable<AttendanceApprovalUpdate['items']>[number] = {
       type: exceptionType,
       decision: 'PENDING',
@@ -914,29 +897,34 @@ export class AttendanceService {
         ? { branchLocationId: dto.branchLocationId }
         : {}),
       ...(requestedSchedule &&
-      (exceptionType === 'WRONG_SCHEDULE' || isAttendanceIncidentTypeValue(exceptionType))
+      (exceptionType === 'WRONG_SCHEDULE' ||
+        exceptionType === 'LATE_ARRIVAL' ||
+        exceptionType === 'OVERTIME' ||
+        isAttendanceIncidentTypeValue(exceptionType))
         ? {
             workScheduleId: requestedSchedule.id,
             workScheduleName: requestedSchedule.name,
-            ...(exceptionType === 'WRONG_SCHEDULE' && dto.workScheduleBranchIds?.length
-              ? { workScheduleBranchIds: dto.workScheduleBranchIds }
-              : {}),
           }
         : {}),
-      ...(exceptionType === 'MISSED_PUNCH' ||
-      exceptionType === 'WRONG_SCHEDULE' ||
-      exceptionType === 'LATE_ARRIVAL' ||
-      exceptionType === 'OVERTIME' ||
-      isAttendanceIncidentTypeValue(exceptionType)
+      ...(dto.workScheduleBranchIds?.length &&
+      (exceptionType === 'WRONG_SCHEDULE' ||
+        exceptionType === 'LATE_ARRIVAL' ||
+        exceptionType === 'OVERTIME')
+        ? { workScheduleBranchIds: dto.workScheduleBranchIds }
+        : {}),
+      ...(allowProposedPunchStorage
         ? {
             ...(dto.proposedCheckIn ? { proposedCheckIn: dto.proposedCheckIn } : {}),
             ...(dto.proposedCheckOut ? { proposedCheckOut: dto.proposedCheckOut } : {}),
             ...(dto.proposedCheckIn2 ? { proposedCheckIn2: dto.proposedCheckIn2 } : {}),
             ...(dto.proposedCheckOut2 ? { proposedCheckOut2: dto.proposedCheckOut2 } : {}),
           }
-        : {}),
-      ...(exceptionType === 'OVERTIME' && normalizedOvertimeManualTimes
-        ? { manualScheduleTimes: normalizedOvertimeManualTimes }
+        : exceptionType === 'LATE_ARRIVAL' && dto.proposedCheckIn
+          ? { proposedCheckIn: dto.proposedCheckIn }
+          : {}),
+      ...((exceptionType === 'OVERTIME' || exceptionType === 'WRONG_SCHEDULE') &&
+      normalizedManualTimes
+        ? { manualScheduleTimes: normalizedManualTimes }
         : exceptionType === 'OVERTIME' && dto.overtimeMinutes
           ? { overtimeMinutes: dto.overtimeMinutes }
           : {}),
@@ -949,21 +937,44 @@ export class AttendanceService {
       ],
       ...(dto.targetEmployeeId ? { targetEmployeeId: dto.targetEmployeeId } : {}),
       ...(dto.branchLocationId ? { branchLocationId: dto.branchLocationId } : {}),
-      ...(dto.workScheduleId ? { workScheduleId: dto.workScheduleId } : {}),
+      ...(requestedSchedule
+        ? { workScheduleId: requestedSchedule.id }
+        : exceptionType === 'WRONG_SCHEDULE' && normalizedManualTimes
+          ? { workScheduleId: undefined }
+          : dto.workScheduleId
+            ? { workScheduleId: dto.workScheduleId }
+            : {}),
       ...(dto.workScheduleBranchIds?.length
         ? { workScheduleBranchIds: dto.workScheduleBranchIds }
         : {}),
       ...(dto.appliesTo ? { appliesTo: dto.appliesTo } : {}),
-      ...(dto.proposedCheckIn ? { proposedCheckIn: dto.proposedCheckIn } : {}),
-      ...(dto.proposedCheckOut ? { proposedCheckOut: dto.proposedCheckOut } : {}),
-      ...(dto.proposedCheckIn2 ? { proposedCheckIn2: dto.proposedCheckIn2 } : {}),
-      ...(dto.proposedCheckOut2 ? { proposedCheckOut2: dto.proposedCheckOut2 } : {}),
-      ...(normalizedOvertimeManualTimes
+      ...(allowProposedPunchStorage
+        ? {
+            ...(dto.proposedCheckIn ? { proposedCheckIn: dto.proposedCheckIn } : {}),
+            ...(dto.proposedCheckOut ? { proposedCheckOut: dto.proposedCheckOut } : {}),
+            ...(dto.proposedCheckIn2 ? { proposedCheckIn2: dto.proposedCheckIn2 } : {}),
+            ...(dto.proposedCheckOut2 ? { proposedCheckOut2: dto.proposedCheckOut2 } : {}),
+          }
+        : exceptionType === 'LATE_ARRIVAL' && dto.proposedCheckIn
+          ? { proposedCheckIn: dto.proposedCheckIn }
+          : {}),
+      ...(normalizedManualTimes
         ? {}
         : dto.overtimeMinutes
           ? { overtimeMinutes: dto.overtimeMinutes }
           : {}),
     };
+    if (!allowProposedPunchStorage) {
+      if (exceptionType !== 'LATE_ARRIVAL') {
+        delete approvalUpdate.proposedCheckIn;
+      }
+      delete approvalUpdate.proposedCheckOut;
+      delete approvalUpdate.proposedCheckIn2;
+      delete approvalUpdate.proposedCheckOut2;
+    }
+    if (exceptionType === 'WRONG_SCHEDULE' && normalizedManualTimes) {
+      delete approvalUpdate.workScheduleId;
+    }
     const common = {
       approvalStatus: 'PENDING' as const,
       exceptionType: (exceptionType === 'OVERTIME' ? 'OTHER' : exceptionType) as Exclude<
@@ -2077,7 +2088,7 @@ export class AttendanceService {
       const hadManualOtSchedule = Boolean(
         approvalUpdate.items?.some(
           (item) =>
-            item.type === 'OVERTIME' &&
+            (item.type === 'OVERTIME' || item.type === 'WRONG_SCHEDULE') &&
             !item.fromCorrectionId &&
             item.source !== 'CORRECTION' &&
             Boolean(item.manualScheduleTimes),
@@ -2156,10 +2167,22 @@ export class AttendanceService {
     const overtimeItem = priorItems.find(
       (item) => item.type === 'OVERTIME' && !isCorrectionShadowItem(item),
     );
+    const wrongScheduleItem = priorItems.find(
+      (item) => item.type === 'WRONG_SCHEDULE' && !isCorrectionShadowItem(item),
+    );
     const resolvedOvertimeManualTimes =
       overtimeItem && (dto.manualScheduleTimes || overtimeItem.manualScheduleTimes)
         ? this.normalizeManualScheduleTimes(
             dto.manualScheduleTimes ?? overtimeItem.manualScheduleTimes!,
+          )
+        : undefined;
+    const resolvedWrongScheduleManualTimes =
+      wrongScheduleItem &&
+      !dto.workScheduleId &&
+      (dto.manualScheduleTimes ||
+        (!wrongScheduleItem.workScheduleId && wrongScheduleItem.manualScheduleTimes))
+        ? this.normalizeManualScheduleTimes(
+            (dto.manualScheduleTimes ?? wrongScheduleItem.manualScheduleTimes)!,
           )
         : undefined;
     if (
@@ -2181,12 +2204,16 @@ export class AttendanceService {
       throw new BadRequestException('Số phút làm thêm được duyệt không hợp lệ');
     const items = priorItems.map((item) => {
       if (!dto.decision || isCorrectionShadowItem(item)) return item;
-      const proposedTimesChanges = {
-        ...(dto.proposedCheckIn ? { proposedCheckIn: dto.proposedCheckIn } : {}),
-        ...(dto.proposedCheckOut ? { proposedCheckOut: dto.proposedCheckOut } : {}),
-        ...(dto.proposedCheckIn2 ? { proposedCheckIn2: dto.proposedCheckIn2 } : {}),
-        ...(dto.proposedCheckOut2 ? { proposedCheckOut2: dto.proposedCheckOut2 } : {}),
-      };
+      const proposedTimesChanges = isInOutPunchProposableType(item.type)
+        ? {
+            ...(dto.proposedCheckIn ? { proposedCheckIn: dto.proposedCheckIn } : {}),
+            ...(dto.proposedCheckOut ? { proposedCheckOut: dto.proposedCheckOut } : {}),
+            ...(dto.proposedCheckIn2 ? { proposedCheckIn2: dto.proposedCheckIn2 } : {}),
+            ...(dto.proposedCheckOut2 ? { proposedCheckOut2: dto.proposedCheckOut2 } : {}),
+          }
+        : item.type === 'LATE_ARRIVAL' && dto.proposedCheckIn
+          ? { proposedCheckIn: dto.proposedCheckIn }
+          : {};
       const changes =
         item.type === 'MISSED_PUNCH'
           ? {
@@ -2197,8 +2224,15 @@ export class AttendanceService {
             }
           : item.type === 'WRONG_SCHEDULE'
             ? {
-                ...proposedTimesChanges,
-                ...(dto.workScheduleId ? { workScheduleId: dto.workScheduleId } : {}),
+                ...(resolvedWrongScheduleManualTimes
+                  ? {
+                      manualScheduleTimes: resolvedWrongScheduleManualTimes,
+                      workScheduleId: undefined,
+                      workScheduleName: undefined,
+                    }
+                  : dto.workScheduleId
+                    ? { workScheduleId: dto.workScheduleId, manualScheduleTimes: undefined }
+                    : {}),
                 ...(dto.workScheduleBranchIds
                   ? { workScheduleBranchIds: dto.workScheduleBranchIds }
                   : {}),
@@ -2211,12 +2245,10 @@ export class AttendanceService {
                 ? { ...proposedTimesChanges, targetEmployeeId: dto.targetEmployeeId }
                 : item.type === 'OVERTIME' && resolvedOvertimeManualTimes
                   ? {
-                      ...proposedTimesChanges,
                       manualScheduleTimes: resolvedOvertimeManualTimes,
                     }
                   : item.type === 'OVERTIME' && approvedOvertimeMinutes !== undefined
                     ? {
-                        ...proposedTimesChanges,
                         overtimeApprovedMinutes: approvedOvertimeMinutes,
                       }
                     : proposedTimesChanges;
@@ -2262,20 +2294,17 @@ export class AttendanceService {
         approvedItem('GPS_PERMISSION_DENIED') ??
         approvedItem('OUTSIDE_GEOFENCE')
       )?.branchLocationId ?? approvalUpdate.branchLocationId;
-    const workScheduleId =
-      approvedItem('WRONG_SCHEDULE')?.workScheduleId ?? approvalUpdate.workScheduleId;
+    const approvedWrongScheduleItem = approvedItem('WRONG_SCHEDULE');
+    const approvedWrongScheduleManualTimes = approvedWrongScheduleItem?.manualScheduleTimes;
+    const workScheduleId = approvedWrongScheduleManualTimes
+      ? undefined
+      : (approvedWrongScheduleItem?.workScheduleId ?? approvalUpdate.workScheduleId);
     const workScheduleBranchIds =
-      approvedItem('WRONG_SCHEDULE')?.workScheduleBranchIds ?? approvalUpdate.workScheduleBranchIds;
-    const lateApprovedWithMissingTimes = items.find(
+      approvedWrongScheduleItem?.workScheduleBranchIds ?? approvalUpdate.workScheduleBranchIds;
+    const punchProposableApprovedItem = effectiveItems.find(
       (item) =>
         item.decision === 'APPROVED' &&
-        item.type === 'LATE_ARRIVAL' &&
-        Boolean(item.proposedCheckOut || item.proposedCheckIn2 || item.proposedCheckOut2),
-    );
-    const nonLateApprovedWithTimes = items.find(
-      (item) =>
-        item.decision === 'APPROVED' &&
-        item.type !== 'LATE_ARRIVAL' &&
+        isInOutPunchProposableType(item.type) &&
         Boolean(
           item.proposedCheckIn ||
             item.proposedCheckOut ||
@@ -2283,32 +2312,42 @@ export class AttendanceService {
             item.proposedCheckOut2,
         ),
     );
-    const proposedCheckIn =
-      approvedItem('MISSED_PUNCH')?.proposedCheckIn ??
-      nonLateApprovedWithTimes?.proposedCheckIn ??
-      lateApprovedWithMissingTimes?.proposedCheckIn ??
-      (approvedReasons.has('LATE_ARRIVAL') ? undefined : approvalUpdate.proposedCheckIn);
-    const proposedCheckOut =
-      approvedItem('MISSED_PUNCH')?.proposedCheckOut ??
-      nonLateApprovedWithTimes?.proposedCheckOut ??
-      lateApprovedWithMissingTimes?.proposedCheckOut ??
-      approvalUpdate.proposedCheckOut;
-    const proposedCheckIn2 =
-      approvedItem('MISSED_PUNCH')?.proposedCheckIn2 ??
-      nonLateApprovedWithTimes?.proposedCheckIn2 ??
-      lateApprovedWithMissingTimes?.proposedCheckIn2 ??
-      approvalUpdate.proposedCheckIn2;
-    const proposedCheckOut2 =
-      approvedItem('MISSED_PUNCH')?.proposedCheckOut2 ??
-      nonLateApprovedWithTimes?.proposedCheckOut2 ??
-      lateApprovedWithMissingTimes?.proposedCheckOut2 ??
-      approvalUpdate.proposedCheckOut2;
+    const hasAnyApprovedPunchProposableReason = [...approvedReasons].some((reason) =>
+      isInOutPunchProposableType(reason),
+    );
+    const proposedCheckIn = hasAnyApprovedPunchProposableReason
+      ? (approvedItem('MISSED_PUNCH')?.proposedCheckIn ??
+        punchProposableApprovedItem?.proposedCheckIn ??
+        approvalUpdate.proposedCheckIn)
+      : undefined;
+    const proposedCheckOut = hasAnyApprovedPunchProposableReason
+      ? (approvedItem('MISSED_PUNCH')?.proposedCheckOut ??
+        punchProposableApprovedItem?.proposedCheckOut ??
+        approvalUpdate.proposedCheckOut)
+      : undefined;
+    const proposedCheckIn2 = hasAnyApprovedPunchProposableReason
+      ? (approvedItem('MISSED_PUNCH')?.proposedCheckIn2 ??
+        punchProposableApprovedItem?.proposedCheckIn2 ??
+        approvalUpdate.proposedCheckIn2)
+      : undefined;
+    const proposedCheckOut2 = hasAnyApprovedPunchProposableReason
+      ? (approvedItem('MISSED_PUNCH')?.proposedCheckOut2 ??
+        punchProposableApprovedItem?.proposedCheckOut2 ??
+        approvalUpdate.proposedCheckOut2)
+      : undefined;
     const approvedOvertimeManualTimes = approvedItem('OVERTIME')?.manualScheduleTimes;
+    const approvedEffectiveManualTimes =
+      approvedOvertimeManualTimes ?? approvedWrongScheduleManualTimes;
     const reviewedApprovalUpdate: AttendanceApprovalUpdate = {
       ...approvalUpdate,
       items,
-      ...(approvedOvertimeManualTimes ? { manualScheduleTimes: approvedOvertimeManualTimes } : {}),
+      ...(approvedEffectiveManualTimes
+        ? { manualScheduleTimes: approvedEffectiveManualTimes }
+        : {}),
     };
+    if (approvedReasons.has('WRONG_SCHEDULE') && workScheduleId && !approvedEffectiveManualTimes) {
+      delete reviewedApprovalUpdate.manualScheduleTimes;
+    }
     if (dto.decision === 'NEEDS_MORE_INFO') reviewedApprovalUpdate.reviewState = 'NEEDS_MORE_INFO';
     else delete reviewedApprovalUpdate.reviewState;
     if (
@@ -2374,55 +2413,86 @@ export class AttendanceService {
           }
         }
 
-        if (approvedReasons.has('WRONG_SCHEDULE') && workScheduleId) {
-          const workSchedule = await tx.workSchedule.findUnique({
-            where: { id: workScheduleId },
-            select: { id: true, name: true },
-          });
-          if (!workSchedule) throw new BadRequestException('Ca làm đã chọn không còn tồn tại');
+        if (approvedReasons.has('WRONG_SCHEDULE')) {
           const employee = await tx.employee.findUnique({
             where: { id: before.employeeId },
             select: { primaryBranchId: true },
           });
-          const branchIds = workScheduleBranchIds?.length
-            ? workScheduleBranchIds
-            : employee?.primaryBranchId
-              ? [employee.primaryBranchId]
-              : [];
-          await this.workRoster.upsertDay(
-            tx,
-            before.employeeId,
-            before.workDate,
-            workSchedule.id,
-            branchIds,
-            'Đổi ca đã được duyệt',
-            'SHIFT_CHANGE_APPROVED',
-            ctx.actorId,
-          );
-          await tx.attendance.update({
-            where: { id },
-            data: {
-              manualWorkScheduleId: workSchedule.id,
-              manualWorkScheduleName: workSchedule.name,
-            },
-          });
+          if (approvedWrongScheduleManualTimes) {
+            const segCount =
+              approvedWrongScheduleManualTimes.secondStartTime &&
+              approvedWrongScheduleManualTimes.secondEndTime
+                ? 2
+                : 1;
+            const rawBranchIds = workScheduleBranchIds?.length
+              ? workScheduleBranchIds
+              : employee?.primaryBranchId
+                ? [employee.primaryBranchId]
+                : [];
+            const branchIds =
+              segCount === 2 && rawBranchIds.length === 1
+                ? [rawBranchIds[0], rawBranchIds[0]]
+                : rawBranchIds.slice(0, segCount);
+            if (branchIds.length === segCount && typeof this.workRoster?.upsertDay === 'function') {
+              await this.workRoster.upsertDay(
+                tx,
+                before.employeeId,
+                before.workDate,
+                null,
+                branchIds,
+                'Đổi sang ca thủ công đã được duyệt',
+                'SHIFT_CHANGE_APPROVED',
+                ctx.actorId,
+                {
+                  manualScheduleTimes: approvedWrongScheduleManualTimes,
+                  scheduleName: 'Ca thủ công',
+                },
+              );
+            }
+            await tx.attendance.update({
+              where: { id },
+              data: {
+                manualWorkScheduleId: null,
+                manualWorkScheduleName: 'Thủ công',
+              },
+            });
+          } else if (workScheduleId) {
+            const workSchedule = await tx.workSchedule.findUnique({
+              where: { id: workScheduleId },
+              select: { id: true, name: true },
+            });
+            if (!workSchedule) throw new BadRequestException('Ca làm đã chọn không còn tồn tại');
+            const branchIds = workScheduleBranchIds?.length
+              ? workScheduleBranchIds
+              : employee?.primaryBranchId
+                ? [employee.primaryBranchId]
+                : [];
+            await this.workRoster.upsertDay(
+              tx,
+              before.employeeId,
+              before.workDate,
+              workSchedule.id,
+              branchIds,
+              'Đổi ca đã được duyệt',
+              'SHIFT_CHANGE_APPROVED',
+              ctx.actorId,
+            );
+            await tx.attendance.update({
+              where: { id },
+              data: {
+                manualWorkScheduleId: workSchedule.id,
+                manualWorkScheduleName: workSchedule.name,
+              },
+            });
+          }
         }
 
-        const shouldApplyProposedPunches =
-          approvedReasons.has('MISSED_PUNCH') ||
-          Boolean(nonLateApprovedWithTimes) ||
-          Boolean(lateApprovedWithMissingTimes) ||
-          (!approvedReasons.has('LATE_ARRIVAL') &&
-            Boolean(proposedCheckIn || proposedCheckOut || proposedCheckIn2 || proposedCheckOut2));
+        const shouldApplyProposedPunches = hasAnyApprovedPunchProposableReason;
         if (
           shouldApplyProposedPunches &&
           (proposedCheckIn || proposedCheckOut || proposedCheckIn2 || proposedCheckOut2)
         ) {
-          const preserveExistingCheckIn1 = Boolean(
-            lateApprovedWithMissingTimes &&
-              !approvedReasons.has('MISSED_PUNCH') &&
-              !nonLateApprovedWithTimes,
-          );
+          const preserveExistingCheckIn1 = false;
           const applyPunch = async (
             sequence: number,
             requestedIn?: string,
@@ -2471,7 +2541,7 @@ export class AttendanceService {
           approvalReviewedById: hasPendingItems ? null : ctx.actorId,
           approvalReviewNote: dto.note ?? null,
           approvalUpdate: reviewedApprovalUpdate as Prisma.InputJsonValue,
-          ...(approvedOvertimeManualTimes
+          ...(approvedEffectiveManualTimes
             ? {
                 manualWorkScheduleId: null,
                 manualWorkScheduleName: 'Thủ công',
@@ -3995,7 +4065,7 @@ export class AttendanceService {
       (request.requestType as AttendanceCorrectionTypeDtoValue | undefined) ?? 'MISSED_PUNCH';
     const timezone = await this.companyTimezone();
     let attendanceId: string | undefined;
-    let resolvedOvertimeApprovedMinutes: number | null | undefined = undefined;
+    let resolvedOvertimeApprovedMinutes: number | null | undefined;
 
     await this.prisma.$transaction(async (tx) => {
       if (dto.decision === 'APPROVED') {
@@ -6616,16 +6686,63 @@ export class AttendanceService {
         : existingDate;
     };
 
+    const prevManualScheduleTimes =
+      prevItem?.manualScheduleTimes ?? beforeApprovalUpdate.manualScheduleTimes ?? null;
+    const nextManualScheduleTimes =
+      dto.manualScheduleTimes !== undefined
+        ? dto.manualScheduleTimes
+          ? this.normalizeManualScheduleTimes(dto.manualScheduleTimes)
+          : null
+        : nextType === 'OVERTIME' ||
+            (nextType === 'WRONG_SCHEDULE' && !dto.workScheduleId && !prevWorkScheduleId)
+          ? prevManualScheduleTimes
+          : null;
+
+    let effectiveNextWorkScheduleId = nextWorkScheduleId;
+    let effectiveNextSchedule = nextSchedule;
+    if (nextType === 'WRONG_SCHEDULE' && nextManualScheduleTimes !== null) {
+      effectiveNextWorkScheduleId = null;
+      effectiveNextSchedule = null;
+    }
+
+    const allowNextInOutPunches = isInOutPunchProposableType(nextType);
+    if (!allowNextInOutPunches) {
+      if (nextType === 'LATE_ARRIVAL') {
+        if (dto.proposedCheckOut || dto.proposedCheckIn2 || dto.proposedCheckOut2) {
+          throw new BadRequestException('Đơn xin đi muộn không được đề xuất sửa giờ chấm In/Out');
+        }
+      } else if (
+        dto.proposedCheckIn ||
+        dto.proposedCheckOut ||
+        dto.proposedCheckIn2 ||
+        dto.proposedCheckOut2
+      ) {
+        throw new BadRequestException(
+          'Chỉ đơn quên chấm, bù công hoặc lỗi ứng dụng mới được đề xuất giờ In/Out',
+        );
+      }
+    }
+
     const prevIn1Raw = prevItem?.proposedCheckIn ?? beforeApprovalUpdate.proposedCheckIn ?? null;
     const prevOut1Raw = prevItem?.proposedCheckOut ?? beforeApprovalUpdate.proposedCheckOut ?? null;
     const prevIn2Raw = prevItem?.proposedCheckIn2 ?? beforeApprovalUpdate.proposedCheckIn2 ?? null;
     const prevOut2Raw =
       prevItem?.proposedCheckOut2 ?? beforeApprovalUpdate.proposedCheckOut2 ?? null;
 
-    const nextProposedCheckIn = resolveAttDateTime(dto.proposedCheckIn, prevIn1Raw);
-    const nextProposedCheckOut = resolveAttDateTime(dto.proposedCheckOut, prevOut1Raw);
-    const nextProposedCheckIn2 = resolveAttDateTime(dto.proposedCheckIn2, prevIn2Raw);
-    const nextProposedCheckOut2 = resolveAttDateTime(dto.proposedCheckOut2, prevOut2Raw);
+    const nextProposedCheckIn = allowNextInOutPunches
+      ? resolveAttDateTime(dto.proposedCheckIn, prevIn1Raw)
+      : nextType === 'LATE_ARRIVAL'
+        ? resolveAttDateTime(dto.proposedCheckIn, prevType === 'LATE_ARRIVAL' ? prevIn1Raw : null)
+        : null;
+    const nextProposedCheckOut = allowNextInOutPunches
+      ? resolveAttDateTime(dto.proposedCheckOut, prevOut1Raw)
+      : null;
+    const nextProposedCheckIn2 = allowNextInOutPunches
+      ? resolveAttDateTime(dto.proposedCheckIn2, prevIn2Raw)
+      : null;
+    const nextProposedCheckOut2 = allowNextInOutPunches
+      ? resolveAttDateTime(dto.proposedCheckOut2, prevOut2Raw)
+      : null;
 
     if (
       nextProposedCheckIn &&
@@ -6641,17 +6758,6 @@ export class AttendanceService {
     ) {
       throw new BadRequestException('Giờ ra ca 2 phải sau giờ vào ca 2');
     }
-
-    const prevManualScheduleTimes =
-      prevItem?.manualScheduleTimes ?? beforeApprovalUpdate.manualScheduleTimes ?? null;
-    const nextManualScheduleTimes =
-      dto.manualScheduleTimes !== undefined
-        ? dto.manualScheduleTimes
-          ? this.normalizeManualScheduleTimes(dto.manualScheduleTimes)
-          : null
-        : nextType === 'OVERTIME'
-          ? prevManualScheduleTimes
-          : null;
 
     const prevOvertimeMinutes =
       prevItem?.overtimeMinutes ?? beforeApprovalUpdate.overtimeMinutes ?? null;
@@ -6769,12 +6875,14 @@ export class AttendanceService {
         after: formatVnDateIso(nextWorkDateStr),
       });
     }
-    if (nextWorkScheduleId !== prevWorkScheduleId) {
+    if (effectiveNextWorkScheduleId !== prevWorkScheduleId) {
       changes.push({
         field: 'workScheduleId',
         label: 'Ca làm',
         before: prevScheduleName,
-        after: nextSchedule?.name ?? null,
+        after:
+          effectiveNextSchedule?.name ??
+          (nextType === 'WRONG_SCHEDULE' && nextManualScheduleTimes ? 'Ca thủ công' : null),
       });
     }
     const prevBranchSummary = formatBranchSummary(
@@ -6852,7 +6960,7 @@ export class AttendanceService {
     ) {
       changes.push({
         field: 'manualScheduleTimes',
-        label: 'Khung giờ ca làm thêm',
+        label: nextType === 'WRONG_SCHEDULE' ? 'Khung giờ ca thủ công' : 'Khung giờ ca làm thêm',
         before: formatManualTimesLabel(prevManualScheduleTimes),
         after: formatManualTimesLabel(nextManualScheduleTimes),
       });
@@ -6895,10 +7003,12 @@ export class AttendanceService {
       ...(nextProposedCheckOut ? { proposedCheckOut: nextProposedCheckOut.toISOString() } : {}),
       ...(nextProposedCheckIn2 ? { proposedCheckIn2: nextProposedCheckIn2.toISOString() } : {}),
       ...(nextProposedCheckOut2 ? { proposedCheckOut2: nextProposedCheckOut2.toISOString() } : {}),
-      ...(nextWorkScheduleId
+      ...(effectiveNextWorkScheduleId
         ? {
-            workScheduleId: nextWorkScheduleId,
-            ...(nextSchedule?.name ? { workScheduleName: nextSchedule.name } : {}),
+            workScheduleId: effectiveNextWorkScheduleId,
+            ...(effectiveNextSchedule?.name
+              ? { workScheduleName: effectiveNextSchedule.name }
+              : {}),
           }
         : {}),
       ...(nextWorkScheduleBranchIds.length
@@ -6922,7 +7032,7 @@ export class AttendanceService {
           ? { reviewState: beforeApprovalUpdate.reviewState }
           : {}),
         ...(beforeApprovalUpdate.appliesTo ? { appliesTo: beforeApprovalUpdate.appliesTo } : {}),
-        ...(nextWorkScheduleId ? { workScheduleId: nextWorkScheduleId } : {}),
+        ...(effectiveNextWorkScheduleId ? { workScheduleId: effectiveNextWorkScheduleId } : {}),
         ...(nextWorkScheduleBranchIds.length
           ? { workScheduleBranchIds: nextWorkScheduleBranchIds }
           : {}),
@@ -6960,17 +7070,22 @@ export class AttendanceService {
               exceptionType: nextExceptionTypeColumn,
               approvalRequestNote: nextReason,
               approvalUpdate: buildApprovalUpdateJson(shadowItems),
-              ...(nextWorkScheduleId
+              ...(effectiveNextWorkScheduleId
                 ? {
-                    manualWorkScheduleId: nextWorkScheduleId,
-                    manualWorkScheduleName: nextSchedule?.name ?? null,
+                    manualWorkScheduleId: effectiveNextWorkScheduleId,
+                    manualWorkScheduleName: effectiveNextSchedule?.name ?? null,
                   }
-                : dto.workScheduleId === null
+                : nextType === 'WRONG_SCHEDULE' && nextManualScheduleTimes
                   ? {
                       manualWorkScheduleId: null,
-                      manualWorkScheduleName: null,
+                      manualWorkScheduleName: 'Thủ công',
                     }
-                  : {}),
+                  : dto.workScheduleId === null
+                    ? {
+                        manualWorkScheduleId: null,
+                        manualWorkScheduleName: null,
+                      }
+                    : {}),
             },
           });
           await tx.auditLog.create({
@@ -7057,8 +7172,10 @@ export class AttendanceService {
               exceptionType: nextExceptionTypeColumn,
               approvalRequestNote: nextReason,
               approvalUpdate: buildApprovalUpdateJson([]),
-              manualWorkScheduleId: nextWorkScheduleId,
-              manualWorkScheduleName: nextSchedule?.name ?? null,
+              manualWorkScheduleId: effectiveNextWorkScheduleId,
+              manualWorkScheduleName:
+                effectiveNextSchedule?.name ??
+                (nextType === 'WRONG_SCHEDULE' && nextManualScheduleTimes ? 'Thủ công' : null),
             },
           });
           nextTargetId = before.id;

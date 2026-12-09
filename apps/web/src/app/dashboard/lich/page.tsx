@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, useId, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Copy, MoreHorizontal, Plus, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Copy, MoreHorizontal, Plus, Trash2, X } from 'lucide-react';
 import { PageHeader } from '@/components/shared/page-header';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
+import { TimeInput } from '@/components/ui/time-input';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
+import { MANUAL_SCHEDULE_OPTION_VALUE } from '@/features/approvals/correction-request-display';
 import { useAuthStore } from '@/stores/auth-store';
 import { useEmployees } from '@/features/employees/api';
 import { useBranches, useWorkSchedules } from '@/features/settings/api';
@@ -24,6 +26,7 @@ import {
   useGenerateWorkRoster,
   useUpdateDailySchedule,
   useWorkRoster,
+  type ManualScheduleTimesInput,
   type RosterEntry,
 } from '@/features/attendance/work-roster-api';
 import { formatLeaveTypeName } from '@/features/leave/api';
@@ -986,6 +989,150 @@ export default function KalenderPage() {
   );
 }
 
+const isComplete24hTime = (value: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value.trim());
+const timeToMinutes = (value: string) => {
+  const [hours, minutes] = value.split(':').map(Number);
+  return hours * 60 + minutes;
+};
+const validateManualRosterTimes = (
+  start1: string,
+  end1: string,
+  showShift2: boolean,
+  start2: string,
+  end2: string,
+) => {
+  const requiredFields = showShift2 ? [start1, end1, start2, end2] : [start1, end1];
+  if (requiredFields.some((v) => !isComplete24hTime(v))) {
+    return showShift2
+      ? 'Vui lòng điền đủ giờ bắt đầu và kết thúc cho cả 2 khung giờ (HH:mm).'
+      : 'Vui lòng điền đủ giờ bắt đầu và kết thúc ca (HH:mm).';
+  }
+  if (timeToMinutes(end1) <= timeToMinutes(start1)) {
+    return showShift2
+      ? 'Giờ kết thúc khung 1 phải sau giờ bắt đầu khung 1.'
+      : 'Giờ kết thúc ca phải sau giờ bắt đầu ca.';
+  }
+  if (showShift2) {
+    if (timeToMinutes(end2) <= timeToMinutes(start2)) {
+      return 'Giờ kết thúc khung 2 phải sau giờ bắt đầu khung 2.';
+    }
+    if (timeToMinutes(start2) < timeToMinutes(end1)) {
+      return 'Giờ bắt đầu khung 2 không được trước giờ kết thúc khung 1.';
+    }
+  }
+  return '';
+};
+
+function ManualRosterTimesFields({
+  start1,
+  end1,
+  showShift2,
+  start2,
+  end2,
+  error,
+  onStart1Change,
+  onEnd1Change,
+  onShowShift2Change,
+  onStart2Change,
+  onEnd2Change,
+}: {
+  start1: string;
+  end1: string;
+  showShift2: boolean;
+  start2: string;
+  end2: string;
+  error: string;
+  onStart1Change: (value: string) => void;
+  onEnd1Change: (value: string) => void;
+  onShowShift2Change: (show: boolean) => void;
+  onStart2Change: (value: string) => void;
+  onEnd2Change: (value: string) => void;
+}) {
+  return (
+    <div className="space-y-2.5 rounded-xl border border-border bg-canvas/50 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-medium text-ink-muted">Khung giờ ca thủ công</span>
+        {!showShift2 ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="h-7 text-xs"
+            onClick={() => onShowShift2Change(true)}
+          >
+            <Plus className="size-3.5" /> Thêm khung giờ 2
+          </Button>
+        ) : null}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="block text-sm">
+          {showShift2 ? 'Bắt đầu ca 1 *' : 'Bắt đầu ca *'}
+          <TimeInput
+            aria-label="Bắt đầu ca 1"
+            showSeconds={false}
+            className="mt-1 h-9 bg-card"
+            value={start1}
+            onChange={onStart1Change}
+          />
+        </label>
+        <label className="block text-sm">
+          {showShift2 ? 'Kết thúc ca 1 *' : 'Kết thúc ca *'}
+          <TimeInput
+            aria-label="Kết thúc ca 1"
+            showSeconds={false}
+            className="mt-1 h-9 bg-card"
+            value={end1}
+            onChange={onEnd1Change}
+          />
+        </label>
+      </div>
+      {showShift2 ? (
+        <div className="space-y-2 rounded-lg border border-dashed border-border bg-card p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-ink-muted">Khung giờ 2</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+              onClick={() => {
+                onShowShift2Change(false);
+                onStart2Change('');
+                onEnd2Change('');
+              }}
+            >
+              <Trash2 className="size-3.5" /> Xóa khung giờ 2
+            </Button>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block text-sm">
+              Bắt đầu ca 2 *
+              <TimeInput
+                aria-label="Bắt đầu ca 2"
+                showSeconds={false}
+                className="mt-1 h-9 bg-card"
+                value={start2}
+                onChange={onStart2Change}
+              />
+            </label>
+            <label className="block text-sm">
+              Kết thúc ca 2 *
+              <TimeInput
+                aria-label="Kết thúc ca 2"
+                showSeconds={false}
+                className="mt-1 h-9 bg-card"
+                value={end2}
+                onChange={onEnd2Change}
+              />
+            </label>
+          </div>
+        </div>
+      ) : null}
+      {error ? <p className="text-xs text-rose-600">{error}</p> : null}
+    </div>
+  );
+}
+
 function CreateRangeDialog({
   schedules,
   branches,
@@ -1009,7 +1156,8 @@ function CreateRangeDialog({
     employeeId: string;
     fromDate: string;
     toDate: string;
-    workScheduleId: string;
+    workScheduleId?: string;
+    manualScheduleTimes?: ManualScheduleTimesInput;
     branchIds: string[];
   }) => void;
   onClose: () => void;
@@ -1017,7 +1165,13 @@ function CreateRangeDialog({
   const todayKey = vnTodayIso();
   const [employeeId, setEmployeeId] = useState('');
   const [branchId, setBranchId] = useState(preferredBranchId ?? branches[0]?.id ?? '');
-  const [scheduleId, setScheduleId] = useState(schedules[0]?.id ?? '');
+  const [secondBranchId, setSecondBranchId] = useState('');
+  const [scheduleId, setScheduleId] = useState(schedules[0]?.id ?? MANUAL_SCHEDULE_OPTION_VALUE);
+  const [manualShowShift2, setManualShowShift2] = useState(false);
+  const [manualStart1, setManualStart1] = useState('');
+  const [manualEnd1, setManualEnd1] = useState('');
+  const [manualStart2, setManualStart2] = useState('');
+  const [manualEnd2, setManualEnd2] = useState('');
   const [fromDate, setFromDate] = useState(todayKey);
   const [toDate, setToDate] = useState(todayKey);
   useEffect(() => {
@@ -1026,10 +1180,32 @@ function CreateRangeDialog({
     if (!scheduleId && schedules[0]?.id) setScheduleId(schedules[0].id);
   }, [branchId, branches, preferredBranchId, scheduleId, schedules]);
   const selectedBranch = branches.find((branch) => branch.id === branchId);
+  const isManualSchedule = scheduleId === MANUAL_SCHEDULE_OPTION_VALUE;
   const schedule = schedules.find((item) => item.id === scheduleId);
-  const segmentCount = schedule?.secondStartTime && schedule.secondEndTime ? 2 : 1;
+  const segmentCount = isManualSchedule
+    ? manualShowShift2
+      ? 2
+      : 1
+    : schedule?.secondStartTime && schedule.secondEndTime
+      ? 2
+      : 1;
+  const manualError = isManualSchedule
+    ? validateManualRosterTimes(
+        manualStart1,
+        manualEnd1,
+        manualShowShift2,
+        manualStart2,
+        manualEnd2,
+      )
+    : '';
   const isValidRange = Boolean(
-    employeeId && branchId && scheduleId && fromDate && toDate && fromDate <= toDate,
+    employeeId &&
+      branchId &&
+      scheduleId &&
+      fromDate &&
+      toDate &&
+      fromDate <= toDate &&
+      (!isManualSchedule || !manualError),
   );
 
   return (
@@ -1046,7 +1222,7 @@ function CreateRangeDialog({
           />
         </label>
         <label className="block text-sm">
-          Chi nhánh
+          {segmentCount === 2 ? 'Chi nhánh khung 1' : 'Chi nhánh'}
           <Select value={branchId} onChange={(event) => setBranchId(event.target.value)}>
             {branches.map((branch) => (
               <option key={branch.id} value={branch.id}>
@@ -1058,6 +1234,7 @@ function CreateRangeDialog({
         <label className="block text-sm">
           Ca làm
           <Select value={scheduleId} onChange={(event) => setScheduleId(event.target.value)}>
+            <option value={MANUAL_SCHEDULE_OPTION_VALUE}>Ca thủ công (ca đặc biệt)</option>
             {schedules.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name} · {item.startTime}–{item.endTime}
@@ -1066,6 +1243,36 @@ function CreateRangeDialog({
             ))}
           </Select>
         </label>
+        {isManualSchedule ? (
+          <ManualRosterTimesFields
+            start1={manualStart1}
+            end1={manualEnd1}
+            showShift2={manualShowShift2}
+            start2={manualStart2}
+            end2={manualEnd2}
+            error={manualError}
+            onStart1Change={setManualStart1}
+            onEnd1Change={setManualEnd1}
+            onShowShift2Change={setManualShowShift2}
+            onStart2Change={setManualStart2}
+            onEnd2Change={setManualEnd2}
+          />
+        ) : null}
+        {segmentCount === 2 ? (
+          <label className="block text-sm">
+            Chi nhánh khung 2
+            <Select
+              value={secondBranchId || branchId}
+              onChange={(event) => setSecondBranchId(event.target.value)}
+            >
+              {branches.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {branch.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+        ) : null}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="block text-sm">
             Từ ngày
@@ -1086,12 +1293,6 @@ function CreateRangeDialog({
             />
           </label>
         </div>
-        {segmentCount === 2 && (
-          <p className="text-xs text-ink-muted">
-            Ca gãy có hai khung giờ; cả hai khung được xếp tại{' '}
-            {selectedBranch?.name ?? 'chi nhánh đã chọn'}.
-          </p>
-        )}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
             Hủy
@@ -1103,8 +1304,21 @@ function CreateRangeDialog({
                 employeeId,
                 fromDate,
                 toDate,
-                workScheduleId: scheduleId,
-                branchIds: Array.from({ length: segmentCount }, () => branchId),
+                ...(isManualSchedule
+                  ? {
+                      manualScheduleTimes: {
+                        startTime: manualStart1.trim(),
+                        endTime: manualEnd1.trim(),
+                        ...(manualShowShift2
+                          ? {
+                              secondStartTime: manualStart2.trim(),
+                              secondEndTime: manualEnd2.trim(),
+                            }
+                          : {}),
+                      },
+                    }
+                  : { workScheduleId: scheduleId }),
+                branchIds: segmentCount === 2 ? [branchId, secondBranchId || branchId] : [branchId],
               })
             }
           >
@@ -1346,14 +1560,21 @@ function AddShiftDialog({
   onSave: (payload: {
     employeeId: string;
     workDate: string;
-    workScheduleId: string;
+    workScheduleId?: string;
+    manualScheduleTimes?: ManualScheduleTimesInput;
     branchIds: string[];
   }) => void;
   onClose: () => void;
 }) {
   const [employeeId, setEmployeeId] = useState('');
   const [branchId, setBranchId] = useState(preferredBranchId ?? branches[0]?.id ?? '');
-  const [scheduleId, setScheduleId] = useState(schedules[0]?.id ?? '');
+  const [secondBranchId, setSecondBranchId] = useState('');
+  const [scheduleId, setScheduleId] = useState(schedules[0]?.id ?? MANUAL_SCHEDULE_OPTION_VALUE);
+  const [manualShowShift2, setManualShowShift2] = useState(false);
+  const [manualStart1, setManualStart1] = useState('');
+  const [manualEnd1, setManualEnd1] = useState('');
+  const [manualStart2, setManualStart2] = useState('');
+  const [manualEnd2, setManualEnd2] = useState('');
 
   useEffect(() => {
     if (!branchId && (preferredBranchId || branches[0]?.id))
@@ -1362,15 +1583,34 @@ function AddShiftDialog({
   }, [branchId, branches, preferredBranchId, scheduleId, schedules]);
 
   const selectedBranch = branches.find((branch) => branch.id === branchId);
+  const isManualSchedule = scheduleId === MANUAL_SCHEDULE_OPTION_VALUE;
   const schedule = schedules.find((item) => item.id === scheduleId);
-  const segmentCount = schedule?.secondStartTime && schedule.secondEndTime ? 2 : 1;
-  const canSave = Boolean(employeeId && branchId && scheduleId);
+  const segmentCount = isManualSchedule
+    ? manualShowShift2
+      ? 2
+      : 1
+    : schedule?.secondStartTime && schedule.secondEndTime
+      ? 2
+      : 1;
+  const manualError = isManualSchedule
+    ? validateManualRosterTimes(
+        manualStart1,
+        manualEnd1,
+        manualShowShift2,
+        manualStart2,
+        manualEnd2,
+      )
+    : '';
+  const canSave = Boolean(
+    employeeId && branchId && scheduleId && (!isManualSchedule || !manualError),
+  );
 
   return (
     <DialogContent className="p-6">
       <DialogTitle>Thêm ca ngày {workDate}</DialogTitle>
       <DialogDescription>
-        Chọn nhân viên và ca làm. Nếu nhân viên đã có lịch trong ngày này, ca mới sẽ thay ca cũ.
+        Chọn nhân viên và ca làm (hoặc ca thủ công cho ca đặc biệt). Nếu nhân viên đã có lịch trong
+        ngày này, ca mới sẽ thay ca cũ.
       </DialogDescription>
       <div className="mt-4 space-y-3">
         <label className="block text-sm">
@@ -1383,7 +1623,7 @@ function AddShiftDialog({
           />
         </label>
         <label className="block text-sm">
-          Chi nhánh
+          {segmentCount === 2 ? 'Chi nhánh khung 1' : 'Chi nhánh'}
           <Select value={branchId} onChange={(event) => setBranchId(event.target.value)}>
             {branches.map((branch) => (
               <option key={branch.id} value={branch.id}>
@@ -1395,6 +1635,7 @@ function AddShiftDialog({
         <label className="block text-sm">
           Ca làm
           <Select value={scheduleId} onChange={(event) => setScheduleId(event.target.value)}>
+            <option value={MANUAL_SCHEDULE_OPTION_VALUE}>Ca thủ công (ca đặc biệt)</option>
             {schedules.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name} · {item.startTime}–{item.endTime}
@@ -1403,11 +1644,36 @@ function AddShiftDialog({
             ))}
           </Select>
         </label>
-        {segmentCount === 2 && (
-          <p className="text-xs text-ink-muted">
-            Cả hai khung của ca gãy được xếp tại {selectedBranch?.name ?? 'chi nhánh đã chọn'}.
-          </p>
-        )}
+        {isManualSchedule ? (
+          <ManualRosterTimesFields
+            start1={manualStart1}
+            end1={manualEnd1}
+            showShift2={manualShowShift2}
+            start2={manualStart2}
+            end2={manualEnd2}
+            error={manualError}
+            onStart1Change={setManualStart1}
+            onEnd1Change={setManualEnd1}
+            onShowShift2Change={setManualShowShift2}
+            onStart2Change={setManualStart2}
+            onEnd2Change={setManualEnd2}
+          />
+        ) : null}
+        {segmentCount === 2 ? (
+          <label className="block text-sm">
+            Chi nhánh khung 2
+            <Select
+              value={secondBranchId || branchId}
+              onChange={(event) => setSecondBranchId(event.target.value)}
+            >
+              {branches.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {branch.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+        ) : null}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
             Hủy
@@ -1418,8 +1684,21 @@ function AddShiftDialog({
               onSave({
                 employeeId,
                 workDate,
-                workScheduleId: scheduleId,
-                branchIds: Array.from({ length: segmentCount }, () => branchId),
+                ...(isManualSchedule
+                  ? {
+                      manualScheduleTimes: {
+                        startTime: manualStart1.trim(),
+                        endTime: manualEnd1.trim(),
+                        ...(manualShowShift2
+                          ? {
+                              secondStartTime: manualStart2.trim(),
+                              secondEndTime: manualEnd2.trim(),
+                            }
+                          : {}),
+                      },
+                    }
+                  : { workScheduleId: scheduleId }),
+                branchIds: segmentCount === 2 ? [branchId, secondBranchId || branchId] : [branchId],
               })
             }
           >
@@ -1455,20 +1734,69 @@ function EditDayDialog({
   onSave: (payload: {
     employeeId: string;
     workDate: string;
-    workScheduleId: string;
+    workScheduleId?: string;
+    manualScheduleTimes?: ManualScheduleTimesInput;
     branchIds: string[];
   }) => void;
   onClose: () => void;
 }) {
+  const linkedSchedule = schedules.find((item) => item.id === entry.workScheduleId);
+  const isEntryCustomManual = Boolean(
+    entry.scheduleName === 'Ca thủ công' ||
+      entry.scheduleName === 'Thủ công' ||
+      (linkedSchedule &&
+        ((entry.segments[0] &&
+          (entry.segments[0].startTime !== linkedSchedule.startTime ||
+            entry.segments[0].endTime !== linkedSchedule.endTime)) ||
+          entry.segments.length !==
+            (linkedSchedule.secondStartTime && linkedSchedule.secondEndTime ? 2 : 1) ||
+          (entry.segments[1] &&
+            (entry.segments[1].startTime !== linkedSchedule.secondStartTime ||
+              entry.segments[1].endTime !== linkedSchedule.secondEndTime)))),
+  );
   const [employeeId, setEmployeeId] = useState(entry.employee.id);
-  const [scheduleId, setScheduleId] = useState(entry.workScheduleId);
+  const [scheduleId, setScheduleId] = useState(
+    isEntryCustomManual ? MANUAL_SCHEDULE_OPTION_VALUE : entry.workScheduleId,
+  );
+  const [manualShowShift2, setManualShowShift2] = useState(entry.segments.length >= 2);
+  const [manualStart1, setManualStart1] = useState(entry.segments[0]?.startTime ?? '');
+  const [manualEnd1, setManualEnd1] = useState(entry.segments[0]?.endTime ?? '');
+  const [manualStart2, setManualStart2] = useState(entry.segments[1]?.startTime ?? '');
+  const [manualEnd2, setManualEnd2] = useState(entry.segments[1]?.endTime ?? '');
   const [branchIds, setBranchIds] = useState(entry.segments.map((segment) => segment.branch.id));
+  const isManualSchedule = scheduleId === MANUAL_SCHEDULE_OPTION_VALUE;
   const schedule = schedules.find((item) => item.id === scheduleId);
-  const segmentCount = schedule?.secondStartTime && schedule.secondEndTime ? 2 : 1;
+  const segmentCount = isManualSchedule
+    ? manualShowShift2
+      ? 2
+      : 1
+    : schedule?.secondStartTime && schedule.secondEndTime
+      ? 2
+      : 1;
+  const effectiveBranchIds = Array.from(
+    { length: segmentCount },
+    (_, index) => branchIds[index] ?? branchIds[0] ?? branches[0]?.id ?? '',
+  );
+  const manualError = isManualSchedule
+    ? validateManualRosterTimes(
+        manualStart1,
+        manualEnd1,
+        manualShowShift2,
+        manualStart2,
+        manualEnd2,
+      )
+    : '';
+  const canSave =
+    Boolean(employeeId && scheduleId) &&
+    effectiveBranchIds.every(Boolean) &&
+    (!isManualSchedule || !manualError);
+
   return (
     <DialogContent className="p-6">
       <DialogTitle>Sửa lịch ngày {entry.workDate.slice(0, 10)}</DialogTitle>
-      <DialogDescription>Chọn một mẫu ca; ca gãy tự có hai khung giờ.</DialogDescription>
+      <DialogDescription>
+        Chọn một mẫu ca hoặc chọn Ca thủ công (ca đặc biệt) để nhập khung giờ riêng.
+      </DialogDescription>
       <div className="mt-4 space-y-3">
         <label className="block text-sm">
           Nhân viên
@@ -1485,10 +1813,18 @@ function EditDayDialog({
           <Select
             value={scheduleId}
             onChange={(event) => {
-              setScheduleId(event.target.value);
-              setBranchIds((current) => current.slice(0, 1));
+              const nextValue = event.target.value;
+              setScheduleId(nextValue);
+              if (nextValue === MANUAL_SCHEDULE_OPTION_VALUE && !manualStart1 && !manualEnd1) {
+                setManualStart1(entry.segments[0]?.startTime ?? '');
+                setManualEnd1(entry.segments[0]?.endTime ?? '');
+                setManualStart2(entry.segments[1]?.startTime ?? '');
+                setManualEnd2(entry.segments[1]?.endTime ?? '');
+                setManualShowShift2(entry.segments.length >= 2);
+              }
             }}
           >
+            <option value={MANUAL_SCHEDULE_OPTION_VALUE}>Ca thủ công (ca đặc biệt)</option>
             {schedules.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name} · {item.startTime}–{item.endTime}
@@ -1497,14 +1833,29 @@ function EditDayDialog({
             ))}
           </Select>
         </label>
+        {isManualSchedule ? (
+          <ManualRosterTimesFields
+            start1={manualStart1}
+            end1={manualEnd1}
+            showShift2={manualShowShift2}
+            start2={manualStart2}
+            end2={manualEnd2}
+            error={manualError}
+            onStart1Change={setManualStart1}
+            onEnd1Change={setManualEnd1}
+            onShowShift2Change={setManualShowShift2}
+            onStart2Change={setManualStart2}
+            onEnd2Change={setManualEnd2}
+          />
+        ) : null}
         {Array.from({ length: segmentCount }, (_, index) => (
           <label className="block text-sm" key={index}>
-            Cửa hàng khung {index + 1}
+            {segmentCount === 2 ? `Cửa hàng khung ${index + 1}` : 'Cửa hàng'}
             <Select
-              value={branchIds[index] ?? branches[0]?.id ?? ''}
+              value={effectiveBranchIds[index] ?? ''}
               onChange={(event) =>
-                setBranchIds((current) => {
-                  const next = [...current];
+                setBranchIds(() => {
+                  const next = [...effectiveBranchIds];
                   next[index] = event.target.value;
                   return next;
                 })
@@ -1523,13 +1874,26 @@ function EditDayDialog({
             Hủy
           </Button>
           <Button
-            disabled={pending || branchIds.length < segmentCount}
+            disabled={pending || !canSave}
             onClick={() =>
               onSave({
                 employeeId,
                 workDate: entry.workDate.slice(0, 10),
-                workScheduleId: scheduleId,
-                branchIds: branchIds.slice(0, segmentCount),
+                ...(isManualSchedule
+                  ? {
+                      manualScheduleTimes: {
+                        startTime: manualStart1.trim(),
+                        endTime: manualEnd1.trim(),
+                        ...(manualShowShift2
+                          ? {
+                              secondStartTime: manualStart2.trim(),
+                              secondEndTime: manualEnd2.trim(),
+                            }
+                          : {}),
+                      },
+                    }
+                  : { workScheduleId: scheduleId }),
+                branchIds: effectiveBranchIds,
               })
             }
           >

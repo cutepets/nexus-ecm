@@ -232,6 +232,56 @@ describe('WorkRosterService bulk roster actions', () => {
       ),
     ).resolves.toEqual({ id: 'day-1' });
   });
+
+  it('saves a special manual schedule (Ca thủ công) with custom segment times in upsertDay', async () => {
+    const upsertSpy = vi.fn().mockResolvedValue({ id: 'day-manual-1' });
+    const tx = {
+      workRosterMonth: { upsert: vi.fn().mockResolvedValue({ id: 'month-1' }) },
+      employeeDailySchedule: {
+        findUnique: vi.fn().mockResolvedValue({ workScheduleId: 'schedule-anchor' }),
+        upsert: upsertSpy,
+      },
+      employee: { findFirst: vi.fn().mockResolvedValue({ id: 'employee-1' }) },
+      branch: {
+        findMany: vi.fn().mockResolvedValue([{ id: 'branch-1' }, { id: 'branch-2' }]),
+      },
+    };
+    const service = new WorkRosterService({} as never, audit as never, storage as never);
+
+    await service.upsertDay(
+      tx as never,
+      'employee-1',
+      new Date('2099-11-26T00:00:00.000Z'),
+      null,
+      ['branch-1', 'branch-2'],
+      'Ca kiểm kê đặc biệt',
+      'MANAGER_EDITED',
+      'admin-1',
+      {
+        manualScheduleTimes: {
+          startTime: '06:00',
+          endTime: '11:30',
+          secondStartTime: '18:00',
+          secondEndTime: '23:00',
+        },
+      },
+    );
+
+    expect(upsertSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          workScheduleId: 'schedule-anchor',
+          scheduleName: 'Ca thủ công',
+          segments: {
+            create: [
+              { sequence: 1, startTime: '06:00', endTime: '11:30', branchId: 'branch-1' },
+              { sequence: 2, startTime: '18:00', endTime: '23:00', branchId: 'branch-2' },
+            ],
+          },
+        }),
+      }),
+    );
+  });
 });
 
 describe('WorkRosterService generation date limits & manager 1-time branch quota', () => {

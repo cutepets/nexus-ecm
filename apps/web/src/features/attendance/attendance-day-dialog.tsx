@@ -150,19 +150,26 @@ const approvalReasonLabel: Record<string, string> = {
 };
 
 function approvalItemDetail(item: NonNullable<AttendanceRecord['approvalItems']>[number]) {
+  const hasShift2 = Boolean(item.proposedCheckIn2 || item.proposedCheckOut2);
   const proposedParts = [
-    item.proposedCheckIn && `Vào 1: ${inputTimeOf(item.proposedCheckIn)}`,
-    item.proposedCheckOut && `Ra 1: ${inputTimeOf(item.proposedCheckOut)}`,
-    item.proposedCheckIn2 && `Vào 2: ${inputTimeOf(item.proposedCheckIn2)}`,
-    item.proposedCheckOut2 && `Ra 2: ${inputTimeOf(item.proposedCheckOut2)}`,
+    item.proposedCheckIn && `${hasShift2 ? 'In 1' : 'In'}: ${inputTimeOf(item.proposedCheckIn)}`,
+    item.proposedCheckOut &&
+      `${hasShift2 ? 'Out 1' : 'Out'}: ${inputTimeOf(item.proposedCheckOut)}`,
+    item.proposedCheckIn2 && `In 2: ${inputTimeOf(item.proposedCheckIn2)}`,
+    item.proposedCheckOut2 && `Out 2: ${inputTimeOf(item.proposedCheckOut2)}`,
   ]
     .filter(Boolean)
     .join(' · ');
   if (item.type === 'WRONG_SCHEDULE') {
-    const base = item.workScheduleName
+    if (item.manualScheduleTimes?.startTime && item.manualScheduleTimes?.endTime) {
+      const m = item.manualScheduleTimes;
+      return m.secondStartTime && m.secondEndTime
+        ? `Ca thủ công · Ca 1: ${m.startTime}–${m.endTime} · Ca 2: ${m.secondStartTime}–${m.secondEndTime}`
+        : `Ca thủ công: ${m.startTime}–${m.endTime}`;
+    }
+    return item.workScheduleName
       ? `Chuyển sang ca: ${item.workScheduleName}`
       : 'Chuyển sang ca đã chọn';
-    return proposedParts ? `${base} · ${proposedParts}` : base;
   }
   if (item.type === 'MISSED_PUNCH')
     return (
@@ -170,27 +177,27 @@ function approvalItemDetail(item: NonNullable<AttendanceRecord['approvalItems']>
       `In 1: ${dateTimeOf(item.proposedCheckIn)} · Out 1: ${dateTimeOf(item.proposedCheckOut)}`
     );
   if (item.type === 'LATE_ARRIVAL') {
-    if (item.proposedCheckOut || item.proposedCheckIn2 || item.proposedCheckOut2) {
-      return proposedParts;
-    }
     return item.proposedCheckIn
-      ? `Giờ đến dự kiến: ${inputTimeOf(item.proposedCheckIn)}`
+      ? `Giờ dự kiến đến: ${inputTimeOf(item.proposedCheckIn)}`
       : 'Xin miễn phạt đi muộn';
   }
   if (item.type === 'OVERTIME') {
     if (item.manualScheduleTimes?.startTime && item.manualScheduleTimes?.endTime) {
       const m = item.manualScheduleTimes;
-      const base =
-        m.secondStartTime && m.secondEndTime
-          ? `Ca thủ công · Ca 1: ${m.startTime}–${m.endTime} · Ca 2: ${m.secondStartTime}–${m.secondEndTime}`
-          : `Ca thủ công: ${m.startTime}–${m.endTime}`;
-      return proposedParts ? `${base} (${proposedParts})` : base;
+      return m.secondStartTime && m.secondEndTime
+        ? `Ca thủ công · Ca 1: ${m.startTime}–${m.endTime} · Ca 2: ${m.secondStartTime}–${m.secondEndTime}`
+        : `Ca thủ công: ${m.startTime}–${m.endTime}`;
     }
     return `Xin ${item.overtimeMinutes ?? 0} phút${item.decision === 'APPROVED' ? ` · Duyệt ${item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 0} phút` : ''}`;
   }
   if (['GPS_UNAVAILABLE', 'GPS_PERMISSION_DENIED', 'OUTSIDE_GEOFENCE'].includes(item.type))
-    return 'Cập nhật lại điểm chấm đã chọn';
-  if (item.type === 'FACE_UNRECOGNIZED') return 'Gắn lại lượt chấm cho tài khoản đã chọn';
+    return proposedParts
+      ? `Cập nhật lại điểm chấm đã chọn · ${proposedParts}`
+      : 'Cập nhật lại điểm chấm đã chọn';
+  if (item.type === 'FACE_UNRECOGNIZED')
+    return proposedParts
+      ? `Gắn lại lượt chấm cho tài khoản đã chọn · ${proposedParts}`
+      : 'Gắn lại lượt chấm cho tài khoản đã chọn';
   return null;
 }
 
