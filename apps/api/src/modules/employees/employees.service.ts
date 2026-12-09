@@ -39,6 +39,8 @@ import {
   DEFAULT_PASSWORD_POLICY,
   PasswordPolicyConfig,
 } from '../security/password-policy.validator';
+import { IntegrationsService } from '../integrations/integrations.service';
+import type { IntegrationWebhookEvent } from '../integrations/dto/integration.dto';
 
 const LIST_SELECT = {
   id: true,
@@ -122,7 +124,36 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly payslipSync?: PayslipSyncService,
     @Optional() private readonly securityPolicy?: SecurityPolicyService,
     @Optional() private readonly ipSecurity?: IpSecurityService,
+    @Optional() private readonly integrations?: IntegrationsService,
   ) {}
+
+  private toIsoTimestamp(value: Date | string | null | undefined): string | null {
+    if (!value) return null;
+    if (value instanceof Date) return value.toISOString();
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+  }
+
+  private async emitEmployeeWebhook(
+    eventType: Extract<
+      IntegrationWebhookEvent,
+      'employee.updated' | 'employee.status_changed' | 'employee.terminated'
+    >,
+    payload: {
+      employeeId: string;
+      employeeNo: string;
+      fullName: string;
+      workStatus: string;
+      previousWorkStatus: string | null;
+      primaryBranchCode: string | null;
+      updatedAt: string;
+      deletedAt: string | null;
+    },
+    tx?: Prisma.TransactionClient,
+  ): Promise<void> {
+    if (!this.integrations) return;
+    await this.integrations.emitWebhookEvent(eventType, payload, tx);
+  }
 
   private async loadPasswordPolicy(): Promise<PasswordPolicyConfig> {
     if (this.securityPolicy) {
@@ -217,7 +248,15 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       const today = new Date(Date.UTC(part('year'), part('month') - 1, part('day')));
       const probationEmployees = await this.prisma.employee.findMany({
         where: { workStatus: 'PROBATION', deletedAt: null },
-        select: { id: true, joinDate: true, probationDays: true, officialDate: true },
+        select: {
+          id: true,
+          employeeNo: true,
+          fullName: true,
+          joinDate: true,
+          probationDays: true,
+          officialDate: true,
+          primaryBranch: { select: { code: true } },
+        },
       });
       const promotedEmployeeIds: string[] = [];
       for (const employee of probationEmployees) {
@@ -250,6 +289,20 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
               changes: [{ field: 'workStatus', before: 'Thử việc', after: 'Chính thức' }],
             },
           });
+          await this.emitEmployeeWebhook(
+            'employee.status_changed',
+            {
+              employeeId: employee.id,
+              employeeNo: employee.employeeNo,
+              fullName: employee.fullName ?? '',
+              workStatus: 'PERMANENT',
+              previousWorkStatus: 'PROBATION',
+              primaryBranchCode: employee.primaryBranch?.code ?? null,
+              updatedAt: new Date().toISOString(),
+              deletedAt: null,
+            },
+            tx,
+          );
           return true;
         });
         if (wasPromoted) {
@@ -947,7 +1000,11 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           ...(resolvedOfficialDate !== undefined ? { officialDate: resolvedOfficialDate } : {}),
           exitDate: dto.exitDate ? new Date(dto.exitDate) : undefined,
         },
-        select: LIST_SELECT,
+        select: {
+          ...LIST_SELECT,
+          updatedAt: true,
+          deletedAt: true,
+        },
       });
       await this.assertPrimaryBranch(tx, dto.primaryBranchId);
       await this.reconcileAssignments(tx, id, branchIds, workScheduleId, changeDate);
@@ -1123,6 +1180,20 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         if (faceProfiles.length) {
           await tx.faceProfile.deleteMany({ where: { employeeId: id } });
         }
+      }
+      const webhookPayload = {
+        employeeId: employee.id,
+        employeeNo: employee.employeeNo,
+        fullName: employee.fullName,
+        workStatus: employee.workStatus,
+        previousWorkStatus: before.workStatus,
+        primaryBranchCode: employee.primaryBranch?.code ?? null,
+        updatedAt: this.toIsoTimestamp(employee.updatedAt) ?? new Date().toISOString(),
+        deletedAt: this.toIsoTimestamp(employee.deletedAt),
+      };
+      await this.emitEmployeeWebhook('employee.updated', webhookPayload, tx);
+      if (employee.workStatus !== before.workStatus) {
+        await this.emitEmployeeWebhook('employee.status_changed', webhookPayload, tx);
       }
       return employee;
     });
@@ -1301,7 +1372,14 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     const result = await this.prisma.$transaction(async (tx) => {
       const employee = await tx.employee.findFirst({
         where: { id, deletedAt: null },
-        select: { id: true, fullName: true, userId: true, employeeNo: true },
+        select: {
+          id: true,
+          fullName: true,
+          userId: true,
+          employeeNo: true,
+          workStatus: true,
+          primaryBranch: { select: { code: true } },
+        },
       });
       if (!employee) throw new NotFoundException('Không tìm thấy nhân viên');
       const eligibility = await this.deletionEligibility(tx, employee);
@@ -1313,18 +1391,33 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         });
       }
 
+      const deletedAt = new Date();
       await tx.employee.delete({ where: { id } });
       if (employee.userId) {
         await this.ensureNotLastActiveSuperAdmin(tx, employee.userId);
         await tx.user.update({
           where: { id: employee.userId },
-          data: { isActive: false, deletedAt: new Date() },
+          data: { isActive: false, deletedAt },
         });
         await tx.refreshToken.updateMany({
           where: { userId: employee.userId, revokedAt: null },
-          data: { revokedAt: new Date() },
+          data: { revokedAt: deletedAt },
         });
       }
+      await this.emitEmployeeWebhook(
+        'employee.terminated',
+        {
+          employeeId: employee.id,
+          employeeNo: employee.employeeNo,
+          fullName: employee.fullName,
+          workStatus: 'INACTIVE',
+          previousWorkStatus: employee.workStatus,
+          primaryBranchCode: employee.primaryBranch?.code ?? null,
+          updatedAt: deletedAt.toISOString(),
+          deletedAt: deletedAt.toISOString(),
+        },
+        tx,
+      );
       return employee;
     });
     await this.audit.record({
@@ -1363,8 +1456,10 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
             id: true,
             employeeNo: true,
             fullName: true,
+            workStatus: true,
             userId: true,
             photoUrl: true,
+            primaryBranch: { select: { code: true } },
             user: { select: { avatarUrl: true, avatarPortraitUrl: true, avatarCropUrl: true } },
           },
         }),
@@ -1463,6 +1558,22 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       await tx.employee.delete({ where: { id } });
       await tx.user.delete({ where: { id: employee.userId } });
 
+      const deletedAt = new Date().toISOString();
+      await this.emitEmployeeWebhook(
+        'employee.terminated',
+        {
+          employeeId: employee.id,
+          employeeNo: employee.employeeNo,
+          fullName: employee.fullName,
+          workStatus: 'INACTIVE',
+          previousWorkStatus: employee.workStatus,
+          primaryBranchCode: employee.primaryBranch?.code ?? null,
+          updatedAt: deletedAt,
+          deletedAt,
+        },
+        tx,
+      );
+
       return { employee, fileKeys };
     });
 
@@ -1517,13 +1628,22 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           await tx.faceProfile.deleteMany({ where: { employeeId: id } });
         }
       }
-      await tx.employee.update({
+      const updated = await tx.employee.update({
         where: { id },
         data: {
           workStatus: 'INACTIVE',
           exitDate: terminationDate,
           terminatedAt: new Date(),
           terminationReason: dto.terminationReason.trim(),
+        },
+        select: {
+          id: true,
+          employeeNo: true,
+          fullName: true,
+          workStatus: true,
+          updatedAt: true,
+          deletedAt: true,
+          primaryBranch: { select: { code: true } },
         },
       });
       const history = await tx.employmentHistory.create({
@@ -1586,6 +1706,20 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           data: { revokedAt: new Date() },
         });
       }
+      await this.emitEmployeeWebhook(
+        'employee.terminated',
+        {
+          employeeId: updated?.id ?? before.id,
+          employeeNo: updated?.employeeNo ?? before.employeeNo,
+          fullName: updated?.fullName ?? before.fullName,
+          workStatus: updated?.workStatus ?? 'INACTIVE',
+          previousWorkStatus: before.workStatus,
+          primaryBranchCode: updated?.primaryBranch?.code ?? null,
+          updatedAt: this.toIsoTimestamp(updated?.updatedAt) ?? new Date().toISOString(),
+          deletedAt: this.toIsoTimestamp(updated?.deletedAt),
+        },
+        tx,
+      );
     });
     if (purgedFaceSampleKeys.length) {
       if (this.storageCleanup) {
@@ -1617,7 +1751,29 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     if (!employee) throw new NotFoundException('Không tìm thấy nhân viên');
     if (!employee.deletedAt) throw new BadRequestException('Employee is not deleted');
 
-    await this.prisma.employee.update({ where: { id }, data: { deletedAt: null } });
+    const restored = await this.prisma.employee.update({
+      where: { id },
+      data: { deletedAt: null },
+      select: {
+        id: true,
+        employeeNo: true,
+        fullName: true,
+        workStatus: true,
+        updatedAt: true,
+        deletedAt: true,
+        primaryBranch: { select: { code: true } },
+      },
+    });
+    await this.emitEmployeeWebhook('employee.updated', {
+      employeeId: restored?.id ?? employee.id,
+      employeeNo: restored?.employeeNo ?? employee.employeeNo,
+      fullName: restored?.fullName ?? employee.fullName,
+      workStatus: restored?.workStatus ?? employee.workStatus,
+      previousWorkStatus: employee.workStatus,
+      primaryBranchCode: restored?.primaryBranch?.code ?? null,
+      updatedAt: this.toIsoTimestamp(restored?.updatedAt) ?? new Date().toISOString(),
+      deletedAt: null,
+    });
     await this.audit.record({
       action: 'UPDATE',
       entity: 'Employee',

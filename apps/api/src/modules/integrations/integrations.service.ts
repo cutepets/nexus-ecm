@@ -20,10 +20,17 @@ import {
   INTEGRATION_API_KEY_SCOPE_OPTIONS,
   INTEGRATION_SCOPES,
   INTEGRATION_WEBHOOK_EVENT_OPTIONS,
-  IntegrationScope,
+  INTEGRATION_WEBHOOK_EVENTS,
+  type IntegrationScope,
+  type IntegrationWebhookEvent,
   QueryWebhookDeliveriesDto,
   UpdateIntegrationWebhookDto,
 } from './dto/integration.dto';
+
+export interface IntegrationEmployeesQueryOptions {
+  includeInactive?: boolean | 'true' | 'false';
+  updatedSince?: string;
+}
 
 const MAX_PAGE_SIZE = 100;
 const WEBHOOK_EVENT_PATTERN = /^[a-z0-9][a-z0-9._-]{1,99}$/i;
@@ -555,24 +562,64 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     return key;
   }
 
-  async employees(rawKey: string | undefined, cursor?: string, limit?: number) {
+  async employees(
+    rawKey: string | undefined,
+    cursor?: string,
+    limit?: number,
+    options?: IntegrationEmployeesQueryOptions,
+  ) {
     const key = await this.authenticate(rawKey, 'employees:read');
+    const includeInactive = this.parseIncludeInactive(options?.includeInactive);
+    const updatedSince = this.parseUpdatedSince(options?.updatedSince);
     const take = this.pageSize(limit);
-    const items = await this.prisma.employee.findMany({
-      where: { deletedAt: null, workStatus: { notIn: ['INACTIVE', 'ABANDONED'] } },
+    const where: Prisma.EmployeeWhereInput = {
+      ...(includeInactive
+        ? {}
+        : {
+            deletedAt: null,
+            workStatus: { notIn: ['INACTIVE', 'ABANDONED'] },
+          }),
+      ...(updatedSince ? { updatedAt: { gte: updatedSince } } : {}),
+      ...(key.branchIds?.length ? { primaryBranchId: { in: key.branchIds } } : {}),
+    };
+    const rows = await this.prisma.employee.findMany({
+      where,
       select: {
         id: true,
         employeeNo: true,
         fullName: true,
+        jobTitle: true,
+        photoUrl: true,
         email: true,
         phone: true,
+        workStatus: true,
+        primaryBranch: { select: { id: true, code: true, name: true } },
         department: { select: { code: true, name: true } },
         position: { select: { title: true } },
+        user: { select: { username: true } },
+        updatedAt: true,
+        deletedAt: true,
       },
       orderBy: { id: 'asc' },
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       take: take + 1,
     });
+    const items = rows.map((row) => ({
+      id: row.id,
+      employeeNo: row.employeeNo,
+      username: row.user?.username ?? null,
+      fullName: row.fullName,
+      jobTitle: row.jobTitle ?? null,
+      photoUrl: row.photoUrl ?? null,
+      email: row.email ?? null,
+      phone: row.phone ?? null,
+      workStatus: row.workStatus,
+      primaryBranch: row.primaryBranch ?? null,
+      department: row.department ?? null,
+      position: row.position ?? null,
+      updatedAt: row.updatedAt ?? null,
+      deletedAt: row.deletedAt ?? null,
+    }));
     return this.cursorPage(items, take, key.keyPrefix);
   }
 
@@ -757,6 +804,14 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     return result;
   }
 
+  async emitWebhookEvent(
+    eventType: IntegrationWebhookEvent | string,
+    payload: Record<string, unknown>,
+    tx?: Prisma.TransactionClient | PrismaService,
+  ): Promise<void> {
+    await this.queueWebhook(eventType, payload, tx ?? this.prisma);
+  }
+
   private async queueWebhook(
     eventType: string,
     payload: Record<string, unknown>,
@@ -874,9 +929,10 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     if (!eventTypes || eventTypes.length === 0) return [];
     const normalized: string[] = [];
     const seen = new Set<string>();
+    const supportedEvents = new Set<string>(INTEGRATION_WEBHOOK_EVENTS);
     for (const raw of eventTypes) {
       const value = typeof raw === 'string' ? raw.trim() : '';
-      if (!value || !WEBHOOK_EVENT_PATTERN.test(value)) {
+      if (!value || !WEBHOOK_EVENT_PATTERN.test(value) || !supportedEvents.has(value)) {
         throw new BadRequestException(`Loại sự kiện webhook không hợp lệ: ${String(raw)}`);
       }
       if (!seen.has(value)) {
@@ -885,6 +941,58 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       }
     }
     return normalized;
+  }
+
+  private parseIncludeInactive(raw?: boolean | string): boolean {
+    if (raw === undefined || raw === '' || raw === false || raw === 'false') return false;
+    if (raw === true || raw === 'true') return true;
+    throw new BadRequestException('includeInactive phải là true hoặc false');
+  }
+
+  private parseUpdatedSince(raw?: string): Date | undefined {
+    if (raw === undefined || raw === '') return undefined;
+    const trimmed = raw.trim();
+    const match =
+      /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(?:Z|[+-](\d{2}):(\d{2}))?)?$/i.exec(
+        trimmed,
+      );
+    if (!match) {
+      throw new BadRequestException('updatedSince phải là thời điểm ISO-8601 hợp lệ');
+    }
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const hour = match[4] !== undefined ? Number(match[4]) : 0;
+    const minute = match[5] !== undefined ? Number(match[5]) : 0;
+    const second = match[6] !== undefined ? Number(match[6]) : 0;
+    const tzHour = match[7] !== undefined ? Number(match[7]) : 0;
+    const tzMinute = match[8] !== undefined ? Number(match[8]) : 0;
+    if (
+      month < 1 ||
+      month > 12 ||
+      day < 1 ||
+      day > 31 ||
+      hour > 23 ||
+      minute > 59 ||
+      second > 59 ||
+      tzHour > 23 ||
+      tzMinute > 59
+    ) {
+      throw new BadRequestException('updatedSince phải là thời điểm ISO-8601 hợp lệ');
+    }
+    const checkDate = new Date(Date.UTC(year, month - 1, day));
+    if (
+      checkDate.getUTCFullYear() !== year ||
+      checkDate.getUTCMonth() !== month - 1 ||
+      checkDate.getUTCDate() !== day
+    ) {
+      throw new BadRequestException('updatedSince phải là thời điểm ISO-8601 hợp lệ');
+    }
+    const parsed = new Date(trimmed);
+    if (Number.isNaN(parsed.getTime())) {
+      throw new BadRequestException('updatedSince phải là thời điểm ISO-8601 hợp lệ');
+    }
+    return parsed;
   }
 
   private assertWebhookUrl(rawUrl: string) {

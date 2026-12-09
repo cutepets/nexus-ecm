@@ -235,14 +235,19 @@ export class IntegrationDataController {
   @Get('employees')
   @ApiHeader({ name: 'x-api-key', required: true })
   @ApiOperation({
-    summary: 'List active employee directory records for a scoped integration',
+    summary: 'List employee directory records for a scoped integration',
   })
   employees(
     @Headers('x-api-key') key: string | undefined,
     @Query('cursor') cursor?: string,
     @Query('limit') limit?: number,
+    @Query('includeInactive') includeInactive?: 'true' | 'false',
+    @Query('updatedSince') updatedSince?: string,
   ) {
-    return this.integrations.employees(key, cursor, limit);
+    return this.integrations.employees(key, cursor, limit, {
+      includeInactive,
+      updatedSince,
+    });
   }
 
   @Get('branches')

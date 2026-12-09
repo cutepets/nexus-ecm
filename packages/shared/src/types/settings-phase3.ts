@@ -707,7 +707,12 @@ export const INTEGRATION_API_KEY_SCOPES: ReadonlyArray<IntegrationApiKeyScopeOpt
   },
 ];
 
-export const INTEGRATION_WEBHOOK_EVENT_KEYS = ['kpi.event.accepted'] as const;
+export const INTEGRATION_WEBHOOK_EVENT_KEYS = [
+  'kpi.event.accepted',
+  'employee.updated',
+  'employee.status_changed',
+  'employee.terminated',
+] as const;
 
 export type IntegrationWebhookEventKey = (typeof INTEGRATION_WEBHOOK_EVENT_KEYS)[number];
 
@@ -722,6 +727,21 @@ export const INTEGRATION_WEBHOOK_EVENTS: ReadonlyArray<IntegrationWebhookEventOp
     key: 'kpi.event.accepted',
     label: 'Sự kiện KPI / POS được tiếp nhận',
     description: 'Kích hoạt mỗi khi hệ thống tiếp nhận thành công một sự kiện POS/KPI hợp lệ.',
+  },
+  {
+    key: 'employee.updated',
+    label: 'Cập nhật hồ sơ nhân viên',
+    description: 'Kích hoạt khi thông tin hồ sơ hoặc chi nhánh chính của nhân viên được cập nhật.',
+  },
+  {
+    key: 'employee.status_changed',
+    label: 'Thay đổi trạng thái làm việc nhân viên',
+    description: 'Kích hoạt khi trạng thái làm việc (workStatus) của nhân viên thay đổi.',
+  },
+  {
+    key: 'employee.terminated',
+    label: 'Nhân viên thôi việc / bị xóa',
+    description: 'Kích hoạt khi nhân viên được cho thôi việc hoặc bị xóa khỏi hệ thống.',
   },
 ];
 

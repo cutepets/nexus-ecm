@@ -50,11 +50,34 @@ export const INTEGRATION_API_KEY_SCOPE_OPTIONS = [
   },
 ] as const;
 
+export const INTEGRATION_WEBHOOK_EVENTS = [
+  'kpi.event.accepted',
+  'employee.updated',
+  'employee.status_changed',
+  'employee.terminated',
+] as const;
+export type IntegrationWebhookEvent = (typeof INTEGRATION_WEBHOOK_EVENTS)[number];
+
 export const INTEGRATION_WEBHOOK_EVENT_OPTIONS = [
   {
     key: 'kpi.event.accepted' as const,
     label: 'Sự kiện KPI / POS được tiếp nhận',
     description: 'Kích hoạt mỗi khi hệ thống tiếp nhận thành công một sự kiện POS/KPI hợp lệ.',
+  },
+  {
+    key: 'employee.updated' as const,
+    label: 'Cập nhật hồ sơ nhân viên',
+    description: 'Kích hoạt khi thông tin hồ sơ hoặc chi nhánh chính của nhân viên được cập nhật.',
+  },
+  {
+    key: 'employee.status_changed' as const,
+    label: 'Thay đổi trạng thái làm việc nhân viên',
+    description: 'Kích hoạt khi trạng thái làm việc (workStatus) của nhân viên thay đổi.',
+  },
+  {
+    key: 'employee.terminated' as const,
+    label: 'Nhân viên thôi việc / bị xóa',
+    description: 'Kích hoạt khi nhân viên được cho thôi việc hoặc bị xóa khỏi hệ thống.',
   },
 ] as const;
 
@@ -175,15 +198,26 @@ export class CreateIntegrationWebhookDto {
   url!: string;
 
   @ApiPropertyOptional({
-    example: ['kpi.event.accepted'],
+    enum: INTEGRATION_WEBHOOK_EVENTS,
+    isArray: true,
+    example: [
+      'kpi.event.accepted',
+      'employee.updated',
+      'employee.status_changed',
+      'employee.terminated',
+    ],
     description: 'Danh sách loại sự kiện đăng ký (để trống [] để nhận tất cả sự kiện).',
   })
   @IsOptional()
   @IsArray({ message: 'eventTypes phải là một mảng chuỗi' })
   @ArrayUnique({ message: 'Danh sách sự kiện webhook không được trùng lặp' })
   @IsString({ each: true, message: 'Mỗi sự kiện webhook phải là chuỗi' })
+  @IsIn(INTEGRATION_WEBHOOK_EVENTS, {
+    each: true,
+    message: 'Loại sự kiện webhook không được hỗ trợ',
+  })
   @MaxLength(100, { each: true, message: 'Tên sự kiện webhook tối đa 100 ký tự' })
-  eventTypes?: string[];
+  eventTypes?: IntegrationWebhookEvent[];
 }
 
 export class UpdateIntegrationWebhookDto {
@@ -197,15 +231,26 @@ export class UpdateIntegrationWebhookDto {
   url?: string;
 
   @ApiPropertyOptional({
-    example: ['kpi.event.accepted'],
+    enum: INTEGRATION_WEBHOOK_EVENTS,
+    isArray: true,
+    example: [
+      'kpi.event.accepted',
+      'employee.updated',
+      'employee.status_changed',
+      'employee.terminated',
+    ],
     description: 'Danh sách loại sự kiện đăng ký (để trống [] để nhận tất cả sự kiện).',
   })
   @IsOptional()
   @IsArray({ message: 'eventTypes phải là một mảng chuỗi' })
   @ArrayUnique({ message: 'Danh sách sự kiện webhook không được trùng lặp' })
   @IsString({ each: true, message: 'Mỗi sự kiện webhook phải là chuỗi' })
+  @IsIn(INTEGRATION_WEBHOOK_EVENTS, {
+    each: true,
+    message: 'Loại sự kiện webhook không được hỗ trợ',
+  })
   @MaxLength(100, { each: true, message: 'Tên sự kiện webhook tối đa 100 ký tự' })
-  eventTypes?: string[];
+  eventTypes?: IntegrationWebhookEvent[];
 
   @ApiPropertyOptional({ example: true })
   @IsOptional()

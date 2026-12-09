@@ -8,9 +8,10 @@ import { PositionsService } from './positions.service';
 import { EmployeesExcelService } from './employees-excel.service';
 import { RbacModule } from '../rbac/rbac.module';
 import { SecurityModule } from '../security/security.module';
+import { IntegrationsModule } from '../integrations/integrations.module';
 
 @Module({
-  imports: [RbacModule, SecurityModule],
+  imports: [RbacModule, SecurityModule, IntegrationsModule],
   controllers: [EmployeesController, DepartmentsController, PositionsController],
   providers: [EmployeesService, DepartmentsService, PositionsService, EmployeesExcelService],
 })

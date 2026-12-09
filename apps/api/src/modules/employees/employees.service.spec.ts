@@ -538,3 +538,249 @@ describe('EmployeesService officialDate lifecycle', () => {
     ).rejects.toThrow('Cần quyền quản trị chi nhánh và ca làm để thay đổi phân công');
   });
 });
+
+describe('EmployeesService outbound webhook emission', () => {
+  function makeWebhookHarness() {
+    const updatedAt = new Date('2026-12-08T07:30:00.000Z');
+    const current = {
+      id: 'emp-wh-1',
+      employeeNo: 'NV001',
+      fullName: 'Hoàng Thị Anh Thư',
+      userId: 'user-wh-1',
+      workStatus: 'PERMANENT' as const,
+      joinDate: new Date('2026-10-01T00:00:00.000Z'),
+      probationDays: 20,
+      officialDate: new Date('2026-10-21T00:00:00.000Z'),
+      basicSalary: null,
+      spaBonusPercent: null,
+      employmentType: 'FULL_TIME',
+      jobTitle: 'Nhân viên bán hàng',
+      positionId: null,
+      departmentId: null,
+      primaryBranchId: 'br-kt202',
+      photoUrl: null,
+      identityCode: null,
+      emergencyContactPhone: null,
+      taxCode: null,
+      salaryBankName: null,
+      salaryBankAccount: null,
+      updatedAt,
+      deletedAt: null as Date | null,
+      primaryBranch: { id: 'br-kt202', code: 'KT202', name: '202 Khâm Thiên', address: null },
+    };
+
+    const tx: Record<string, unknown> = {
+      employee: {
+        findFirst: vi.fn().mockResolvedValue(current),
+        findUnique: vi.fn().mockResolvedValue(null),
+        update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+          ...current,
+          ...data,
+          updatedAt,
+          deletedAt: null,
+          primaryBranch: current.primaryBranch,
+        })),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        delete: vi.fn().mockResolvedValue(current),
+      },
+      user: {
+        findUnique: vi.fn().mockResolvedValue({ isActive: true, roles: [] }),
+        update: vi.fn().mockResolvedValue({
+          id: 'user-wh-1',
+          username: 'anh.thu',
+          email: 'thu@example.com',
+          phone: '0339876138',
+        }),
+      },
+      refreshToken: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      branch: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'br-kt202' }),
+        findMany: vi.fn().mockResolvedValue([{ id: 'br-kt202', name: '202 Khâm Thiên' }]),
+        count: vi.fn().mockResolvedValue(1),
+      },
+      employeeBranchAssignment: {
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        createMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+      employeeWorkScheduleAssignment: {
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+      employeeDailySchedule: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      employeeScheduleOverride: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      employmentHistory: { create: vi.fn().mockResolvedValue({ id: 'hist-wh-1' }) },
+      faceProfile: {
+        findMany: vi.fn().mockResolvedValue([]),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    for (const delegate of historyDelegates) {
+      if (!tx[delegate]) {
+        tx[delegate] = { count: vi.fn().mockResolvedValue(0) };
+      } else {
+        (tx[delegate] as Record<string, unknown>).count = vi.fn().mockResolvedValue(0);
+      }
+    }
+
+    const prisma = {
+      employee: {
+        findFirst: vi.fn().mockResolvedValue(current),
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 'emp-prob-wh',
+            employeeNo: 'NV099',
+            fullName: 'Nhân Viên Thử Việc',
+            joinDate: new Date('2026-10-01T00:00:00.000Z'),
+            probationDays: 20,
+            officialDate: null,
+            primaryBranch: { code: 'KT202' },
+          },
+        ]),
+      },
+      $transaction: vi.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
+    };
+
+    const integrations = { emitWebhookEvent: vi.fn().mockResolvedValue(undefined) };
+    const service = new EmployeesService(
+      prisma as unknown as PrismaService,
+      {} as never,
+      { record: vi.fn().mockResolvedValue(undefined) } as never,
+      { syncEmployee: vi.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      integrations as never,
+    );
+
+    return { service, prisma, tx, integrations, updatedAt };
+  }
+
+  it('emits only employee.updated when profile fields change without workStatus change', async () => {
+    const { service, tx, integrations, updatedAt } = makeWebhookHarness();
+
+    await service.update('emp-wh-1', { fullName: 'Hoàng Thị Anh Thư (Mới)' }, { actorId: 'hr-1' });
+
+    expect(integrations.emitWebhookEvent).toHaveBeenCalledTimes(1);
+    expect(integrations.emitWebhookEvent).toHaveBeenCalledWith(
+      'employee.updated',
+      {
+        employeeId: 'emp-wh-1',
+        employeeNo: 'NV001',
+        fullName: 'Hoàng Thị Anh Thư (Mới)',
+        workStatus: 'PERMANENT',
+        previousWorkStatus: 'PERMANENT',
+        primaryBranchCode: 'KT202',
+        updatedAt: updatedAt.toISOString(),
+        deletedAt: null,
+      },
+      tx,
+    );
+  });
+
+  it('emits employee.updated and employee.status_changed with accurate previousWorkStatus when workStatus changes', async () => {
+    const { service, tx, integrations, updatedAt } = makeWebhookHarness();
+
+    await service.update(
+      'emp-wh-1',
+      { workStatus: 'INACTIVE', changeReason: 'Nghỉ việc theo đơn' },
+      { actorId: 'hr-1' },
+    );
+
+    const expectedPayload = {
+      employeeId: 'emp-wh-1',
+      employeeNo: 'NV001',
+      fullName: 'Hoàng Thị Anh Thư',
+      workStatus: 'INACTIVE',
+      previousWorkStatus: 'PERMANENT',
+      primaryBranchCode: 'KT202',
+      updatedAt: updatedAt.toISOString(),
+      deletedAt: null,
+    };
+    expect(integrations.emitWebhookEvent).toHaveBeenCalledTimes(2);
+    expect(integrations.emitWebhookEvent).toHaveBeenNthCalledWith(
+      1,
+      'employee.updated',
+      expectedPayload,
+      tx,
+    );
+    expect(integrations.emitWebhookEvent).toHaveBeenNthCalledWith(
+      2,
+      'employee.status_changed',
+      expectedPayload,
+      tx,
+    );
+  });
+
+  it('emits employee.status_changed when promoteCompletedProbation promotes PROBATION -> PERMANENT', async () => {
+    const { service, tx, integrations } = makeWebhookHarness();
+
+    await (
+      service as unknown as { promoteCompletedProbation: () => Promise<void> }
+    ).promoteCompletedProbation();
+
+    expect(integrations.emitWebhookEvent).toHaveBeenCalledTimes(1);
+    expect(integrations.emitWebhookEvent).toHaveBeenCalledWith(
+      'employee.status_changed',
+      expect.objectContaining({
+        employeeId: 'emp-prob-wh',
+        employeeNo: 'NV099',
+        fullName: 'Nhân Viên Thử Việc',
+        workStatus: 'PERMANENT',
+        previousWorkStatus: 'PROBATION',
+        primaryBranchCode: 'KT202',
+        deletedAt: null,
+      }),
+      tx,
+    );
+  });
+
+  it('emits employee.terminated on terminate() with previousWorkStatus and primaryBranchCode', async () => {
+    const { service, tx, integrations, updatedAt } = makeWebhookHarness();
+
+    await service.terminate(
+      'emp-wh-1',
+      { terminationDate: '2026-12-08', terminationReason: 'Chấm dứt hợp đồng' },
+      { actorId: 'hr-1' },
+    );
+
+    expect(integrations.emitWebhookEvent).toHaveBeenCalledTimes(1);
+    expect(integrations.emitWebhookEvent).toHaveBeenCalledWith(
+      'employee.terminated',
+      {
+        employeeId: 'emp-wh-1',
+        employeeNo: 'NV001',
+        fullName: 'Hoàng Thị Anh Thư',
+        workStatus: 'INACTIVE',
+        previousWorkStatus: 'PERMANENT',
+        primaryBranchCode: 'KT202',
+        updatedAt: updatedAt.toISOString(),
+        deletedAt: null,
+      },
+      tx,
+    );
+  });
+
+  it('emits employee.terminated on remove() with previousWorkStatus, primaryBranchCode, and deletedAt', async () => {
+    const { service, tx, integrations } = makeWebhookHarness();
+
+    await service.remove('emp-wh-1', { actorId: 'admin-1' });
+
+    expect(integrations.emitWebhookEvent).toHaveBeenCalledTimes(1);
+    expect(integrations.emitWebhookEvent).toHaveBeenCalledWith(
+      'employee.terminated',
+      expect.objectContaining({
+        employeeId: 'emp-wh-1',
+        employeeNo: 'NV001',
+        fullName: 'Hoàng Thị Anh Thư',
+        workStatus: 'INACTIVE',
+        previousWorkStatus: 'PERMANENT',
+        primaryBranchCode: 'KT202',
+        deletedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      }),
+      tx,
+    );
+  });
+});

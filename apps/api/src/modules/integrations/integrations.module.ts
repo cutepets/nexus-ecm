@@ -5,5 +5,6 @@ import { IntegrationsService } from './integrations.service';
 @Module({
   controllers: [IntegrationAdminController, IntegrationDataController],
   providers: [IntegrationsService],
+  exports: [IntegrationsService],
 })
 export class IntegrationsModule {}
