@@ -107,6 +107,37 @@ describe('TimeInput 24h typing & formatting', () => {
     assert.equal(actual, '08:05');
   });
 
+  it('overwrites prefilled 2-digit hours (14:00, 15:20, 02:22) with 22 on desktop selection without jumping to 02', () => {
+    // Desktop focus selects the 2-digit hours segment ("14"), so the first '2' replaces "14" -> rawTargetValue = "2"
+    assert.equal(
+      simulate24hTypingSession('14:00', [
+        { segment: 'hours', key: '2', rawTargetValue: '2', inputType: 'insertText' },
+        { segment: 'hours', key: '2', rawTargetValue: '22', inputType: 'insertText' },
+      ]),
+      '22:00',
+    );
+
+    // Repairing "02:22" -> select hours -> type "22" -> must produce "22:22", not "02:22"
+    assert.equal(
+      simulate24hTypingSession('02:22', [
+        { segment: 'hours', key: '2', rawTargetValue: '2', inputType: 'insertText' },
+        { segment: 'hours', key: '2', rawTargetValue: '22', inputType: 'insertText' },
+      ]),
+      '22:22',
+    );
+
+    // Typing full "2222" over prefilled "15:20" auto-advances hours -> minutes -> "22:22"
+    assert.equal(
+      simulate24hTypingSession('15:20', [
+        { segment: 'hours', key: '2', rawTargetValue: '2', inputType: 'insertText' },
+        { segment: 'hours', key: '2', rawTargetValue: '22', inputType: 'insertText' },
+        { segment: 'minutes', key: '2', rawTargetValue: '2', inputType: 'insertText' },
+        { segment: 'minutes', key: '2', rawTargetValue: '22', inputType: 'insertText' },
+      ]),
+      '22:22',
+    );
+  });
+
   it('overwrites prefilled 08:00 with 13:00 on mobile even when touch collapses selection to end of input', () => {
     const actual = simulate24hTypingSession('08:00', [
       { segment: 'hours', key: '1', selectionCollapsedOnMobile: true },

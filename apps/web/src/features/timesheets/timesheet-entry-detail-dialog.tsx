@@ -659,16 +659,16 @@ export function TimesheetEntryDetailDialog({
                     {detail.approvalItems.map((item, idx) => {
                       const timeParts = [
                         item.proposedCheckIn
-                          ? `Vào ${formatProposedTime(item.proposedCheckIn)}`
+                          ? `In: ${formatProposedTime(item.proposedCheckIn)}`
                           : '',
                         item.proposedCheckOut
-                          ? `Ra ${formatProposedTime(item.proposedCheckOut)}`
+                          ? `Out: ${formatProposedTime(item.proposedCheckOut)}`
                           : '',
                         item.proposedCheckIn2
-                          ? `Vào 2 ${formatProposedTime(item.proposedCheckIn2)}`
+                          ? `In 2: ${formatProposedTime(item.proposedCheckIn2)}`
                           : '',
                         item.proposedCheckOut2
-                          ? `Ra 2 ${formatProposedTime(item.proposedCheckOut2)}`
+                          ? `Out 2: ${formatProposedTime(item.proposedCheckOut2)}`
                           : '',
                       ].filter(Boolean);
 
@@ -768,10 +768,10 @@ export function TimesheetEntryDetailDialog({
                   {detail.correctionRequests.map((req) => {
                     const times = [
                       req.proposedCheckIn
-                        ? `Vào ${formatVnTime(req.proposedCheckIn, { seconds: false })}`
+                        ? `In: ${formatVnTime(req.proposedCheckIn, { seconds: false })}`
                         : '',
                       req.proposedCheckOut
-                        ? `Ra ${formatVnTime(req.proposedCheckOut, { seconds: false })}`
+                        ? `Out: ${formatVnTime(req.proposedCheckOut, { seconds: false })}`
                         : '',
                     ]
                       .filter(Boolean)

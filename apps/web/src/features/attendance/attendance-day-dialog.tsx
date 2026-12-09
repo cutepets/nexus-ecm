@@ -44,7 +44,7 @@ export function dateOf(v: string) {
 }
 
 function inputTimeOf(v?: string | null) {
-  if (v && /^\d{2}:\d{2}$/.test(v)) return v;
+  if (v && /^\d{0,2}:\d{0,2}(:\d{0,2})?$/.test(v)) return v;
   return v
     ? new Date(v).toLocaleTimeString('en-GB', {
         timeZone: 'Asia/Ho_Chi_Minh',

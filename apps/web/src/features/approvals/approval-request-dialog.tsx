@@ -1,12 +1,20 @@
 'use client';
 
-import { Clock3, ExternalLink, Paperclip, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Clock3, ExternalLink, Paperclip, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   UpdateWorkApprovalRequestInput,
   UpdateWorkApprovalRequestResponse,
 } from '@nexus/shared';
+import {
+  ApprovalCurrentAttendanceCard,
+  ApprovalDecisionSection,
+  ApprovalDetailModalShell,
+  ApprovalProposalCard,
+  type ApprovalHistoryTimelineEntry,
+} from '@/features/approvals/approval-detail-modal-shell';
 import { EvidencePhotoAddButton, EvidencePhotoGrid } from '@/components/shared/evidence-photo-grid';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { StatusBadge } from '@/components/shared/status-badge';
@@ -26,6 +34,7 @@ import {
   useCreateAttendanceApprovalRequest,
   useDeleteAttendanceApprovalRequest,
   useEligibleLocations,
+  useManualAttendanceSuggestions,
   useManualAttendanceWorkSchedules,
   useReviewAttendanceApproval,
   useWithdrawAttendanceApprovalRequest,
@@ -45,11 +54,11 @@ import {
   unifiedItemToAttendanceRecord,
   unifiedItemToLeaveRequest,
 } from '@/features/approvals/unified-approvals-adapter';
+import { resolveCurrentAttendanceDisplay } from '@/features/approvals/correction-request-display';
 import {
   canManagerEditWorkApproval,
   extractActualPunchTimes,
   formatActualShiftHint,
-  formatHistoryChangeLine,
   useUpdateWorkApprovalRequest,
   type WorkApprovalEditHistoryMeta,
 } from '@/features/approvals/work-approval-edit-api';
@@ -95,27 +104,26 @@ function requestedDateTime(workDate: string, time: string) {
 }
 
 function attendanceItemDetail(item: NonNullable<AttendanceRecord['approvalItems']>[number]) {
-  if (item.type === 'WRONG_SCHEDULE') {
-    const times = [
-      item.proposedCheckIn && `Vào 1: ${requestedTime(item.proposedCheckIn)}`,
-      item.proposedCheckOut && `Ra 1: ${requestedTime(item.proposedCheckOut)}`,
-      item.proposedCheckIn2 && `Vào 2: ${requestedTime(item.proposedCheckIn2)}`,
-      item.proposedCheckOut2 && `Ra 2: ${requestedTime(item.proposedCheckOut2)}`,
+  const hasShift2 = Boolean(item.proposedCheckIn2 || item.proposedCheckOut2);
+  const formatProposedParts = () =>
+    [
+      item.proposedCheckIn &&
+        `${hasShift2 ? 'In 1' : 'In'}: ${requestedTime(item.proposedCheckIn)}`,
+      item.proposedCheckOut &&
+        `${hasShift2 ? 'Out 1' : 'Out'}: ${requestedTime(item.proposedCheckOut)}`,
+      item.proposedCheckIn2 && `In 2: ${requestedTime(item.proposedCheckIn2)}`,
+      item.proposedCheckOut2 && `Out 2: ${requestedTime(item.proposedCheckOut2)}`,
     ]
       .filter(Boolean)
       .join(' · ');
+
+  if (item.type === 'WRONG_SCHEDULE') {
+    const times = formatProposedParts();
     const base = item.workScheduleName ? `Ca mới: ${item.workScheduleName}` : 'Thay đổi ca làm';
     return times ? `${base} · ${times}` : base;
   }
   if (item.type === 'OVERTIME') {
-    const punchParts = [
-      item.proposedCheckIn && `Vào 1: ${requestedTime(item.proposedCheckIn)}`,
-      item.proposedCheckOut && `Ra 1: ${requestedTime(item.proposedCheckOut)}`,
-      item.proposedCheckIn2 && `Vào 2: ${requestedTime(item.proposedCheckIn2)}`,
-      item.proposedCheckOut2 && `Ra 2: ${requestedTime(item.proposedCheckOut2)}`,
-    ]
-      .filter(Boolean)
-      .join(' · ');
+    const punchParts = formatProposedParts();
     if (item.manualScheduleTimes?.startTime && item.manualScheduleTimes?.endTime) {
       const m = item.manualScheduleTimes;
       const base =
@@ -126,35 +134,20 @@ function attendanceItemDetail(item: NonNullable<AttendanceRecord['approvalItems'
     }
     return `Xin ${item.overtimeMinutes ?? 0} phút${item.decision === 'APPROVED' ? ` · Duyệt ${item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 0} phút` : ''}`;
   }
-  if (item.type === 'MISSED_PUNCH')
-    return [
-      item.proposedCheckIn && `Vào 1: ${requestedTime(item.proposedCheckIn)}`,
-      item.proposedCheckOut && `Ra 1: ${requestedTime(item.proposedCheckOut)}`,
-      item.proposedCheckIn2 && `Vào 2: ${requestedTime(item.proposedCheckIn2)}`,
-      item.proposedCheckOut2 && `Ra 2: ${requestedTime(item.proposedCheckOut2)}`,
-    ]
-      .filter(Boolean)
-      .join(' · ');
+  if (item.type === 'MISSED_PUNCH') return formatProposedParts();
   if (item.type === 'LATE_ARRIVAL') {
     const extraParts = [
-      item.proposedCheckIn && `Giờ xin: ${requestedTime(item.proposedCheckIn)}`,
-      item.proposedCheckOut && `Ra 1: ${requestedTime(item.proposedCheckOut)}`,
-      item.proposedCheckIn2 && `Vào 2: ${requestedTime(item.proposedCheckIn2)}`,
-      item.proposedCheckOut2 && `Ra 2: ${requestedTime(item.proposedCheckOut2)}`,
+      item.proposedCheckIn && `In đề xuất: ${requestedTime(item.proposedCheckIn)}`,
+      item.proposedCheckOut &&
+        `${hasShift2 ? 'Out 1' : 'Out'}: ${requestedTime(item.proposedCheckOut)}`,
+      item.proposedCheckIn2 && `In 2: ${requestedTime(item.proposedCheckIn2)}`,
+      item.proposedCheckOut2 && `Out 2: ${requestedTime(item.proposedCheckOut2)}`,
     ]
       .filter(Boolean)
       .join(' · ');
     return extraParts || 'Xin miễn phạt đi muộn';
   }
-  const fallbackTimes = [
-    item.proposedCheckIn && `Vào 1: ${requestedTime(item.proposedCheckIn)}`,
-    item.proposedCheckOut && `Ra 1: ${requestedTime(item.proposedCheckOut)}`,
-    item.proposedCheckIn2 && `Vào 2: ${requestedTime(item.proposedCheckIn2)}`,
-    item.proposedCheckOut2 && `Ra 2: ${requestedTime(item.proposedCheckOut2)}`,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-  return fallbackTimes;
+  return formatProposedParts();
 }
 
 const HISTORY_LABEL: Record<string, string> = {
@@ -305,6 +298,12 @@ export function ApprovalRequestDialog({
       hasPermission('leave:approve') &&
       ['PENDING', 'NEEDS_MORE_INFO'].includes(leaveData.status),
   );
+  const canWithdrawOwnLeave = Boolean(
+    leaveData &&
+      employeeId === leaveData.employee.id &&
+      ['PENDING', 'NEEDS_MORE_INFO'].includes(leaveData.status),
+  );
+  const canRemoveLeave = Boolean(canWithdrawOwnLeave || canDeleteLeave);
   const canWithdrawAttendance = Boolean(
     displayAttendance &&
       isOwner &&
@@ -318,6 +317,7 @@ export function ApprovalRequestDialog({
   );
   const [editing, setEditing] = useState(false);
   const [confirmDeleteAttendanceOpen, setConfirmDeleteAttendanceOpen] = useState(false);
+  const [confirmDeleteLeaveOpen, setConfirmDeleteLeaveOpen] = useState(false);
   const [attendanceDetailOpen, setAttendanceDetailOpen] = useState(false);
   const [note, setNote] = useState(attendance?.approvalRequestNote ?? '');
   const [requestType, setRequestType] = useState('');
@@ -373,7 +373,13 @@ export function ApprovalRequestDialog({
   const withdrawAttendance = useWithdrawAttendanceApprovalRequest();
   const withdrawLeave = useWithdrawLeave();
   const isRemovingAttendance = withdrawAttendance.isPending || deleteAttendance.isPending;
+  const isRemovingLeave = withdrawLeave.isPending || deleteLeave.isPending;
   const submittingRef = useRef(false);
+  const editedScheduleBranchRef = useRef({
+    schedule: false,
+    branch: false,
+    location: false,
+  });
   const editedTimeFieldsRef = useRef({
     in1: false,
     out1: false,
@@ -392,39 +398,68 @@ export function ApprovalRequestDialog({
       from: activePunchDate || undefined,
       to: activePunchDate || undefined,
     },
-    Boolean(
-      open &&
-        (managerEditing || editing) &&
-        canReadAttendance &&
-        displayAttendance?.employee.id &&
-        activePunchDate &&
-        isDifferentPunchDate,
-    ),
+    Boolean(open && canReadAttendance && displayAttendance?.employee.id && activePunchDate),
   );
+  const dayHistoryRow = useMemo(() => {
+    if (!displayAttendance?.employee.id) return null;
+    const rows = dayAttendanceQuery.data ?? [];
+    return (
+      rows.find(
+        (record) =>
+          record.employee.id === displayAttendance.employee.id &&
+          !record.isScheduledPlaceholder &&
+          !record.id.startsWith('scheduled:'),
+      ) ??
+      rows.find((record) => record.employee.id === displayAttendance.employee.id) ??
+      null
+    );
+  }, [dayAttendanceQuery.data, displayAttendance?.employee.id]);
   const matchedDayRecord = useMemo(() => {
     if (!displayAttendance) return null;
     if (!isDifferentPunchDate) {
       return attendanceDetail ?? displayAttendance;
     }
-    return (
-      (dayAttendanceQuery.data ?? []).find(
-        (record) =>
-          record.employee.id === displayAttendance.employee.id &&
-          !record.isScheduledPlaceholder &&
-          !record.id.startsWith('scheduled:'),
-      ) ?? null
-    );
-  }, [attendanceDetail, dayAttendanceQuery.data, displayAttendance, isDifferentPunchDate]);
+    if (
+      dayHistoryRow &&
+      !dayHistoryRow.isScheduledPlaceholder &&
+      !dayHistoryRow.id.startsWith('scheduled:')
+    ) {
+      return dayHistoryRow;
+    }
+    return null;
+  }, [attendanceDetail, dayHistoryRow, displayAttendance, isDifferentPunchDate]);
   const actualTimes = useMemo(() => extractActualPunchTimes(matchedDayRecord), [matchedDayRecord]);
+  const isLoadingCurrentAttendance = Boolean(
+    canReadAttendance &&
+      displayAttendance &&
+      !dayHistoryRow &&
+      (attendanceDetailQuery.isLoading || dayAttendanceQuery.isLoading),
+  );
+  const currentAttendanceDisplay = useMemo(
+    () =>
+      resolveCurrentAttendanceDisplay({
+        actualRecord: matchedDayRecord,
+        dayHistoryRow,
+        actualTimes,
+      }),
+    [actualTimes, dayHistoryRow, matchedDayRecord],
+  );
   const { data: schedules } = useManualAttendanceWorkSchedules(
-    Boolean(open && (editing || managerEditing) && displayAttendance),
+    Boolean(open && canReadAttendance && (editing || managerEditing) && displayAttendance),
   );
   const { data: branches } = useAttendanceBranchOptions(
+    Boolean(open && canReadAttendance && displayAttendance && (managerEditing || editing)),
+  );
+  const { data: attSuggestions } = useManualAttendanceSuggestions(
+    displayAttendance?.employee.id ?? '',
     Boolean(
       open &&
-        displayAttendance &&
-        (managerEditing || (editing && requestType === 'WRONG_SCHEDULE')),
+        canReadAttendance &&
+        (editing || managerEditing) &&
+        displayAttendance?.employee.id &&
+        activePunchDate,
     ),
+    activePunchDate || undefined,
   );
   const { data: locations } = useEligibleLocations(
     open &&
@@ -521,7 +556,7 @@ export function ApprovalRequestDialog({
       isCompleteTime(checkOut) &&
       timeToMinutes(checkOut) <= timeToMinutes(checkIn)
     ) {
-      return 'Giờ ra ca 1 phải sau giờ vào ca 1.';
+      return 'Giờ Out ca 1 phải sau giờ In ca 1.';
     }
     if (
       attShowShift2 &&
@@ -529,13 +564,35 @@ export function ApprovalRequestDialog({
       isCompleteTime(checkOut2) &&
       timeToMinutes(checkOut2) <= timeToMinutes(checkIn2)
     ) {
-      return 'Giờ ra ca 2 phải sau giờ vào ca 2.';
+      return 'Giờ Out ca 2 phải sau giờ In ca 2.';
     }
     return '';
   }, [attShowShift2, checkIn, checkIn2, checkOut, checkOut2, displayAttendance, managerEditing]);
+  const isLocationIncidentType = [
+    'GPS_UNAVAILABLE',
+    'GPS_PERMISSION_DENIED',
+    'OUTSIDE_GEOFENCE',
+  ].includes(requestType);
+  const managerMissingScheduleOrBranch = Boolean(
+    managerEditing &&
+      (!workScheduleId ||
+        (isLocationIncidentType && (locations?.length ?? 0) > 0
+          ? !branchLocationId
+          : !workScheduleBranchIds[0])),
+  );
+  const managerMissingRequiredTimes = Boolean(
+    managerEditing &&
+      ((requestType === 'MISSED_PUNCH' &&
+        (!isCompleteTime(checkIn) ||
+          !isCompleteTime(checkOut) ||
+          (attShowShift2 && (!isCompleteTime(checkIn2) || !isCompleteTime(checkOut2))))) ||
+        (requestType === 'LATE_ARRIVAL' && !isCompleteTime(checkIn))),
+  );
   const managerAttendanceInvalid =
     !attWorkDate ||
     note.trim().length < 5 ||
+    managerMissingScheduleOrBranch ||
+    managerMissingRequiredTimes ||
     Boolean(managerAttendanceTimeError) ||
     (requestType === 'OVERTIME' &&
       (isLegacyMinutesOt
@@ -624,7 +681,13 @@ export function ApprovalRequestDialog({
     setManagerEditing(false);
     setEditNote('');
     setConfirmDeleteAttendanceOpen(false);
+    setConfirmDeleteLeaveOpen(false);
     setAttendanceDetailOpen(false);
+    editedScheduleBranchRef.current = {
+      schedule: false,
+      branch: false,
+      location: false,
+    };
     editedTimeFieldsRef.current = {
       in1: false,
       out1: false,
@@ -633,6 +696,91 @@ export function ApprovalRequestDialog({
     };
     submittingRef.current = false;
   }, [open, displayAttendance, attendanceDetail?.approvalItems, leaveData]);
+
+  useEffect(() => {
+    if (!open || (!managerEditing && !editing) || !displayAttendance) return;
+
+    const currentSchedName =
+      matchedDayRecord?.manualWorkScheduleName ??
+      matchedDayRecord?.workScheduleName ??
+      dayHistoryRow?.manualWorkScheduleName ??
+      dayHistoryRow?.workScheduleName ??
+      firstItem?.workScheduleName ??
+      '';
+    const matchedScheduleByCurrent = currentSchedName
+      ? schedules?.find((s) => s.name === currentSchedName)?.id
+      : undefined;
+    const savedScheduleId = isDifferentPunchDate ? '' : (firstItem?.workScheduleId ?? '');
+    const suggestedScheduleId =
+      savedScheduleId ||
+      matchedScheduleByCurrent ||
+      attSuggestions?.workScheduleId ||
+      schedules?.[0]?.id ||
+      '';
+    if (!editedScheduleBranchRef.current.schedule && suggestedScheduleId && !workScheduleId) {
+      setWorkScheduleId(suggestedScheduleId);
+      const matchedSched = schedules?.find((s) => s.id === suggestedScheduleId);
+      if (matchedSched?.secondStartTime && matchedSched?.secondEndTime) {
+        setAttShowShift2(true);
+      }
+    }
+
+    const currentBranchRaw =
+      matchedDayRecord?.attendanceBranchName ?? dayHistoryRow?.attendanceBranchName ?? '';
+    const firstCurrentBranchName = currentBranchRaw.split(',')[0]?.trim() ?? '';
+    const matchedBranchByCurrent = firstCurrentBranchName
+      ? branches?.find((b) => b.name === firstCurrentBranchName)?.id
+      : undefined;
+    const savedBranchIds = isDifferentPunchDate ? [] : (firstItem?.workScheduleBranchIds ?? []);
+    const suggestedBranch1 =
+      savedBranchIds[0] ||
+      matchedBranchByCurrent ||
+      attSuggestions?.branchId ||
+      branches?.[0]?.id ||
+      '';
+    if (!editedScheduleBranchRef.current.branch && suggestedBranch1 && !workScheduleBranchIds[0]) {
+      const suggestedBranch2 =
+        savedBranchIds[1] || attSuggestions?.secondBranchId || suggestedBranch1;
+      setWorkScheduleBranchIds(
+        scheduleSegmentCount === 2 ? [suggestedBranch1, suggestedBranch2] : [suggestedBranch1],
+      );
+    }
+
+    if (
+      !editedScheduleBranchRef.current.location &&
+      !branchLocationId &&
+      (locations?.length ?? 0) > 0
+    ) {
+      const savedLocId = isDifferentPunchDate ? '' : (firstItem?.branchLocationId ?? '');
+      const byCurrentBranchLoc = firstCurrentBranchName
+        ? locations?.find((loc) => loc.branchName === firstCurrentBranchName)?.id
+        : undefined;
+      const nextLoc =
+        savedLocId ||
+        byCurrentBranchLoc ||
+        attSuggestions?.branchLocationId ||
+        locations?.[0]?.id ||
+        '';
+      if (nextLoc) setBranchLocationId(nextLoc);
+    }
+  }, [
+    attSuggestions,
+    branchLocationId,
+    branches,
+    dayHistoryRow,
+    displayAttendance,
+    editing,
+    firstItem,
+    isDifferentPunchDate,
+    locations,
+    managerEditing,
+    matchedDayRecord,
+    open,
+    scheduleSegmentCount,
+    schedules,
+    workScheduleBranchIds,
+    workScheduleId,
+  ]);
   useEffect(() => {
     if (!open || (!managerEditing && !editing) || !displayAttendance) return;
     if (isDifferentPunchDate && dayAttendanceQuery.isLoading) return;
@@ -678,6 +826,11 @@ export function ApprovalRequestDialog({
   ]);
   const openManagerEdit = () => {
     setEditNote('');
+    editedScheduleBranchRef.current = {
+      schedule: false,
+      branch: false,
+      location: false,
+    };
     editedTimeFieldsRef.current = {
       in1: false,
       out1: false,
@@ -1103,628 +1256,184 @@ export function ApprovalRequestDialog({
   const notedApprovalItems = (displayAttendance?.approvalItems ?? []).filter((item) =>
     Boolean(item.note?.trim()),
   );
+  const attendanceTypeBadgeLabel = displayAttendance
+    ? (ATTENDANCE_REASON[
+        displayAttendance.approvalItems?.[0]?.type ?? displayAttendance.exceptionType ?? ''
+      ] ?? 'Chấm công')
+    : '';
+  const headerBadgeLabel = displayAttendance
+    ? attendanceTypeBadgeLabel
+    : leaveData
+      ? formatLeaveTypeName(leaveData.leaveType.name) || 'Nghỉ phép'
+      : '';
+  const historyEntries: ApprovalHistoryTimelineEntry[] = displayAttendance
+    ? (
+        (historyQuery.data ?? []) as Array<
+          AttendanceApprovalHistoryEntry & WorkApprovalEditHistoryMeta
+        >
+      ).map((entry) => {
+        const isManagerEdit = Boolean(entry.editedByManager);
+        return {
+          id: entry.id,
+          title: isManagerEdit
+            ? 'Chỉnh sửa phiếu'
+            : (HISTORY_LABEL[entry.detailAction ?? entry.action] ??
+              entry.detailAction ??
+              entry.action),
+          actorName: entry.actor?.fullName ?? 'Hệ thống',
+          createdAt: entry.createdAt,
+          isManagerEdit,
+          editNote: entry.editNote,
+          changes: entry.changes,
+        };
+      })
+    : leaveData
+      ? (leaveData.events as Array<LeaveRequestEvent & WorkApprovalEditHistoryMeta>).map(
+          (event) => {
+            const isManagerEdit = Boolean(event.editedByManager);
+            return {
+              id: event.id,
+              title: isManagerEdit
+                ? 'Chỉnh sửa phiếu'
+                : (LEAVE_ACTION_LABEL[event.action] ?? event.action),
+              actorName: event.actor?.fullName ?? 'Hệ thống',
+              createdAt: event.createdAt,
+              note: event.comment,
+              isManagerEdit,
+              editNote: event.editNote,
+              changes: event.changes,
+            };
+          },
+        )
+      : [];
+
+  const employeeName = displayAttendance
+    ? displayAttendance.employee.fullName
+    : (leaveData?.employee.fullName ?? 'Nhân viên');
+  const employeeSubtitle = displayAttendance
+    ? `Ngày ${formatVnDate(displayAttendance.workDate)}${
+        displayAttendance.employee.employeeNo ? ` · ${displayAttendance.employee.employeeNo}` : ''
+      }`
+    : leaveData
+      ? `${
+          formatVnDate(leaveData.startDate) === formatVnDate(leaveData.endDate)
+            ? `Ngày ${formatVnDate(leaveData.startDate)}`
+            : `${formatVnDate(leaveData.startDate)} – ${formatVnDate(leaveData.endDate)}`
+        }${leaveData.employee.employeeNo ? ` · ${leaveData.employee.employeeNo}` : ''}`
+      : '';
+
+  const confirmWithdrawProps = displayAttendance
+    ? {
+        open: confirmDeleteAttendanceOpen,
+        onOpenChange: setConfirmDeleteAttendanceOpen,
+        title: canWithdrawAttendance ? 'Rút đơn duyệt công' : 'Xóa đơn duyệt công',
+        description: canWithdrawAttendance
+          ? 'Đơn xin duyệt sẽ được rút lại. Lịch sử thao tác vẫn được giữ lại.'
+          : 'Đơn sẽ bị xóa. Lịch sử thao tác vẫn được giữ lại.',
+        confirmLabel: canWithdrawAttendance ? 'Rút đơn' : 'Xóa đơn',
+        pendingLabel: canWithdrawAttendance ? 'Đang rút…' : 'Đang xóa…',
+        isPending: isRemovingAttendance,
+        onConfirm: () => {
+          if (!displayAttendance || submittingRef.current || isRemovingAttendance) return;
+          submittingRef.current = true;
+          const callbacks = {
+            onSuccess: () => {
+              setConfirmDeleteAttendanceOpen(false);
+              onOpenChange(false);
+            },
+            onSettled: () => {
+              submittingRef.current = false;
+            },
+          };
+          if (canWithdrawAttendance) {
+            withdrawAttendance.mutate(displayAttendance.id, callbacks);
+          } else {
+            deleteAttendance.mutate(displayAttendance.id, callbacks);
+          }
+        },
+      }
+    : leaveData
+      ? {
+          open: confirmDeleteLeaveOpen,
+          onOpenChange: setConfirmDeleteLeaveOpen,
+          title: canWithdrawOwnLeave ? 'Rút đơn duyệt công' : 'Xóa đơn duyệt công',
+          description: canWithdrawOwnLeave
+            ? 'Bạn có chắc muốn rút đơn nghỉ phép này? Lịch sử thao tác vẫn được giữ lại.'
+            : 'Đơn nghỉ phép sẽ bị xóa. Lịch sử thao tác vẫn được giữ lại.',
+          confirmLabel: canWithdrawOwnLeave ? 'Rút đơn' : 'Xóa đơn',
+          pendingLabel: canWithdrawOwnLeave ? 'Đang rút…' : 'Đang xóa…',
+          isPending: isRemovingLeave,
+          onConfirm: () => {
+            if (!leaveData || submittingRef.current || isRemovingLeave) return;
+            submittingRef.current = true;
+            const callbacks = {
+              onSuccess: () => {
+                setConfirmDeleteLeaveOpen(false);
+                onOpenChange(false);
+              },
+              onSettled: () => {
+                submittingRef.current = false;
+              },
+            };
+            if (canWithdrawOwnLeave) {
+              withdrawLeave.mutate(leaveData.id, callbacks);
+            } else {
+              deleteLeave.mutate(leaveData.id, callbacks);
+            }
+          },
+        }
+      : undefined;
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] max-w-5xl overflow-y-auto p-6">
-        <div className="flex items-center justify-between gap-4">
-          <DialogTitle>{leave ? 'Chi tiết phiếu duyệt' : 'Chi tiết phiếu duyệt'}</DialogTitle>
-          <DialogDescription className="sr-only">
-            Xem thông tin, chỉnh sửa hoặc phê duyệt phiếu yêu cầu.
-          </DialogDescription>
-          <div className="flex items-center gap-2">
-            {canDeleteAttendance ? (
-              <Button
-                type="button"
-                variant="danger"
-                size="sm"
-                aria-label={canWithdrawAttendance ? 'Rút đơn' : 'Xóa'}
-                title={canWithdrawAttendance ? 'Rút đơn' : 'Xóa'}
-                disabled={isRemovingAttendance}
-                onClick={() => setConfirmDeleteAttendanceOpen(true)}
-              >
-                <Trash2 className="size-4" /> {canWithdrawAttendance ? 'Rút đơn' : 'Xóa'}
-              </Button>
-            ) : null}
-            {canDeleteLeave ? (
-              <Button
-                type="button"
-                variant="danger"
-                size="sm"
-                disabled={deleteLeave.isPending}
-                onClick={() => {
-                  if (window.confirm('Xóa phiếu này? Lịch sử thao tác sẽ được giữ lại.')) {
-                    deleteLeave.mutate(leaveData!.id, {
-                      onSuccess: () => onOpenChange(false),
-                    });
-                  }
-                }}
-              >
-                <Trash2 />
-              </Button>
-            ) : null}
+    <>
+      <ApprovalDetailModalShell
+        open={open}
+        onOpenChange={onOpenChange}
+        title="Chi tiết đơn duyệt công"
+        typeBadgeLabel={headerBadgeLabel}
+        srDescription="Xem chi tiết, chỉnh sửa, rút đơn hoặc phê duyệt đơn duyệt công."
+        employeeName={employeeName}
+        employeeSubtitle={employeeSubtitle}
+        status={status}
+        headerAction={
+          displayAttendance ? (
             <Button
               type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Đóng chi tiết phiếu duyệt"
-              title="Đóng"
-              onClick={() => onOpenChange(false)}
+              size="sm"
+              variant="secondary"
+              onClick={() => setAttendanceDetailOpen(true)}
             >
-              <X />
+              Xem chấm công
+              <Clock3 className="size-3.5" aria-hidden="true" />
             </Button>
-          </div>
-        </div>
+          ) : null
+        }
+        historyEntries={historyEntries}
+        confirmWithdraw={confirmWithdrawProps}
+      >
         {displayAttendance ? (
-          <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)]">
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-canvas/50 p-4">
-                <div>
-                  <p className="font-semibold">{displayAttendance.employee.fullName}</p>
-                  <p className="text-sm text-ink-muted">
-                    Chấm công ngày {formatVnDate(displayAttendance.workDate)}
-                  </p>
-                </div>
-                {status ? <StatusBadge status={status} /> : null}
-              </div>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setAttendanceDetailOpen(true)}
-              >
-                <Clock3 /> Xem chấm công
-              </Button>
-              <section className="space-y-3 rounded-xl border border-border p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-semibold">
-                    {displayAttendance.approvalItems?.length
-                      ? `Đơn xin ${ATTENDANCE_REASON[displayAttendance.approvalItems[0].type]?.toLocaleLowerCase('vi-VN') ?? 'chấm công'}`
-                      : 'Đơn xin chấm công'}
-                  </h3>
-                  {canManagerEditAttendance && !managerEditing ? (
-                    <Button type="button" size="sm" variant="secondary" onClick={openManagerEdit}>
-                      <Pencil className="size-3.5" /> Sửa đơn
-                    </Button>
-                  ) : null}
-                </div>
-                {managerEditing ? (
-                  <div className="space-y-3 border-t border-border pt-3">
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div>
-                        <Label htmlFor="att-mgr-type">Loại đơn</Label>
-                        <Select
-                          id="att-mgr-type"
-                          className="mt-1"
-                          value={requestType}
-                          onChange={(event) => setRequestType(event.target.value)}
-                        >
-                          <option value="WRONG_SCHEDULE">Đổi / bổ sung ca</option>
-                          <option value="MISSED_PUNCH">Quên chấm công</option>
-                          <option value="LATE_ARRIVAL">Xin đi muộn</option>
-                          <option value="OVERTIME">Làm thêm giờ</option>
-                          <option value="OUTSIDE_GEOFENCE">Ngoài điểm chấm công</option>
-                          <option value="GPS_UNAVAILABLE">Lỗi GPS</option>
-                          <option value="GPS_PERMISSION_DENIED">Chưa cấp quyền GPS</option>
-                          <option value="CAMERA_PERMISSION_DENIED">Không cấp quyền camera</option>
-                          <option value="FACE_UNRECOGNIZED">Lỗi nhận diện</option>
-                          <option value="MANUAL_ATTENDANCE">Chấm công thủ công</option>
-                          <option value="OTHER">Lý do khác</option>
-                        </Select>
-                      </div>
-                      <div>
-                        <Label htmlFor="att-mgr-date">Ngày áp dụng</Label>
-                        <Input
-                          id="att-mgr-date"
-                          type="date"
-                          className="mt-1"
-                          value={attWorkDate}
-                          onChange={(event) => {
-                            editedTimeFieldsRef.current = {
-                              in1: false,
-                              out1: false,
-                              in2: false,
-                              out2: false,
-                            };
-                            setAttWorkDate(event.target.value);
-                          }}
-                        />
-                      </div>
-                    </div>
+          <>
+            <ApprovalCurrentAttendanceCard
+              canReadAttendance={canReadAttendance}
+              isLoading={isLoadingCurrentAttendance}
+              display={currentAttendanceDisplay}
+            />
 
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div>
-                        <Label htmlFor="att-mgr-schedule">Ca làm</Label>
-                        <Select
-                          id="att-mgr-schedule"
-                          className="mt-1"
-                          value={workScheduleId}
-                          onChange={(event) => {
-                            const nextId = event.target.value;
-                            setWorkScheduleId(nextId);
-                            const matched = schedules?.find((s) => s.id === nextId);
-                            if (matched?.secondStartTime && matched?.secondEndTime) {
-                              setAttShowShift2(true);
-                            }
-                          }}
-                        >
-                          <option value="">
-                            {displayAttendance.manualWorkScheduleName ||
-                              displayAttendance.workScheduleName ||
-                              '— Giữ nguyên / chọn ca —'}
-                          </option>
-                          {firstItem?.workScheduleId &&
-                          !(schedules ?? []).some((s) => s.id === firstItem.workScheduleId) ? (
-                            <option value={firstItem.workScheduleId}>
-                              {firstItem.workScheduleName ??
-                                displayAttendance.manualWorkScheduleName ??
-                                displayAttendance.workScheduleName ??
-                                firstItem.workScheduleId}
-                            </option>
-                          ) : null}
-                          {(schedules ?? []).map((schedule) => (
-                            <option key={schedule.id} value={schedule.id}>
-                              {schedule.name} · {schedule.startTime}–{schedule.endTime}
-                              {schedule.secondStartTime && schedule.secondEndTime
-                                ? ` · ${schedule.secondStartTime}–${schedule.secondEndTime}`
-                                : ''}
-                            </option>
-                          ))}
-                        </Select>
-                      </div>
-                      <div>
-                        <Label htmlFor="att-mgr-branch1">
-                          {scheduleSegmentCount === 2 ? 'Chi nhánh ca 1' : 'Chi nhánh'}
-                        </Label>
-                        {['GPS_UNAVAILABLE', 'GPS_PERMISSION_DENIED', 'OUTSIDE_GEOFENCE'].includes(
-                          requestType,
-                        ) && (locations?.length ?? 0) > 0 ? (
-                          <Select
-                            id="att-mgr-branch1"
-                            className="mt-1"
-                            value={branchLocationId}
-                            onChange={(event) => setBranchLocationId(event.target.value)}
-                          >
-                            <option value="">
-                              {displayAttendance.attendanceBranchName || '— Chọn địa điểm —'}
-                            </option>
-                            {(locations ?? []).map((location) => (
-                              <option key={location.id} value={location.id}>
-                                {location.branchName}
-                              </option>
-                            ))}
-                          </Select>
-                        ) : (
-                          <Select
-                            id="att-mgr-branch1"
-                            className="mt-1"
-                            value={workScheduleBranchIds[0] ?? ''}
-                            onChange={(event) => {
-                              const nextBranch = event.target.value;
-                              setWorkScheduleBranchIds((current) => [
-                                nextBranch,
-                                ...current.slice(1),
-                              ]);
-                            }}
-                          >
-                            <option value="">
-                              {displayAttendance.attendanceBranchName || '— Giữ nguyên / chọn —'}
-                            </option>
-                            {(branches ?? []).map((branch) => (
-                              <option key={branch.id} value={branch.id}>
-                                {branch.name}
-                              </option>
-                            ))}
-                          </Select>
-                        )}
-                      </div>
-                    </div>
-
-                    {scheduleSegmentCount === 2 ? (
-                      <div>
-                        <Label htmlFor="att-mgr-branch2">Chi nhánh ca 2</Label>
-                        <Select
-                          id="att-mgr-branch2"
-                          className="mt-1"
-                          value={workScheduleBranchIds[1] ?? ''}
-                          onChange={(event) => {
-                            const nextBranch2 = event.target.value;
-                            setWorkScheduleBranchIds((current) => [current[0] ?? '', nextBranch2]);
-                          }}
-                        >
-                          <option value="">Cùng chi nhánh ca 1</option>
-                          {(branches ?? []).map((branch) => (
-                            <option key={branch.id} value={branch.id}>
-                              {branch.name}
-                            </option>
-                          ))}
-                        </Select>
-                      </div>
-                    ) : null}
-
-                    {requestType === 'FACE_UNRECOGNIZED' ? (
-                      <div>
-                        <Label htmlFor="att-mgr-target-emp">Nhân viên cần gắn lượt chấm</Label>
-                        <Select
-                          id="att-mgr-target-emp"
-                          className="mt-1"
-                          value={targetEmployeeId}
-                          onChange={(event) => setTargetEmployeeId(event.target.value)}
-                        >
-                          <option value="">— Chọn nhân viên —</option>
-                          {(employees?.items ?? []).map((employee) => (
-                            <option key={employee.id} value={employee.id}>
-                              {employee.fullName} · {employee.employeeNo}
-                            </option>
-                          ))}
-                        </Select>
-                      </div>
-                    ) : null}
-
-                    {requestType === 'LATE_ARRIVAL' ? (
-                      <div className="text-sm">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <Label htmlFor="att-mgr-late-in">Giờ vào dự kiến</Label>
-                          {actualTimes.in1 ? (
-                            <span className="text-xs tabular-nums text-ink-muted">
-                              Chấm thật: {actualTimes.in1}
-                            </span>
-                          ) : null}
-                        </div>
-                        <TimeInput
-                          id="att-mgr-late-in"
-                          className="mt-1"
-                          aria-label="Giờ vào dự kiến"
-                          showSeconds={false}
-                          value={checkIn}
-                          onChange={(val) => {
-                            editedTimeFieldsRef.current.in1 = true;
-                            setCheckIn(val);
-                          }}
-                        />
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        <div className="rounded-xl border border-border bg-canvas/30 p-3">
-                          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                            <p className="text-xs font-medium text-ink-muted">Giờ vào / ra Ca 1</p>
-                            {formatActualShiftHint(actualTimes.in1, actualTimes.out1) ? (
-                              <span className="text-xs tabular-nums text-ink-muted">
-                                {formatActualShiftHint(actualTimes.in1, actualTimes.out1)}
-                              </span>
-                            ) : null}
-                          </div>
-                          <div className="grid gap-3 sm:grid-cols-2">
-                            <div className="text-sm">
-                              <Label htmlFor="att-mgr-in1">Giờ vào 1</Label>
-                              <TimeInput
-                                id="att-mgr-in1"
-                                className="mt-1"
-                                aria-label="Giờ vào 1"
-                                showSeconds={false}
-                                value={checkIn}
-                                onChange={(val) => {
-                                  editedTimeFieldsRef.current.in1 = true;
-                                  setCheckIn(val);
-                                }}
-                              />
-                            </div>
-                            <div className="text-sm">
-                              <Label htmlFor="att-mgr-out1">Giờ ra 1</Label>
-                              <TimeInput
-                                id="att-mgr-out1"
-                                className="mt-1"
-                                aria-label="Giờ ra 1"
-                                showSeconds={false}
-                                value={checkOut}
-                                onChange={(val) => {
-                                  editedTimeFieldsRef.current.out1 = true;
-                                  setCheckOut(val);
-                                }}
-                              />
-                            </div>
-                          </div>
-                        </div>
-
-                        {attShowShift2 ? (
-                          <div className="rounded-xl border border-dashed border-border bg-canvas/20 p-3">
-                            <div className="mb-2 flex items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <p className="text-xs font-medium text-ink-muted">
-                                  Giờ vào / ra Ca 2
-                                </p>
-                                {formatActualShiftHint(actualTimes.in2, actualTimes.out2) ? (
-                                  <span className="text-xs tabular-nums text-ink-muted">
-                                    {formatActualShiftHint(actualTimes.in2, actualTimes.out2)}
-                                  </span>
-                                ) : null}
-                              </div>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                className="h-7 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                                onClick={() => {
-                                  editedTimeFieldsRef.current.in2 = true;
-                                  editedTimeFieldsRef.current.out2 = true;
-                                  setAttShowShift2(false);
-                                  setCheckIn2('');
-                                  setCheckOut2('');
-                                }}
-                              >
-                                <Trash2 className="size-3.5" /> Xóa ca 2
-                              </Button>
-                            </div>
-                            <div className="grid gap-3 sm:grid-cols-2">
-                              <div className="text-sm">
-                                <Label htmlFor="att-mgr-in2">Giờ vào 2</Label>
-                                <TimeInput
-                                  id="att-mgr-in2"
-                                  className="mt-1"
-                                  aria-label="Giờ vào 2"
-                                  showSeconds={false}
-                                  value={checkIn2}
-                                  onChange={(val) => {
-                                    editedTimeFieldsRef.current.in2 = true;
-                                    setCheckIn2(val);
-                                  }}
-                                />
-                              </div>
-                              <div className="text-sm">
-                                <Label htmlFor="att-mgr-out2">Giờ ra 2</Label>
-                                <TimeInput
-                                  id="att-mgr-out2"
-                                  className="mt-1"
-                                  aria-label="Giờ ra 2"
-                                  showSeconds={false}
-                                  value={checkOut2}
-                                  onChange={(val) => {
-                                    editedTimeFieldsRef.current.out2 = true;
-                                    setCheckOut2(val);
-                                  }}
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        ) : (
-                          <div>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => setAttShowShift2(true)}
-                            >
-                              <Plus className="size-3.5" /> Thêm ca 2
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {requestType === 'OVERTIME' ? (
-                      isLegacyMinutesOt ? (
-                        <div>
-                          <Label htmlFor="att-mgr-ot">Số phút tăng ca</Label>
-                          <Input
-                            id="att-mgr-ot"
-                            className="mt-1"
-                            type="number"
-                            min="0"
-                            max="1440"
-                            value={overtimeMinutes}
-                            onChange={(event) => setOvertimeMinutes(event.target.value)}
-                          />
-                        </div>
-                      ) : otHasTwoShifts ? (
-                        <div className="space-y-3">
-                          <div className="grid grid-cols-2 gap-3">
-                            <div>
-                              <Label htmlFor="att-mgr-ot-s1-in">Đầu ca 1 *</Label>
-                              <TimeInput
-                                id="att-mgr-ot-s1-in"
-                                showSeconds={false}
-                                className="mt-1 h-10"
-                                value={otManualStart1}
-                                onChange={setOtManualStart1}
-                              />
-                            </div>
-                            <div>
-                              <Label htmlFor="att-mgr-ot-s1-out">Cuối ca 1 *</Label>
-                              <TimeInput
-                                id="att-mgr-ot-s1-out"
-                                showSeconds={false}
-                                className="mt-1 h-10"
-                                value={otManualEnd1}
-                                onChange={setOtManualEnd1}
-                              />
-                            </div>
-                          </div>
-                          <div className="grid grid-cols-2 gap-3">
-                            <div>
-                              <Label htmlFor="att-mgr-ot-s2-in">Đầu ca 2 *</Label>
-                              <TimeInput
-                                id="att-mgr-ot-s2-in"
-                                showSeconds={false}
-                                className="mt-1 h-10"
-                                value={otManualStart2}
-                                onChange={setOtManualStart2}
-                              />
-                            </div>
-                            <div>
-                              <Label htmlFor="att-mgr-ot-s2-out">Cuối ca 2 *</Label>
-                              <TimeInput
-                                id="att-mgr-ot-s2-out"
-                                showSeconds={false}
-                                className="mt-1 h-10"
-                                value={otManualEnd2}
-                                onChange={setOtManualEnd2}
-                              />
-                            </div>
-                          </div>
-                          {otManualTimesError ? (
-                            <p className="text-xs text-rose-600">{otManualTimesError}</p>
-                          ) : null}
-                        </div>
-                      ) : (
-                        <div className="space-y-2">
-                          <div className="grid grid-cols-2 gap-3">
-                            <div>
-                              <Label htmlFor="att-mgr-ot-in">Đầu ca *</Label>
-                              <TimeInput
-                                id="att-mgr-ot-in"
-                                showSeconds={false}
-                                className="mt-1 h-10"
-                                value={otManualStart1}
-                                onChange={setOtManualStart1}
-                              />
-                            </div>
-                            <div>
-                              <Label htmlFor="att-mgr-ot-out">Cuối ca *</Label>
-                              <TimeInput
-                                id="att-mgr-ot-out"
-                                showSeconds={false}
-                                className="mt-1 h-10"
-                                value={otManualEnd1}
-                                onChange={setOtManualEnd1}
-                              />
-                            </div>
-                          </div>
-                          {otManualTimesError ? (
-                            <p className="text-xs text-rose-600">{otManualTimesError}</p>
-                          ) : null}
-                        </div>
-                      )
-                    ) : null}
-
-                    {managerAttendanceTimeError ? (
-                      <p className="text-xs text-rose-600">{managerAttendanceTimeError}</p>
-                    ) : null}
-
-                    <div>
-                      <Label htmlFor="att-mgr-note">Nội dung / Lý do</Label>
-                      <Textarea
-                        id="att-mgr-note"
-                        value={note}
-                        onChange={(event) => setNote(event.target.value)}
-                        className="mt-1 min-h-20"
-                        maxLength={1000}
-                      />
-                    </div>
-
-                    <div>
-                      <Label htmlFor="att-mgr-edit-note">Ghi chú chỉnh sửa (tùy chọn)</Label>
-                      <Input
-                        id="att-mgr-edit-note"
-                        className="mt-1"
-                        maxLength={300}
-                        placeholder="Ví dụ: Sửa lại ngày và ca theo lịch phân ca thực tế"
-                        value={editNote}
-                        onChange={(event) => setEditNote(event.target.value)}
-                      />
-                    </div>
-
-                    <div className="flex flex-wrap justify-end gap-2 pt-1">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={updateWorkApproval.isPending}
-                        onClick={() => setManagerEditing(false)}
-                      >
-                        Hủy
-                      </Button>
-                      <Button
-                        type="button"
-                        disabled={managerAttendanceInvalid || updateWorkApproval.isPending}
-                        onClick={saveManagerAttendance}
-                      >
-                        {updateWorkApproval.isPending ? 'Đang lưu…' : 'Lưu thay đổi'}
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <div className="grid gap-3 text-sm sm:grid-cols-2">
-                      <div>
-                        <p className="text-xs text-ink-muted">Thời gian xin</p>
-                        <p className="font-medium">{formatVnDate(displayAttendance.workDate)}</p>
-                        {displayAttendance.approvalItems?.map((item, index) =>
-                          attendanceItemDetail(item) ? (
-                            <p key={`${item.type}-time-${index}`} className="mt-1 text-ink-muted">
-                              {attendanceItemDetail(item)}
-                            </p>
-                          ) : null,
-                        )}
-                      </div>
-                      {displayAttendance.attendanceBranchName ||
-                      displayAttendance.manualWorkScheduleName ||
-                      displayAttendance.workScheduleName ? (
-                        <div className="space-y-1">
-                          {displayAttendance.attendanceBranchName ? (
-                            <div>
-                              <p className="text-xs text-ink-muted">Chi nhánh</p>
-                              <p className="font-medium">
-                                {displayAttendance.attendanceBranchName}
-                              </p>
-                            </div>
-                          ) : null}
-                          {displayAttendance.manualWorkScheduleName ||
-                          displayAttendance.workScheduleName ? (
-                            <div>
-                              <p className="text-xs text-ink-muted">Ca làm</p>
-                              <p className="font-medium">
-                                {displayAttendance.manualWorkScheduleName ??
-                                  displayAttendance.workScheduleName}
-                              </p>
-                            </div>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium">Nội dung</p>
-                      <p className="mt-1 whitespace-pre-wrap text-sm text-ink-muted">
-                        {displayAttendance.approvalRequestNote || '—'}
-                      </p>
-                    </div>
-                    {!editing && (attendanceDetail?.approvalEvidencePhotos?.length ?? 0) > 0 ? (
-                      <div>
-                        <p className="mb-2 text-sm font-medium">
-                          Ảnh minh chứng ({attendanceDetail?.approvalEvidencePhotos?.length})
-                        </p>
-                        {canReadAttendanceDetail && attendanceDetailQuery.isLoading ? (
-                          <p className="text-xs text-ink-muted">Đang tải ảnh minh chứng…</p>
-                        ) : (
-                          <EvidencePhotoGrid
-                            photos={attendanceDetail?.approvalEvidencePhotos ?? []}
-                          />
-                        )}
-                      </div>
-                    ) : null}
-                  </>
-                )}
-              </section>
-              {notedApprovalItems.length > 0 ? (
-                <div className="space-y-2">
-                  {notedApprovalItems.map((item, index) => (
-                    <div
-                      key={`${item.type}-${index}`}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4"
-                    >
-                      <p className="text-sm text-ink-muted">{item.note}</p>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-              {displayAttendance.approvalReviewNote ? (
-                <p className="text-sm text-ink-muted">
-                  Phản hồi: {displayAttendance.approvalReviewNote}
-                </p>
-              ) : null}
-              {canEditAttendance ? (
-                <section className="rounded-xl border border-border p-4">
-                  {!editing ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => {
+            <ApprovalProposalCard
+              typeBadgeLabel={attendanceTypeBadgeLabel}
+              canEdit={
+                (canManagerEditAttendance && !managerEditing) || (canEditAttendance && !editing)
+              }
+              onEdit={
+                canManagerEditAttendance && !managerEditing
+                  ? openManagerEdit
+                  : canEditAttendance && !editing
+                    ? () => {
+                        editedScheduleBranchRef.current = {
+                          schedule: false,
+                          branch: false,
+                          location: false,
+                        };
                         editedTimeFieldsRef.current = {
                           in1: false,
                           out1: false,
@@ -1734,49 +1443,240 @@ export function ApprovalRequestDialog({
                         const currentActual = extractActualPunchTimes(
                           attendanceDetail ?? displayAttendance,
                         );
+                        const nextIn2 =
+                          requestedTime(firstItem?.proposedCheckIn2) || currentActual.in2;
+                        const nextOut2 =
+                          requestedTime(firstItem?.proposedCheckOut2) || currentActual.out2;
                         setCheckIn(requestedTime(firstItem?.proposedCheckIn) || currentActual.in1);
                         setCheckOut(
                           requestedTime(firstItem?.proposedCheckOut) || currentActual.out1,
                         );
-                        setCheckIn2(
-                          requestedTime(firstItem?.proposedCheckIn2) || currentActual.in2,
-                        );
-                        setCheckOut2(
-                          requestedTime(firstItem?.proposedCheckOut2) || currentActual.out2,
-                        );
+                        setCheckIn2(nextIn2);
+                        setCheckOut2(nextOut2);
+                        setAttShowShift2(Boolean(nextIn2 || nextOut2));
                         setEditing(true);
-                      }}
-                    >
-                      <Pencil /> Sửa phiếu
-                    </Button>
-                  ) : (
-                    <div className="space-y-3">
-                      <label className="block text-sm font-medium">
-                        Loại xin duyệt
+                      }
+                    : undefined
+              }
+            >
+              {managerEditing ? (
+                <div className="space-y-3 border-t border-border pt-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <Label htmlFor="att-mgr-type">Loại đơn</Label>
+                      <Select
+                        id="att-mgr-type"
+                        className="mt-1"
+                        value={requestType}
+                        onChange={(event) => setRequestType(event.target.value)}
+                      >
+                        <option value="WRONG_SCHEDULE">Đổi / bổ sung ca</option>
+                        <option value="MISSED_PUNCH">Quên chấm công</option>
+                        <option value="LATE_ARRIVAL">Xin đi muộn</option>
+                        <option value="OVERTIME">Làm thêm giờ</option>
+                        <option value="OUTSIDE_GEOFENCE">Ngoài điểm chấm công</option>
+                        <option value="GPS_UNAVAILABLE">Lỗi GPS</option>
+                        <option value="GPS_PERMISSION_DENIED">Chưa cấp quyền GPS</option>
+                        <option value="CAMERA_PERMISSION_DENIED">Không cấp quyền camera</option>
+                        <option value="FACE_UNRECOGNIZED">Lỗi nhận diện</option>
+                        <option value="MANUAL_ATTENDANCE">Chấm công thủ công</option>
+                        <option value="OTHER">Lý do khác</option>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label htmlFor="att-mgr-date">Ngày áp dụng *</Label>
+                      <Input
+                        id="att-mgr-date"
+                        type="date"
+                        className="mt-1 bg-white"
+                        value={attWorkDate}
+                        onChange={(event) => {
+                          editedScheduleBranchRef.current = {
+                            schedule: false,
+                            branch: false,
+                            location: false,
+                          };
+                          editedTimeFieldsRef.current = {
+                            in1: false,
+                            out1: false,
+                            in2: false,
+                            out2: false,
+                          };
+                          setWorkScheduleId('');
+                          setWorkScheduleBranchIds([]);
+                          setBranchLocationId('');
+                          setAttWorkDate(event.target.value);
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <Label htmlFor="att-mgr-schedule">Ca làm *</Label>
+                      <Select
+                        id="att-mgr-schedule"
+                        className="mt-1 bg-white"
+                        value={workScheduleId}
+                        onChange={(event) => {
+                          editedScheduleBranchRef.current.schedule = true;
+                          const nextId = event.target.value;
+                          setWorkScheduleId(nextId);
+                          const matched = schedules?.find((s) => s.id === nextId);
+                          if (matched?.secondStartTime && matched?.secondEndTime) {
+                            setAttShowShift2(true);
+                          }
+                        }}
+                      >
+                        <option value="">— Chọn ca làm —</option>
+                        {firstItem?.workScheduleId &&
+                        !(schedules ?? []).some((s) => s.id === firstItem.workScheduleId) ? (
+                          <option value={firstItem.workScheduleId}>
+                            {firstItem.workScheduleName ??
+                              displayAttendance.manualWorkScheduleName ??
+                              displayAttendance.workScheduleName ??
+                              firstItem.workScheduleId}
+                          </option>
+                        ) : null}
+                        {(schedules ?? []).map((schedule) => (
+                          <option key={schedule.id} value={schedule.id}>
+                            {schedule.name} · {schedule.startTime}–{schedule.endTime}
+                            {schedule.secondStartTime && schedule.secondEndTime
+                              ? ` · ${schedule.secondStartTime}–${schedule.secondEndTime}`
+                              : ''}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div>
+                      <Label htmlFor="att-mgr-branch1">
+                        {scheduleSegmentCount === 2 ? 'Chi nhánh ca 1 *' : 'Chi nhánh *'}
+                      </Label>
+                      {['GPS_UNAVAILABLE', 'GPS_PERMISSION_DENIED', 'OUTSIDE_GEOFENCE'].includes(
+                        requestType,
+                      ) && (locations?.length ?? 0) > 0 ? (
                         <Select
-                          className="mt-1"
-                          value={requestType}
-                          onChange={(event) => setRequestType(event.target.value)}
+                          id="att-mgr-branch1"
+                          className="mt-1 bg-white"
+                          value={branchLocationId}
+                          onChange={(event) => {
+                            editedScheduleBranchRef.current.location = true;
+                            setBranchLocationId(event.target.value);
+                          }}
                         >
-                          <option value="MISSED_PUNCH">Quên chấm công</option>
-                          <option value="WRONG_SCHEDULE">Đổi / bổ sung ca</option>
-                          <option value="GPS_PERMISSION_DENIED">Chưa cấp quyền GPS</option>
-                          <option value="CAMERA_PERMISSION_DENIED">Không cấp quyền camera</option>
-                          <option value="GPS_UNAVAILABLE">Không lấy được vị trí</option>
-                          <option value="OUTSIDE_GEOFENCE">Ngoài vùng chấm công</option>
-                          <option value="FACE_UNRECOGNIZED">Lỗi nhận diện</option>
-                          <option value="LATE_ARRIVAL">Xin đi muộn</option>
-                          <option value="OVERTIME">Làm thêm giờ</option>
-                          <option value="OTHER">Lý do khác</option>
+                          <option value="">— Chọn địa điểm —</option>
+                          {(locations ?? []).map((location) => (
+                            <option key={location.id} value={location.id}>
+                              {location.branchName}
+                            </option>
+                          ))}
                         </Select>
-                      </label>
-                      {requestType === 'MISSED_PUNCH' ? (
+                      ) : (
+                        <Select
+                          id="att-mgr-branch1"
+                          className="mt-1 bg-white"
+                          value={workScheduleBranchIds[0] ?? ''}
+                          onChange={(event) => {
+                            editedScheduleBranchRef.current.branch = true;
+                            const nextBranch = event.target.value;
+                            setWorkScheduleBranchIds((current) => [
+                              nextBranch,
+                              ...current.slice(1),
+                            ]);
+                          }}
+                        >
+                          <option value="">— Chọn chi nhánh —</option>
+                          {(branches ?? []).map((branch) => (
+                            <option key={branch.id} value={branch.id}>
+                              {branch.name}
+                            </option>
+                          ))}
+                        </Select>
+                      )}
+                    </div>
+                  </div>
+
+                  {scheduleSegmentCount === 2 ? (
+                    <div>
+                      <Label htmlFor="att-mgr-branch2">Chi nhánh ca 2</Label>
+                      <Select
+                        id="att-mgr-branch2"
+                        className="mt-1"
+                        value={workScheduleBranchIds[1] ?? ''}
+                        onChange={(event) => {
+                          const nextBranch2 = event.target.value;
+                          setWorkScheduleBranchIds((current) => [current[0] ?? '', nextBranch2]);
+                        }}
+                      >
+                        <option value="">Cùng chi nhánh ca 1</option>
+                        {(branches ?? []).map((branch) => (
+                          <option key={branch.id} value={branch.id}>
+                            {branch.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  ) : null}
+
+                  {requestType === 'FACE_UNRECOGNIZED' ? (
+                    <div>
+                      <Label htmlFor="att-mgr-target-emp">Nhân viên cần gắn lượt chấm</Label>
+                      <Select
+                        id="att-mgr-target-emp"
+                        className="mt-1"
+                        value={targetEmployeeId}
+                        onChange={(event) => setTargetEmployeeId(event.target.value)}
+                      >
+                        <option value="">— Chọn nhân viên —</option>
+                        {(employees?.items ?? []).map((employee) => (
+                          <option key={employee.id} value={employee.id}>
+                            {employee.fullName} · {employee.employeeNo}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  ) : null}
+
+                  {requestType === 'LATE_ARRIVAL' ? (
+                    <div className="text-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Label htmlFor="att-mgr-late-in">Giờ In dự kiến</Label>
+                        {actualTimes.in1 ? (
+                          <span className="text-xs tabular-nums text-ink-muted">
+                            Chấm thật: In {actualTimes.in1}
+                          </span>
+                        ) : null}
+                      </div>
+                      <TimeInput
+                        id="att-mgr-late-in"
+                        className="mt-1 bg-white"
+                        aria-label="Giờ In dự kiến"
+                        showSeconds={false}
+                        value={checkIn}
+                        onChange={(val) => {
+                          editedTimeFieldsRef.current.in1 = true;
+                          setCheckIn(val);
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      <div className="rounded-xl border border-border bg-white/80 p-3">
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-xs font-medium text-ink-muted">Giờ In / Out Ca 1</p>
+                          {formatActualShiftHint(actualTimes.in1, actualTimes.out1) ? (
+                            <span className="text-xs tabular-nums text-ink-muted">
+                              {formatActualShiftHint(actualTimes.in1, actualTimes.out1)}
+                            </span>
+                          ) : null}
+                        </div>
                         <div className="grid gap-3 sm:grid-cols-2">
                           <div className="text-sm">
-                            <span className="block">Giờ vào 1</span>
+                            <Label htmlFor="att-mgr-in1">In 1</Label>
                             <TimeInput
-                              className="mt-1"
-                              aria-label="Giờ vào 1"
+                              id="att-mgr-in1"
+                              className="mt-1 bg-white"
+                              aria-label="In 1"
                               showSeconds={false}
                               value={checkIn}
                               onChange={(val) => {
@@ -1786,10 +1686,11 @@ export function ApprovalRequestDialog({
                             />
                           </div>
                           <div className="text-sm">
-                            <span className="block">Giờ ra 1</span>
+                            <Label htmlFor="att-mgr-out1">Out 1</Label>
                             <TimeInput
-                              className="mt-1"
-                              aria-label="Giờ ra 1"
+                              id="att-mgr-out1"
+                              className="mt-1 bg-white"
+                              aria-label="Out 1"
                               showSeconds={false}
                               value={checkOut}
                               onChange={(val) => {
@@ -1798,42 +1699,262 @@ export function ApprovalRequestDialog({
                               }}
                             />
                           </div>
-                          <div className="text-sm">
-                            <span className="block">Giờ vào 2</span>
-                            <TimeInput
-                              className="mt-1"
-                              aria-label="Giờ vào 2"
-                              showSeconds={false}
-                              value={checkIn2}
-                              onChange={(val) => {
+                        </div>
+                      </div>
+
+                      {attShowShift2 ? (
+                        <div className="rounded-xl border border-dashed border-border bg-white/70 p-3">
+                          <div className="mb-2 flex items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-xs font-medium text-ink-muted">
+                                Giờ In / Out Ca 2
+                              </p>
+                              {formatActualShiftHint(actualTimes.in2, actualTimes.out2) ? (
+                                <span className="text-xs tabular-nums text-ink-muted">
+                                  {formatActualShiftHint(actualTimes.in2, actualTimes.out2)}
+                                </span>
+                              ) : null}
+                            </div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                              onClick={() => {
                                 editedTimeFieldsRef.current.in2 = true;
-                                setCheckIn2(val);
+                                editedTimeFieldsRef.current.out2 = true;
+                                setAttShowShift2(false);
+                                setCheckIn2('');
+                                setCheckOut2('');
                               }}
+                            >
+                              <Trash2 className="size-3.5" /> Xóa ca 2
+                            </Button>
+                          </div>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <div className="text-sm">
+                              <Label htmlFor="att-mgr-in2">In 2</Label>
+                              <TimeInput
+                                id="att-mgr-in2"
+                                className="mt-1 bg-white"
+                                aria-label="In 2"
+                                showSeconds={false}
+                                value={checkIn2}
+                                onChange={(val) => {
+                                  editedTimeFieldsRef.current.in2 = true;
+                                  setCheckIn2(val);
+                                }}
+                              />
+                            </div>
+                            <div className="text-sm">
+                              <Label htmlFor="att-mgr-out2">Out 2</Label>
+                              <TimeInput
+                                id="att-mgr-out2"
+                                className="mt-1 bg-white"
+                                aria-label="Out 2"
+                                showSeconds={false}
+                                value={checkOut2}
+                                onChange={(val) => {
+                                  editedTimeFieldsRef.current.out2 = true;
+                                  setCheckOut2(val);
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setAttShowShift2(true)}
+                          >
+                            <Plus className="size-3.5" /> Thêm ca 2
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {requestType === 'OVERTIME' ? (
+                    isLegacyMinutesOt ? (
+                      <div>
+                        <Label htmlFor="att-mgr-ot">Số phút tăng ca</Label>
+                        <Input
+                          id="att-mgr-ot"
+                          className="mt-1"
+                          type="number"
+                          min="0"
+                          max="1440"
+                          value={overtimeMinutes}
+                          onChange={(event) => setOvertimeMinutes(event.target.value)}
+                        />
+                      </div>
+                    ) : otHasTwoShifts ? (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <Label htmlFor="att-mgr-ot-s1-in">Đầu ca 1 *</Label>
+                            <TimeInput
+                              id="att-mgr-ot-s1-in"
+                              showSeconds={false}
+                              className="mt-1 h-10"
+                              value={otManualStart1}
+                              onChange={setOtManualStart1}
                             />
                           </div>
-                          <div className="text-sm">
-                            <span className="block">Giờ ra 2</span>
+                          <div>
+                            <Label htmlFor="att-mgr-ot-s1-out">Cuối ca 1 *</Label>
                             <TimeInput
-                              className="mt-1"
-                              aria-label="Giờ ra 2"
+                              id="att-mgr-ot-s1-out"
                               showSeconds={false}
-                              value={checkOut2}
-                              onChange={(val) => {
-                                editedTimeFieldsRef.current.out2 = true;
-                                setCheckOut2(val);
-                              }}
+                              className="mt-1 h-10"
+                              value={otManualEnd1}
+                              onChange={setOtManualEnd1}
                             />
                           </div>
                         </div>
-                      ) : null}
-                      {requestType === 'LATE_ARRIVAL' ? (
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <Label htmlFor="att-mgr-ot-s2-in">Đầu ca 2 *</Label>
+                            <TimeInput
+                              id="att-mgr-ot-s2-in"
+                              showSeconds={false}
+                              className="mt-1 h-10"
+                              value={otManualStart2}
+                              onChange={setOtManualStart2}
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="att-mgr-ot-s2-out">Cuối ca 2 *</Label>
+                            <TimeInput
+                              id="att-mgr-ot-s2-out"
+                              showSeconds={false}
+                              className="mt-1 h-10"
+                              value={otManualEnd2}
+                              onChange={setOtManualEnd2}
+                            />
+                          </div>
+                        </div>
+                        {otManualTimesError ? (
+                          <p className="text-xs text-rose-600">{otManualTimesError}</p>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <Label htmlFor="att-mgr-ot-in">Đầu ca *</Label>
+                            <TimeInput
+                              id="att-mgr-ot-in"
+                              showSeconds={false}
+                              className="mt-1 h-10"
+                              value={otManualStart1}
+                              onChange={setOtManualStart1}
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="att-mgr-ot-out">Cuối ca *</Label>
+                            <TimeInput
+                              id="att-mgr-ot-out"
+                              showSeconds={false}
+                              className="mt-1 h-10"
+                              value={otManualEnd1}
+                              onChange={setOtManualEnd1}
+                            />
+                          </div>
+                        </div>
+                        {otManualTimesError ? (
+                          <p className="text-xs text-rose-600">{otManualTimesError}</p>
+                        ) : null}
+                      </div>
+                    )
+                  ) : null}
+
+                  {managerAttendanceTimeError ? (
+                    <p className="text-xs text-rose-600">{managerAttendanceTimeError}</p>
+                  ) : managerMissingScheduleOrBranch ? (
+                    <p className="text-xs text-rose-600">
+                      Vui lòng chọn đầy đủ Ca làm và Chi nhánh trước khi lưu.
+                    </p>
+                  ) : managerMissingRequiredTimes ? (
+                    <p className="text-xs text-rose-600">
+                      Vui lòng nhập đủ giờ In / Out còn thiếu (HH:mm).
+                    </p>
+                  ) : null}
+
+                  <div>
+                    <Label htmlFor="att-mgr-note">Nội dung / Lý do</Label>
+                    <Textarea
+                      id="att-mgr-note"
+                      value={note}
+                      onChange={(event) => setNote(event.target.value)}
+                      className="mt-1 min-h-20"
+                      maxLength={1000}
+                    />
+                  </div>
+
+                  <div>
+                    <Label htmlFor="att-mgr-edit-note">Ghi chú chỉnh sửa (tùy chọn)</Label>
+                    <Input
+                      id="att-mgr-edit-note"
+                      className="mt-1"
+                      maxLength={300}
+                      placeholder="Ví dụ: Sửa lại ngày và ca theo lịch phân ca thực tế"
+                      value={editNote}
+                      onChange={(event) => setEditNote(event.target.value)}
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap justify-end gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={updateWorkApproval.isPending}
+                      onClick={() => setManagerEditing(false)}
+                    >
+                      Hủy
+                    </Button>
+                    <Button
+                      type="button"
+                      disabled={managerAttendanceInvalid || updateWorkApproval.isPending}
+                      onClick={saveManagerAttendance}
+                    >
+                      {updateWorkApproval.isPending ? 'Đang lưu…' : 'Lưu thay đổi'}
+                    </Button>
+                  </div>
+                </div>
+              ) : editing && canEditAttendance ? (
+                <div className="space-y-3 border-t border-sky-200/80 pt-3">
+                  <label className="block text-sm font-medium">
+                    Loại xin duyệt
+                    <Select
+                      className="mt-1 bg-white"
+                      value={requestType}
+                      onChange={(event) => setRequestType(event.target.value)}
+                    >
+                      <option value="MISSED_PUNCH">Quên chấm công</option>
+                      <option value="WRONG_SCHEDULE">Đổi / bổ sung ca</option>
+                      <option value="GPS_PERMISSION_DENIED">Chưa cấp quyền GPS</option>
+                      <option value="CAMERA_PERMISSION_DENIED">Không cấp quyền camera</option>
+                      <option value="GPS_UNAVAILABLE">Không lấy được vị trí</option>
+                      <option value="OUTSIDE_GEOFENCE">Ngoài vùng chấm công</option>
+                      <option value="FACE_UNRECOGNIZED">Lỗi nhận diện</option>
+                      <option value="LATE_ARRIVAL">Xin đi muộn</option>
+                      <option value="OVERTIME">Làm thêm giờ</option>
+                      <option value="OTHER">Lý do khác</option>
+                    </Select>
+                  </label>
+                  {requestType === 'MISSED_PUNCH' ? (
+                    <div className="space-y-2.5">
+                      <div className="grid gap-3 sm:grid-cols-2">
                         <div className="text-sm">
-                          <span className="block">Giờ dự kiến đến *</span>
+                          <span className="block">In 1</span>
                           <TimeInput
-                            className="mt-1"
-                            aria-label="Giờ dự kiến đến"
+                            className="mt-1 bg-white"
+                            aria-label="In 1"
                             showSeconds={false}
-                            required
                             value={checkIn}
                             onChange={(val) => {
                               editedTimeFieldsRef.current.in1 = true;
@@ -1841,331 +1962,475 @@ export function ApprovalRequestDialog({
                             }}
                           />
                         </div>
-                      ) : null}
-                      {requestType === 'WRONG_SCHEDULE' ? (
-                        <div className="space-y-3">
-                          <label className="block text-sm">
-                            Ca muốn đổi sang
-                            <Select
-                              className="mt-1"
-                              value={workScheduleId}
-                              onChange={(event) => setWorkScheduleId(event.target.value)}
+                        <div className="text-sm">
+                          <span className="block">Out 1</span>
+                          <TimeInput
+                            className="mt-1 bg-white"
+                            aria-label="Out 1"
+                            showSeconds={false}
+                            value={checkOut}
+                            onChange={(val) => {
+                              editedTimeFieldsRef.current.out1 = true;
+                              setCheckOut(val);
+                            }}
+                          />
+                        </div>
+                      </div>
+                      {attShowShift2 ? (
+                        <div className="space-y-2 rounded-xl border border-dashed border-border bg-white/70 p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-medium text-ink-muted">Ca 2</span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                              onClick={() => {
+                                editedTimeFieldsRef.current.in2 = true;
+                                editedTimeFieldsRef.current.out2 = true;
+                                setAttShowShift2(false);
+                                setCheckIn2('');
+                                setCheckOut2('');
+                              }}
                             >
-                              <option value="">Chọn ca</option>
-                              {(schedules ?? []).map((schedule) => (
-                                <option key={schedule.id} value={schedule.id}>
-                                  {schedule.name} · {schedule.startTime}–{schedule.endTime}
-                                  {schedule.secondStartTime && schedule.secondEndTime
-                                    ? ` · ${schedule.secondStartTime}–${schedule.secondEndTime}`
-                                    : ''}
+                              <Trash2 className="size-3.5" /> Xóa ca 2
+                            </Button>
+                          </div>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <div className="text-sm">
+                              <span className="block">In 2</span>
+                              <TimeInput
+                                className="mt-1 bg-white"
+                                aria-label="In 2"
+                                showSeconds={false}
+                                value={checkIn2}
+                                onChange={(val) => {
+                                  editedTimeFieldsRef.current.in2 = true;
+                                  setCheckIn2(val);
+                                }}
+                              />
+                            </div>
+                            <div className="text-sm">
+                              <span className="block">Out 2</span>
+                              <TimeInput
+                                className="mt-1 bg-white"
+                                aria-label="Out 2"
+                                showSeconds={false}
+                                value={checkOut2}
+                                onChange={(val) => {
+                                  editedTimeFieldsRef.current.out2 = true;
+                                  setCheckOut2(val);
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setAttShowShift2(true)}
+                          >
+                            <Plus className="size-3.5" /> Thêm ca 2
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+                  {requestType === 'LATE_ARRIVAL' ? (
+                    <div className="text-sm">
+                      <span className="block">Giờ In dự kiến *</span>
+                      <TimeInput
+                        className="mt-1 bg-white"
+                        aria-label="Giờ In dự kiến"
+                        showSeconds={false}
+                        required
+                        value={checkIn}
+                        onChange={(val) => {
+                          editedTimeFieldsRef.current.in1 = true;
+                          setCheckIn(val);
+                        }}
+                      />
+                    </div>
+                  ) : null}
+                  {requestType === 'WRONG_SCHEDULE' ? (
+                    <div className="space-y-3">
+                      <label className="block text-sm">
+                        Ca muốn đổi sang
+                        <Select
+                          className="mt-1 bg-white"
+                          value={workScheduleId}
+                          onChange={(event) => setWorkScheduleId(event.target.value)}
+                        >
+                          <option value="">Chọn ca</option>
+                          {(schedules ?? []).map((schedule) => (
+                            <option key={schedule.id} value={schedule.id}>
+                              {schedule.name} · {schedule.startTime}–{schedule.endTime}
+                              {schedule.secondStartTime && schedule.secondEndTime
+                                ? ` · ${schedule.secondStartTime}–${schedule.secondEndTime}`
+                                : ''}
+                            </option>
+                          ))}
+                        </Select>
+                      </label>
+                      <div
+                        className={
+                          scheduleSegmentCount === 2 ? 'grid gap-3 sm:grid-cols-2' : 'space-y-3'
+                        }
+                      >
+                        {Array.from({ length: scheduleSegmentCount }, (_, index) => (
+                          <label className="block text-sm" key={index}>
+                            {scheduleSegmentCount === 2 ? `Chi nhánh ca ${index + 1}` : 'Chi nhánh'}
+                            <Select
+                              className="mt-1 bg-white"
+                              value={workScheduleBranchIds[index] ?? ''}
+                              onChange={(event) =>
+                                setWorkScheduleBranchIds((current) =>
+                                  current.map((id, item) =>
+                                    item === index ? event.target.value : id,
+                                  ),
+                                )
+                              }
+                            >
+                              <option value="">Chọn chi nhánh</option>
+                              {(branches ?? []).map((branch) => (
+                                <option key={branch.id} value={branch.id}>
+                                  {branch.name}
                                 </option>
                               ))}
                             </Select>
                           </label>
-                          <div
-                            className={
-                              scheduleSegmentCount === 2 ? 'grid gap-3 sm:grid-cols-2' : 'space-y-3'
-                            }
-                          >
-                            {Array.from({ length: scheduleSegmentCount }, (_, index) => (
-                              <label className="block text-sm" key={index}>
-                                {scheduleSegmentCount === 2
-                                  ? `Chi nhánh ca ${index + 1}`
-                                  : 'Chi nhánh'}
-                                <Select
-                                  className="mt-1"
-                                  value={workScheduleBranchIds[index] ?? ''}
-                                  onChange={(event) =>
-                                    setWorkScheduleBranchIds((current) =>
-                                      current.map((id, item) =>
-                                        item === index ? event.target.value : id,
-                                      ),
-                                    )
-                                  }
-                                >
-                                  <option value="">Chọn chi nhánh</option>
-                                  {(branches ?? []).map((branch) => (
-                                    <option key={branch.id} value={branch.id}>
-                                      {branch.name}
-                                    </option>
-                                  ))}
-                                </Select>
-                              </label>
-                            ))}
-                          </div>
-                        </div>
-                      ) : null}
-                      {['GPS_UNAVAILABLE', 'GPS_PERMISSION_DENIED', 'OUTSIDE_GEOFENCE'].includes(
-                        requestType,
-                      ) ? (
-                        <label className="block text-sm">
-                          Chi nhánh
-                          <Select
-                            className="mt-1"
-                            value={branchLocationId}
-                            onChange={(event) => setBranchLocationId(event.target.value)}
-                          >
-                            <option value="">Chọn địa điểm</option>
-                            {(locations ?? []).map((location) => (
-                              <option key={location.id} value={location.id}>
-                                {location.branchName}
-                              </option>
-                            ))}
-                          </Select>
-                        </label>
-                      ) : null}
-                      {requestType === 'FACE_UNRECOGNIZED' ? (
-                        <label className="block text-sm">
-                          Nhân viên cần gắn lượt chấm
-                          <Select
-                            className="mt-1"
-                            value={targetEmployeeId}
-                            onChange={(event) => setTargetEmployeeId(event.target.value)}
-                          >
-                            <option value="">Chọn nhân viên</option>
-                            {(employees?.items ?? []).map((employee) => (
-                              <option key={employee.id} value={employee.id}>
-                                {employee.fullName} · {employee.employeeNo}
-                              </option>
-                            ))}
-                          </Select>
-                        </label>
-                      ) : null}
-                      {requestType === 'OVERTIME' ? (
-                        isLegacyMinutesOt ? (
-                          <label className="block text-sm">
-                            Số phút xin làm thêm
-                            <Input
-                              className="mt-1"
-                              type="number"
-                              min="1"
-                              max="1440"
-                              value={overtimeMinutes}
-                              onChange={(event) => setOvertimeMinutes(event.target.value)}
-                            />
-                          </label>
-                        ) : otHasTwoShifts ? (
-                          <div className="space-y-3">
-                            <div className="grid grid-cols-2 gap-3">
-                              <div>
-                                <Label htmlFor="att-self-ot-s1-in">Đầu ca 1 *</Label>
-                                <TimeInput
-                                  id="att-self-ot-s1-in"
-                                  showSeconds={false}
-                                  className="mt-1 h-10"
-                                  value={otManualStart1}
-                                  onChange={setOtManualStart1}
-                                />
-                              </div>
-                              <div>
-                                <Label htmlFor="att-self-ot-s1-out">Cuối ca 1 *</Label>
-                                <TimeInput
-                                  id="att-self-ot-s1-out"
-                                  showSeconds={false}
-                                  className="mt-1 h-10"
-                                  value={otManualEnd1}
-                                  onChange={setOtManualEnd1}
-                                />
-                              </div>
-                            </div>
-                            <div className="grid grid-cols-2 gap-3">
-                              <div>
-                                <Label htmlFor="att-self-ot-s2-in">Đầu ca 2 *</Label>
-                                <TimeInput
-                                  id="att-self-ot-s2-in"
-                                  showSeconds={false}
-                                  className="mt-1 h-10"
-                                  value={otManualStart2}
-                                  onChange={setOtManualStart2}
-                                />
-                              </div>
-                              <div>
-                                <Label htmlFor="att-self-ot-s2-out">Cuối ca 2 *</Label>
-                                <TimeInput
-                                  id="att-self-ot-s2-out"
-                                  showSeconds={false}
-                                  className="mt-1 h-10"
-                                  value={otManualEnd2}
-                                  onChange={setOtManualEnd2}
-                                />
-                              </div>
-                            </div>
-                            {otManualTimesError ? (
-                              <p className="text-xs text-rose-600">{otManualTimesError}</p>
-                            ) : null}
-                          </div>
-                        ) : (
-                          <div className="space-y-2">
-                            <div className="grid grid-cols-2 gap-3">
-                              <div>
-                                <Label htmlFor="att-self-ot-in">Đầu ca *</Label>
-                                <TimeInput
-                                  id="att-self-ot-in"
-                                  showSeconds={false}
-                                  className="mt-1 h-10"
-                                  value={otManualStart1}
-                                  onChange={setOtManualStart1}
-                                />
-                              </div>
-                              <div>
-                                <Label htmlFor="att-self-ot-out">Cuối ca *</Label>
-                                <TimeInput
-                                  id="att-self-ot-out"
-                                  showSeconds={false}
-                                  className="mt-1 h-10"
-                                  value={otManualEnd1}
-                                  onChange={setOtManualEnd1}
-                                />
-                              </div>
-                            </div>
-                            {otManualTimesError ? (
-                              <p className="text-xs text-rose-600">{otManualTimesError}</p>
-                            ) : null}
-                          </div>
-                        )
-                      ) : null}
-                      <label className="block text-sm font-medium">
-                        Nội dung
-                        <textarea
-                          value={note}
-                          onChange={(event) => setNote(event.target.value)}
-                          className="mt-1 min-h-24 w-full rounded-xl border border-border px-3 py-2 text-sm"
-                          maxLength={1000}
-                        />
-                      </label>
-                      <div className="space-y-2">
-                        <p className="text-sm font-medium">
-                          {requiresSelfEditEvidence
-                            ? `Ảnh minh chứng * (${remainingEvidenceCount}/5)`
-                            : `Ảnh minh chứng (${remainingEvidenceCount}/5)`}
-                        </p>
-                        <EvidencePhotoAddButton
-                          remainingSlots={Math.max(0, 5 - remainingEvidenceCount)}
-                          onAddPhotos={(photos) =>
-                            setEvidencePhotos((current) => [...current, ...photos].slice(0, 5))
-                          }
-                          onProcessingChange={setCompressingPhotos}
-                        />
-                      </div>
-                      {(attendanceDetail?.approvalEvidencePhotos?.length ?? 0) > 0 ||
-                      evidencePhotos.length > 0 ? (
-                        <div>
-                          <p className="mb-2 text-sm font-medium">
-                            Ảnh chứng minh ({remainingEvidenceCount}/5)
-                          </p>
-                          <EvidencePhotoGrid
-                            columnsClassName="grid-cols-3 gap-2"
-                            photos={[
-                              ...(attendanceDetail?.approvalEvidencePhotos ?? [])
-                                .map((photo, index) => ({ photo, index }))
-                                .filter(({ index }) => !removedEvidencePhotoIndexes.includes(index))
-                                .map(({ photo, index }) => ({
-                                  src: photo,
-                                  key: `existing-att-${index}-${photo.slice(-16)}`,
-                                  label: `Ảnh chứng minh ${index + 1}`,
-                                  onRemove: () =>
-                                    setRemovedEvidencePhotoIndexes((current) =>
-                                      current.includes(index) ? current : [...current, index],
-                                    ),
-                                })),
-                              ...evidencePhotos.map((photo, index) => ({
-                                src: photo,
-                                key: `new-att-${index}-${photo.slice(-16)}`,
-                                label: `Ảnh mới ${index + 1}`,
-                                isNew: true,
-                                onRemove: () =>
-                                  setEvidencePhotos((current) =>
-                                    current.filter((_, itemIndex) => itemIndex !== index),
-                                  ),
-                              })),
-                            ]}
-                          />
-                        </div>
-                      ) : null}
-                      <div className="flex justify-end gap-2">
-                        <Button type="button" variant="secondary" onClick={() => setEditing(false)}>
-                          Hủy
-                        </Button>
-                        <Button
-                          type="button"
-                          disabled={updateRequest.isPending || attendanceEditInvalid}
-                          onClick={saveEdit}
-                        >
-                          Lưu
-                        </Button>
+                        ))}
                       </div>
                     </div>
-                  )}
-                </section>
-              ) : null}
-              {canProcessAttendance ? (
-                <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-                  {firstItem?.type === 'OVERTIME' && status !== 'APPROVED' ? (
+                  ) : null}
+                  {['GPS_UNAVAILABLE', 'GPS_PERMISSION_DENIED', 'OUTSIDE_GEOFENCE'].includes(
+                    requestType,
+                  ) ? (
+                    <label className="block text-sm">
+                      Chi nhánh
+                      <Select
+                        className="mt-1 bg-white"
+                        value={branchLocationId}
+                        onChange={(event) => setBranchLocationId(event.target.value)}
+                      >
+                        <option value="">Chọn địa điểm</option>
+                        {(locations ?? []).map((location) => (
+                          <option key={location.id} value={location.id}>
+                            {location.branchName}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                  ) : null}
+                  {requestType === 'FACE_UNRECOGNIZED' ? (
+                    <label className="block text-sm">
+                      Nhân viên cần gắn lượt chấm
+                      <Select
+                        className="mt-1 bg-white"
+                        value={targetEmployeeId}
+                        onChange={(event) => setTargetEmployeeId(event.target.value)}
+                      >
+                        <option value="">Chọn nhân viên</option>
+                        {(employees?.items ?? []).map((employee) => (
+                          <option key={employee.id} value={employee.id}>
+                            {employee.fullName} · {employee.employeeNo}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                  ) : null}
+                  {requestType === 'OVERTIME' ? (
                     isLegacyMinutesOt ? (
-                      <label className="mb-3 block text-sm font-medium text-amber-950">
-                        Số phút làm thêm được duyệt
+                      <label className="block text-sm">
+                        Số phút xin làm thêm
                         <Input
                           className="mt-1 bg-white"
                           type="number"
-                          min="0"
+                          min="1"
                           max="1440"
-                          step="1"
-                          value={overtimeApprovedMinutes}
-                          onChange={(event) => setOvertimeApprovedMinutes(event.target.value)}
+                          value={overtimeMinutes}
+                          onChange={(event) => setOvertimeMinutes(event.target.value)}
                         />
                       </label>
-                    ) : (
-                      <div className="mb-3 space-y-2">
-                        <span className="block text-sm font-medium text-amber-950">
-                          Khung giờ ca được duyệt
-                        </span>
-                        {otHasTwoShifts ? (
-                          <div className="space-y-2">
-                            <div className="grid grid-cols-2 gap-2">
-                              <div>
-                                <span className="text-xs text-amber-900">Đầu ca 1</span>
-                                <TimeInput
-                                  showSeconds={false}
-                                  className="mt-0.5 h-10 bg-white"
-                                  value={otManualStart1}
-                                  onChange={setOtManualStart1}
-                                />
-                              </div>
-                              <div>
-                                <span className="text-xs text-amber-900">Cuối ca 1</span>
-                                <TimeInput
-                                  showSeconds={false}
-                                  className="mt-0.5 h-10 bg-white"
-                                  value={otManualEnd1}
-                                  onChange={setOtManualEnd1}
-                                />
-                              </div>
-                            </div>
-                            <div className="grid grid-cols-2 gap-2">
-                              <div>
-                                <span className="text-xs text-amber-900">Đầu ca 2</span>
-                                <TimeInput
-                                  showSeconds={false}
-                                  className="mt-0.5 h-10 bg-white"
-                                  value={otManualStart2}
-                                  onChange={setOtManualStart2}
-                                />
-                              </div>
-                              <div>
-                                <span className="text-xs text-amber-900">Cuối ca 2</span>
-                                <TimeInput
-                                  showSeconds={false}
-                                  className="mt-0.5 h-10 bg-white"
-                                  value={otManualEnd2}
-                                  onChange={setOtManualEnd2}
-                                />
-                              </div>
-                            </div>
+                    ) : otHasTwoShifts ? (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <Label htmlFor="att-self-ot-s1-in">In 1 *</Label>
+                            <TimeInput
+                              id="att-self-ot-s1-in"
+                              showSeconds={false}
+                              className="mt-1 h-10 bg-white"
+                              value={otManualStart1}
+                              onChange={setOtManualStart1}
+                            />
                           </div>
-                        ) : (
+                          <div>
+                            <Label htmlFor="att-self-ot-s1-out">Out 1 *</Label>
+                            <TimeInput
+                              id="att-self-ot-s1-out"
+                              showSeconds={false}
+                              className="mt-1 h-10 bg-white"
+                              value={otManualEnd1}
+                              onChange={setOtManualEnd1}
+                            />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <Label htmlFor="att-self-ot-s2-in">In 2 *</Label>
+                            <TimeInput
+                              id="att-self-ot-s2-in"
+                              showSeconds={false}
+                              className="mt-1 h-10 bg-white"
+                              value={otManualStart2}
+                              onChange={setOtManualStart2}
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="att-self-ot-s2-out">Out 2 *</Label>
+                            <TimeInput
+                              id="att-self-ot-s2-out"
+                              showSeconds={false}
+                              className="mt-1 h-10 bg-white"
+                              value={otManualEnd2}
+                              onChange={setOtManualEnd2}
+                            />
+                          </div>
+                        </div>
+                        {otManualTimesError ? (
+                          <p className="text-xs text-rose-600">{otManualTimesError}</p>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <Label htmlFor="att-self-ot-in">In *</Label>
+                            <TimeInput
+                              id="att-self-ot-in"
+                              showSeconds={false}
+                              className="mt-1 h-10 bg-white"
+                              value={otManualStart1}
+                              onChange={setOtManualStart1}
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="att-self-ot-out">Out *</Label>
+                            <TimeInput
+                              id="att-self-ot-out"
+                              showSeconds={false}
+                              className="mt-1 h-10 bg-white"
+                              value={otManualEnd1}
+                              onChange={setOtManualEnd1}
+                            />
+                          </div>
+                        </div>
+                        {otManualTimesError ? (
+                          <p className="text-xs text-rose-600">{otManualTimesError}</p>
+                        ) : null}
+                      </div>
+                    )
+                  ) : null}
+                  <label className="block text-sm font-medium">
+                    Lý do
+                    <textarea
+                      value={note}
+                      onChange={(event) => setNote(event.target.value)}
+                      className="mt-1 min-h-24 w-full rounded-xl border border-border bg-white px-3 py-2 text-sm"
+                      maxLength={1000}
+                    />
+                  </label>
+                  <div className="space-y-2">
+                    <p className="text-sm font-medium">
+                      {requiresSelfEditEvidence
+                        ? `Ảnh minh chứng * (${remainingEvidenceCount}/5)`
+                        : `Ảnh minh chứng (${remainingEvidenceCount}/5)`}
+                    </p>
+                    <EvidencePhotoAddButton
+                      remainingSlots={Math.max(0, 5 - remainingEvidenceCount)}
+                      onAddPhotos={(photos) =>
+                        setEvidencePhotos((current) => [...current, ...photos].slice(0, 5))
+                      }
+                      onProcessingChange={setCompressingPhotos}
+                    />
+                  </div>
+                  {(attendanceDetail?.approvalEvidencePhotos?.length ?? 0) > 0 ||
+                  evidencePhotos.length > 0 ? (
+                    <div>
+                      <p className="mb-2 text-sm font-medium">
+                        Ảnh chứng minh ({remainingEvidenceCount}/5)
+                      </p>
+                      <EvidencePhotoGrid
+                        columnsClassName="grid-cols-3 gap-2"
+                        photos={[
+                          ...(attendanceDetail?.approvalEvidencePhotos ?? [])
+                            .map((photo, index) => ({ photo, index }))
+                            .filter(({ index }) => !removedEvidencePhotoIndexes.includes(index))
+                            .map(({ photo, index }) => ({
+                              src: photo,
+                              key: `existing-att-${index}-${photo.slice(-16)}`,
+                              label: `Ảnh chứng minh ${index + 1}`,
+                              onRemove: () =>
+                                setRemovedEvidencePhotoIndexes((current) =>
+                                  current.includes(index) ? current : [...current, index],
+                                ),
+                            })),
+                          ...evidencePhotos.map((photo, index) => ({
+                            src: photo,
+                            key: `new-att-${index}-${photo.slice(-16)}`,
+                            label: `Ảnh mới ${index + 1}`,
+                            isNew: true,
+                            onRemove: () =>
+                              setEvidencePhotos((current) =>
+                                current.filter((_, itemIndex) => itemIndex !== index),
+                              ),
+                          })),
+                        ]}
+                      />
+                    </div>
+                  ) : null}
+                  <div className="flex justify-end gap-2">
+                    <Button type="button" variant="secondary" onClick={() => setEditing(false)}>
+                      Hủy
+                    </Button>
+                    <Button
+                      type="button"
+                      disabled={updateRequest.isPending || attendanceEditInvalid}
+                      onClick={saveEdit}
+                    >
+                      Lưu
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="grid gap-3 text-sm sm:grid-cols-2">
+                    <div>
+                      <p className="text-xs text-ink-muted">Nội dung đề xuất</p>
+                      {displayAttendance.approvalItems?.length ? (
+                        displayAttendance.approvalItems.map((item, index) => (
+                          <p
+                            key={`${item.type}-time-${index}`}
+                            className="mt-0.5 font-medium tabular-nums"
+                          >
+                            {attendanceItemDetail(item) ||
+                              ATTENDANCE_REASON[item.type] ||
+                              'Xem xét chấm công'}
+                          </p>
+                        ))
+                      ) : (
+                        <p className="mt-0.5 font-medium">
+                          {attendanceTypeBadgeLabel || 'Xem xét chấm công'}
+                        </p>
+                      )}
+                    </div>
+                    {displayAttendance.attendanceBranchName ||
+                    displayAttendance.manualWorkScheduleName ||
+                    displayAttendance.workScheduleName ? (
+                      <div className="space-y-1">
+                        {displayAttendance.attendanceBranchName ? (
+                          <div>
+                            <p className="text-xs text-ink-muted">Chi nhánh</p>
+                            <p className="font-medium">{displayAttendance.attendanceBranchName}</p>
+                          </div>
+                        ) : null}
+                        {displayAttendance.manualWorkScheduleName ||
+                        displayAttendance.workScheduleName ? (
+                          <div>
+                            <p className="text-xs text-ink-muted">Ca đề xuất / áp dụng</p>
+                            <p className="font-medium">
+                              {displayAttendance.manualWorkScheduleName ??
+                                displayAttendance.workScheduleName}
+                            </p>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium">Lý do</p>
+                    <p className="mt-1 whitespace-pre-wrap text-sm text-ink-muted">
+                      {displayAttendance.approvalRequestNote || '—'}
+                    </p>
+                  </div>
+                  {displayAttendance.approvalReviewNote ? (
+                    <div className="rounded-lg border border-amber-200/80 bg-amber-50/60 p-3">
+                      <p className="text-sm font-medium text-amber-950">Phản hồi quản lý</p>
+                      <p className="mt-1 whitespace-pre-wrap text-sm text-amber-900">
+                        {displayAttendance.approvalReviewNote}
+                      </p>
+                    </div>
+                  ) : null}
+                  {!editing && (attendanceDetail?.approvalEvidencePhotos?.length ?? 0) > 0 ? (
+                    <div>
+                      <p className="mb-2 text-sm font-medium">
+                        Ảnh minh chứng ({attendanceDetail?.approvalEvidencePhotos?.length})
+                      </p>
+                      {canReadAttendanceDetail && attendanceDetailQuery.isLoading ? (
+                        <p className="text-xs text-ink-muted">Đang tải ảnh minh chứng…</p>
+                      ) : (
+                        <EvidencePhotoGrid
+                          photos={attendanceDetail?.approvalEvidencePhotos ?? []}
+                        />
+                      )}
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </ApprovalProposalCard>
+
+            {notedApprovalItems.length > 0 ? (
+              <div className="space-y-2">
+                {notedApprovalItems.map((item, index) => (
+                  <div
+                    key={`${item.type}-${index}`}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4"
+                  >
+                    <p className="text-sm text-ink-muted">{item.note}</p>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            <ApprovalDecisionSection
+              canProcess={canProcessAttendance}
+              isApproved={status === 'APPROVED'}
+              canWithdraw={canDeleteAttendance}
+              withdrawLabel={canWithdrawAttendance ? 'Rút đơn' : 'Xóa đơn'}
+              isWithdrawing={isRemovingAttendance}
+              onWithdraw={() => setConfirmDeleteAttendanceOpen(true)}
+              hideStandaloneWithdraw={editing || managerEditing}
+              reviewNote={reviewNote}
+              onReviewNoteChange={setReviewNote}
+              extraFields={
+                firstItem?.type === 'OVERTIME' ? (
+                  isLegacyMinutesOt ? (
+                    <label className="block text-sm font-medium text-amber-950">
+                      Số phút làm thêm được duyệt
+                      <Input
+                        className="mt-1 bg-white"
+                        type="number"
+                        min="0"
+                        max="1440"
+                        step="1"
+                        value={overtimeApprovedMinutes}
+                        onChange={(event) => setOvertimeApprovedMinutes(event.target.value)}
+                      />
+                    </label>
+                  ) : (
+                    <div className="space-y-2">
+                      <span className="block text-sm font-medium text-amber-950">
+                        Khung giờ ca được duyệt
+                      </span>
+                      {otHasTwoShifts ? (
+                        <div className="space-y-2">
                           <div className="grid grid-cols-2 gap-2">
                             <div>
-                              <span className="text-xs text-amber-900">Đầu ca</span>
+                              <span className="text-xs text-amber-900">In 1</span>
                               <TimeInput
                                 showSeconds={false}
                                 className="mt-0.5 h-10 bg-white"
@@ -2174,7 +2439,7 @@ export function ApprovalRequestDialog({
                               />
                             </div>
                             <div>
-                              <span className="text-xs text-amber-900">Cuối ca</span>
+                              <span className="text-xs text-amber-900">Out 1</span>
                               <TimeInput
                                 showSeconds={false}
                                 className="mt-0.5 h-10 bg-white"
@@ -2183,595 +2448,359 @@ export function ApprovalRequestDialog({
                               />
                             </div>
                           </div>
-                        )}
-                        {otManualTimesError ? (
-                          <p className="text-xs text-rose-600">{otManualTimesError}</p>
-                        ) : null}
-                      </div>
-                    )
-                  ) : null}
-                  <label className="block text-sm font-medium text-amber-950">
-                    {status === 'APPROVED'
-                      ? 'Ghi chú hủy duyệt (không bắt buộc)'
-                      : 'Ghi chú hoặc nội dung cần nhân viên bổ sung'}
-                    <textarea
-                      value={reviewNote}
-                      onChange={(event) => setReviewNote(event.target.value)}
-                      className="mt-1 min-h-20 w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-sm font-normal"
-                      maxLength={1000}
-                    />
-                  </label>
-                  <div className="mt-3 flex flex-wrap justify-end gap-2">
-                    {status === 'APPROVED' ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={reviewRequest.isPending}
-                        onClick={() => decide('CANCEL_APPROVAL')}
-                      >
-                        <X /> Hủy duyệt
-                      </Button>
-                    ) : (
-                      <>
-                        <Button
-                          type="button"
-                          variant="danger"
-                          disabled={reviewRequest.isPending}
-                          onClick={() => decide('REJECTED')}
-                        >
-                          Từ chối
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          disabled={reviewRequest.isPending || !reviewNote.trim()}
-                          onClick={() => decide('NEEDS_MORE_INFO')}
-                        >
-                          Cần bổ sung
-                        </Button>
-                        <Button
-                          type="button"
-                          disabled={
-                            reviewRequest.isPending ||
-                            (firstItem?.type === 'OVERTIME' &&
-                              (isLegacyMinutesOt
-                                ? (overtimeApprovedMinutes === '' && !firstItem.overtimeMinutes) ||
-                                  !Number.isInteger(Number(overtimeApprovedMinutes)) ||
-                                  Number(overtimeApprovedMinutes) < 0 ||
-                                  Number(overtimeApprovedMinutes) > 1440
-                                : Boolean(otManualTimesError)))
-                          }
-                          onClick={() => decide('APPROVED')}
-                        >
-                          Duyệt
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </section>
-              ) : null}
-            </div>
-            <section className="rounded-xl border border-border p-4">
-              <h3 className="mb-3 font-medium">Lịch sử thao tác</h3>
-              {historyQuery.data?.length ? (
-                <ol className="space-y-3">
-                  {(
-                    historyQuery.data as Array<
-                      AttendanceApprovalHistoryEntry & WorkApprovalEditHistoryMeta
-                    >
-                  ).map((entry) => {
-                    const isManagerEdit = Boolean(entry.editedByManager);
-                    return (
-                      <li
-                        key={entry.id}
-                        className={
-                          isManagerEdit
-                            ? 'border-l-2 border-sky-500 pl-3'
-                            : 'border-l-2 border-border pl-3'
-                        }
-                      >
-                        <p className="text-sm font-medium">
-                          {isManagerEdit
-                            ? 'Chỉnh sửa phiếu'
-                            : (HISTORY_LABEL[entry.detailAction ?? entry.action] ??
-                              entry.detailAction ??
-                              entry.action)}
-                        </p>
-                        <p className="mt-0.5 text-xs text-ink-muted">
-                          {entry.actor?.fullName ?? 'Hệ thống'} ·{' '}
-                          {formatVnDateTime(entry.createdAt, 'medium')}
-                        </p>
-                        {isManagerEdit && entry.changes?.length ? (
-                          <ul className="mt-1.5 space-y-0.5 text-xs text-ink-muted">
-                            {entry.changes.map((change, idx) => (
-                              <li key={`${change.field}-${idx}`}>
-                                • {formatHistoryChangeLine(change)}
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null}
-                        {isManagerEdit && entry.editNote ? (
-                          <p className="mt-1 text-xs italic text-ink-muted">
-                            Ghi chú: {entry.editNote}
-                          </p>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ol>
-              ) : (
-                <p className="text-sm text-ink-muted">Chưa có thao tác.</p>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <span className="text-xs text-amber-900">In 2</span>
+                              <TimeInput
+                                showSeconds={false}
+                                className="mt-0.5 h-10 bg-white"
+                                value={otManualStart2}
+                                onChange={setOtManualStart2}
+                              />
+                            </div>
+                            <div>
+                              <span className="text-xs text-amber-900">Out 2</span>
+                              <TimeInput
+                                showSeconds={false}
+                                className="mt-0.5 h-10 bg-white"
+                                value={otManualEnd2}
+                                onChange={setOtManualEnd2}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <span className="text-xs text-amber-900">In</span>
+                            <TimeInput
+                              showSeconds={false}
+                              className="mt-0.5 h-10 bg-white"
+                              value={otManualStart1}
+                              onChange={setOtManualStart1}
+                            />
+                          </div>
+                          <div>
+                            <span className="text-xs text-amber-900">Out</span>
+                            <TimeInput
+                              showSeconds={false}
+                              className="mt-0.5 h-10 bg-white"
+                              value={otManualEnd1}
+                              onChange={setOtManualEnd1}
+                            />
+                          </div>
+                        </div>
+                      )}
+                      {otManualTimesError ? (
+                        <p className="text-xs text-rose-600">{otManualTimesError}</p>
+                      ) : null}
+                    </div>
+                  )
+                ) : null
+              }
+              isSubmitting={reviewRequest.isPending}
+              approveDisabled={Boolean(
+                firstItem?.type === 'OVERTIME' &&
+                  (isLegacyMinutesOt
+                    ? (overtimeApprovedMinutes === '' && !firstItem.overtimeMinutes) ||
+                      !Number.isInteger(Number(overtimeApprovedMinutes)) ||
+                      Number(overtimeApprovedMinutes) < 0 ||
+                      Number(overtimeApprovedMinutes) > 1440
+                    : Boolean(otManualTimesError)),
               )}
-            </section>
-          </div>
+              onReject={() => decide('REJECTED')}
+              onNeedsMoreInfo={() => decide('NEEDS_MORE_INFO')}
+              onApprove={() => decide('APPROVED')}
+              onCancelApproval={() => decide('CANCEL_APPROVAL')}
+            />
+          </>
         ) : leaveData ? (
-          <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)]">
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-canvas/50 p-4">
-                <div>
-                  <p className="font-semibold">{leaveData.employee.fullName}</p>
-                  <p className="text-sm text-ink-muted">
-                    {formatLeaveTypeName(leaveData.leaveType.name)} ·{' '}
-                    {leaveData.employee.employeeNo}
-                  </p>
-                </div>
-                <StatusBadge status={leaveData.status} />
-              </div>
-              <section className="rounded-xl border border-border p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-semibold">{formatLeaveTypeName(leaveData.leaveType.name)}</h3>
-                  {canManagerEditLeave && !managerEditing ? (
-                    <Button type="button" size="sm" variant="secondary" onClick={openManagerEdit}>
-                      <Pencil className="size-3.5" /> Sửa đơn
-                    </Button>
-                  ) : null}
-                </div>
-                {managerEditing ? (
-                  <div className="mt-3 space-y-3 border-t border-border pt-3">
-                    <div>
-                      <Label htmlFor="leave-mgr-type">Loại phép</Label>
-                      <Select
-                        id="leave-mgr-type"
-                        className="mt-1"
-                        value={leaveTypeId}
-                        onChange={(event) => setLeaveTypeId(event.target.value)}
-                      >
-                        {leaveTypeOptions.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {formatLeaveTypeName(item.name)}
-                          </option>
-                        ))}
-                      </Select>
-                    </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div>
-                        <Label htmlFor="leave-mgr-start">Từ ngày</Label>
-                        <Input
-                          id="leave-mgr-start"
-                          type="date"
-                          className="mt-1"
-                          value={leaveStartDate}
-                          onChange={(event) => setLeaveStartDate(event.target.value)}
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="leave-mgr-end">Đến ngày</Label>
-                        <Input
-                          id="leave-mgr-end"
-                          type="date"
-                          className="mt-1"
-                          value={leaveEndDate}
-                          onChange={(event) => setLeaveEndDate(event.target.value)}
-                        />
-                      </div>
-                    </div>
-                    {managerLeaveDateError ? (
-                      <p className="text-xs text-rose-600">{managerLeaveDateError}</p>
-                    ) : null}
-                    <div>
-                      <Label htmlFor="leave-mgr-reason">Nội dung / Lý do</Label>
-                      <Textarea
-                        id="leave-mgr-reason"
-                        value={leaveReason}
-                        onChange={(event) => setLeaveReason(event.target.value)}
-                        className="mt-1 min-h-20"
-                        maxLength={1000}
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="leave-mgr-edit-note">Ghi chú chỉnh sửa (tùy chọn)</Label>
-                      <Input
-                        id="leave-mgr-edit-note"
-                        className="mt-1"
-                        maxLength={300}
-                        placeholder="Ví dụ: Điều chỉnh lại ngày nghỉ theo xác nhận của nhân viên"
-                        value={editNote}
-                        onChange={(event) => setEditNote(event.target.value)}
-                      />
-                    </div>
-                    <div className="flex flex-wrap justify-end gap-2 pt-1">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={updateWorkApproval.isPending}
-                        onClick={() => setManagerEditing(false)}
-                      >
-                        Hủy
-                      </Button>
-                      <Button
-                        type="button"
-                        disabled={managerLeaveInvalid || updateWorkApproval.isPending}
-                        onClick={saveManagerLeave}
-                      >
-                        {updateWorkApproval.isPending ? 'Đang lưu…' : 'Lưu thay đổi'}
-                      </Button>
-                    </div>
+          <>
+            <ApprovalProposalCard
+              typeBadgeLabel={formatLeaveTypeName(leaveData.leaveType.name)}
+              canEdit={(canManagerEditLeave && !managerEditing) || (canEditLeave && !editing)}
+              onEdit={
+                canManagerEditLeave && !managerEditing
+                  ? openManagerEdit
+                  : canEditLeave && !editing
+                    ? () => setEditing(true)
+                    : undefined
+              }
+            >
+              {managerEditing ? (
+                <div className="mt-3 space-y-3 border-t border-border pt-3">
+                  <div>
+                    <Label htmlFor="leave-mgr-type">Loại phép</Label>
+                    <Select
+                      id="leave-mgr-type"
+                      className="mt-1"
+                      value={leaveTypeId}
+                      onChange={(event) => setLeaveTypeId(event.target.value)}
+                    >
+                      {leaveTypeOptions.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {formatLeaveTypeName(item.name)}
+                        </option>
+                      ))}
+                    </Select>
                   </div>
-                ) : editing && canEditLeave ? (
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    <label className="space-y-1 text-sm">
-                      Từ ngày
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <Label htmlFor="leave-mgr-start">Từ ngày</Label>
                       <Input
+                        id="leave-mgr-start"
                         type="date"
+                        className="mt-1"
                         value={leaveStartDate}
                         onChange={(event) => setLeaveStartDate(event.target.value)}
                       />
-                    </label>
-                    <label className="space-y-1 text-sm">
-                      Đến ngày
+                    </div>
+                    <div>
+                      <Label htmlFor="leave-mgr-end">Đến ngày</Label>
                       <Input
+                        id="leave-mgr-end"
                         type="date"
+                        className="mt-1"
                         value={leaveEndDate}
                         onChange={(event) => setLeaveEndDate(event.target.value)}
                       />
-                    </label>
-                  </div>
-                ) : (
-                  <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
-                    <div>
-                      <p className="text-xs text-ink-muted">Thời gian xin · Bắt đầu</p>
-                      <p>{formatVnDate(leaveData.startDate)}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-ink-muted">Kết thúc</p>
-                      <p>{formatVnDate(leaveData.endDate)}</p>
                     </div>
                   </div>
-                )}
-                {!managerEditing ? (
-                  <label className="mt-3 block text-sm font-medium">
-                    Nội dung
-                    {canEditLeave && editing ? (
-                      <Textarea
-                        value={leaveReason}
-                        onChange={(event) => setLeaveReason(event.target.value)}
-                        className="mt-1 min-h-24"
-                      />
-                    ) : (
-                      <span className="mt-1 block whitespace-pre-wrap font-normal text-ink-muted">
-                        {leaveData.reason}
-                      </span>
-                    )}
+                  {managerLeaveDateError ? (
+                    <p className="text-xs text-rose-600">{managerLeaveDateError}</p>
+                  ) : null}
+                  <div>
+                    <Label htmlFor="leave-mgr-reason">Nội dung / Lý do</Label>
+                    <Textarea
+                      id="leave-mgr-reason"
+                      value={leaveReason}
+                      onChange={(event) => setLeaveReason(event.target.value)}
+                      className="mt-1 min-h-20"
+                      maxLength={1000}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="leave-mgr-edit-note">Ghi chú chỉnh sửa (tùy chọn)</Label>
+                    <Input
+                      id="leave-mgr-edit-note"
+                      className="mt-1"
+                      maxLength={300}
+                      placeholder="Ví dụ: Điều chỉnh lại ngày nghỉ theo xác nhận của nhân viên"
+                      value={editNote}
+                      onChange={(event) => setEditNote(event.target.value)}
+                    />
+                  </div>
+                  <div className="flex flex-wrap justify-end gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={updateWorkApproval.isPending}
+                      onClick={() => setManagerEditing(false)}
+                    >
+                      Hủy
+                    </Button>
+                    <Button
+                      type="button"
+                      disabled={managerLeaveInvalid || updateWorkApproval.isPending}
+                      onClick={saveManagerLeave}
+                    >
+                      {updateWorkApproval.isPending ? 'Đang lưu…' : 'Lưu thay đổi'}
+                    </Button>
+                  </div>
+                </div>
+              ) : editing && canEditLeave ? (
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <label className="space-y-1 text-sm">
+                    Từ ngày
+                    <Input
+                      type="date"
+                      value={leaveStartDate}
+                      onChange={(event) => setLeaveStartDate(event.target.value)}
+                    />
                   </label>
-                ) : null}
-                {editing && canEditLeave ? (
-                  <div className="mt-3 space-y-2">
-                    <p className="text-sm font-medium">
-                      Ảnh minh chứng ({(leaveData.evidencePhotos?.length ?? 0) + leavePhotos.length}
-                      /5)
-                    </p>
-                    <EvidencePhotoAddButton
-                      remainingSlots={Math.max(
-                        0,
-                        5 - (leaveData.evidencePhotos?.length ?? 0) - leavePhotos.length,
-                      )}
-                      onAddPhotos={(encoded) =>
+                  <label className="space-y-1 text-sm">
+                    Đến ngày
+                    <Input
+                      type="date"
+                      value={leaveEndDate}
+                      onChange={(event) => setLeaveEndDate(event.target.value)}
+                    />
+                  </label>
+                </div>
+              ) : (
+                <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                  <div>
+                    <p className="text-xs text-ink-muted">Thời gian xin · Bắt đầu</p>
+                    <p>{formatVnDate(leaveData.startDate)}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-ink-muted">Kết thúc</p>
+                    <p>{formatVnDate(leaveData.endDate)}</p>
+                  </div>
+                </div>
+              )}
+              {!managerEditing ? (
+                <label className="mt-3 block text-sm font-medium">
+                  Nội dung
+                  {canEditLeave && editing ? (
+                    <Textarea
+                      value={leaveReason}
+                      onChange={(event) => setLeaveReason(event.target.value)}
+                      className="mt-1 min-h-24"
+                    />
+                  ) : (
+                    <span className="mt-1 block whitespace-pre-wrap font-normal text-ink-muted">
+                      {leaveData.reason}
+                    </span>
+                  )}
+                </label>
+              ) : null}
+              {editing && canEditLeave ? (
+                <div className="mt-3 space-y-2">
+                  <p className="text-sm font-medium">
+                    Ảnh minh chứng ({(leaveData.evidencePhotos?.length ?? 0) + leavePhotos.length}
+                    /5)
+                  </p>
+                  <EvidencePhotoAddButton
+                    remainingSlots={Math.max(
+                      0,
+                      5 - (leaveData.evidencePhotos?.length ?? 0) - leavePhotos.length,
+                    )}
+                    onAddPhotos={(encoded) =>
+                      setLeavePhotos((current) =>
+                        [...current, ...encoded].slice(
+                          0,
+                          Math.max(0, 5 - (leaveData.evidencePhotos?.length ?? 0)),
+                        ),
+                      )
+                    }
+                    onProcessingChange={setCompressingPhotos}
+                  />
+                  {leavePhotos.length ? (
+                    <EvidencePhotoGrid
+                      photos={leavePhotos.map((photo, index) => ({
+                        src: photo,
+                        isNew: true,
+                        label: `Ảnh mới ${index + 1}`,
+                      }))}
+                      columnsClassName="grid-cols-3 gap-2"
+                      onRemove={(index) =>
                         setLeavePhotos((current) =>
-                          [...current, ...encoded].slice(
-                            0,
-                            Math.max(0, 5 - (leaveData.evidencePhotos?.length ?? 0)),
-                          ),
+                          current.filter((_, itemIndex) => itemIndex !== index),
                         )
                       }
-                      onProcessingChange={setCompressingPhotos}
                     />
-                    {leavePhotos.length ? (
-                      <EvidencePhotoGrid
-                        photos={leavePhotos.map((photo, index) => ({
-                          src: photo,
-                          isNew: true,
-                          label: `Ảnh mới ${index + 1}`,
-                        }))}
-                        columnsClassName="grid-cols-3 gap-2"
-                        onRemove={(index) =>
-                          setLeavePhotos((current) =>
-                            current.filter((_, itemIndex) => itemIndex !== index),
-                          )
-                        }
-                      />
-                    ) : null}
-                  </div>
-                ) : null}
-                {canEditLeave ? (
-                  <div className="mt-3 flex justify-end gap-2">
-                    {editing ? (
-                      <>
-                        <Button type="button" variant="secondary" onClick={() => setEditing(false)}>
-                          Hủy
-                        </Button>
-                        <Button
-                          type="button"
-                          disabled={
-                            compressingPhotos ||
-                            updateLeave.isPending ||
-                            leaveReason.trim().length < 3 ||
-                            !leaveStartDate ||
-                            !leaveEndDate
-                          }
-                          onClick={() => {
-                            if (submittingRef.current || updateLeave.isPending) return;
-                            submittingRef.current = true;
-                            updateLeave.mutate(
-                              {
-                                startDate: leaveStartDate,
-                                endDate: leaveEndDate,
-                                reason: leaveReason.trim(),
-                                ...(leavePhotos.length
-                                  ? {
-                                      evidencePhotos: [
-                                        ...(leaveData.evidencePhotos ?? []),
-                                        ...leavePhotos,
-                                      ],
-                                    }
-                                  : {}),
-                              },
-                              {
-                                onSuccess: () => {
-                                  setEditing(false);
-                                  setLeavePhotos([]);
-                                },
-                                onSettled: () => {
-                                  submittingRef.current = false;
-                                },
-                              },
-                            );
-                          }}
-                        >
-                          Lưu
-                        </Button>
-                      </>
-                    ) : (
-                      <Button type="button" variant="secondary" onClick={() => setEditing(true)}>
-                        <Pencil /> Sửa phiếu
-                      </Button>
-                    )}
-                  </div>
-                ) : null}
-              </section>
-              {leaveData.evidencePhotos?.length ? (
-                <section className="rounded-xl border border-border p-4">
-                  <h3 className="mb-3 font-medium">
-                    Ảnh chứng minh ({leaveData.evidencePhotos.length})
-                  </h3>
-                  {leaveDetailQuery.isLoading ? (
-                    <p className="text-xs text-ink-muted">Đang tải ảnh minh chứng…</p>
-                  ) : (
-                    <EvidencePhotoGrid
-                      photos={leaveData.evidencePhotos}
-                      altPrefix="Ảnh chứng minh"
-                    />
-                  )}
-                </section>
+                  ) : null}
+                </div>
               ) : null}
-              {leaveData.documentDownloadUrl ? (
-                <section className="rounded-xl border border-border p-4">
-                  <h3 className="mb-2 flex items-center gap-1.5 font-medium">
-                    <Paperclip className="size-4" aria-hidden="true" />
-                    Tệp minh chứng đính kèm
-                  </h3>
-                  {leaveDetailQuery.isLoading ? (
-                    <p className="text-xs text-ink-muted">Đang tải tệp đính kèm…</p>
-                  ) : /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(leaveData.documentUrl ?? '') ? (
-                    <EvidencePhotoGrid
-                      photos={[leaveData.documentDownloadUrl]}
-                      altPrefix="Tệp minh chứng"
-                    />
-                  ) : (
-                    <a
-                      href={resolveClientUrl(leaveData.documentDownloadUrl)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-canvas px-3 py-2 text-sm font-medium text-ink hover:bg-canvas/70"
-                    >
-                      <ExternalLink className="size-4" aria-hidden="true" />
-                      Mở / Tải tệp đính kèm
-                    </a>
-                  )}
-                </section>
-              ) : null}
-              {employeeId === leaveData.employee.id &&
-              ['PENDING', 'NEEDS_MORE_INFO'].includes(leaveData.status) ? (
-                <div className="flex justify-end">
+              {canEditLeave && editing ? (
+                <div className="mt-3 flex justify-end gap-2">
+                  <Button type="button" variant="secondary" onClick={() => setEditing(false)}>
+                    Hủy
+                  </Button>
                   <Button
                     type="button"
-                    variant="secondary"
-                    disabled={withdrawLeave.isPending}
+                    disabled={
+                      compressingPhotos ||
+                      updateLeave.isPending ||
+                      leaveReason.trim().length < 3 ||
+                      !leaveStartDate ||
+                      !leaveEndDate
+                    }
                     onClick={() => {
-                      if (submittingRef.current || withdrawLeave.isPending) return;
-                      if (!window.confirm('Bạn có muốn rút đơn này?')) return;
+                      if (submittingRef.current || updateLeave.isPending) return;
                       submittingRef.current = true;
-                      withdrawLeave.mutate(leaveData.id, {
-                        onSuccess: () => onOpenChange(false),
-                        onError: () => {
-                          submittingRef.current = false;
+                      updateLeave.mutate(
+                        {
+                          startDate: leaveStartDate,
+                          endDate: leaveEndDate,
+                          reason: leaveReason.trim(),
+                          ...(leavePhotos.length
+                            ? {
+                                evidencePhotos: [
+                                  ...(leaveData.evidencePhotos ?? []),
+                                  ...leavePhotos,
+                                ],
+                              }
+                            : {}),
                         },
-                      });
+                        {
+                          onSuccess: () => {
+                            setEditing(false);
+                            setLeavePhotos([]);
+                          },
+                          onSettled: () => {
+                            submittingRef.current = false;
+                          },
+                        },
+                      );
                     }}
                   >
-                    Rút đơn
+                    Lưu
                   </Button>
                 </div>
               ) : null}
-              {canProcessLeave ? (
-                <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-                  <label className="block text-sm font-medium text-amber-950">
-                    {leaveData.status === 'APPROVED'
-                      ? 'Ghi chú hủy duyệt (không bắt buộc)'
-                      : 'Ghi chú hoặc nội dung cần nhân viên bổ sung'}
-                    <Textarea
-                      value={reviewNote}
-                      onChange={(event) => setReviewNote(event.target.value)}
-                      className="mt-1 min-h-20 border-amber-200 bg-white font-normal"
-                      maxLength={1000}
-                    />
-                  </label>
-                  <div className="mt-3 flex justify-end gap-2">
-                    {leaveData.status === 'APPROVED' ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={decideLeave.isPending}
-                        onClick={() => decideLeaveRequest('CANCEL_APPROVAL')}
-                      >
-                        <X /> Hủy duyệt
-                      </Button>
-                    ) : (
-                      <>
-                        <Button
-                          type="button"
-                          variant="danger"
-                          disabled={decideLeave.isPending}
-                          onClick={() => decideLeaveRequest('REJECTED')}
-                        >
-                          Từ chối
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          disabled={decideLeave.isPending || !reviewNote.trim()}
-                          onClick={() => decideLeaveRequest('NEEDS_MORE_INFO')}
-                        >
-                          Cần bổ sung
-                        </Button>
-                        <Button
-                          type="button"
-                          disabled={decideLeave.isPending}
-                          onClick={() => decideLeaveRequest('APPROVED')}
-                        >
-                          Duyệt
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </section>
-              ) : null}
-            </div>
-            <section className="rounded-xl border border-border p-4">
-              <h3 className="mb-3 font-medium">Lịch sử thao tác</h3>
-              {leaveData.events?.length ? (
-                <ol className="space-y-3">
-                  {(leaveData.events as Array<LeaveRequestEvent & WorkApprovalEditHistoryMeta>).map(
-                    (event) => {
-                      const isManagerEdit = Boolean(event.editedByManager);
-                      return (
-                        <li
-                          key={event.id}
-                          className={
-                            isManagerEdit
-                              ? 'border-l-2 border-sky-500 pl-3'
-                              : 'border-l-2 border-border pl-3'
-                          }
-                        >
-                          <p className="text-sm font-medium">
-                            {isManagerEdit
-                              ? 'Chỉnh sửa phiếu'
-                              : (LEAVE_ACTION_LABEL[event.action] ?? event.action)}
-                          </p>
-                          <p className="mt-0.5 text-xs text-ink-muted">
-                            {event.actor?.fullName ?? 'Hệ thống'} ·{' '}
-                            {formatVnDateTime(event.createdAt, 'medium')}
-                          </p>
-                          {isManagerEdit && event.changes?.length ? (
-                            <ul className="mt-1.5 space-y-0.5 text-xs text-ink-muted">
-                              {event.changes.map((change, idx) => (
-                                <li key={`${change.field}-${idx}`}>
-                                  • {formatHistoryChangeLine(change)}
-                                </li>
-                              ))}
-                            </ul>
-                          ) : null}
-                          {isManagerEdit ? (
-                            event.editNote ? (
-                              <p className="mt-1 text-xs italic text-ink-muted">
-                                Ghi chú: {event.editNote}
-                              </p>
-                            ) : null
-                          ) : event.comment ? (
-                            <p className="mt-1 text-sm text-ink-muted">{event.comment}</p>
-                          ) : null}
-                        </li>
-                      );
-                    },
-                  )}
-                </ol>
-              ) : (
-                <p className="text-sm text-ink-muted">Chưa có thao tác.</p>
-              )}
-            </section>
-          </div>
+            </ApprovalProposalCard>
+
+            {leaveData.evidencePhotos?.length ? (
+              <section className="rounded-xl border border-border p-4">
+                <h3 className="mb-3 font-medium">
+                  Ảnh chứng minh ({leaveData.evidencePhotos.length})
+                </h3>
+                {leaveDetailQuery.isLoading ? (
+                  <p className="text-xs text-ink-muted">Đang tải ảnh minh chứng…</p>
+                ) : (
+                  <EvidencePhotoGrid photos={leaveData.evidencePhotos} altPrefix="Ảnh chứng minh" />
+                )}
+              </section>
+            ) : null}
+            {leaveData.documentDownloadUrl ? (
+              <section className="rounded-xl border border-border p-4">
+                <h3 className="mb-2 flex items-center gap-1.5 font-medium">
+                  <Paperclip className="size-4" aria-hidden="true" />
+                  Tệp minh chứng đính kèm
+                </h3>
+                {leaveDetailQuery.isLoading ? (
+                  <p className="text-xs text-ink-muted">Đang tải tệp đính kèm…</p>
+                ) : /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(leaveData.documentUrl ?? '') ? (
+                  <EvidencePhotoGrid
+                    photos={[leaveData.documentDownloadUrl]}
+                    altPrefix="Tệp minh chứng"
+                  />
+                ) : (
+                  <a
+                    href={resolveClientUrl(leaveData.documentDownloadUrl)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-canvas px-3 py-2 text-sm font-medium text-ink hover:bg-canvas/70"
+                  >
+                    <ExternalLink className="size-4" aria-hidden="true" />
+                    Mở / Tải tệp đính kèm
+                  </a>
+                )}
+              </section>
+            ) : null}
+
+            <ApprovalDecisionSection
+              canProcess={canProcessLeave}
+              isApproved={leaveData.status === 'APPROVED'}
+              canWithdraw={canRemoveLeave}
+              withdrawLabel={canWithdrawOwnLeave ? 'Rút đơn' : 'Xóa đơn'}
+              isWithdrawing={isRemovingLeave}
+              onWithdraw={() => setConfirmDeleteLeaveOpen(true)}
+              hideStandaloneWithdraw={editing || managerEditing}
+              reviewNote={reviewNote}
+              onReviewNoteChange={setReviewNote}
+              isSubmitting={decideLeave.isPending}
+              onReject={() => decideLeaveRequest('REJECTED')}
+              onNeedsMoreInfo={() => decideLeaveRequest('NEEDS_MORE_INFO')}
+              onApprove={() => decideLeaveRequest('APPROVED')}
+              onCancelApproval={() => decideLeaveRequest('CANCEL_APPROVAL')}
+            />
+          </>
         ) : null}
-      </DialogContent>
-      <Dialog open={confirmDeleteAttendanceOpen} onOpenChange={setConfirmDeleteAttendanceOpen}>
-        <DialogContent className="max-w-md p-6">
-          <DialogTitle>{canWithdrawAttendance ? 'Rút đơn này?' : 'Xóa phiếu này?'}</DialogTitle>
-          <DialogDescription>
-            {canWithdrawAttendance
-              ? 'Đơn xin duyệt sẽ được rút lại. Lịch sử thao tác vẫn được giữ lại.'
-              : 'Phiếu sẽ bị xóa. Lịch sử thao tác vẫn được giữ lại.'}
-          </DialogDescription>
-          <div className="mt-6 flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={isRemovingAttendance}
-              onClick={() => setConfirmDeleteAttendanceOpen(false)}
-            >
-              Hủy
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              disabled={isRemovingAttendance}
-              onClick={() => {
-                if (!displayAttendance || submittingRef.current || isRemovingAttendance) return;
-                submittingRef.current = true;
-                const callbacks = {
-                  onSuccess: () => {
-                    setConfirmDeleteAttendanceOpen(false);
-                    onOpenChange(false);
-                  },
-                  onSettled: () => {
-                    submittingRef.current = false;
-                  },
-                };
-                if (canWithdrawAttendance) {
-                  withdrawAttendance.mutate(displayAttendance.id, callbacks);
-                } else {
-                  deleteAttendance.mutate(displayAttendance.id, callbacks);
-                }
-              }}
-            >
-              {isRemovingAttendance
-                ? canWithdrawAttendance
-                  ? 'Đang rút…'
-                  : 'Đang xóa…'
-                : canWithdrawAttendance
-                  ? 'Rút đơn'
-                  : 'Xóa'}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      </ApprovalDetailModalShell>
+
       <Dialog open={attendanceDetailOpen} onOpenChange={setAttendanceDetailOpen}>
         <DialogContent className="max-h-[85dvh] max-w-3xl overflow-y-auto p-6">
           <DialogTitle>Chi tiết chấm công</DialogTitle>
@@ -2790,11 +2819,11 @@ export function ApprovalRequestDialog({
                     <h3 className="font-medium">Ca {session.sequence}</h3>
                     <div className="mt-2 grid grid-cols-2 gap-3 text-sm">
                       <div>
-                        <p className="text-ink-muted">Giờ vào</p>
+                        <p className="text-ink-muted">In</p>
                         <p>{formatVnTime(session.checkInAt)}</p>
                       </div>
                       <div>
-                        <p className="text-ink-muted">Giờ ra</p>
+                        <p className="text-ink-muted">Out</p>
                         <p>{session.checkOutAt ? formatVnTime(session.checkOutAt) : '--:--'}</p>
                       </div>
                     </div>
@@ -2831,7 +2860,7 @@ export function ApprovalRequestDialog({
           )}
         </DialogContent>
       </Dialog>
-    </Dialog>
+    </>
   );
 }
 

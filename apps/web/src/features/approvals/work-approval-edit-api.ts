@@ -54,7 +54,7 @@ export function extractActualPunchTimes(
 
 export function formatActualShiftHint(inTime: string, outTime: string): string {
   if (!inTime && !outTime) return '';
-  return `Chấm thật: ${inTime || '--:--'} – ${outTime || '--:--'}`;
+  return `Chấm thật: In ${inTime || '--:--'} · Out ${outTime || '--:--'}`;
 }
 
 export interface WorkApprovalEditHistoryMeta {

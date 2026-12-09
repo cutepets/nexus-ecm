@@ -167,6 +167,7 @@ export function WorkApprovalRequestDialog({
   const manualShift2Ref = useRef(false);
   const manualOtShift2Ref = useRef(false);
   const manualIncidentLocationRef = useRef(false);
+  const manualLateArrivalRef = useRef(false);
   const manualOtTimesKeyRef = useRef<string>('');
   const manualPunchTimesKeyRef = useRef<string>('');
   const manualEditedPunchesRef = useRef({
@@ -259,6 +260,10 @@ export function WorkApprovalRequestDialog({
       ),
     [dayRecords, targetEmployeeId],
   );
+  const scheduledDayRow = useMemo(
+    () => dayRecords?.find((item) => item.employee.id === targetEmployeeId),
+    [dayRecords, targetEmployeeId],
+  );
   const hasExistingSession2 = Boolean(
     dayRecord?.sessions?.some((session) => session.sequence === 2),
   );
@@ -331,6 +336,7 @@ export function WorkApprovalRequestDialog({
     manualShift2Ref.current = false;
     manualOtShift2Ref.current = false;
     manualIncidentLocationRef.current = false;
+    manualLateArrivalRef.current = false;
     manualOtTimesKeyRef.current = '';
     manualPunchTimesKeyRef.current = '';
     manualEditedPunchesRef.current = {
@@ -448,6 +454,7 @@ export function WorkApprovalRequestDialog({
     manualShift2Ref.current = false;
     manualOtShift2Ref.current = false;
     manualIncidentLocationRef.current = false;
+    manualLateArrivalRef.current = false;
     manualOtTimesKeyRef.current = '';
     manualPunchTimesKeyRef.current = '';
     manualEditedPunchesRef.current = {
@@ -471,12 +478,14 @@ export function WorkApprovalRequestDialog({
         in2: false,
         out2: false,
       };
+      manualLateArrivalRef.current = false;
     }
     manualPunchTimesKeyRef.current = dateKey;
     if (!manualEditedPunchesRef.current.in1) setCheckIn1(actualPunches.in1);
     if (!manualEditedPunchesRef.current.out1) setCheckOut1(actualPunches.out1);
     if (!manualEditedPunchesRef.current.in2) setCheckIn2(actualPunches.in2);
     if (!manualEditedPunchesRef.current.out2) setCheckOut2(actualPunches.out2);
+    if (!manualLateArrivalRef.current) setLateArrivalTime(actualPunches.in1);
   }, [
     actualPunches.in1,
     actualPunches.in2,
@@ -517,25 +526,51 @@ export function WorkApprovalRequestDialog({
     workDate,
   ]);
 
-  // Apply backend manual-suggestions?workDate=... for schedule, branch, and secondBranch
+  // Apply actual attendance record + backend manual-suggestions?workDate=... for schedule, branch, and secondBranch
   useEffect(() => {
     if (!open || isLeaveMode) return;
-    if (suggestionsFetching && !suggestions && !incidentPrefill) return;
+    if (suggestionsFetching && !suggestions && !incidentPrefill && !dayRecord && !scheduledDayRow) {
+      return;
+    }
+
+    const actualScheduleName =
+      dayRecord?.manualWorkScheduleName ??
+      dayRecord?.workScheduleName ??
+      scheduledDayRow?.manualWorkScheduleName ??
+      scheduledDayRow?.workScheduleName ??
+      '';
+    const byActualScheduleId = actualScheduleName
+      ? (schedules?.find((schedule) => schedule.name === actualScheduleName)?.id ?? '')
+      : '';
+
+    const actualBranchName =
+      dayRecord?.attendanceBranchName ?? scheduledDayRow?.attendanceBranchName ?? '';
+    const byActualBranchId = actualBranchName
+      ? (branches?.find((branch) => branch.name === actualBranchName)?.id ?? '')
+      : '';
 
     if (!manualScheduleRef.current) {
       const nextScheduleId =
-        incidentPrefill?.workScheduleId || suggestions?.workScheduleId || schedules?.[0]?.id || '';
+        incidentPrefill?.workScheduleId ||
+        byActualScheduleId ||
+        suggestions?.workScheduleId ||
+        schedules?.[0]?.id ||
+        '';
       if (nextScheduleId) setWorkScheduleId(nextScheduleId);
     }
     if (!manualBranchRef.current) {
       const nextBranchId =
-        incidentPrefill?.branchId || suggestions?.branchId || branches?.[0]?.id || '';
+        incidentPrefill?.branchId ||
+        byActualBranchId ||
+        suggestions?.branchId ||
+        branches?.[0]?.id ||
+        '';
       if (nextBranchId) {
         setBranchId(nextBranchId);
       }
     }
     if (!isIncidentMode && !manualSecondBranchRef.current) {
-      const fallbackBranchId = suggestions?.branchId ?? branches?.[0]?.id ?? '';
+      const fallbackBranchId = byActualBranchId || suggestions?.branchId || branches?.[0]?.id || '';
       const nextSecondBranchId = suggestions?.secondBranchId ?? fallbackBranchId;
       if (nextSecondBranchId) {
         setSecondBranchId(nextSecondBranchId);
@@ -543,10 +578,12 @@ export function WorkApprovalRequestDialog({
     }
   }, [
     branches,
+    dayRecord,
     incidentPrefill,
     isIncidentMode,
     isLeaveMode,
     open,
+    scheduledDayRow,
     schedules,
     suggestions,
     suggestionsFetching,
@@ -632,20 +669,20 @@ export function WorkApprovalRequestDialog({
   const missedPunchTimeError = useMemo(() => {
     if (attendanceType !== 'MISSED_PUNCH') return '';
     if (!isCompleteTime(checkIn1) || !isCompleteTime(checkOut1)) {
-      return 'Cần nhập đủ giờ vào 1 và giờ ra 1 (HH:mm).';
+      return 'Cần nhập đủ giờ In 1 và giờ Out 1 (HH:mm).';
     }
     if (timeToMinutes(checkOut1) <= timeToMinutes(checkIn1)) {
-      return 'Giờ ra ca 1 phải sau giờ vào ca 1.';
+      return 'Giờ Out ca 1 phải sau giờ In ca 1.';
     }
     if (showShift2) {
       if (!isCompleteTime(checkIn2) || !isCompleteTime(checkOut2)) {
-        return 'Cần nhập đủ giờ vào 2 và giờ ra 2 (HH:mm).';
+        return 'Cần nhập đủ giờ In 2 và giờ Out 2 (HH:mm).';
       }
       if (timeToMinutes(checkOut2) <= timeToMinutes(checkIn2)) {
-        return 'Giờ ra ca 2 phải sau giờ vào ca 2.';
+        return 'Giờ Out ca 2 phải sau giờ In ca 2.';
       }
       if (timeToMinutes(checkIn2) < timeToMinutes(checkOut1)) {
-        return 'Giờ vào ca 2 không được trước giờ ra ca 1.';
+        return 'Giờ In ca 2 không được trước giờ Out ca 1.';
       }
     }
     return '';
@@ -717,20 +754,20 @@ export function WorkApprovalRequestDialog({
       const effIn1 =
         attendanceType === 'LATE_ARRIVAL' && !isCompleteTime(checkIn1) ? lateArrivalTime : checkIn1;
       if (!isCompleteTime(effIn1) || !isCompleteTime(checkOut1)) {
-        error = 'Chấm thiếu: cần nhập đủ giờ vào và giờ ra (HH:mm).';
+        error = 'Chấm thiếu: cần nhập đủ giờ In và giờ Out (HH:mm).';
       } else if (timeToMinutes(checkOut1) <= timeToMinutes(effIn1)) {
-        error = 'Giờ ra phải sau giờ vào.';
+        error = 'Giờ Out phải sau giờ In.';
       }
     }
     if (!error && needsShift2) {
       if (!isCompleteTime(checkIn2) || !isCompleteTime(checkOut2)) {
-        error = 'Chấm thiếu ca 2: cần nhập đủ giờ vào 2 và giờ ra 2 (HH:mm).';
+        error = 'Chấm thiếu ca 2: cần nhập đủ giờ In 2 và giờ Out 2 (HH:mm).';
       } else if (timeToMinutes(checkOut2) <= timeToMinutes(checkIn2)) {
-        error = 'Giờ ra ca 2 phải sau giờ vào ca 2.';
+        error = 'Giờ Out ca 2 phải sau giờ In ca 2.';
       } else {
         const refOut1 = isCompleteTime(checkOut1) ? checkOut1 : actualPunches.out1;
         if (isCompleteTime(refOut1) && timeToMinutes(checkIn2) < timeToMinutes(refOut1)) {
-          error = 'Giờ vào ca 2 không được trước giờ ra ca 1.';
+          error = 'Giờ In ca 2 không được trước giờ Out ca 1.';
         }
       }
     }
@@ -764,20 +801,20 @@ export function WorkApprovalRequestDialog({
       : [otStart1, otEnd1];
     if (requiredFields.some((v) => !isCompleteTime(v))) {
       return overtimeHasTwoShifts
-        ? 'Vui lòng điền đủ giờ đầu ca và cuối ca cho cả Ca 1 và Ca 2.'
-        : 'Vui lòng điền đủ giờ đầu ca và cuối ca (HH:mm).';
+        ? 'Vui lòng điền đủ giờ In và Out cho cả Ca 1 và Ca 2.'
+        : 'Vui lòng điền đủ giờ In và Out (HH:mm).';
     }
     if (timeToMinutes(otEnd1) <= timeToMinutes(otStart1)) {
       return overtimeHasTwoShifts
-        ? 'Giờ cuối Ca 1 phải sau giờ đầu Ca 1.'
-        : 'Giờ cuối ca phải sau giờ đầu ca.';
+        ? 'Giờ Out Ca 1 phải sau giờ In Ca 1.'
+        : 'Giờ Out phải sau giờ In.';
     }
     if (overtimeHasTwoShifts) {
       if (timeToMinutes(otEnd2) <= timeToMinutes(otStart2)) {
-        return 'Giờ cuối Ca 2 phải sau giờ đầu Ca 2.';
+        return 'Giờ Out Ca 2 phải sau giờ In Ca 2.';
       }
       if (timeToMinutes(otStart2) < timeToMinutes(otEnd1)) {
-        return 'Giờ đầu Ca 2 không được trước giờ cuối Ca 1.';
+        return 'Giờ In Ca 2 không được trước giờ Out Ca 1.';
       }
     }
     return '';
@@ -834,7 +871,7 @@ export function WorkApprovalRequestDialog({
     if (attendanceType === 'MISSED_PUNCH') {
       if (workDate > today) return true;
       if (!workScheduleId || !branchId) return true;
-      if (!hasMissedPunchTime || Boolean(missedPunchTimeError)) return true;
+      if (!hasMissedPunchTime || missedPunchTimeError) return true;
       return false;
     }
 
@@ -846,12 +883,14 @@ export function WorkApprovalRequestDialog({
     }
 
     if (attendanceType === 'LATE_ARRIVAL') {
+      if (!workScheduleId || !branchId) return true;
       if (!isCompleteTime(lateArrivalTime)) return true;
       if (missingPunchSupplementState.error) return true;
       return false;
     }
 
     if (attendanceType === 'OVERTIME') {
+      if (!workScheduleId || !branchId) return true;
       return workDate > today || Boolean(overtimeTimeError);
     }
 
@@ -1010,6 +1049,9 @@ export function WorkApprovalRequestDialog({
           workDate,
           action: 'REVIEW',
           exceptionType: 'LATE_ARRIVAL',
+          workScheduleId,
+          workScheduleBranchIds:
+            scheduleIsSplit && secondBranchId ? [branchId, secondBranchId] : [branchId],
           proposedCheckIn: vnIsoFromWorkDateAndTime(workDate, effectiveLateIn),
           ...(missingPunchSupplementState.needsShift1 && isCompleteTime(checkOut1)
             ? {
@@ -1038,6 +1080,9 @@ export function WorkApprovalRequestDialog({
           workDate,
           action: 'REVIEW',
           exceptionType: 'OVERTIME',
+          workScheduleId,
+          workScheduleBranchIds:
+            overtimeHasTwoShifts && secondBranchId ? [branchId, secondBranchId] : [branchId],
           manualScheduleTimes: {
             startTime: otStart1.trim(),
             endTime: otEnd1.trim(),
@@ -1193,8 +1238,8 @@ export function WorkApprovalRequestDialog({
                       setIncidentAppliesTo(event.target.value as AttendanceIncidentAppliesTo)
                     }
                   >
-                    <option value="CHECK_IN">Vào (Check-in)</option>
-                    <option value="CHECK_OUT">Ra (Check-out)</option>
+                    <option value="CHECK_IN">In (Check-in)</option>
+                    <option value="CHECK_OUT">Out (Check-out)</option>
                   </Select>
                 </div>
                 <div>
@@ -1470,9 +1515,11 @@ export function WorkApprovalRequestDialog({
 
               {dayRecord ? (
                 <p className="rounded-xl border border-border bg-canvas/70 px-3 py-2 text-xs text-ink-muted">
-                  Đã chấm ngày này: Vào{' '}
-                  {formatVnTime(dayRecord.checkInAt, { seconds: false }) || '--:--'} · Ra{' '}
-                  {formatVnTime(dayRecord.checkOutAt, { seconds: false }) || '--:--'}
+                  Đã chấm ngày này: In {actualPunches.in1 || '--:--'} · Out{' '}
+                  {actualPunches.out1 || '--:--'}
+                  {actualPunches.hasShift2
+                    ? ` · Ca 2: In ${actualPunches.in2 || '--:--'} · Out ${actualPunches.out2 || '--:--'}`
+                    : ''}
                 </p>
               ) : null}
 
@@ -1488,10 +1535,10 @@ export function WorkApprovalRequestDialog({
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <Label htmlFor="wa-mp-in1">Giờ vào 1 *</Label>
+                    <Label htmlFor="wa-mp-in1">In 1 *</Label>
                     <TimeInput
                       id="wa-mp-in1"
-                      aria-label="Giờ vào 1"
+                      aria-label="In 1"
                       showSeconds={false}
                       className="mt-1 h-11"
                       value={checkIn1}
@@ -1502,10 +1549,10 @@ export function WorkApprovalRequestDialog({
                     />
                   </div>
                   <div>
-                    <Label htmlFor="wa-mp-out1">Giờ ra 1 *</Label>
+                    <Label htmlFor="wa-mp-out1">Out 1 *</Label>
                     <TimeInput
                       id="wa-mp-out1"
-                      aria-label="Giờ ra 1"
+                      aria-label="Out 1"
                       showSeconds={false}
                       className="mt-1 h-11"
                       value={checkOut1}
@@ -1548,10 +1595,10 @@ export function WorkApprovalRequestDialog({
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <Label htmlFor="wa-mp-in2">Giờ vào 2 *</Label>
+                      <Label htmlFor="wa-mp-in2">In 2 *</Label>
                       <TimeInput
                         id="wa-mp-in2"
-                        aria-label="Giờ vào 2"
+                        aria-label="In 2"
                         showSeconds={false}
                         className="mt-1 h-11"
                         value={checkIn2}
@@ -1562,10 +1609,10 @@ export function WorkApprovalRequestDialog({
                       />
                     </div>
                     <div>
-                      <Label htmlFor="wa-mp-out2">Giờ ra 2 *</Label>
+                      <Label htmlFor="wa-mp-out2">Out 2 *</Label>
                       <TimeInput
                         id="wa-mp-out2"
-                        aria-label="Giờ ra 2"
+                        aria-label="Out 2"
                         showSeconds={false}
                         className="mt-1 h-11"
                         value={checkOut2}
@@ -1725,16 +1772,17 @@ export function WorkApprovalRequestDialog({
                       Bổ sung giờ chấm thiếu *
                     </span>
                     <span className="text-xs text-amber-800">
-                      Đã chấm: {actualPunches.in1 || '--:--'} – {actualPunches.out1 || '--:--'}
+                      Đã chấm: In {actualPunches.in1 || '--:--'} · Out{' '}
+                      {actualPunches.out1 || '--:--'}
                     </span>
                   </div>
                   {missingPunchSupplementState.needsShift1 ? (
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <Label htmlFor="wa-ws-in1">Giờ vào *</Label>
+                        <Label htmlFor="wa-ws-in1">In 1 *</Label>
                         <TimeInput
                           id="wa-ws-in1"
-                          aria-label="Giờ vào"
+                          aria-label="In 1"
                           showSeconds={false}
                           className="mt-1 h-11 bg-white"
                           value={checkIn1}
@@ -1745,10 +1793,10 @@ export function WorkApprovalRequestDialog({
                         />
                       </div>
                       <div>
-                        <Label htmlFor="wa-ws-out1">Giờ ra *</Label>
+                        <Label htmlFor="wa-ws-out1">Out 1 *</Label>
                         <TimeInput
                           id="wa-ws-out1"
-                          aria-label="Giờ ra"
+                          aria-label="Out 1"
                           showSeconds={false}
                           className="mt-1 h-11 bg-white"
                           value={checkOut1}
@@ -1763,10 +1811,10 @@ export function WorkApprovalRequestDialog({
                   {missingPunchSupplementState.needsShift2 ? (
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <Label htmlFor="wa-ws-in2">Giờ vào 2 *</Label>
+                        <Label htmlFor="wa-ws-in2">In 2 *</Label>
                         <TimeInput
                           id="wa-ws-in2"
-                          aria-label="Giờ vào 2"
+                          aria-label="In 2"
                           showSeconds={false}
                           className="mt-1 h-11 bg-white"
                           value={checkIn2}
@@ -1777,10 +1825,10 @@ export function WorkApprovalRequestDialog({
                         />
                       </div>
                       <div>
-                        <Label htmlFor="wa-ws-out2">Giờ ra 2 *</Label>
+                        <Label htmlFor="wa-ws-out2">Out 2 *</Label>
                         <TimeInput
                           id="wa-ws-out2"
-                          aria-label="Giờ ra 2"
+                          aria-label="Out 2"
                           showSeconds={false}
                           className="mt-1 h-11 bg-white"
                           value={checkOut2}
@@ -1805,7 +1853,7 @@ export function WorkApprovalRequestDialog({
             <div className="space-y-3">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <Label htmlFor="wa-late-date">Ngày áp dụng *</Label>
+                  <Label htmlFor="wa-late-date">Ngày làm *</Label>
                   <Input
                     id="wa-late-date"
                     className="mt-1 min-h-11"
@@ -1816,15 +1864,16 @@ export function WorkApprovalRequestDialog({
                   />
                 </div>
                 <div>
-                  <Label htmlFor="wa-late-time">Giờ dự kiến đến *</Label>
+                  <Label htmlFor="wa-late-time">In (Giờ đến) *</Label>
                   <TimeInput
                     id="wa-late-time"
-                    aria-label="Giờ dự kiến đến"
+                    aria-label="In"
                     showSeconds={false}
                     required
                     className="mt-1 h-11"
                     value={lateArrivalTime}
                     onChange={(val) => {
+                      manualLateArrivalRef.current = true;
                       setLateArrivalTime(val);
                       if (!actualPunches.in1 && !manualEditedPunchesRef.current.in1) {
                         setCheckIn1(val);
@@ -1833,6 +1882,51 @@ export function WorkApprovalRequestDialog({
                   />
                 </div>
               </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="wa-late-schedule">Ca làm *</Label>
+                  <Select
+                    id="wa-late-schedule"
+                    className="mt-1 min-h-11"
+                    value={workScheduleId}
+                    onChange={(event) => {
+                      manualScheduleRef.current = true;
+                      setWorkScheduleId(event.target.value);
+                    }}
+                  >
+                    <option value="">— Chọn ca làm —</option>
+                    {(schedules ?? []).map((schedule) => (
+                      <option key={schedule.id} value={schedule.id}>
+                        {schedule.name} · {schedule.startTime}–{schedule.endTime}
+                        {schedule.secondStartTime && schedule.secondEndTime
+                          ? ` · ${schedule.secondStartTime}–${schedule.secondEndTime}`
+                          : ''}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="wa-late-branch">Chi nhánh *</Label>
+                  <Select
+                    id="wa-late-branch"
+                    className="mt-1 min-h-11"
+                    value={branchId}
+                    onChange={(event) => {
+                      manualBranchRef.current = true;
+                      setBranchId(event.target.value);
+                    }}
+                  >
+                    <option value="">— Chọn chi nhánh —</option>
+                    {(branches ?? []).map((branch) => (
+                      <option key={branch.id} value={branch.id}>
+                        {branch.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              </div>
+
               {suggestions?.workScheduleName && suggestions.startTime ? (
                 <p className="rounded-xl border border-border bg-canvas/70 px-3 py-2 text-xs text-ink-muted">
                   Ca của bạn: {suggestions.workScheduleName} · Bắt đầu {suggestions.startTime}
@@ -1848,16 +1942,17 @@ export function WorkApprovalRequestDialog({
                       Bổ sung giờ chấm thiếu *
                     </span>
                     <span className="text-xs text-amber-800">
-                      Đã chấm: {actualPunches.in1 || '--:--'} – {actualPunches.out1 || '--:--'}
+                      Đã chấm: In {actualPunches.in1 || '--:--'} · Out{' '}
+                      {actualPunches.out1 || '--:--'}
                     </span>
                   </div>
                   {missingPunchSupplementState.needsShift1 ? (
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <Label htmlFor="wa-late-in1">Giờ vào *</Label>
+                        <Label htmlFor="wa-late-in1">In 1 *</Label>
                         <TimeInput
                           id="wa-late-in1"
-                          aria-label="Giờ vào"
+                          aria-label="In 1"
                           showSeconds={false}
                           className="mt-1 h-11 bg-white"
                           value={checkIn1 || lateArrivalTime}
@@ -1868,10 +1963,10 @@ export function WorkApprovalRequestDialog({
                         />
                       </div>
                       <div>
-                        <Label htmlFor="wa-late-out1">Giờ ra *</Label>
+                        <Label htmlFor="wa-late-out1">Out 1 *</Label>
                         <TimeInput
                           id="wa-late-out1"
-                          aria-label="Giờ ra"
+                          aria-label="Out 1"
                           showSeconds={false}
                           className="mt-1 h-11 bg-white"
                           value={checkOut1}
@@ -1886,10 +1981,10 @@ export function WorkApprovalRequestDialog({
                   {missingPunchSupplementState.needsShift2 ? (
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <Label htmlFor="wa-late-in2">Giờ vào 2 *</Label>
+                        <Label htmlFor="wa-late-in2">In 2 *</Label>
                         <TimeInput
                           id="wa-late-in2"
-                          aria-label="Giờ vào 2"
+                          aria-label="In 2"
                           showSeconds={false}
                           className="mt-1 h-11 bg-white"
                           value={checkIn2}
@@ -1900,10 +1995,10 @@ export function WorkApprovalRequestDialog({
                         />
                       </div>
                       <div>
-                        <Label htmlFor="wa-late-out2">Giờ ra 2 *</Label>
+                        <Label htmlFor="wa-late-out2">Out 2 *</Label>
                         <TimeInput
                           id="wa-late-out2"
-                          aria-label="Giờ ra 2"
+                          aria-label="Out 2"
                           showSeconds={false}
                           className="mt-1 h-11 bg-white"
                           value={checkOut2}
@@ -1926,32 +2021,77 @@ export function WorkApprovalRequestDialog({
           {/* 2.4 LÀM THÊM GIỜ (OVERTIME — ĐIỀN CA THỦ CÔNG) */}
           {attendanceType === 'OVERTIME' ? (
             <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="wa-ot-date">Ngày làm thêm *</Label>
+                  <Input
+                    id="wa-ot-date"
+                    className="mt-1 min-h-11"
+                    type="date"
+                    required
+                    max={today}
+                    value={workDate}
+                    onChange={(event) => {
+                      manualOtTimesKeyRef.current = '';
+                      setWorkDate(event.target.value);
+                    }}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="wa-ot-schedule">Ca làm *</Label>
+                  <Select
+                    id="wa-ot-schedule"
+                    className="mt-1 min-h-11"
+                    value={workScheduleId}
+                    onChange={(event) => {
+                      manualScheduleRef.current = true;
+                      setWorkScheduleId(event.target.value);
+                    }}
+                  >
+                    <option value="">— Chọn ca làm —</option>
+                    {(schedules ?? []).map((schedule) => (
+                      <option key={schedule.id} value={schedule.id}>
+                        {schedule.name} · {schedule.startTime}–{schedule.endTime}
+                        {schedule.secondStartTime && schedule.secondEndTime
+                          ? ` · ${schedule.secondStartTime}–${schedule.secondEndTime}`
+                          : ''}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              </div>
+
               <div>
-                <Label htmlFor="wa-ot-date">Ngày làm thêm *</Label>
-                <Input
-                  id="wa-ot-date"
+                <Label htmlFor="wa-ot-branch">Chi nhánh *</Label>
+                <Select
+                  id="wa-ot-branch"
                   className="mt-1 min-h-11"
-                  type="date"
-                  required
-                  max={today}
-                  value={workDate}
+                  value={branchId}
                   onChange={(event) => {
-                    manualOtTimesKeyRef.current = '';
-                    setWorkDate(event.target.value);
+                    manualBranchRef.current = true;
+                    setBranchId(event.target.value);
                   }}
-                />
+                >
+                  <option value="">— Chọn chi nhánh —</option>
+                  {(branches ?? []).map((branch) => (
+                    <option key={branch.id} value={branch.id}>
+                      {branch.name}
+                    </option>
+                  ))}
+                </Select>
               </div>
 
               {actualPunches.in1 && actualPunches.out1 ? (
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
                   {overtimeHasTwoShifts ? (
                     <span>
-                      Đã chấm · Ca 1: {actualPunches.in1 || '—'} – {actualPunches.out1 || '—'} · Ca
-                      2: {actualPunches.in2 || '—'} – {actualPunches.out2 || '—'}
+                      Đã chấm · Ca 1: In {actualPunches.in1 || '—'} · Out{' '}
+                      {actualPunches.out1 || '—'} · Ca 2: In {actualPunches.in2 || '—'} · Out{' '}
+                      {actualPunches.out2 || '—'}
                     </span>
                   ) : (
                     <span>
-                      Đã chấm: {actualPunches.in1} – {actualPunches.out1}
+                      Đã chấm: In {actualPunches.in1} · Out {actualPunches.out1}
                       {suggestions?.startTime && suggestions?.endTime
                         ? ` · Ca gốc: ${suggestions.startTime} – ${suggestions.endTime}`
                         : ''}
@@ -1960,8 +2100,8 @@ export function WorkApprovalRequestDialog({
                 </div>
               ) : (
                 <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                  Chấm thiếu ({actualPunches.in1 || '--:--'} – {actualPunches.out1 || '--:--'}) ·
-                  Điền đủ giờ vào/ra bên dưới.
+                  Chấm thiếu (In {actualPunches.in1 || '--:--'} · Out{' '}
+                  {actualPunches.out1 || '--:--'}) · Điền đủ giờ In/Out bên dưới.
                 </p>
               )}
 
@@ -1971,10 +2111,10 @@ export function WorkApprovalRequestDialog({
                     <span className="text-sm font-medium text-ink">Ca 1</span>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <Label htmlFor="wa-ot-s1-start">Giờ vào / Đầu ca 1 *</Label>
+                        <Label htmlFor="wa-ot-s1-start">In 1 *</Label>
                         <TimeInput
                           id="wa-ot-s1-start"
-                          aria-label="Đầu ca 1"
+                          aria-label="In 1"
                           showSeconds={false}
                           className="mt-1 h-11"
                           value={otStart1}
@@ -1982,10 +2122,10 @@ export function WorkApprovalRequestDialog({
                         />
                       </div>
                       <div>
-                        <Label htmlFor="wa-ot-s1-end">Giờ ra / Cuối ca 1 *</Label>
+                        <Label htmlFor="wa-ot-s1-end">Out 1 *</Label>
                         <TimeInput
                           id="wa-ot-s1-end"
-                          aria-label="Cuối ca 1"
+                          aria-label="Out 1"
                           showSeconds={false}
                           className="mt-1 h-11"
                           value={otEnd1}
@@ -2016,10 +2156,10 @@ export function WorkApprovalRequestDialog({
                     </div>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <Label htmlFor="wa-ot-s2-start">Giờ vào / Đầu ca 2 *</Label>
+                        <Label htmlFor="wa-ot-s2-start">In 2 *</Label>
                         <TimeInput
                           id="wa-ot-s2-start"
-                          aria-label="Đầu ca 2"
+                          aria-label="In 2"
                           showSeconds={false}
                           className="mt-1 h-11"
                           value={otStart2}
@@ -2027,10 +2167,10 @@ export function WorkApprovalRequestDialog({
                         />
                       </div>
                       <div>
-                        <Label htmlFor="wa-ot-s2-end">Giờ ra / Cuối ca 2 *</Label>
+                        <Label htmlFor="wa-ot-s2-end">Out 2 *</Label>
                         <TimeInput
                           id="wa-ot-s2-end"
-                          aria-label="Cuối ca 2"
+                          aria-label="Out 2"
                           showSeconds={false}
                           className="mt-1 h-11"
                           value={otEnd2}
@@ -2045,10 +2185,10 @@ export function WorkApprovalRequestDialog({
                   <div className="rounded-xl border border-border bg-canvas/40 p-3.5">
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <Label htmlFor="wa-ot-start">Giờ vào / Đầu ca *</Label>
+                        <Label htmlFor="wa-ot-start">In *</Label>
                         <TimeInput
                           id="wa-ot-start"
-                          aria-label="Đầu ca"
+                          aria-label="In"
                           showSeconds={false}
                           className="mt-1 h-11"
                           value={otStart1}
@@ -2056,10 +2196,10 @@ export function WorkApprovalRequestDialog({
                         />
                       </div>
                       <div>
-                        <Label htmlFor="wa-ot-end">Giờ ra / Cuối ca *</Label>
+                        <Label htmlFor="wa-ot-end">Out *</Label>
                         <TimeInput
                           id="wa-ot-end"
-                          aria-label="Cuối ca"
+                          aria-label="Out"
                           showSeconds={false}
                           className="mt-1 h-11"
                           value={otEnd1}

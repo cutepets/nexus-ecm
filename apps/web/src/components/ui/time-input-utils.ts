@@ -223,8 +223,10 @@ export function processTimeSegmentInput(
   const currentSegments = parseTimeSegments(currentValue, showSeconds);
   const prevSegVal = currentSegments[segment];
   const rawDigits = rawTargetValue.replace(/\D/g, '');
+  const insertedDigits = typeof insertedData === 'string' ? insertedData.replace(/\D/g, '') : '';
+  const isInsert = Boolean(inputType?.startsWith('insert')) || insertedDigits.length > 0;
   const isDeletion =
-    Boolean(inputType?.startsWith('delete')) || rawDigits.length < prevSegVal.length;
+    Boolean(inputType?.startsWith('delete')) || (!isInsert && rawDigits.length < prevSegVal.length);
 
   if (isDeletion) {
     const clearedSegments: TimeSegments = {
@@ -238,8 +240,6 @@ export function processTimeSegmentInput(
       pendingDigit: null,
     };
   }
-
-  const insertedDigits = typeof insertedData === 'string' ? insertedData.replace(/\D/g, '') : '';
 
   if (insertedDigits.length === 1) {
     const digit = insertedDigits;
