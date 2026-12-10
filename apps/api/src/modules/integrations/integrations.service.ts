@@ -2,17 +2,26 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
+import * as argon2 from 'argon2';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 import { Prisma } from '@nexus/database';
+import {
+  normalizeLoginIdentifier,
+  normalizeVietnamesePhone,
+} from '../../common/utils/login-identifier';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { AuditContext, AuditService } from '../../core/audit/audit.service';
 import { CryptoService } from '../../core/crypto/crypto.service';
+import { IpSecurityService } from '../security/ip-security.service';
+import { UsersService } from '../users/users.service';
 import {
   CreateIntegrationApiKeyDto,
   CreateIntegrationKpiFieldDto,
@@ -25,6 +34,7 @@ import {
   type IntegrationWebhookEvent,
   QueryWebhookDeliveriesDto,
   UpdateIntegrationWebhookDto,
+  VerifyIntegrationAuthDto,
 } from './dto/integration.dto';
 
 export interface IntegrationEmployeesQueryOptions {
@@ -32,11 +42,78 @@ export interface IntegrationEmployeesQueryOptions {
   updatedSince?: string;
 }
 
+export interface VerifiedIntegrationAuthResult {
+  verified: true;
+  employeeId: string | null;
+  employeeNo: string | null;
+  userId: string;
+  username: string;
+  email: string | null;
+  phone: string | null;
+  workStatus: string | null;
+  passwordChangedAt: string | null;
+  mustChangePassword: boolean;
+}
+
+interface CredentialCandidateUser {
+  id: string;
+  username: string;
+  email: string;
+  phone: string | null;
+  passwordHash: string;
+  isActive: boolean;
+  mustChangePassword: boolean;
+  passwordChangedAt: Date | null;
+  deletedAt: Date | null;
+}
+
+interface CredentialCandidateEmployee {
+  id: string;
+  employeeNo: string;
+  email: string | null;
+  phone: string | null;
+  workStatus: string;
+  deletedAt: Date | null;
+}
+
+interface CredentialCandidate {
+  user: CredentialCandidateUser;
+  employee: CredentialCandidateEmployee | null;
+}
+
 const MAX_PAGE_SIZE = 100;
 const WEBHOOK_EVENT_PATTERN = /^[a-z0-9][a-z0-9._-]{1,99}$/i;
+const INACTIVE_EMPLOYEE_WORK_STATUSES = new Set([
+  'INACTIVE',
+  'ABANDONED',
+  'RESIGNED',
+  'TERMINATED',
+]);
+const CREDENTIAL_USER_SELECT = {
+  id: true,
+  username: true,
+  email: true,
+  phone: true,
+  passwordHash: true,
+  isActive: true,
+  mustChangePassword: true,
+  passwordChangedAt: true,
+  deletedAt: true,
+  employee: {
+    select: {
+      id: true,
+      employeeNo: true,
+      email: true,
+      phone: true,
+      workStatus: true,
+      deletedAt: true,
+    },
+  },
+} as const;
 
 @Injectable()
 export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(IntegrationsService.name);
   private retryTimer?: NodeJS.Timeout;
   private processing = false;
 
@@ -44,6 +121,8 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly crypto: CryptoService,
+    @Optional() private readonly ipSecurity?: IpSecurityService,
+    @Optional() private readonly users?: UsersService,
   ) {}
 
   onModuleInit() {
@@ -531,7 +610,10 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     return updated;
   }
 
-  async authenticate(rawKey: string | undefined, scope: IntegrationScope) {
+  async authenticate(
+    rawKey: string | undefined,
+    requiredScope: IntegrationScope | readonly IntegrationScope[],
+  ) {
     if (!rawKey) throw new UnauthorizedException('Thiếu API key tích hợp');
     const [keyPrefix, secret] = rawKey.split('.', 2);
     if (!keyPrefix || !secret || !keyPrefix.startsWith('nxs_'))
@@ -539,12 +621,19 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     const key = await this.prisma.integrationApiKey.findUnique({
       where: { keyPrefix },
     });
-    const suppliedHash = this.hash(rawKey);
-    if (!key || !timingSafeEqual(Buffer.from(suppliedHash), Buffer.from(key.secretHash)))
+    const suppliedBuf = Buffer.from(this.hash(rawKey));
+    const storedBuf = key ? Buffer.from(key.secretHash) : null;
+    if (
+      !key ||
+      !storedBuf ||
+      suppliedBuf.length !== storedBuf.length ||
+      !timingSafeEqual(suppliedBuf, storedBuf)
+    )
       throw new UnauthorizedException('API key không hợp lệ');
     if (key.revokedAt || (key.expiresAt && key.expiresAt <= new Date()))
       throw new ForbiddenException('API key đã bị thu hồi hoặc hết hạn');
-    if (!key.scopes.includes(scope))
+    const acceptedScopes = Array.isArray(requiredScope) ? requiredScope : [requiredScope];
+    if (!acceptedScopes.some((scope) => key.scopes.includes(scope)))
       throw new ForbiddenException('API key không có scope cần thiết');
     const setting = await this.prisma.companySetting.findUnique({
       where: { id: 'default' },
@@ -560,6 +649,95 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       data: { lastUsedAt: new Date() },
     });
     return key;
+  }
+
+  async verifyEmployeeCredentials(
+    rawKey: string | undefined,
+    dto: VerifyIntegrationAuthDto,
+  ): Promise<VerifiedIntegrationAuthResult> {
+    // Backward-compatible: allow both explicit 'auth:verify' and existing 'employees:read' keys.
+    const key = await this.authenticate(rawKey, ['auth:verify', 'employees:read']);
+
+    const employeeId = dto.employeeId?.trim() || undefined;
+    const identifier = dto.identifier.trim();
+    const password = dto.password;
+    if (!identifier || !password) {
+      throw this.invalidCredentialsException();
+    }
+
+    const candidate = await this.resolveCredentialCandidate(identifier, employeeId);
+    const lockKeys = this.buildLoginLockKeys(identifier, candidate?.user.id);
+    const lockState = this.ipSecurity?.checkAccountLoginLock?.(lockKeys);
+    if (lockState?.locked) {
+      throw this.accountLockedException(lockState.retryAfterSeconds);
+    }
+
+    if (!candidate) {
+      await this.recordFederatedAuthFailure(identifier, undefined);
+      throw this.invalidCredentialsException();
+    }
+
+    const { user, employee } = candidate;
+    if (!user.isActive || user.deletedAt !== null) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'ACCOUNT_DISABLED',
+        errorCode: 'ACCOUNT_DISABLED',
+        message: 'ACCOUNT_DISABLED',
+      });
+    }
+
+    if (
+      employee &&
+      (employee.deletedAt !== null ||
+        INACTIVE_EMPLOYEE_WORK_STATUSES.has(String(employee.workStatus).toUpperCase()))
+    ) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'EMPLOYEE_INACTIVE',
+        errorCode: 'EMPLOYEE_INACTIVE',
+        message: 'EMPLOYEE_INACTIVE',
+      });
+    }
+
+    let passwordValid = false;
+    if (user.passwordHash) {
+      try {
+        passwordValid = await argon2.verify(user.passwordHash, password);
+      } catch {
+        passwordValid = false;
+      }
+    }
+
+    if (!passwordValid) {
+      await this.recordFederatedAuthFailure(identifier, user.id);
+      throw this.invalidCredentialsException();
+    }
+
+    this.ipSecurity?.clearAccountLoginFailures?.(lockKeys);
+
+    await this.recordFederatedVerifyAudit({
+      userId: user.id,
+      apiKeyId: key.id,
+      apiKeyPrefix: key.keyPrefix,
+      employeeId: employee?.id ?? null,
+      identifier,
+      clientIp: dto.clientIp?.trim() || undefined,
+      userAgent: dto.userAgent?.trim() || undefined,
+    });
+
+    return {
+      verified: true,
+      employeeId: employee?.id ?? null,
+      employeeNo: employee?.employeeNo ?? null,
+      userId: user.id,
+      username: user.username,
+      email: user.email ?? employee?.email ?? null,
+      phone: user.phone ?? employee?.phone ?? null,
+      workStatus: employee?.workStatus ?? null,
+      passwordChangedAt: user.passwordChangedAt ? user.passwordChangedAt.toISOString() : null,
+      mustChangePassword: Boolean(user.mustChangePassword),
+    };
   }
 
   async employees(
@@ -586,6 +764,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       where,
       select: {
         id: true,
+        userId: true,
         employeeNo: true,
         fullName: true,
         jobTitle: true,
@@ -596,7 +775,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
         primaryBranch: { select: { id: true, code: true, name: true } },
         department: { select: { code: true, name: true } },
         position: { select: { title: true } },
-        user: { select: { username: true } },
+        user: { select: { id: true, username: true } },
         updatedAt: true,
         deletedAt: true,
       },
@@ -606,6 +785,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     });
     const items = rows.map((row) => ({
       id: row.id,
+      userId: row.userId ?? row.user?.id ?? null,
       employeeNo: row.employeeNo,
       username: row.user?.username ?? null,
       fullName: row.fullName,
@@ -1145,6 +1325,260 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       integration: keyPrefix,
     };
   }
+  private async resolveCredentialCandidate(
+    identifier: string,
+    employeeId?: string,
+  ): Promise<CredentialCandidate | null> {
+    if (employeeId) {
+      const employee = await this.prisma.employee.findUnique({
+        where: { id: employeeId },
+        select: {
+          id: true,
+          employeeNo: true,
+          email: true,
+          phone: true,
+          workStatus: true,
+          deletedAt: true,
+          user: {
+            select: {
+              id: true,
+              username: true,
+              email: true,
+              phone: true,
+              passwordHash: true,
+              isActive: true,
+              mustChangePassword: true,
+              passwordChangedAt: true,
+              deletedAt: true,
+            },
+          },
+        },
+      });
+      if (!employee?.user) return null;
+      if (!this.matchesEmployeeIdentifier(identifier, employee.user, employee)) return null;
+      return {
+        user: employee.user,
+        employee: {
+          id: employee.id,
+          employeeNo: employee.employeeNo,
+          email: employee.email,
+          phone: employee.phone,
+          workStatus: employee.workStatus,
+          deletedAt: employee.deletedAt,
+        },
+      };
+    }
+
+    if (this.users && typeof this.users.findByLoginIdentifier === 'function') {
+      const resolved = await this.users.findByLoginIdentifier(identifier);
+      if (resolved) {
+        const userRow = await this.prisma.user.findUnique({
+          where: { id: resolved.id },
+          select: CREDENTIAL_USER_SELECT,
+        });
+        if (userRow) {
+          return { user: userRow, employee: userRow.employee ?? null };
+        }
+      }
+    } else {
+      const normalized = normalizeLoginIdentifier(identifier);
+      if (normalized.kind === 'phone') {
+        const [phoneUser, numericUsernameUser] = await Promise.all([
+          this.prisma.user.findUnique({
+            where: { phone: normalized.value },
+            select: CREDENTIAL_USER_SELECT,
+          }),
+          this.prisma.user.findUnique({
+            where: { username: identifier.trim().toLowerCase() },
+            select: CREDENTIAL_USER_SELECT,
+          }),
+        ]);
+        if (phoneUser && numericUsernameUser && phoneUser.id !== numericUsernameUser.id) {
+          return null;
+        }
+        const matched = phoneUser ?? numericUsernameUser;
+        if (matched) {
+          return { user: matched, employee: matched.employee ?? null };
+        }
+      } else {
+        const matched =
+          normalized.kind === 'email'
+            ? await this.prisma.user.findFirst({
+                where: { email: { equals: normalized.value, mode: 'insensitive' } },
+                select: CREDENTIAL_USER_SELECT,
+              })
+            : await this.prisma.user.findUnique({
+                where: { username: normalized.value },
+                select: CREDENTIAL_USER_SELECT,
+              });
+        if (matched) {
+          return { user: matched, employee: matched.employee ?? null };
+        }
+      }
+    }
+
+    // Fallback: allow employeeNo lookup when identifier is not a username/email/phone.
+    if (typeof this.prisma.employee?.findFirst === 'function') {
+      const employeeByNo = await this.prisma.employee.findFirst({
+        where: { employeeNo: { equals: identifier, mode: 'insensitive' } },
+        select: {
+          id: true,
+          employeeNo: true,
+          email: true,
+          phone: true,
+          workStatus: true,
+          deletedAt: true,
+          user: {
+            select: {
+              id: true,
+              username: true,
+              email: true,
+              phone: true,
+              passwordHash: true,
+              isActive: true,
+              mustChangePassword: true,
+              passwordChangedAt: true,
+              deletedAt: true,
+            },
+          },
+        },
+      });
+      if (employeeByNo?.user) {
+        return {
+          user: employeeByNo.user,
+          employee: {
+            id: employeeByNo.id,
+            employeeNo: employeeByNo.employeeNo,
+            email: employeeByNo.email,
+            phone: employeeByNo.phone,
+            workStatus: employeeByNo.workStatus,
+            deletedAt: employeeByNo.deletedAt,
+          },
+        };
+      }
+    }
+
+    return null;
+  }
+
+  private matchesEmployeeIdentifier(
+    identifier: string,
+    user: CredentialCandidateUser,
+    employee: CredentialCandidateEmployee,
+  ): boolean {
+    const trimmed = identifier.trim();
+    const lower = trimmed.toLowerCase();
+    if (!lower) return false;
+
+    if (user.username.trim().toLowerCase() === lower) return true;
+    if (user.email && user.email.trim().toLowerCase() === lower) return true;
+    if (employee.email && employee.email.trim().toLowerCase() === lower) return true;
+    if (employee.employeeNo && employee.employeeNo.trim().toLowerCase() === lower) return true;
+
+    const normalizedIdentPhone = normalizeVietnamesePhone(trimmed);
+    const phoneMatches = (stored: string | null | undefined): boolean => {
+      if (!stored) return false;
+      const normalizedStored = normalizeVietnamesePhone(stored);
+      if (normalizedIdentPhone && normalizedStored) {
+        return normalizedIdentPhone === normalizedStored;
+      }
+      return stored.trim().toLowerCase() === lower;
+    };
+
+    return phoneMatches(user.phone) || phoneMatches(employee.phone);
+  }
+
+  private buildLoginLockKeys(identifier: string, userId?: string): string[] {
+    const keys = new Set<string>();
+    const rawLower = identifier.trim().toLowerCase();
+    if (rawLower) keys.add(`ident:${rawLower}`);
+    const normalized = normalizeLoginIdentifier(identifier);
+    if (normalized.value) keys.add(`ident:${normalized.value.toLowerCase()}`);
+    if (userId) keys.add(`id:${userId}`);
+    return [...keys];
+  }
+
+  private async recordFederatedAuthFailure(identifier: string, accountId?: string): Promise<void> {
+    if (!this.ipSecurity?.recordLoginAttemptFailure) return;
+    const normalized = normalizeLoginIdentifier(identifier);
+    // Always pass loopback IP so IpSecurityService enforces per-account brute-force lock
+    // only and never blocks the calling integration server IP or shared store NAT IP.
+    const outcome = await this.ipSecurity.recordLoginAttemptFailure({
+      ipAddress: '127.0.0.1',
+      identifier: normalized.value || identifier.trim().toLowerCase(),
+      accountId,
+    });
+    if (outcome.accountLocked) {
+      throw this.accountLockedException(outcome.retryAfterSeconds);
+    }
+  }
+
+  private invalidCredentialsException(): UnauthorizedException {
+    return new UnauthorizedException({
+      statusCode: 401,
+      code: 'INVALID_CREDENTIALS',
+      errorCode: 'INVALID_CREDENTIALS',
+      message: 'INVALID_CREDENTIALS',
+    });
+  }
+
+  private accountLockedException(retryAfterSeconds: number): ForbiddenException {
+    return new ForbiddenException({
+      statusCode: 403,
+      code: 'ACCOUNT_TEMPORARILY_LOCKED',
+      errorCode: 'ACCOUNT_TEMPORARILY_LOCKED',
+      message: 'ACCOUNT_TEMPORARILY_LOCKED',
+      retryAfterSeconds,
+    });
+  }
+
+  private async recordFederatedVerifyAudit(params: {
+    userId: string;
+    apiKeyId: string;
+    apiKeyPrefix: string;
+    employeeId: string | null;
+    identifier: string;
+    clientIp?: string;
+    userAgent?: string;
+  }): Promise<void> {
+    const metadata = {
+      action: 'FEDERATED_LOGIN_VERIFY',
+      apiKeyId: params.apiKeyId,
+      apiKeyPrefix: params.apiKeyPrefix,
+      employeeId: params.employeeId,
+      identifier: params.identifier,
+      clientIp: params.clientIp ?? null,
+      userAgent: params.userAgent ?? null,
+    };
+    if (typeof this.prisma.auditLog?.create === 'function') {
+      try {
+        await this.prisma.auditLog.create({
+          data: {
+            actorId: params.userId,
+            action: 'LOGIN',
+            entity: 'FEDERATED_LOGIN_VERIFY',
+            entityId: params.userId,
+            after: metadata,
+            ip: params.clientIp,
+            userAgent: params.userAgent,
+          },
+        });
+      } catch (err) {
+        this.logger.warn(
+          `Federated verify audit write failed for user ${params.userId}: ${(err as Error).message}`,
+        );
+      }
+      return;
+    }
+    await this.audit.record({
+      action: 'CREATE',
+      entity: 'FEDERATED_LOGIN_VERIFY',
+      entityId: params.userId,
+      after: metadata,
+      ctx: { actorId: params.userId, ip: params.clientIp, ua: params.userAgent },
+    });
+  }
+
   private safeKey(key: {
     id: string;
     name: string;

@@ -14,7 +14,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
+import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import {
   CurrentUser,
   permissionScope,
@@ -22,6 +22,7 @@ import {
 } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
+import { resolveNormalizedClientIp } from '../../core/guards/app-throttler.guard';
 import {
   CreateIntegrationApiKeyDto,
   CreateIntegrationKpiFieldDto,
@@ -29,8 +30,22 @@ import {
   CreateKpiEventDto,
   QueryWebhookDeliveriesDto,
   UpdateIntegrationWebhookDto,
+  VerifyIntegrationAuthDto,
 } from './dto/integration.dto';
 import { IntegrationsService } from './integrations.service';
+
+export function resolveAuthVerifyThrottleTracker(req: Record<string, unknown>): string {
+  const headers = req.headers as Record<string, string | string[] | undefined> | undefined;
+  const rawHeader = headers?.['x-api-key'];
+  const rawKey = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+  const prefixCandidate =
+    typeof rawKey === 'string' && rawKey.includes('.') ? rawKey.split('.', 1)[0].trim() : '';
+  const validPrefix = /^nxs_[a-z0-9_-]{4,32}$/i.test(prefixCandidate) ? prefixCandidate : '';
+  if (validPrefix) {
+    return `integrations:auth:verify:key:${validPrefix}`;
+  }
+  return `integrations:auth:verify:ip:${resolveNormalizedClientIp(req)}`;
+}
 
 @ApiTags('integration-admin')
 @ApiBearerAuth()
@@ -284,5 +299,24 @@ export class IntegrationDataController {
     @Body() dto: CreateKpiEventDto,
   ) {
     return this.integrations.createKpiEvent(key, idempotencyKey, dto);
+  }
+
+  @Post('auth/verify')
+  @HttpCode(HttpStatus.OK)
+  @SkipThrottle({ ipBurst: true })
+  @Throttle({
+    default: {
+      limit: 100,
+      ttl: 60_000,
+      getTracker: (req: Record<string, unknown>) => resolveAuthVerifyThrottleTracker(req),
+    },
+  })
+  @ApiHeader({ name: 'x-api-key', required: true })
+  @ApiOperation({
+    summary:
+      'Verify Nexus ECM employee credentials for linked integrations without creating a session',
+  })
+  verifyAuth(@Headers('x-api-key') key: string | undefined, @Body() dto: VerifyIntegrationAuthDto) {
+    return this.integrations.verifyEmployeeCredentials(key, dto);
   }
 }

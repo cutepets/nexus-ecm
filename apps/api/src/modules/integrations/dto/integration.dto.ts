@@ -8,6 +8,7 @@ import {
   IsDateString,
   IsIn,
   IsInt,
+  IsNotEmpty,
   IsNumber,
   IsObject,
   IsOptional,
@@ -24,6 +25,7 @@ export const INTEGRATION_SCOPES = [
   'branches:read',
   'attendance:read',
   'kpi-events:write',
+  'auth:verify',
 ] as const;
 export type IntegrationScope = (typeof INTEGRATION_SCOPES)[number];
 
@@ -47,6 +49,12 @@ export const INTEGRATION_API_KEY_SCOPE_OPTIONS = [
     key: 'kpi-events:write' as const,
     label: 'Gửi sự kiện KPI / POS',
     description: 'Cho phép hệ thống POS đẩy sự kiện doanh số và chỉ số KPI vào hệ thống.',
+  },
+  {
+    key: 'auth:verify' as const,
+    label: 'Xác thực đăng nhập nhân viên',
+    description:
+      'Cho phép hệ thống liên kết xác thực thông tin đăng nhập nhân viên qua API tích hợp.',
   },
 ] as const;
 
@@ -289,4 +297,51 @@ export class QueryWebhookDeliveriesDto {
   @Min(1)
   @Max(100)
   limit?: number;
+}
+
+export class VerifyIntegrationAuthDto {
+  @ApiPropertyOptional({
+    description: 'Mã định danh Employee.id trên Nexus ECM (ưu tiên đối chiếu khi đã liên kết).',
+    example: 'cmx1234567890abcdef',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  employeeId?: string;
+
+  @ApiProperty({
+    description: 'Tên đăng nhập, email, số điện thoại Việt Nam hoặc mã nhân viên.',
+    example: '0901234567',
+  })
+  @IsString()
+  @IsNotEmpty({ message: 'Định danh đăng nhập không được để trống' })
+  @MaxLength(254)
+  identifier!: string;
+
+  @ApiProperty({
+    description: 'Mật khẩu tài khoản Nexus ECM cần xác thực.',
+    example: 'Secret123!',
+  })
+  @IsString()
+  @IsNotEmpty({ message: 'Mật khẩu không được để trống' })
+  @MaxLength(256)
+  password!: string;
+
+  @ApiPropertyOptional({
+    description: 'Địa chỉ IP người dùng cuối từ hệ thống liên kết (chỉ dùng ghi audit).',
+    example: '203.0.113.10',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  clientIp?: string;
+
+  @ApiPropertyOptional({
+    description: 'User-Agent người dùng cuối từ hệ thống liên kết (chỉ dùng ghi audit).',
+    example: 'Mozilla/5.0',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(512)
+  userAgent?: string;
 }
