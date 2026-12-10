@@ -181,4 +181,24 @@ describe('correction-request-display — tách chấm công hiện tại và đ�
       assert.equal(canProposeInOutForType(forbidden), false);
     }
   });
+
+  it('không báo đỏ Chưa điền trên các phiếu đã duyệt (APPROVED) hoặc từ chối (REJECTED)', () => {
+    for (const finalizedStatus of ['APPROVED', 'REJECTED']) {
+      const display = resolveProposedShiftsDisplay({
+        requestType: 'MISSED_PUNCH',
+        status: finalizedStatus,
+        proposed: {
+          in1: '01:00',
+          out1: '',
+          in2: '',
+          out2: '',
+        },
+        actual: EMPTY_ACTUAL,
+      });
+
+      assert.deepEqual(display.shift1.inSlot, { time: '01:00', source: 'proposed' });
+      assert.deepEqual(display.shift1.outSlot, { time: '', source: 'not_applicable' });
+      assert.equal(display.hasMissingRequiredOut, false);
+    }
+  });
 });

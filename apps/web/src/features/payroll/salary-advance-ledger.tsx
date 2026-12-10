@@ -1,12 +1,13 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Banknote,
   ChevronLeft,
   ChevronRight,
   Eye,
+  Filter,
   Pencil,
   Plus,
   RefreshCw,
@@ -68,8 +69,8 @@ function DebtBalanceBadge({
 }) {
   if (summary.employeeOwesAmount > 0) {
     return (
-      <div className="flex flex-col items-end gap-0.5">
-        <span className="font-semibold tabular-nums text-red-600">
+      <div className="flex shrink-0 flex-col items-end gap-0.5">
+        <span className="whitespace-nowrap font-semibold tabular-nums text-red-600">
           -{formatVnd(summary.employeeOwesAmount)}
         </span>
         <Badge tone="red" className="text-[10px]">
@@ -80,8 +81,8 @@ function DebtBalanceBadge({
   }
   if (summary.companyOwesAmount > 0) {
     return (
-      <div className="flex flex-col items-end gap-0.5">
-        <span className="font-semibold tabular-nums text-emerald-700">
+      <div className="flex shrink-0 flex-col items-end gap-0.5">
+        <span className="whitespace-nowrap font-semibold tabular-nums text-emerald-700">
           +{formatVnd(summary.companyOwesAmount)}
         </span>
         <Badge tone="amber" className="text-[10px]">
@@ -149,34 +150,44 @@ function EmployeeLedgerDetailContent({
   return (
     <div className="space-y-4">
       {/* KPI Strip */}
-      <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-        <div className="rounded-xl border border-border bg-canvas/50 p-3">
-          <dt className="text-[11px] text-ink-muted">{PAYROLL_MESSAGES.ledger.kpiTotalAdvanced}</dt>
-          <dd className="mt-1 text-sm font-bold tabular-nums text-ink">
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5 sm:gap-2.5">
+        <div className="min-w-0 rounded-xl border border-border bg-canvas/50 p-2.5 sm:p-3">
+          <dt className="truncate text-[11px] text-ink-muted">
+            {PAYROLL_MESSAGES.ledger.kpiTotalAdvanced}
+          </dt>
+          <dd className="mt-1 whitespace-nowrap text-sm font-bold tabular-nums text-ink">
             {formatVnd(summary.totalAdvanced)}
           </dd>
         </div>
-        <div className="rounded-xl border border-border bg-canvas/50 p-3">
-          <dt className="text-[11px] text-ink-muted">{PAYROLL_MESSAGES.ledger.kpiTotalDeducted}</dt>
-          <dd className="mt-1 text-sm font-bold tabular-nums text-emerald-700">
+        <div className="min-w-0 rounded-xl border border-border bg-canvas/50 p-2.5 sm:p-3">
+          <dt className="truncate text-[11px] text-ink-muted">
+            {PAYROLL_MESSAGES.ledger.kpiTotalDeducted}
+          </dt>
+          <dd className="mt-1 whitespace-nowrap text-sm font-bold tabular-nums text-emerald-700">
             {formatVnd(summary.totalDeducted)}
           </dd>
         </div>
-        <div className="rounded-xl border border-border bg-canvas/50 p-3">
-          <dt className="text-[11px] text-ink-muted">{PAYROLL_MESSAGES.ledger.kpiPendingDraft}</dt>
-          <dd className="mt-1 text-sm font-bold tabular-nums text-amber-700">
+        <div className="min-w-0 rounded-xl border border-border bg-canvas/50 p-2.5 sm:p-3">
+          <dt className="truncate text-[11px] text-ink-muted">
+            {PAYROLL_MESSAGES.ledger.kpiPendingDraft}
+          </dt>
+          <dd className="mt-1 whitespace-nowrap text-sm font-bold tabular-nums text-amber-700">
             {formatVnd(summary.pendingDraftAdvance)}
           </dd>
         </div>
-        <div className="rounded-xl border border-border bg-canvas/50 p-3">
-          <dt className="text-[11px] text-ink-muted">{PAYROLL_MESSAGES.ledger.kpiEmployeeOwes}</dt>
-          <dd className="mt-1 text-sm font-bold tabular-nums text-red-600">
+        <div className="min-w-0 rounded-xl border border-border bg-canvas/50 p-2.5 sm:p-3">
+          <dt className="truncate text-[11px] text-ink-muted">
+            {PAYROLL_MESSAGES.ledger.kpiEmployeeOwes}
+          </dt>
+          <dd className="mt-1 whitespace-nowrap text-sm font-bold tabular-nums text-red-600">
             {formatVnd(summary.employeeOwesAmount)}
           </dd>
         </div>
-        <div className="col-span-2 rounded-xl border border-border bg-canvas/50 p-3 sm:col-span-1">
-          <dt className="text-[11px] text-ink-muted">{PAYROLL_MESSAGES.ledger.kpiCompanyOwes}</dt>
-          <dd className="mt-1 text-sm font-bold tabular-nums text-cyan-700">
+        <div className="col-span-2 min-w-0 rounded-xl border border-border bg-canvas/50 p-2.5 sm:col-span-1 sm:p-3">
+          <dt className="truncate text-[11px] text-ink-muted">
+            {PAYROLL_MESSAGES.ledger.kpiCompanyOwes}
+          </dt>
+          <dd className="mt-1 whitespace-nowrap text-sm font-bold tabular-nums text-cyan-700">
             {formatVnd(summary.companyOwesAmount)}
           </dd>
         </div>
@@ -413,16 +424,26 @@ export function SalaryAdvanceLedger({ defaultMonth }: SalaryAdvanceLedgerProps =
   // Ledger filters
   const [ledgerYear, setLedgerYear] = useState<string>('');
   const [ledgerBranchId, setLedgerBranchId] = useState('');
+  const [ledgerSearchInput, setLedgerSearchInput] = useState('');
   const [ledgerSearch, setLedgerSearch] = useState('');
   const [onlyWithBalance, setOnlyWithBalance] = useState(false);
   const [ledgerPage, setLedgerPage] = useState(1);
+  const [ledgerFilterOpen, setLedgerFilterOpen] = useState(false);
+  const ledgerComposingRef = useRef(false);
 
   // Advances list filters
   const [advMonth, setAdvMonth] = useState<string>(defaultMonth ?? vnCurrentPayrollMonth());
   const [advBranchId, setAdvBranchId] = useState('');
   const [advStatus, setAdvStatus] = useState<SalaryAdvanceStatus | ''>('');
+  const [advSearchInput, setAdvSearchInput] = useState('');
   const [advSearch, setAdvSearch] = useState('');
   const [advPage, setAdvPage] = useState(1);
+  const [advFilterOpen, setAdvFilterOpen] = useState(false);
+  const advComposingRef = useRef(false);
+
+  const ledgerActiveFilterCount =
+    (ledgerYear ? 1 : 0) + (ledgerBranchId ? 1 : 0) + (onlyWithBalance ? 1 : 0);
+  const advActiveFilterCount = (advMonth ? 1 : 0) + (advBranchId ? 1 : 0) + (advStatus ? 1 : 0);
 
   // Modals
   const [detailEmployee, setDetailEmployee] = useState<EmployeeAdvanceDebtSummary | null>(null);
@@ -555,34 +576,44 @@ export function SalaryAdvanceLedger({ defaultMonth }: SalaryAdvanceLedgerProps =
 
       {/* KPI Strip */}
       {subTab === 'ledger' && ledgerSummary ? (
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-          <div className="rounded-card border border-border bg-card p-3.5 shadow-card">
-            <dt className="text-xs text-ink-muted">{PAYROLL_MESSAGES.ledger.kpiTotalAdvanced}</dt>
-            <dd className="mt-1 text-base font-bold tabular-nums text-ink">
+        <dl className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-5">
+          <div className="min-w-0 rounded-card border border-border bg-card p-3 shadow-card sm:p-3.5">
+            <dt className="truncate text-xs text-ink-muted">
+              {PAYROLL_MESSAGES.ledger.kpiTotalAdvanced}
+            </dt>
+            <dd className="mt-1 whitespace-nowrap text-base font-bold tabular-nums text-ink">
               {formatVnd(ledgerSummary.totalAdvanced)}
             </dd>
           </div>
-          <div className="rounded-card border border-border bg-card p-3.5 shadow-card">
-            <dt className="text-xs text-ink-muted">{PAYROLL_MESSAGES.ledger.kpiTotalDeducted}</dt>
-            <dd className="mt-1 text-base font-bold tabular-nums text-emerald-700">
+          <div className="min-w-0 rounded-card border border-border bg-card p-3 shadow-card sm:p-3.5">
+            <dt className="truncate text-xs text-ink-muted">
+              {PAYROLL_MESSAGES.ledger.kpiTotalDeducted}
+            </dt>
+            <dd className="mt-1 whitespace-nowrap text-base font-bold tabular-nums text-emerald-700">
               {formatVnd(ledgerSummary.totalDeducted)}
             </dd>
           </div>
-          <div className="rounded-card border border-border bg-card p-3.5 shadow-card">
-            <dt className="text-xs text-ink-muted">{PAYROLL_MESSAGES.ledger.kpiPendingDraft}</dt>
-            <dd className="mt-1 text-base font-bold tabular-nums text-amber-700">
+          <div className="min-w-0 rounded-card border border-border bg-card p-3 shadow-card sm:p-3.5">
+            <dt className="truncate text-xs text-ink-muted">
+              {PAYROLL_MESSAGES.ledger.kpiPendingDraft}
+            </dt>
+            <dd className="mt-1 whitespace-nowrap text-base font-bold tabular-nums text-amber-700">
               {formatVnd(ledgerSummary.totalPendingDraftAdvance)}
             </dd>
           </div>
-          <div className="rounded-card border border-border bg-card p-3.5 shadow-card">
-            <dt className="text-xs text-ink-muted">{PAYROLL_MESSAGES.ledger.kpiEmployeeOwes}</dt>
-            <dd className="mt-1 text-base font-bold tabular-nums text-red-600">
+          <div className="min-w-0 rounded-card border border-border bg-card p-3 shadow-card sm:p-3.5">
+            <dt className="truncate text-xs text-ink-muted">
+              {PAYROLL_MESSAGES.ledger.kpiEmployeeOwes}
+            </dt>
+            <dd className="mt-1 whitespace-nowrap text-base font-bold tabular-nums text-red-600">
               {formatVnd(ledgerSummary.totalEmployeeOwes)}
             </dd>
           </div>
-          <div className="col-span-2 rounded-card border border-border bg-card p-3.5 shadow-card lg:col-span-1">
-            <dt className="text-xs text-ink-muted">{PAYROLL_MESSAGES.ledger.kpiCompanyOwes}</dt>
-            <dd className="mt-1 text-base font-bold tabular-nums text-cyan-700">
+          <div className="col-span-2 min-w-0 rounded-card border border-border bg-card p-3 shadow-card sm:p-3.5 lg:col-span-1">
+            <dt className="truncate text-xs text-ink-muted">
+              {PAYROLL_MESSAGES.ledger.kpiCompanyOwes}
+            </dt>
+            <dd className="mt-1 whitespace-nowrap text-base font-bold tabular-nums text-cyan-700">
               {formatVnd(ledgerSummary.totalCompanyOwes)}
             </dd>
           </div>
@@ -591,8 +622,51 @@ export function SalaryAdvanceLedger({ defaultMonth }: SalaryAdvanceLedgerProps =
 
       {subTab === 'ledger' ? (
         <>
-          {/* Filters */}
-          <section className="rounded-card border border-border bg-card p-3.5 shadow-card">
+          {/* Mobile compact search + filter sheet button */}
+          <div className="flex min-w-0 items-center gap-2 md:hidden">
+            <Input
+              value={ledgerSearchInput}
+              onCompositionStart={() => {
+                ledgerComposingRef.current = true;
+              }}
+              onCompositionEnd={(event) => {
+                ledgerComposingRef.current = false;
+                const val = event.currentTarget.value;
+                setLedgerSearchInput(val);
+                setLedgerSearch(val);
+                setLedgerPage(1);
+              }}
+              onChange={(event) => {
+                const val = event.target.value;
+                setLedgerSearchInput(val);
+                if (!ledgerComposingRef.current) {
+                  setLedgerSearch(val);
+                  setLedgerPage(1);
+                }
+              }}
+              aria-label={PAYROLL_MESSAGES.filters.searchAria}
+              placeholder={PAYROLL_MESSAGES.filters.searchPlaceholder}
+              className="min-w-0 flex-1"
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="min-h-10 shrink-0 whitespace-nowrap bg-card"
+              onClick={() => setLedgerFilterOpen(true)}
+            >
+              <Filter className="size-4 shrink-0" />
+              <span>{PAYROLL_MESSAGES.actions.filter}</span>
+              {ledgerActiveFilterCount > 0 ? (
+                <span className="inline-flex size-5 items-center justify-center rounded-full bg-ink text-[11px] font-semibold tabular-nums text-white">
+                  {ledgerActiveFilterCount}
+                </span>
+              ) : null}
+            </Button>
+          </div>
+
+          {/* Desktop Filters */}
+          <section className="hidden rounded-card border border-border bg-card p-3.5 shadow-card md:block">
             <div className="flex flex-wrap items-center gap-2.5">
               <Select
                 aria-label={PAYROLL_MESSAGES.filters.yearAria}
@@ -629,10 +703,24 @@ export function SalaryAdvanceLedger({ defaultMonth }: SalaryAdvanceLedgerProps =
               </Select>
 
               <Input
-                value={ledgerSearch}
-                onChange={(event) => {
-                  setLedgerSearch(event.target.value);
+                value={ledgerSearchInput}
+                onCompositionStart={() => {
+                  ledgerComposingRef.current = true;
+                }}
+                onCompositionEnd={(event) => {
+                  ledgerComposingRef.current = false;
+                  const val = event.currentTarget.value;
+                  setLedgerSearchInput(val);
+                  setLedgerSearch(val);
                   setLedgerPage(1);
+                }}
+                onChange={(event) => {
+                  const val = event.target.value;
+                  setLedgerSearchInput(val);
+                  if (!ledgerComposingRef.current) {
+                    setLedgerSearch(val);
+                    setLedgerPage(1);
+                  }
                 }}
                 aria-label={PAYROLL_MESSAGES.filters.searchAria}
                 placeholder={PAYROLL_MESSAGES.filters.searchPlaceholder}
@@ -652,7 +740,7 @@ export function SalaryAdvanceLedger({ defaultMonth }: SalaryAdvanceLedgerProps =
                 <span>{PAYROLL_MESSAGES.ledger.onlyWithBalance}</span>
               </label>
 
-              {ledgerYear || ledgerBranchId || ledgerSearch || onlyWithBalance ? (
+              {ledgerYear || ledgerBranchId || ledgerSearchInput || onlyWithBalance ? (
                 <Button
                   type="button"
                   size="sm"
@@ -660,6 +748,7 @@ export function SalaryAdvanceLedger({ defaultMonth }: SalaryAdvanceLedgerProps =
                   onClick={() => {
                     setLedgerYear('');
                     setLedgerBranchId('');
+                    setLedgerSearchInput('');
                     setLedgerSearch('');
                     setOnlyWithBalance(false);
                     setLedgerPage(1);
@@ -732,27 +821,27 @@ export function SalaryAdvanceLedger({ defaultMonth }: SalaryAdvanceLedgerProps =
                       <DebtBalanceBadge summary={row} />
                     </div>
                     <div className="mt-2.5 grid grid-cols-3 gap-2 border-t border-border/60 pt-2 text-xs">
-                      <div>
-                        <span className="text-ink-subtle">
+                      <div className="min-w-0">
+                        <span className="block truncate text-ink-subtle">
                           {PAYROLL_MESSAGES.ledger.colTotalAdvanced}
                         </span>
-                        <p className="font-semibold tabular-nums text-ink">
+                        <p className="whitespace-nowrap font-semibold tabular-nums text-ink">
                           {formatVnd(row.totalAdvanced)}
                         </p>
                       </div>
-                      <div>
-                        <span className="text-ink-subtle">
+                      <div className="min-w-0">
+                        <span className="block truncate text-ink-subtle">
                           {PAYROLL_MESSAGES.ledger.colTotalDeducted}
                         </span>
-                        <p className="font-semibold tabular-nums text-emerald-700">
+                        <p className="whitespace-nowrap font-semibold tabular-nums text-emerald-700">
                           {formatVnd(row.totalDeducted)}
                         </p>
                       </div>
-                      <div className="text-right">
-                        <span className="text-ink-subtle">
+                      <div className="min-w-0 text-right">
+                        <span className="block truncate text-ink-subtle">
                           {PAYROLL_MESSAGES.ledger.colPendingDraft}
                         </span>
-                        <p className="font-semibold tabular-nums text-amber-700">
+                        <p className="whitespace-nowrap font-semibold tabular-nums text-amber-700">
                           {formatVnd(row.pendingDraftAdvance)}
                         </p>
                       </div>
@@ -895,8 +984,51 @@ export function SalaryAdvanceLedger({ defaultMonth }: SalaryAdvanceLedgerProps =
         </>
       ) : (
         <>
-          {/* Advances list filters */}
-          <section className="rounded-card border border-border bg-card p-3.5 shadow-card">
+          {/* Mobile compact search + filter sheet button */}
+          <div className="flex min-w-0 items-center gap-2 md:hidden">
+            <Input
+              value={advSearchInput}
+              onCompositionStart={() => {
+                advComposingRef.current = true;
+              }}
+              onCompositionEnd={(event) => {
+                advComposingRef.current = false;
+                const val = event.currentTarget.value;
+                setAdvSearchInput(val);
+                setAdvSearch(val);
+                setAdvPage(1);
+              }}
+              onChange={(event) => {
+                const val = event.target.value;
+                setAdvSearchInput(val);
+                if (!advComposingRef.current) {
+                  setAdvSearch(val);
+                  setAdvPage(1);
+                }
+              }}
+              aria-label={PAYROLL_MESSAGES.filters.searchAria}
+              placeholder={PAYROLL_MESSAGES.filters.searchPlaceholder}
+              className="min-w-0 flex-1"
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="min-h-10 shrink-0 whitespace-nowrap bg-card"
+              onClick={() => setAdvFilterOpen(true)}
+            >
+              <Filter className="size-4 shrink-0" />
+              <span>{PAYROLL_MESSAGES.actions.filter}</span>
+              {advActiveFilterCount > 0 ? (
+                <span className="inline-flex size-5 items-center justify-center rounded-full bg-ink text-[11px] font-semibold tabular-nums text-white">
+                  {advActiveFilterCount}
+                </span>
+              ) : null}
+            </Button>
+          </div>
+
+          {/* Desktop Advances list filters */}
+          <section className="hidden rounded-card border border-border bg-card p-3.5 shadow-card md:block">
             <div className="flex flex-wrap items-center gap-2.5">
               <MonthSelectPicker
                 value={advMonth}
@@ -945,10 +1077,24 @@ export function SalaryAdvanceLedger({ defaultMonth }: SalaryAdvanceLedgerProps =
               </Select>
 
               <Input
-                value={advSearch}
-                onChange={(event) => {
-                  setAdvSearch(event.target.value);
+                value={advSearchInput}
+                onCompositionStart={() => {
+                  advComposingRef.current = true;
+                }}
+                onCompositionEnd={(event) => {
+                  advComposingRef.current = false;
+                  const val = event.currentTarget.value;
+                  setAdvSearchInput(val);
+                  setAdvSearch(val);
                   setAdvPage(1);
+                }}
+                onChange={(event) => {
+                  const val = event.target.value;
+                  setAdvSearchInput(val);
+                  if (!advComposingRef.current) {
+                    setAdvSearch(val);
+                    setAdvPage(1);
+                  }
                 }}
                 aria-label={PAYROLL_MESSAGES.filters.searchAria}
                 placeholder={PAYROLL_MESSAGES.filters.searchPlaceholder}
@@ -1218,6 +1364,161 @@ export function SalaryAdvanceLedger({ defaultMonth }: SalaryAdvanceLedgerProps =
           if (!open) setCancellingAdvance(null);
         }}
       />
+
+      {/* Mobile Ledger Filter Sheet */}
+      <Dialog open={ledgerFilterOpen} onOpenChange={setLedgerFilterOpen}>
+        <DialogContent className="bottom-0 left-0 top-auto max-h-[85dvh] w-full max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl border-x-0 border-b-0 bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:left-1/2 sm:top-1/2 sm:w-[calc(100vw-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-card sm:border sm:p-5">
+          <DialogTitle className="!text-lg">
+            {PAYROLL_MESSAGES.actions.filterSheetTitle}
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            {PAYROLL_MESSAGES.actions.filterSheetTitle}
+          </DialogDescription>
+          <div className="mt-4 space-y-3">
+            <Select
+              aria-label={PAYROLL_MESSAGES.filters.yearAria}
+              value={ledgerYear}
+              onChange={(event) => {
+                setLedgerYear(event.target.value);
+                setLedgerPage(1);
+              }}
+              className="w-full"
+            >
+              <option value="">{PAYROLL_MESSAGES.filters.yearAll}</option>
+              {yearOptions.map((y) => (
+                <option key={y} value={String(y)}>
+                  Năm {y}
+                </option>
+              ))}
+            </Select>
+            <Select
+              aria-label={PAYROLL_MESSAGES.filters.branchAria}
+              value={ledgerBranchId}
+              onChange={(event) => {
+                setLedgerBranchId(event.target.value);
+                setLedgerPage(1);
+              }}
+              className="w-full"
+            >
+              <option value="">{PAYROLL_MESSAGES.filters.branchAll}</option>
+              {branchOptions.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {branch.name}
+                </option>
+              ))}
+            </Select>
+            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-border px-3 py-2.5 text-sm text-ink">
+              <input
+                type="checkbox"
+                checked={onlyWithBalance}
+                onChange={(event) => {
+                  setOnlyWithBalance(event.target.checked);
+                  setLedgerPage(1);
+                }}
+                className="size-4 accent-ink"
+              />
+              <span>{PAYROLL_MESSAGES.ledger.onlyWithBalance}</span>
+            </label>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
+              {ledgerActiveFilterCount > 0 ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setLedgerYear('');
+                    setLedgerBranchId('');
+                    setOnlyWithBalance(false);
+                    setLedgerPage(1);
+                  }}
+                >
+                  <RotateCcw className="size-3.5" /> {PAYROLL_MESSAGES.actions.clearFilters}
+                </Button>
+              ) : null}
+              <Button type="button" size="sm" onClick={() => setLedgerFilterOpen(false)}>
+                {PAYROLL_MESSAGES.actions.apply}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Mobile Advances Filter Sheet */}
+      <Dialog open={advFilterOpen} onOpenChange={setAdvFilterOpen}>
+        <DialogContent className="bottom-0 left-0 top-auto max-h-[85dvh] w-full max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl border-x-0 border-b-0 bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:left-1/2 sm:top-1/2 sm:w-[calc(100vw-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-card sm:border sm:p-5">
+          <DialogTitle className="!text-lg">
+            {PAYROLL_MESSAGES.actions.filterSheetTitle}
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            {PAYROLL_MESSAGES.actions.filterSheetTitle}
+          </DialogDescription>
+          <div className="mt-4 space-y-3">
+            <MonthSelectPicker
+              value={advMonth}
+              allowClear
+              placeholder={PAYROLL_MESSAGES.filters.monthAll}
+              aria-label={PAYROLL_MESSAGES.filters.monthAria}
+              onChange={(next) => {
+                setAdvMonth(next);
+                setAdvPage(1);
+              }}
+              className="w-full"
+            />
+            <Select
+              aria-label={PAYROLL_MESSAGES.filters.branchAria}
+              value={advBranchId}
+              onChange={(event) => {
+                setAdvBranchId(event.target.value);
+                setAdvPage(1);
+              }}
+              className="w-full"
+            >
+              <option value="">{PAYROLL_MESSAGES.filters.branchAll}</option>
+              {branchOptions.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {branch.name}
+                </option>
+              ))}
+            </Select>
+            <Select
+              aria-label={PAYROLL_MESSAGES.filters.statusAria}
+              value={advStatus}
+              onChange={(event) => {
+                setAdvStatus(event.target.value as SalaryAdvanceStatus | '');
+                setAdvPage(1);
+              }}
+              className="w-full"
+            >
+              <option value="">{PAYROLL_MESSAGES.filters.statusAll}</option>
+              {SALARY_ADVANCE_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {SALARY_ADVANCE_STATUS_LABELS[st]}
+                </option>
+              ))}
+            </Select>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
+              {advActiveFilterCount > 0 ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setAdvMonth('');
+                    setAdvBranchId('');
+                    setAdvStatus('');
+                    setAdvPage(1);
+                  }}
+                >
+                  <RotateCcw className="size-3.5" /> {PAYROLL_MESSAGES.actions.clearFilters}
+                </Button>
+              ) : null}
+              <Button type="button" size="sm" onClick={() => setAdvFilterOpen(false)}>
+                {PAYROLL_MESSAGES.actions.apply}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

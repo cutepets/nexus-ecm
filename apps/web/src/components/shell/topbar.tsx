@@ -4,18 +4,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  Award,
   Bell,
-  CalendarDays,
-  CheckCircle2,
-  Clock3,
-  FileText,
+  Eye,
   LogOut,
   Search,
   Settings,
+  SlidersHorizontal,
   Store,
   User,
-  Users,
   Volume2,
 } from 'lucide-react';
 import Image from 'next/image';
@@ -26,8 +22,13 @@ import {
   useUnreadCount,
   useMarkAllRead,
   useMarkNotificationRead,
-  type Notification,
 } from '@/features/dashboard/api';
+import {
+  getNotificationActionLabel,
+  getNotificationMessage,
+  getNotificationVisual,
+  resolveNotificationHref,
+} from '@/features/notifications/notification-utils';
 import { formatDate } from '@/lib/utils';
 import {
   DropdownMenu,
@@ -49,6 +50,9 @@ import {
   playNotificationTone,
 } from '@/features/notifications/sound';
 import { NotificationSoundDialog } from '@/features/notifications/notification-sound-dialog';
+import { MobileBottomNavSettingsDialog } from '@/components/layout/mobile-bottom-nav-settings';
+import { RolePreviewSwitcher } from '@/components/layout/role-preview-switcher';
+import { getRolePreviewLabel, isRealAdminUser } from '@/stores/role-preview';
 import { useNotificationPreferences } from '@/stores/notification-preferences';
 
 /** Build initials from a full name, e.g. "Budi Santoso" → "BS". */
@@ -75,102 +79,33 @@ const SEARCH_TYPE_LABEL: Record<string, string> = {
   document: 'Tài liệu',
 };
 
-function notificationVisual(type: string) {
-  if (type.startsWith('REWARD_PENALTY_')) {
-    if (type.endsWith('_APPROVED')) return { icon: Award, tone: 'bg-emerald-100 text-emerald-700' };
-    if (type.endsWith('_CANCELED')) return { icon: Award, tone: 'bg-rose-100 text-rose-700' };
-    if (type.endsWith('_RETURNED')) return { icon: Award, tone: 'bg-amber-100 text-amber-700' };
-    return { icon: Award, tone: 'bg-purple-100 text-purple-700' };
-  }
-  if (type.includes('ATTENDANCE')) return { icon: Clock3, tone: 'bg-sky-100 text-sky-700' };
-  if (type.includes('LEAVE')) return { icon: CalendarDays, tone: 'bg-rose-100 text-rose-700' };
-  if (type.includes('EMPLOYEE') || type.includes('CANDIDATE'))
-    return { icon: Users, tone: 'bg-violet-100 text-violet-700' };
-  if (type.includes('APPROV'))
-    return { icon: CheckCircle2, tone: 'bg-emerald-100 text-emerald-700' };
-  return { icon: FileText, tone: 'bg-amber-100 text-amber-700' };
-}
-
-function notificationHref(notification: Notification) {
-  const actionUrl =
-    typeof notification.data?.actionUrl === 'string' ? notification.data.actionUrl.trim() : '';
-  const safeInternalActionUrl = actionUrl.startsWith('/dashboard/') ? actionUrl : '';
-
-  if (notification.type.startsWith('REWARD_PENALTY_')) {
-    if (safeInternalActionUrl) {
-      return safeInternalActionUrl;
-    }
-    const slipId =
-      typeof notification.data?.slipId === 'string'
-        ? notification.data.slipId.trim()
-        : typeof notification.data?.rewardPenaltySlipId === 'string'
-          ? notification.data.rewardPenaltySlipId.trim()
-          : '';
-    if (slipId) {
-      return `/dashboard/thuong-phat/${encodeURIComponent(slipId)}`;
-    }
-    return '/dashboard/thuong-phat';
-  }
-  if (notification.type.startsWith('ATTENDANCE_CORRECTION_')) {
-    if (safeInternalActionUrl) {
-      return safeInternalActionUrl;
-    }
-    const correctionId =
-      typeof notification.data?.correctionId === 'string'
-        ? notification.data.correctionId.trim()
-        : '';
-    if (correctionId) {
-      return `/dashboard/phe-duyet?correctionId=${encodeURIComponent(correctionId)}`;
-    }
-    return '/dashboard/phe-duyet';
-  }
-  if (notification.type.startsWith('ATTENDANCE_APPROVAL_')) {
-    if (safeInternalActionUrl) {
-      return safeInternalActionUrl;
-    }
-    const attendanceId =
-      typeof notification.data?.attendanceId === 'string'
-        ? notification.data.attendanceId.trim()
-        : '';
-    if (attendanceId) {
-      return `/dashboard/phe-duyet?attendanceId=${encodeURIComponent(attendanceId)}`;
-    }
-    return '/dashboard/phe-duyet';
-  }
-  if (notification.type.startsWith('LEAVE_')) {
-    if (safeInternalActionUrl) {
-      return safeInternalActionUrl;
-    }
-    const requestId =
-      typeof notification.data?.requestId === 'string' ? notification.data.requestId.trim() : '';
-    if (requestId) {
-      return `/dashboard/phe-duyet?leaveId=${encodeURIComponent(requestId)}`;
-    }
-    return '/dashboard/phe-duyet';
-  }
-  return null;
-}
-
-function notificationActionLabel(notification: Notification) {
-  if (notification.type.startsWith('REWARD_PENALTY_')) {
-    return 'Xem phiếu';
-  }
-  return 'Mở phiếu duyệt';
-}
-
 export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
+  const realUser = useAuthStore((s) => s.realUser ?? s.user);
+  const viewAsRole = useAuthStore((s) => s.viewAsRole);
+  const viewAsBranchId = useAuthStore((s) => s.viewAsBranchId);
+  const viewAsBranchName = useAuthStore((s) => s.viewAsBranchName);
   const setAuth = useAuthStore((s) => s.setAuth);
   const hasPermission = useAuthStore((s) => s.hasPermission);
+  const canPreviewRole = isRealAdminUser(realUser);
+  const isRolePreviewActive = canPreviewRole && viewAsRole !== 'ADMIN';
+  const previewRoleLabel = getRolePreviewLabel(viewAsRole);
+  const previewBadgeLabel = viewAsBranchName
+    ? `${previewRoleLabel} · ${viewAsBranchName}`
+    : previewRoleLabel;
   const canReadNotifications = hasPermission('notification:read');
   const settingsRoute = findNavItemForPath('/dashboard/cai-dat');
-  const canOpenSettings = Boolean(settingsRoute && canAccessNavItem(settingsRoute, hasPermission));
+  const canOpenSettings = Boolean(
+    settingsRoute && canAccessNavItem(settingsRoute, hasPermission, user),
+  );
   const logout = useLogout();
   const { data: profile } = useMyProfile();
   const { data: branding } = useCompanyBranding();
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [soundDialogOpen, setSoundDialogOpen] = useState(false);
+  const [mobileNavDialogOpen, setMobileNavDialogOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -221,8 +156,9 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
     if (newlyAdded.length === 0) return;
 
     for (const notification of newlyAdded.slice(0, 5)) {
-      const { icon: Icon, tone } = notificationVisual(notification.type);
-      const href = notificationHref(notification);
+      const { icon: Icon, tone } = getNotificationVisual(notification.type);
+      const href = resolveNotificationHref(notification);
+      const message = getNotificationMessage(notification);
       toast.custom(
         (toastId) => (
           <div className="flex w-[min(28rem,calc(100vw-2rem))] items-start gap-4 rounded-2xl border border-border bg-card p-5 text-ink shadow-xl">
@@ -235,9 +171,9 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
               type="button"
               className="min-w-0 flex-1 text-left"
               onClick={() => {
+                if (!notification.isRead) markOne.mutate(notification.id);
+                toast.dismiss(toastId);
                 if (href) {
-                  markOne.mutate(notification.id);
-                  toast.dismiss(toastId);
                   router.push(href);
                 }
               }}
@@ -245,14 +181,14 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
               <span className="block text-base font-semibold leading-snug">
                 {notification.title}
               </span>
-              {notification.body ? (
+              {message ? (
                 <span className="mt-1.5 block text-sm leading-relaxed text-ink-muted">
-                  {notification.body}
+                  {message}
                 </span>
               ) : null}
               {href ? (
                 <span className="mt-2 block text-sm font-medium text-purple-700">
-                  {notificationActionLabel(notification)}
+                  {getNotificationActionLabel(notification)}
                 </span>
               ) : null}
             </button>
@@ -282,12 +218,12 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
     ) {
       const notification = newlyAdded[0];
       const browserNotification = new window.Notification(notification.title, {
-        body: notification.body ?? '',
+        body: getNotificationMessage(notification),
         tag: notification.id,
       });
       browserNotification.onclick = () => {
         window.focus();
-        const href = notificationHref(notification);
+        const href = resolveNotificationHref(notification);
         if (href) router.push(href);
       };
     }
@@ -304,18 +240,19 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
 
   useEffect(() => {
     const auth = useAuthStore.getState();
-    if (!profile || !auth.user || !auth.accessToken || !auth.refreshToken) return;
+    const baseUser = auth.realUser ?? auth.user;
+    if (!profile || !baseUser || !auth.accessToken || !auth.refreshToken) return;
     if (
-      auth.user.fullName === profile.fullName &&
-      auth.user.avatarUrl === profile.avatarUrl &&
-      auth.user.avatarCropUrl === profile.avatarCropUrl
+      baseUser.fullName === profile.fullName &&
+      baseUser.avatarUrl === profile.avatarUrl &&
+      baseUser.avatarCropUrl === profile.avatarCropUrl
     )
       return;
     setAuth({
       accessToken: auth.accessToken,
       refreshToken: auth.refreshToken,
       user: {
-        ...auth.user,
+        ...baseUser,
         fullName: profile.fullName,
         avatarUrl: profile.avatarUrl,
         avatarCropUrl: profile.avatarCropUrl,
@@ -378,6 +315,7 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   };
 
   const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape') setSearchOpen(false);
     if (event.key === 'Enter') {
       const firstHit = searchHits[0];
@@ -394,7 +332,7 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   };
 
   return (
-    <header className="sticky top-0 z-10 flex h-16 shrink-0 min-w-0 items-center gap-2 border-b border-border bg-canvas/80 px-3 backdrop-blur sm:justify-between sm:gap-3 sm:px-6 print:hidden">
+    <header className="sticky top-0 z-10 flex h-14 shrink-0 min-w-0 items-center gap-2 border-b border-border bg-card px-3 md:h-16 md:bg-canvas/90 md:backdrop-blur sm:justify-between sm:gap-3 sm:px-6 print:hidden">
       <button
         type="button"
         aria-label="Mở danh mục"
@@ -479,11 +417,11 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
             <DropdownMenuTrigger asChild>
               <button
                 aria-label="Thông báo"
-                className="relative flex size-9 items-center justify-center rounded-xl border border-border bg-card text-ink-muted transition-colors hover:bg-canvas"
+                className="relative flex size-10 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-ink-muted transition-colors hover:bg-canvas md:size-9"
               >
                 <Bell className="size-4" />
                 {(unread?.count ?? 0) > 0 && (
-                  <span className="absolute -right-1 -top-1 flex min-w-4 items-center justify-center rounded-full bg-accent-pink px-1 text-[10px] font-medium text-white">
+                  <span className="absolute -right-1 -top-1 flex min-w-4 items-center justify-center rounded-full bg-accent-pink px-1 text-[10px] font-medium tabular-nums text-white">
                     {unread!.count > 9 ? '9+' : unread!.count}
                   </span>
                 )}
@@ -514,8 +452,9 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
                 {notifications?.length ? (
                   notifications.slice(0, 12).map((n) =>
                     (() => {
-                      const { icon: Icon, tone } = notificationVisual(n.type);
-                      const href = notificationHref(n);
+                      const { icon: Icon, tone } = getNotificationVisual(n.type);
+                      const href = resolveNotificationHref(n);
+                      const message = getNotificationMessage(n);
                       const content = (
                         <>
                           <span
@@ -527,36 +466,29 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
                             <span className="block text-sm font-semibold leading-snug">
                               {n.title}
                             </span>
-                            {n.body && (
+                            {message ? (
                               <span className="mt-1 block whitespace-normal text-sm leading-relaxed text-ink-muted">
-                                {n.body}
+                                {message}
                               </span>
-                            )}
-                            <span className="mt-1 block text-xs text-ink-subtle">
+                            ) : null}
+                            <span className="mt-1 block text-xs tabular-nums text-ink-subtle">
                               {formatDate(n.createdAt)}
-                              {href ? ` · ${notificationActionLabel(n)}` : ''}
+                              {href ? ` · ${getNotificationActionLabel(n)}` : ''}
                             </span>
                           </span>
                         </>
                       );
-                      return href ? (
+                      return (
                         <DropdownMenuItem
                           key={n.id}
                           className={`flex items-start gap-3 px-3 py-3 ${n.isRead ? '' : 'bg-canvas/60'}`}
                           onSelect={() => {
-                            markOne.mutate(n.id);
-                            router.push(href);
+                            if (!n.isRead) markOne.mutate(n.id);
+                            if (href) router.push(href);
                           }}
                         >
                           {content}
                         </DropdownMenuItem>
-                      ) : (
-                        <div
-                          key={n.id}
-                          className={`flex items-start gap-3 px-3 py-3 ${n.isRead ? '' : 'bg-canvas/60'}`}
-                        >
-                          {content}
-                        </div>
                       );
                     })(),
                   )
@@ -566,6 +498,17 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
                   </div>
                 )}
               </div>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                data-topbar-notifications-view-all
+                className="justify-center py-2 text-sm font-medium text-purple-700 focus:text-purple-800"
+                onSelect={() => {
+                  setNotificationsOpen(false);
+                  router.push('/dashboard/thong-bao');
+                }}
+              >
+                Xem tất cả
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         )}
@@ -576,15 +519,34 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
             aria-label="Cài đặt"
             title="Cài đặt"
             onClick={() => router.push('/dashboard/cai-dat')}
-            className="flex size-9 items-center justify-center rounded-xl border border-border bg-card text-ink-muted transition-colors hover:bg-canvas hover:text-ink"
+            className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-ink-muted transition-colors hover:bg-canvas hover:text-ink md:size-9"
           >
             <Settings className="size-4" />
           </button>
         )}
 
-        <DropdownMenu>
+        {isRolePreviewActive ? (
+          <button
+            type="button"
+            data-topbar-role-preview-badge
+            data-preview-role={viewAsRole}
+            data-preview-branch-id={viewAsBranchId ?? undefined}
+            onClick={() => setAccountMenuOpen(true)}
+            aria-label={`Đang xem quyền ${previewBadgeLabel}`}
+            title={`Đang xem quyền ${previewBadgeLabel}`}
+            className="inline-flex h-10 max-w-[10.5rem] shrink-0 items-center gap-1 rounded-full border border-purple-200 bg-accent-purple/15 px-2.5 text-xs font-medium text-purple-800 transition-colors hover:bg-accent-purple/25 sm:max-w-[14rem] md:h-9"
+          >
+            <Eye className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">{previewBadgeLabel}</span>
+          </button>
+        ) : null}
+
+        <DropdownMenu open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
           <DropdownMenuTrigger asChild>
-            <button className="flex items-center gap-2.5 rounded-xl border border-border bg-card py-1 pl-1 pr-3 transition-colors hover:bg-canvas">
+            <button
+              aria-label="Tài khoản"
+              className="flex size-10 shrink-0 items-center justify-center gap-2.5 rounded-xl border border-border bg-card p-1 transition-colors hover:bg-canvas sm:h-10 sm:w-auto sm:justify-start sm:pl-1 sm:pr-3 md:h-9"
+            >
               <Avatar className="size-7">
                 {user?.avatarCropUrl || user?.avatarUrl ? (
                   <AvatarImage
@@ -602,8 +564,14 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
               </div>
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuLabel>{user?.email}</DropdownMenuLabel>
+          <DropdownMenuContent align="end" className="w-[17rem] max-w-[calc(100vw-1rem)]">
+            <DropdownMenuLabel className="truncate">{user?.email}</DropdownMenuLabel>
+            {canPreviewRole ? (
+              <>
+                <DropdownMenuSeparator />
+                <RolePreviewSwitcher />
+              </>
+            ) : null}
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onSelect={() =>
@@ -618,6 +586,9 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setSoundDialogOpen(true)}>
               <Volume2 /> Âm thanh
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setMobileNavDialogOpen(true)}>
+              <SlidersHorizontal /> Thanh điều hướng
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
@@ -635,6 +606,10 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
         open={soundDialogOpen}
         onOpenChange={setSoundDialogOpen}
         onBrowserPermissionChange={setBrowserPermission}
+      />
+      <MobileBottomNavSettingsDialog
+        open={mobileNavDialogOpen}
+        onOpenChange={setMobileNavDialogOpen}
       />
     </header>
   );

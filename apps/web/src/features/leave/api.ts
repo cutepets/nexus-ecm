@@ -133,7 +133,7 @@ export function useDecideLeave(id: string) {
     mutationFn: async (payload: {
       decision: 'APPROVED' | 'REJECTED' | 'NEEDS_MORE_INFO' | 'CANCEL_APPROVAL';
       comment?: string;
-    }) => (await api.post(`/leave/requests/${id}/decision`, payload)).data,
+    }) => (await api.post<LeaveRequest>(`/leave/requests/${id}/decision`, payload)).data,
     onSuccess: (_d, v) => {
       qc.invalidateQueries({ queryKey: ['leave'] });
       qc.invalidateQueries({ queryKey: ['attendance', 'roster'] });
@@ -145,7 +145,7 @@ export function useDecideLeave(id: string) {
             ? 'Đã từ chối đơn'
             : v.decision === 'NEEDS_MORE_INFO'
               ? 'Đã yêu cầu nhân viên bổ sung'
-              : 'Đã hủy duyệt đơn',
+              : 'Đã mở duyệt lại đơn',
       );
     },
     onError: (e) => toast.error(errMsg(e, 'Không thể xử lý quyết định')),

@@ -2,6 +2,14 @@
 
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { useAuthStore } from '@/stores/auth-store';
+import { getRolePreviewHeaders, ROLE_PREVIEW_HEADERS } from '@/stores/role-preview';
+
+declare module 'axios' {
+  export interface AxiosRequestConfig {
+    /** Skip attaching X-View-As-* preview headers so the request runs with real Admin credentials. */
+    skipRolePreview?: boolean;
+  }
+}
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const INTERNAL_CONTAINER_HOSTS = new Set(['api', 'minio']);
@@ -149,13 +157,37 @@ function localizeApiError(error: AxiosError) {
     : localizeApiMessage(body.message);
 }
 
-// Attach the access token to every request.
-api.interceptors.request.use((config) => {
+// Attach the access token and optional admin role-preview headers to every request.
+export function applyRequestAuthHeaders(
+  config: InternalAxiosRequestConfig,
+): InternalAxiosRequestConfig {
   config.baseURL = resolveClientApiBaseUrl();
-  const token = useAuthStore.getState().accessToken;
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  const state = useAuthStore.getState();
+  if (state.accessToken) config.headers.Authorization = `Bearer ${state.accessToken}`;
+
+  const url = config.url ?? '';
+  const isAuthRoute = /(^|\/)auth(\/|$|\?)/.test(url);
+  if (config.skipRolePreview || isAuthRoute) {
+    delete config.headers[ROLE_PREVIEW_HEADERS.ROLE];
+    delete config.headers[ROLE_PREVIEW_HEADERS.BRANCH_ID];
+    return config;
+  }
+
+  const previewHeaders = getRolePreviewHeaders(state);
+  if (previewHeaders[ROLE_PREVIEW_HEADERS.ROLE]) {
+    config.headers[ROLE_PREVIEW_HEADERS.ROLE] = previewHeaders[ROLE_PREVIEW_HEADERS.ROLE];
+  } else {
+    delete config.headers[ROLE_PREVIEW_HEADERS.ROLE];
+  }
+  if (previewHeaders[ROLE_PREVIEW_HEADERS.BRANCH_ID]) {
+    config.headers[ROLE_PREVIEW_HEADERS.BRANCH_ID] = previewHeaders[ROLE_PREVIEW_HEADERS.BRANCH_ID];
+  } else {
+    delete config.headers[ROLE_PREVIEW_HEADERS.BRANCH_ID];
+  }
   return config;
-});
+}
+
+api.interceptors.request.use(applyRequestAuthHeaders);
 
 // --- Refresh-token rotation on 401 ---
 let isRefreshing = false;

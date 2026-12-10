@@ -222,11 +222,10 @@ export function EmploymentUpdateDialog({
         if (!open && !busy) onClose();
       }}
     >
-      <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto p-6">
+      <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto p-5 sm:p-6">
         <DialogTitle>Cập nhật quá trình làm việc</DialogTitle>
-        <DialogDescription>
-          Ghi nhận thay đổi dài hạn vào hồ sơ nhân viên. Điều chỉnh lịch tạm thời thực hiện trong
-          mục Lịch.
+        <DialogDescription className="sr-only">
+          Cập nhật quá trình làm việc của nhân viên
         </DialogDescription>
         <form className="mt-5 space-y-4" onSubmit={submit}>
           <div className="grid gap-4 sm:grid-cols-2">

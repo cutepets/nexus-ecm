@@ -110,26 +110,27 @@ export function AttendanceCameraView({
         </div>
       )}
 
-      <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-4 bg-gradient-to-b from-black/70 to-transparent px-4 pb-10 pt-[calc(env(safe-area-inset-top)+1rem)] text-white md:px-6 md:pt-5">
-        <div className="flex items-center gap-3">
+      <div className="absolute inset-x-0 top-0 flex min-w-0 items-start justify-between gap-3 bg-gradient-to-b from-black/75 to-transparent px-4 pb-10 pt-[calc(env(safe-area-inset-top)+0.75rem)] text-white md:px-6 md:pt-5">
+        <div className="flex min-w-0 items-center gap-2.5">
           <Button
             type="button"
             variant="secondary"
             size="icon"
+            className="min-h-11 min-w-11 shrink-0"
             onClick={onExit}
             aria-label="Thoát chấm công"
           >
             <X />
           </Button>
-          <span className="text-sm font-semibold md:text-base">Chấm công cá nhân</span>
+          <span className="truncate text-sm font-semibold md:text-base">Chấm công</span>
         </div>
-        <div className="max-w-[70%] text-right">
-          <Badge tone={isCheckIn ? 'mint' : 'purple'}>{isCheckIn ? 'Checkin' : 'Checkout'}</Badge>
+        <div className="min-w-0 max-w-[60%] text-right">
+          <Badge tone={isCheckIn ? 'mint' : 'purple'}>{isCheckIn ? 'Chấm vào' : 'Chấm ra'}</Badge>
           <p className="mt-1 truncate text-sm font-medium">
-            {branchName ?? (gpsRequired ? 'Đang xác định chi nhánh' : 'Không yêu cầu GPS')}
+            {branchName ?? (gpsRequired ? 'Đang lấy chi nhánh' : 'Không cần GPS')}
           </p>
           {hasLocation && outsideRange ? (
-            <p className="truncate text-xs text-white/75">Ngoài phạm vi</p>
+            <p className="truncate text-xs text-amber-200">Ngoài phạm vi</p>
           ) : null}
         </div>
       </div>
@@ -211,8 +212,8 @@ export function AttendanceCameraView({
               </div>
             ) : null}
             {accuracyMeters != null ? (
-              <p className="text-xs text-white/70">
-                GPS sai số khoảng ±{Math.round(accuracyMeters)} m
+              <p className="whitespace-nowrap text-xs tabular-nums text-white/75">
+                GPS ±{Math.round(accuracyMeters)} m
               </p>
             ) : null}
 

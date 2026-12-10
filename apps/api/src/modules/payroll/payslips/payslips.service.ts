@@ -27,6 +27,11 @@ import { NotificationService } from '../../../core/notification/notification.ser
 import { PrismaService } from '../../../core/prisma/prisma.service';
 import { StorageService } from '../../../core/storage/storage.service';
 import {
+  buildExcludeDirectorEmployeeWhere,
+  DIRECTOR_CHECK_EMPLOYEE_SELECT,
+  isDirectorEmployee,
+} from '../payroll-director.util';
+import {
   ConfirmBatchPayslipsDto,
   ConfirmPayslipDto,
   CreatePayslipLineItemDto,
@@ -166,6 +171,15 @@ const PAYSLIP_LIST_INCLUDE = {
       terminatedAt: true,
       department: { select: { id: true, name: true } },
       position: { select: { id: true, title: true } },
+      user: {
+        select: {
+          roles: {
+            select: {
+              role: { select: { code: true, name: true } },
+            },
+          },
+        },
+      },
     },
   },
   branch: { select: { id: true, code: true, name: true } },
@@ -262,6 +276,15 @@ const PAYSLIP_DETAIL_INCLUDE = {
       salaryBankAccount: true,
       department: { select: { id: true, name: true } },
       position: { select: { id: true, title: true } },
+      user: {
+        select: {
+          roles: {
+            select: {
+              role: { select: { code: true, name: true } },
+            },
+          },
+        },
+      },
     },
   },
   branch: { select: { id: true, code: true, name: true } },
@@ -877,6 +900,7 @@ export class PayslipsService {
 
     const where: Prisma.PayslipWhereInput = {
       employeeId: user.employeeId,
+      employee: buildExcludeDirectorEmployeeWhere(),
     };
 
     if (query.payrollMonth) {
@@ -1155,6 +1179,7 @@ export class PayslipsService {
                 {
                   OR: [{ terminatedAt: null }, { terminatedAt: { gte: monthStartDb } }],
                 },
+                buildExcludeDirectorEmployeeWhere(),
               ],
               ...employeeBranchWhere,
             },
@@ -1162,8 +1187,19 @@ export class PayslipsService {
               id: true,
               employeeNo: true,
               fullName: true,
+              jobTitle: true,
               employmentType: true,
               joinDate: true,
+              position: { select: { title: true } },
+              user: {
+                select: {
+                  roles: {
+                    select: {
+                      role: { select: { code: true, name: true } },
+                    },
+                  },
+                },
+              },
               compensations: {
                 where: { effectiveFrom: { lte: monthEndDb } },
                 orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
@@ -1184,6 +1220,7 @@ export class PayslipsService {
       this.prisma.payslip.findMany({
         where: {
           payrollMonth,
+          employee: buildExcludeDirectorEmployeeWhere(),
           ...payslipBranchWhere,
         },
         select: {
@@ -1587,6 +1624,7 @@ export class PayslipsService {
       where: { id: dto.employeeId, deletedAt: null },
       select: {
         id: true,
+        ...DIRECTOR_CHECK_EMPLOYEE_SELECT,
         primaryBranchId: true,
         branchAssignments: {
           select: {
@@ -1599,6 +1637,9 @@ export class PayslipsService {
     });
     if (!employee) {
       throw new NotFoundException('Không tìm thấy nhân viên');
+    }
+    if (isDirectorEmployee(employee)) {
+      throw new BadRequestException('Nhân sự chức vụ Giám đốc không thuộc đối tượng tính lương');
     }
 
     if (scope === 'BRANCH') {
@@ -4412,7 +4453,9 @@ export class PayslipsService {
       throw new BadRequestException('payrollMonth phải có định dạng YYYY-MM');
     }
 
-    const andConditions: Prisma.PayslipWhereInput[] = [];
+    const andConditions: Prisma.PayslipWhereInput[] = [
+      { employee: buildExcludeDirectorEmployeeWhere() },
+    ];
 
     if (scope === 'SELF') {
       if (query.employeeId && (!user.employeeId || query.employeeId !== user.employeeId)) {
@@ -7019,6 +7062,8 @@ export class PayslipsService {
     } else if (query.branchId) {
       where.branchId = query.branchId;
     }
+
+    where.employee = buildExcludeDirectorEmployeeWhere();
 
     const rows = await this.prisma.payslip.findMany({
       where,

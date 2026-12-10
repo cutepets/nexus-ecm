@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '@/stores/auth-store';
 import { Sidebar } from '@/components/shell/sidebar';
 import { Topbar } from '@/components/shell/topbar';
+import { MobileBottomNav } from '@/components/layout/mobile-bottom-nav';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api-client';
 import { PasswordExpiredBanner } from '@/features/auth/password-expired-banner';
@@ -72,7 +73,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     // Ignore a response from a session that was logged out or replaced while
     // the request was in flight.
     if (auth.accessToken !== accessToken || !auth.refreshToken) return;
-    if (JSON.stringify(auth.user) === JSON.stringify(currentUser.data)) return;
+    const baseRealUser = auth.realUser ?? auth.user;
+    if (JSON.stringify(baseRealUser) === JSON.stringify(currentUser.data)) return;
     setAuth({
       user: currentUser.data,
       accessToken: auth.accessToken,
@@ -178,11 +180,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <PasswordOnboardingDialog />
       <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden md:ml-60 print:ml-0 print:block print:h-auto print:overflow-visible">
         <Topbar onMenuClick={() => setMobileNavOpen(true)} />
-        <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-6 print:overflow-visible print:p-0">
+        <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4 pb-[calc(68px+env(safe-area-inset-bottom))] sm:p-6 sm:pb-[calc(68px+env(safe-area-inset-bottom))] md:pb-6 print:overflow-visible print:p-0">
           <PasswordExpiredBanner />
           {children}
         </main>
       </div>
+      <MobileBottomNav />
     </div>
   );
 }

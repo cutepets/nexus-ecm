@@ -3,7 +3,16 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
-import { AlertTriangle, FilePenLine, Filter, Fingerprint, RefreshCw, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Camera,
+  FilePenLine,
+  Filter,
+  Fingerprint,
+  MapPin,
+  RefreshCw,
+  X,
+} from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { PageHeader } from '@/components/shared/page-header';
 import { DataTable } from '@/components/shared/data-table';
@@ -43,6 +52,7 @@ import { AttendanceExportDialog } from '@/features/attendance/attendance-export-
 import {
   ApprovalStatus,
   AttendanceDayDialog,
+  dateOf,
   RECORD_COLUMNS,
   timeOf,
 } from '@/features/attendance/attendance-day-dialog';
@@ -270,6 +280,10 @@ function PersonalView() {
   const { data: me } = useMyAttendanceSummary();
   const { data: branches } = useBranches();
   const employeeId = useAuthStore((state) => state.user?.employeeId);
+  const { data: eligibleLocations } = useEligibleLocations(employeeId ?? '');
+  const [heroCoords, setHeroCoords] = useState<AttendanceLocationFix | null>(null);
+  const [heroGpsLoading, setHeroGpsLoading] = useState(false);
+  const [heroGpsError, setHeroGpsError] = useState(false);
   const [filters, setFilters] = useState({
     from: '',
     to: '',
@@ -277,7 +291,8 @@ function PersonalView() {
     status: '',
     approvalStatus: '',
   });
-  const hasActiveFilters = Object.values(filters).some(Boolean);
+  const activeFilterCount = Object.values(filters).filter(Boolean).length;
+  const hasActiveFilters = activeFilterCount > 0;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [detailRecord, setDetailRecord] = useState<AttendanceRecord | null>(null);
   const historyQuery = useMemo(
@@ -339,56 +354,175 @@ function PersonalView() {
     setWorkApprovalOpen(true);
   }, []);
 
+  const refreshHeroLocation = useCallback(
+    (forceFresh = false) => {
+      if (!employeeId) return;
+      setHeroGpsLoading(true);
+      setHeroGpsError(false);
+      void getAttendanceLocation(forceFresh)
+        .then((fix) => {
+          setHeroCoords(fix);
+        })
+        .catch(() => {
+          setHeroGpsError(true);
+        })
+        .finally(() => {
+          setHeroGpsLoading(false);
+        });
+    },
+    [employeeId],
+  );
+
+  useEffect(() => {
+    refreshHeroLocation(false);
+  }, [refreshHeroLocation]);
+
+  const heroLocation = useMemo<PreferredAttendanceLocation | null>(
+    () =>
+      heroCoords && eligibleLocations?.length
+        ? findPreferredAttendanceLocation(heroCoords, eligibleLocations)
+        : null,
+    [eligibleLocations, heroCoords],
+  );
+
   const todayRecord = todayRecords?.[0];
   const today = me?.today;
   const attendanceStatus = todayRecord?.status ?? today?.status;
-  const sessionCount = todayRecord?.sessions?.length ?? today?.sessions.length ?? 0;
+  const todaySessions = todayRecord?.sessions ?? today?.sessions ?? [];
+  const sessionCount = todaySessions.length;
+  const latestSession = todaySessions.at(-1);
+  const nextPunchIsCheckIn = !latestSession || Boolean(latestSession.checkOutAt);
+  const nextShiftNumber = nextPunchIsCheckIn
+    ? Math.min(sessionCount + 1, 2)
+    : Math.max(1, Math.min(sessionCount, 2));
+  const punchButtonLabel = nextPunchIsCheckIn
+    ? `Chấm vào Ca ${nextShiftNumber}`
+    : `Chấm ra Ca ${nextShiftNumber}`;
+  const shift1 = todaySessions[0];
+  const shift2 = todaySessions[1];
+  const clearFilters = () =>
+    setFilters({
+      from: '',
+      to: '',
+      branchId: '',
+      status: '',
+      approvalStatus: '',
+    });
 
   return (
-    <div className="space-y-6">
-      <PageHeader title="Chấm công của tôi" />
+    <div className="space-y-4 sm:space-y-6">
+      <PageHeader title="Chấm công" />
 
-      <div className="flex min-w-0 flex-col gap-4 rounded-card border border-border bg-card p-4 shadow-card sm:flex-row sm:items-center sm:justify-between sm:p-6">
-        <div className="min-w-0 flex-1">
-          <div className="text-sm text-ink-muted">Trạng thái hôm nay</div>
-          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            {attendanceStatus ? (
-              <>
-                {attendanceStatus === 'NOT_ARRIVED' ? (
-                  <Badge tone="neutral">Chưa đến</Badge>
-                ) : (
-                  <StatusBadge status={attendanceStatus} />
-                )}
-                <ApprovalStatus status={today?.approvalDisplayStatus} />
-              </>
-            ) : (
-              <Badge tone="neutral">Chưa chấm vào</Badge>
-            )}
-            <span className="min-w-0 text-sm text-ink-subtle">
-              Checkin {timeOf(today?.checkInAt)} · Checkout cuối {timeOf(today?.checkOutAt)}
-              {sessionCount ? ` · ${sessionCount} phiên` : ''}
-            </span>
+      <section className="min-w-0 rounded-card border border-border bg-card p-4 shadow-card sm:p-6">
+        <div className="flex flex-col gap-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 flex-1 space-y-2.5">
+            {/* Live GPS status row */}
+            <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl bg-canvas/80 px-3 py-2">
+              <div className="flex min-w-0 items-center gap-2 text-xs sm:text-sm">
+                <MapPin
+                  className={`size-4 shrink-0 ${
+                    heroLocation?.inRange
+                      ? 'text-emerald-600'
+                      : heroGpsError || (heroLocation && !heroLocation.inRange)
+                        ? 'text-amber-600'
+                        : 'text-purple-700'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="truncate font-medium text-ink">
+                  {heroGpsLoading
+                    ? 'Đang lấy GPS…'
+                    : heroLocation
+                      ? heroLocation.location.branchName || heroLocation.location.name
+                      : heroGpsError
+                        ? 'Chưa xác định GPS'
+                        : 'Sẵn sàng GPS'}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {heroLocation ? (
+                  <Badge tone={heroLocation.inRange ? 'mint' : 'amber'}>
+                    <span className="whitespace-nowrap tabular-nums">
+                      {heroLocation.inRange
+                        ? 'Trong phạm vi'
+                        : `Cách ${Math.round(heroLocation.distanceMeters)} m`}
+                    </span>
+                  </Badge>
+                ) : null}
+                <button
+                  type="button"
+                  aria-label="Cập nhật vị trí GPS"
+                  title="Cập nhật GPS"
+                  onClick={() => refreshHeroLocation(true)}
+                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-card hover:text-ink"
+                >
+                  <RefreshCw className={`size-3.5 ${heroGpsLoading ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+            </div>
+
+            {/* Today's status & Shift 1 / Shift 2 strip */}
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              {attendanceStatus ? (
+                <>
+                  {attendanceStatus === 'NOT_ARRIVED' ? (
+                    <Badge tone="neutral">Chưa đến</Badge>
+                  ) : (
+                    <StatusBadge status={attendanceStatus} />
+                  )}
+                  <ApprovalStatus status={today?.approvalDisplayStatus} />
+                </>
+              ) : (
+                <Badge tone="neutral">Chưa chấm vào</Badge>
+              )}
+              {sessionCount > 0 ? (
+                <span className="whitespace-nowrap text-xs font-medium tabular-nums text-ink-muted">
+                  {sessionCount} phiên
+                </span>
+              ) : null}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-xl bg-canvas/70 px-3 py-2">
+                <div className="text-xs font-medium text-ink-muted">Ca 1</div>
+                <div className="mt-0.5 whitespace-nowrap text-sm font-semibold tabular-nums text-ink">
+                  {timeOf(shift1?.checkInAt ?? today?.checkInAt) || '—'} ·{' '}
+                  {timeOf(shift1?.checkOutAt ?? (sessionCount <= 1 ? today?.checkOutAt : null)) ||
+                    '—'}
+                </div>
+              </div>
+              <div className="rounded-xl bg-canvas/70 px-3 py-2">
+                <div className="text-xs font-medium text-ink-muted">Ca 2</div>
+                <div className="mt-0.5 whitespace-nowrap text-sm font-semibold tabular-nums text-ink">
+                  {timeOf(shift2?.checkInAt) || '—'} · {timeOf(shift2?.checkOutAt) || '—'}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row">
+            <Button
+              className="min-h-12 w-full bg-purple-700 text-white hover:bg-purple-800 sm:min-h-11 sm:w-auto"
+              onClick={() => setPunchOpen(true)}
+            >
+              <Camera className="size-4 shrink-0" /> {punchButtonLabel}
+            </Button>
+            {(canCreateAttendance || canCreateLeave) && employeeId ? (
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-11 w-full sm:w-auto"
+                onClick={() => {
+                  setIncidentPrefill(null);
+                  setWorkApprovalOpen(true);
+                }}
+              >
+                <FilePenLine className="size-4 shrink-0" /> Xin duyệt
+              </Button>
+            ) : null}
           </div>
         </div>
-        <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row">
-          {(canCreateAttendance || canCreateLeave) && employeeId ? (
-            <Button
-              type="button"
-              variant="secondary"
-              className="min-h-11 w-full sm:w-auto"
-              onClick={() => {
-                setIncidentPrefill(null);
-                setWorkApprovalOpen(true);
-              }}
-            >
-              <FilePenLine /> Xin duyệt công
-            </Button>
-          ) : null}
-          <Button className="min-h-11 w-full sm:w-auto" onClick={() => setPunchOpen(true)}>
-            <Fingerprint /> Chấm công
-          </Button>
-        </div>
-      </div>
+      </section>
       <PunchCameraDialog
         open={punchOpen}
         onOpenChange={setPunchOpen}
@@ -490,139 +624,119 @@ function PersonalView() {
         </Dialog>
       )}
 
-      <section className="rounded-card border border-border bg-card p-4 shadow-card sm:p-6">
-        <DataTable
-          columns={personalColumns}
-          data={myHistory ?? []}
-          loading={isLoadingHistory}
-          searchable={false}
-          pageSize={10}
-          minTableWidth={0}
-          tableId="attendance-personal-history"
-          emptyTitle={'Ch\u01b0a c\u00f3 l\u1ecbch s\u1eed ch\u1ea5m c\u00f4ng'}
-          onRowClick={(record) => {
-            if (!record.isScheduledPlaceholder) setDetailRecord(record);
-          }}
-          toolbarContent={
-            <>
-              <div className="hidden w-full min-w-0 gap-2 lg:flex lg:w-auto lg:flex-wrap">
-                <div className="space-y-1">
-                  <Input
-                    type="date"
-                    aria-label="Từ ngày"
-                    value={filters.from}
-                    onChange={(event) => setFilters({ ...filters, from: event.target.value })}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Input
-                    type="date"
-                    aria-label="Đến ngày"
-                    value={filters.to}
-                    onChange={(event) => setFilters({ ...filters, to: event.target.value })}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Select
-                    aria-label="Trạng thái"
-                    value={filters.status}
-                    onChange={(event) => setFilters({ ...filters, status: event.target.value })}
-                  >
-                    <option value="">Tất cả trạng thái</option>
-                    <option value="PRESENT">Có mặt</option>
-                    <option value="LATE">Đi muộn</option>
-                    <option value="NOT_ARRIVED">Chưa đến</option>
-                    <option value="ABSENT">Vắng mặt</option>
-                    <option value="LEAVE">Nghỉ phép</option>
-                    <option value="PERMIT">Nghỉ có phép</option>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <Select
-                    aria-label="Trạng thái duyệt"
-                    value={filters.approvalStatus}
-                    onChange={(event) =>
-                      setFilters({
-                        ...filters,
-                        approvalStatus: event.target.value,
-                      })
-                    }
-                  >
-                    <option value="">Tất cả trạng thái duyệt</option>
-                    <option value="PENDING">Chờ duyệt</option>
-                    <option value="APPROVED">Đã duyệt</option>
-                    <option value="REJECTED">Từ chối</option>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <Select
-                    aria-label="Chi nhánh"
-                    value={filters.branchId}
-                    onChange={(event) => setFilters({ ...filters, branchId: event.target.value })}
-                  >
-                    <option value="">T&#7845;t c&#7843; chi nh&#225;nh</option>
-                    {branches
-                      ?.filter((branch) => branch.isActive)
-                      .map((branch) => (
-                        <option key={branch.id} value={branch.id}>
-                          {branch.name}
-                        </option>
-                      ))}
-                  </Select>
-                </div>
-                {hasActiveFilters && (
-                  <Button
+      <section className="min-w-0 rounded-card border border-border bg-card p-4 shadow-card sm:p-6">
+        {/* Mobile history header + high-density cards (< md) */}
+        <div className="space-y-3 md:hidden">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="truncate text-base font-semibold text-ink">Lịch sử</h2>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-11 bg-card"
+                onClick={() => setFiltersOpen(true)}
+              >
+                <Filter className="size-4" />
+                <span>Lọc</span>
+                {activeFilterCount > 0 ? (
+                  <span className="rounded-full bg-ink px-1.5 py-0.5 text-xs tabular-nums text-white">
+                    {activeFilterCount}
+                  </span>
+                ) : null}
+              </Button>
+              <AttendanceExportDialog filters={historyQuery as AttendanceHistoryFilters} />
+            </div>
+          </div>
+
+          {isLoadingHistory ? (
+            <div className="space-y-2">
+              <div className="h-20 animate-pulse rounded-xl bg-canvas" />
+              <div className="h-20 animate-pulse rounded-xl bg-canvas" />
+            </div>
+          ) : myHistory?.length ? (
+            <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+              {myHistory.slice(0, 30).map((record) => {
+                const interactive = !record.isScheduledPlaceholder;
+                return (
+                  <button
+                    key={record.id}
                     type="button"
-                    variant="secondary"
-                    size="icon"
-                    className="h-11 w-11 justify-self-start"
-                    aria-label={'B\u1ecf b\u1ed9 l\u1ecdc'}
-                    title={'B\u1ecf b\u1ed9 l\u1ecdc'}
-                    onClick={() =>
-                      setFilters({
-                        from: '',
-                        to: '',
-                        branchId: '',
-                        status: '',
-                        approvalStatus: '',
-                      })
-                    }
+                    disabled={!interactive}
+                    onClick={() => interactive && setDetailRecord(record)}
+                    className="flex w-full min-w-0 items-start justify-between gap-3 px-3.5 py-3 text-left transition-colors active:bg-canvas disabled:opacity-75"
                   >
-                    <X />
-                  </Button>
-                )}
-              </div>
-              <div className="relative ml-auto lg:hidden">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="min-h-11 bg-card"
-                  aria-expanded={filtersOpen}
-                  onClick={() => setFiltersOpen((open) => !open)}
-                >
-                  <Filter className="size-4" /> Lọc
-                  {hasActiveFilters ? (
-                    <span
-                      role="img"
-                      className="ml-1 inline-flex size-2 rounded-full bg-primary"
-                      aria-label="Đang áp dụng bộ lọc"
-                    />
-                  ) : null}
-                </Button>
-                {filtersOpen ? (
-                  <div className="absolute right-0 top-full z-50 mt-2 grid w-[min(22rem,calc(100vw-2rem))] grid-cols-1 gap-3 rounded-2xl border border-border bg-card p-3 shadow-xl">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-ink">
+                          {dateOf(record.workDate)}
+                        </span>
+                        {record.status === 'NOT_ARRIVED' ? (
+                          <Badge tone="neutral">Chưa đến</Badge>
+                        ) : (
+                          <StatusBadge status={record.status} />
+                        )}
+                        <ApprovalStatus status={record.approvalDisplayStatus} />
+                      </div>
+                      <p className="truncate text-xs text-ink-muted">
+                        {record.attendanceBranchName ||
+                          record.manualWorkScheduleName ||
+                          record.workScheduleName ||
+                          'Chấm công'}
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right text-xs tabular-nums">
+                      <div className="whitespace-nowrap font-medium text-ink">
+                        Vào {timeOf(record.checkInAt) || '—'}
+                      </div>
+                      <div className="mt-0.5 whitespace-nowrap text-ink-muted">
+                        Ra {timeOf(record.checkOutAt) || '—'}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="rounded-xl bg-canvas/60 px-4 py-6 text-center text-sm text-ink-muted">
+              Chưa có lịch sử chấm công
+            </div>
+          )}
+        </div>
+
+        {/* Desktop DataTable (>= md) */}
+        <div className="hidden md:block">
+          <DataTable
+            columns={personalColumns}
+            data={myHistory ?? []}
+            loading={isLoadingHistory}
+            searchable={false}
+            pageSize={10}
+            minTableWidth={0}
+            tableId="attendance-personal-history"
+            emptyTitle={'Ch\u01b0a c\u00f3 l\u1ecbch s\u1eed ch\u1ea5m c\u00f4ng'}
+            onRowClick={(record) => {
+              if (!record.isScheduledPlaceholder) setDetailRecord(record);
+            }}
+            toolbarContent={
+              <>
+                <div className="hidden w-full min-w-0 gap-2 lg:flex lg:w-auto lg:flex-wrap">
+                  <div className="space-y-1">
                     <Input
                       type="date"
                       aria-label="Từ ngày"
                       value={filters.from}
                       onChange={(event) => setFilters({ ...filters, from: event.target.value })}
                     />
+                  </div>
+                  <div className="space-y-1">
                     <Input
                       type="date"
                       aria-label="Đến ngày"
                       value={filters.to}
                       onChange={(event) => setFilters({ ...filters, to: event.target.value })}
                     />
+                  </div>
+                  <div className="space-y-1">
                     <Select
                       aria-label="Trạng thái"
                       value={filters.status}
@@ -636,6 +750,8 @@ function PersonalView() {
                       <option value="LEAVE">Nghỉ phép</option>
                       <option value="PERMIT">Nghỉ có phép</option>
                     </Select>
+                  </div>
+                  <div className="space-y-1">
                     <Select
                       aria-label="Trạng thái duyệt"
                       value={filters.approvalStatus}
@@ -651,12 +767,14 @@ function PersonalView() {
                       <option value="APPROVED">Đã duyệt</option>
                       <option value="REJECTED">Từ chối</option>
                     </Select>
+                  </div>
+                  <div className="space-y-1">
                     <Select
                       aria-label="Chi nhánh"
                       value={filters.branchId}
                       onChange={(event) => setFilters({ ...filters, branchId: event.target.value })}
                     >
-                      <option value="">Tất cả chi nhánh</option>
+                      <option value="">T&#7845;t c&#7843; chi nh&#225;nh</option>
                       {branches
                         ?.filter((branch) => branch.isActive)
                         .map((branch) => (
@@ -665,32 +783,144 @@ function PersonalView() {
                           </option>
                         ))}
                     </Select>
-                    {hasActiveFilters ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="justify-self-start"
-                        onClick={() =>
-                          setFilters({
-                            from: '',
-                            to: '',
-                            branchId: '',
-                            status: '',
-                            approvalStatus: '',
-                          })
-                        }
-                      >
-                        Bỏ bộ lọc
-                      </Button>
-                    ) : null}
                   </div>
-                ) : null}
-              </div>
-              <AttendanceExportDialog filters={historyQuery as AttendanceHistoryFilters} />
-            </>
-          }
-        />
+                  {hasActiveFilters && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="icon"
+                      className="h-11 w-11 justify-self-start"
+                      aria-label={'B\u1ecf b\u1ed9 l\u1ecdc'}
+                      title={'B\u1ecf b\u1ed9 l\u1ecdc'}
+                      onClick={clearFilters}
+                    >
+                      <X />
+                    </Button>
+                  )}
+                </div>
+                <div className="ml-auto lg:hidden">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-11 bg-card"
+                    onClick={() => setFiltersOpen(true)}
+                  >
+                    <Filter className="size-4" /> Lọc
+                    {activeFilterCount > 0 ? (
+                      <span className="rounded-full bg-ink px-1.5 py-0.5 text-xs tabular-nums text-white">
+                        {activeFilterCount}
+                      </span>
+                    ) : null}
+                  </Button>
+                </div>
+                <AttendanceExportDialog filters={historyQuery as AttendanceHistoryFilters} />
+              </>
+            }
+          />
+        </div>
       </section>
+
+      <Dialog open={filtersOpen} onOpenChange={setFiltersOpen}>
+        <DialogContent className="max-w-[min(24rem,92vw)] p-5">
+          <DialogTitle className="pr-10 !text-lg">Lọc lịch sử</DialogTitle>
+          <DialogDescription className="sr-only">
+            Chọn khoảng ngày, trạng thái và chi nhánh để lọc lịch sử chấm công.
+          </DialogDescription>
+          <div className="mt-4 space-y-3">
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="space-y-1 text-xs font-medium text-ink-muted">
+                <span>Từ ngày</span>
+                <Input
+                  type="date"
+                  aria-label="Từ ngày"
+                  className="min-h-11"
+                  value={filters.from}
+                  onChange={(event) => setFilters({ ...filters, from: event.target.value })}
+                />
+              </label>
+              <label className="space-y-1 text-xs font-medium text-ink-muted">
+                <span>Đến ngày</span>
+                <Input
+                  type="date"
+                  aria-label="Đến ngày"
+                  className="min-h-11"
+                  value={filters.to}
+                  onChange={(event) => setFilters({ ...filters, to: event.target.value })}
+                />
+              </label>
+            </div>
+            <label className="block space-y-1 text-xs font-medium text-ink-muted">
+              <span>Trạng thái</span>
+              <Select
+                aria-label="Trạng thái"
+                className="min-h-11"
+                value={filters.status}
+                onChange={(event) => setFilters({ ...filters, status: event.target.value })}
+              >
+                <option value="">Tất cả trạng thái</option>
+                <option value="PRESENT">Có mặt</option>
+                <option value="LATE">Đi muộn</option>
+                <option value="NOT_ARRIVED">Chưa đến</option>
+                <option value="ABSENT">Vắng mặt</option>
+                <option value="LEAVE">Nghỉ phép</option>
+                <option value="PERMIT">Nghỉ có phép</option>
+              </Select>
+            </label>
+            <label className="block space-y-1 text-xs font-medium text-ink-muted">
+              <span>Duyệt</span>
+              <Select
+                aria-label="Trạng thái duyệt"
+                className="min-h-11"
+                value={filters.approvalStatus}
+                onChange={(event) =>
+                  setFilters({
+                    ...filters,
+                    approvalStatus: event.target.value,
+                  })
+                }
+              >
+                <option value="">Tất cả</option>
+                <option value="PENDING">Chờ duyệt</option>
+                <option value="APPROVED">Đã duyệt</option>
+                <option value="REJECTED">Từ chối</option>
+              </Select>
+            </label>
+            <label className="block space-y-1 text-xs font-medium text-ink-muted">
+              <span>Chi nhánh</span>
+              <Select
+                aria-label="Chi nhánh"
+                className="min-h-11"
+                value={filters.branchId}
+                onChange={(event) => setFilters({ ...filters, branchId: event.target.value })}
+              >
+                <option value="">Tất cả chi nhánh</option>
+                {branches
+                  ?.filter((branch) => branch.isActive)
+                  .map((branch) => (
+                    <option key={branch.id} value={branch.id}>
+                      {branch.name}
+                    </option>
+                  ))}
+              </Select>
+            </label>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              {hasActiveFilters ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-h-11"
+                  onClick={clearFilters}
+                >
+                  Đặt lại
+                </Button>
+              ) : null}
+              <Button type="button" className="min-h-11" onClick={() => setFiltersOpen(false)}>
+                Áp dụng
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
       <AttendanceDayDialog
         record={detailRecord}
         onOpenChange={(open) => !open && setDetailRecord(null)}

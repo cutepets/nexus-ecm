@@ -17,11 +17,13 @@ import {
   Download,
   FileSpreadsheet,
   Files,
+  Filter,
   Loader2,
   Lock,
   LockOpen,
   MessageSquare,
   MessageSquareWarning,
+  MoreHorizontal,
   Printer,
   ReceiptText,
   RefreshCw,
@@ -36,6 +38,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { PageHeader } from '@/components/shared/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useEmployeeBranches, useEmployees } from '@/features/employees/api';
@@ -49,6 +52,7 @@ import { MonthSelectPicker } from '@/features/reward-penalty/month-select-picker
 import { cn, formatHours } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth-store';
 import { PAYROLL_MESSAGES } from './payroll-messages';
+import { collectDirectorEmployeeIds, excludeDirectorCandidates } from './director-filter';
 import {
   ConfirmBatchPreLockDialog,
   LockPayrollPeriodDialog,
@@ -725,6 +729,8 @@ export function PayrollBoard({
   // Period Lock / Unlock & Pre-lock confirm dialogs
   const [lockPeriodOpen, setLockPeriodOpen] = useState(false);
   const [unlockPeriodOpen, setUnlockPeriodOpen] = useState(false);
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+  const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const [confirmBatchDialogState, setConfirmBatchDialogState] = useState<{
     open: boolean;
     targetIds: string[];
@@ -781,16 +787,26 @@ export function PayrollBoard({
 
   const isPeriodLocked = periodQuery.data?.status === 'LOCKED';
 
-  const items = useMemo(() => payslipsQuery.data?.items ?? [], [payslipsQuery.data?.items]);
-  const total = payslipsQuery.data?.total ?? 0;
-  const totalPages = payslipsQuery.data?.totalPages ?? 0;
+  const directorEmployeeIds = useMemo(
+    () => collectDirectorEmployeeIds(employeesQuery.data?.items),
+    [employeesQuery.data?.items],
+  );
+
+  const rawItems = payslipsQuery.data?.items ?? [];
+  const items = useMemo(
+    () => excludeDirectorCandidates(rawItems, directorEmployeeIds),
+    [directorEmployeeIds, rawItems],
+  );
+  const hiddenDirectorCount = Math.max(0, rawItems.length - items.length);
+  const total = Math.max(0, (payslipsQuery.data?.total ?? 0) - hiddenDirectorCount);
+  const totalPages = total === 0 ? 0 : (payslipsQuery.data?.totalPages ?? 0);
   const summary = payslipsQuery.data?.summary ?? null;
 
   const branchOptions = useMemo(() => branchesQuery.data ?? [], [branchesQuery.data]);
 
   const employeeOptions = useMemo(() => {
     if (isSelfScope) return [];
-    return (employeesQuery.data?.items ?? []).map((emp) => ({
+    return excludeDirectorCandidates(employeesQuery.data?.items).map((emp) => ({
       id: emp.id,
       fullName: emp.fullName,
       employeeNo: emp.employeeNo,
@@ -1107,20 +1123,25 @@ export function PayrollBoard({
               pageSize: MAX_PRINT_BOARD_SIZE,
             });
 
-      if (!response.items.length) {
+      const printableItems = excludeDirectorCandidates(response.items, directorEmployeeIds);
+      if (!printableItems.length) {
         toast.info(PAYROLL_MESSAGES.toasts.noPayslipToPrintBoard);
         return;
       }
 
-      if (response.total > response.items.length) {
+      const printableTotal = Math.max(
+        printableItems.length,
+        response.total - Math.max(0, response.items.length - printableItems.length),
+      );
+      if (printableTotal > printableItems.length) {
         toast.info(
-          PAYROLL_MESSAGES.toasts.printBoardTruncated(response.items.length, response.total),
+          PAYROLL_MESSAGES.toasts.printBoardTruncated(printableItems.length, printableTotal),
         );
       }
 
       setBoardPrintJob({
         month,
-        payslips: response.items,
+        payslips: printableItems,
         summary: response.summary,
         branchLabel: selectedBranchName || PAYROLL_MESSAGES.filters.branchAll,
         filterSummary: activeFilterSummary,
@@ -1186,6 +1207,79 @@ export function PayrollBoard({
 
   const hasFilters = Boolean(
     (!isSelfScope && branchId) || (!isSelfScope && employeeId) || statusFilter,
+  );
+  const activeFilterCount =
+    (!isSelfScope && branchId ? 1 : 0) +
+    (!isSelfScope && employeeId ? 1 : 0) +
+    (statusFilter ? 1 : 0);
+
+  const primaryMobileAction = useMemo(() => {
+    if (canPayBatch && !isPeriodLocked) {
+      return {
+        label:
+          selectedItems.length > 0
+            ? PAYROLL_MESSAGES.actions.payBatchSelected(selectedItems.length)
+            : PAYROLL_MESSAGES.actions.payBatch,
+        icon: CreditCard,
+        disabled: isAnyBatchActionBusy,
+        onClick: handleToolbarPayBatch,
+      };
+    }
+    if (canConfirm && !isPeriodLocked) {
+      return {
+        label: PAYROLL_MESSAGES.actions.confirm,
+        icon: CheckCircle2,
+        disabled: isAnyBatchActionBusy,
+        onClick: handleConfirm,
+      };
+    }
+    if (canRecalculate && !isPeriodLocked) {
+      return {
+        label: PAYROLL_MESSAGES.actions.recalculate,
+        icon: RefreshCw,
+        disabled: isAnyBatchActionBusy,
+        onClick: () => void handleRecalculate(),
+      };
+    }
+    if (!isSelfScope && isAdmin && isPeriodLocked) {
+      return {
+        label: PAYROLL_MESSAGES.actions.unlockPeriod,
+        icon: LockOpen,
+        disabled: isAnyBatchActionBusy,
+        onClick: () => setUnlockPeriodOpen(true),
+      };
+    }
+    if (canPrintBoard) {
+      return {
+        label: PAYROLL_MESSAGES.actions.printBoard,
+        icon: Printer,
+        disabled: isAnyBatchActionBusy,
+        onClick: () => void handlePrintBoard(),
+      };
+    }
+    return null;
+  }, [
+    canConfirm,
+    canPayBatch,
+    canPrintBoard,
+    canRecalculate,
+    isAdmin,
+    isAnyBatchActionBusy,
+    isPeriodLocked,
+    isSelfScope,
+    selectedItems.length,
+  ]);
+
+  const hasAnyBoardToolbarAction = Boolean(
+    canRecalculate ||
+      canConfirm ||
+      canPayBatch ||
+      canReopenAny ||
+      (!isSelfScope && canPay && !isPeriodLocked) ||
+      (!isSelfScope && isAdmin && isPeriodLocked) ||
+      canPrintBoard ||
+      canExport ||
+      renderToolbarExtras,
   );
 
   const toggleColumn = (id: string) => {
@@ -1348,23 +1442,54 @@ export function PayrollBoard({
   return (
     <div className="space-y-4">
       {/* Header + View Tabs + Toolbar */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-ink">
-              {PAYROLL_MESSAGES.page.title}
-            </h1>
-            {!isSelfScope && activeTab === 'board' && periodQuery.data ? (
-              <PayrollPeriodStatusBadge status={periodQuery.data.status} />
+      <div className="flex min-w-0 flex-col gap-3 md:flex-row md:flex-wrap md:items-start md:justify-between">
+        <div className="min-w-0 space-y-2">
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h1 className="truncate text-2xl font-bold tracking-tight text-ink">
+                {PAYROLL_MESSAGES.page.title}
+              </h1>
+              {!isSelfScope && activeTab === 'board' && periodQuery.data ? (
+                <PayrollPeriodStatusBadge status={periodQuery.data.status} />
+              ) : null}
+            </div>
+
+            {activeTab === 'board' && hasAnyBoardToolbarAction ? (
+              <div className="flex shrink-0 items-center gap-1.5 md:hidden">
+                {primaryMobileAction ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="min-h-9 shrink-0 whitespace-nowrap"
+                    disabled={primaryMobileAction.disabled}
+                    onClick={primaryMobileAction.onClick}
+                  >
+                    <primaryMobileAction.icon className="size-3.5 shrink-0" />
+                    <span>{primaryMobileAction.label}</span>
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="min-h-9 shrink-0 whitespace-nowrap"
+                  aria-label={PAYROLL_MESSAGES.actions.moreActions}
+                  onClick={() => setMobileActionsOpen(true)}
+                >
+                  <MoreHorizontal className="size-4 shrink-0" />
+                  <span>{PAYROLL_MESSAGES.actions.moreActions}</span>
+                </Button>
+              </div>
             ) : null}
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="inline-flex flex-wrap rounded-xl border border-border bg-card p-1 shadow-card">
+
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+            <div className="flex max-w-full flex-nowrap items-center overflow-x-auto rounded-xl border border-border bg-card p-1 shadow-card md:inline-flex md:flex-wrap">
               <button
                 type="button"
                 onClick={() => setActiveTab('board')}
                 className={cn(
-                  'rounded-lg px-3 py-1 text-xs font-semibold transition-colors',
+                  'shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors md:py-1',
                   activeTab === 'board' ? 'bg-ink text-white' : 'text-ink-muted hover:text-ink',
                 )}
               >
@@ -1374,22 +1499,22 @@ export function PayrollBoard({
                 type="button"
                 onClick={() => setActiveTab('advances')}
                 className={cn(
-                  'inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold transition-colors',
+                  'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors md:py-1',
                   activeTab === 'advances' ? 'bg-ink text-white' : 'text-ink-muted hover:text-ink',
                 )}
               >
-                <Wallet className="size-3.5" aria-hidden="true" />
+                <Wallet className="size-3.5 shrink-0" aria-hidden="true" />
                 {PAYROLL_MESSAGES.page.tabAdvances}
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('disputes')}
                 className={cn(
-                  'inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold transition-colors',
+                  'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors md:py-1',
                   activeTab === 'disputes' ? 'bg-ink text-white' : 'text-ink-muted hover:text-ink',
                 )}
               >
-                <MessageSquare className="size-3.5" aria-hidden="true" />
+                <MessageSquare className="size-3.5 shrink-0" aria-hidden="true" />
                 {PAYROLL_MESSAGES.page.tabDisputes}
               </button>
               {!isSelfScope ? (
@@ -1397,17 +1522,17 @@ export function PayrollBoard({
                   type="button"
                   onClick={() => setActiveTab('report')}
                   className={cn(
-                    'inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold transition-colors',
+                    'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors md:py-1',
                     activeTab === 'report' ? 'bg-ink text-white' : 'text-ink-muted hover:text-ink',
                   )}
                 >
-                  <BarChart3 className="size-3.5" aria-hidden="true" />
+                  <BarChart3 className="size-3.5 shrink-0" aria-hidden="true" />
                   {PAYROLL_MESSAGES.page.tabReport}
                 </button>
               ) : null}
             </div>
             {activeTab === 'board' ? (
-              <p className="text-xs text-ink-muted">
+              <p className="whitespace-nowrap text-xs tabular-nums text-ink-muted">
                 {formatPayrollMonthLabel(month)} · {PAYROLL_MESSAGES.page.payslipCount(total)}
               </p>
             ) : null}
@@ -1415,7 +1540,7 @@ export function PayrollBoard({
         </div>
 
         {activeTab === 'board' ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="hidden flex-wrap items-center gap-2 md:flex">
             {canRecalculate ? (
               <Button
                 type="button"
@@ -1628,13 +1753,13 @@ export function PayrollBoard({
           {/* Thanh tổng (server-computed across full filter) */}
           <div className="space-y-3">
             <div className="rounded-card border border-border bg-card p-3.5 shadow-card">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
                 <span className="text-xs text-ink-muted">
                   {PAYROLL_MESSAGES.summary.totalNetPay}
                 </span>
                 <span
                   className={cn(
-                    'text-xl font-bold tabular-nums',
+                    'whitespace-nowrap text-xl font-bold tabular-nums',
                     (summary?.totalNetPay ?? 0) < 0 ? 'text-red-600' : 'text-ink',
                   )}
                 >
@@ -1643,12 +1768,12 @@ export function PayrollBoard({
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
                 {(summary?.negativeNetPayCount ?? 0) > 0 ? (
-                  <p className="text-[11px] font-medium text-red-600">
+                  <p className="text-[11px] font-medium tabular-nums text-red-600">
                     {PAYROLL_MESSAGES.summary.negativeCountNote(summary!.negativeNetPayCount)}
                   </p>
                 ) : null}
                 {(summary?.totalRemainingDebtAmount ?? 0) !== 0 ? (
-                  <p className="text-[11px] font-medium text-orange-700 tabular-nums">
+                  <p className="whitespace-nowrap text-[11px] font-medium tabular-nums text-orange-700">
                     {PAYROLL_MESSAGES.summary.remainingDebtNote(
                       formatSignedVnd(summary!.totalRemainingDebtAmount),
                     )}
@@ -1657,7 +1782,7 @@ export function PayrollBoard({
               </div>
             </div>
 
-            <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-2.5 lg:grid-cols-6">
               {summaryStatuses.map((statusCfg) => {
                 const count =
                   (summary?.byStatus as Record<string, number> | undefined)?.[statusCfg.status] ??
@@ -1672,14 +1797,14 @@ export function PayrollBoard({
                       setPage(1);
                     }}
                     className={cn(
-                      'rounded-card border bg-card p-3 text-left shadow-card transition-colors hover:bg-canvas/60',
+                      'min-w-0 rounded-card border bg-card p-2.5 text-left shadow-card transition-colors hover:bg-canvas/60 sm:p-3',
                       isActive ? 'border-purple-400 ring-1 ring-purple-300' : 'border-border',
                     )}
                   >
                     <dt className="truncate text-xs text-ink-muted">{statusCfg.label}</dt>
                     <dd
                       className={cn(
-                        'mt-1 text-base font-bold tabular-nums',
+                        'mt-1 whitespace-nowrap text-base font-bold tabular-nums',
                         statusCfg.summaryTextClass,
                       )}
                     >
@@ -1693,8 +1818,38 @@ export function PayrollBoard({
 
           {summary && renderSummaryExtras ? renderSummaryExtras(summary) : null}
 
-          {/* Bộ lọc + Nút Cột */}
-          <section className="rounded-card border border-border bg-card p-3.5 shadow-card">
+          {/* Bộ lọc gọn trên Mobile (< md) */}
+          <div className="flex min-w-0 items-center gap-2 md:hidden">
+            <MonthSelectPicker
+              value={month}
+              onChange={(nextValue) => {
+                if (nextValue) {
+                  setMonth(nextValue);
+                  setPage(1);
+                }
+              }}
+              aria-label={PAYROLL_MESSAGES.filters.monthAria}
+              className="min-w-0 flex-1"
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="min-h-10 shrink-0 whitespace-nowrap bg-card"
+              onClick={() => setMobileFilterOpen(true)}
+            >
+              <Filter className="size-4 shrink-0" />
+              <span>{PAYROLL_MESSAGES.actions.filter}</span>
+              {activeFilterCount > 0 ? (
+                <span className="inline-flex size-5 items-center justify-center rounded-full bg-ink text-[11px] font-semibold tabular-nums text-white">
+                  {activeFilterCount}
+                </span>
+              ) : null}
+            </Button>
+          </div>
+
+          {/* Bộ lọc + Nút Cột trên Desktop (>= md) */}
+          <section className="hidden rounded-card border border-border bg-card p-3.5 shadow-card md:block">
             <div className="flex flex-wrap items-center gap-2.5">
               <MonthSelectPicker
                 value={month}
@@ -1918,7 +2073,7 @@ export function PayrollBoard({
                           isChecked ? 'border-purple-400 bg-purple-50/30' : 'border-border',
                         )}
                       >
-                        <div className="flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 items-start justify-between gap-2">
                           <div className="flex min-w-0 items-start gap-2.5">
                             {canSelectRows ? (
                               <input
@@ -1932,12 +2087,12 @@ export function PayrollBoard({
                             ) : null}
                             <div className="min-w-0">
                               <p className="truncate font-semibold text-ink">{slip.fullName}</p>
-                              <p className="mt-0.5 text-xs text-ink-muted">
+                              <p className="mt-0.5 truncate text-xs tabular-nums text-ink-muted">
                                 {slip.idLabel} · {slip.branchName || PAYROLL_MESSAGES.table.dash}
                               </p>
                             </div>
                           </div>
-                          <div className="flex flex-col items-end gap-1">
+                          <div className="flex shrink-0 flex-col items-end gap-1">
                             <PayslipStatusBadge
                               status={slip.status}
                               confirmedOnBehalf={slip.confirmedOnBehalf}
@@ -1981,24 +2136,24 @@ export function PayrollBoard({
                         </div>
 
                         <div className="mt-3 grid grid-cols-2 gap-2 border-t border-border/70 pt-2.5 text-xs">
-                          <div>
+                          <div className="min-w-0">
                             <span className="text-ink-muted">
                               {PAYROLL_MESSAGES.columns.actualWorkUnits}
                             </span>
-                            <p className="font-semibold tabular-nums text-ink">
+                            <p className="whitespace-nowrap font-semibold tabular-nums text-ink">
                               {formatPayrollNumber(slip.actualWorkUnits)}/
                               {formatPayrollNumber(slip.standardWorkUnits)}
                               {' · '}
                               {formatHours(slip.totalHours)}
                             </p>
                           </div>
-                          <div className="text-right">
+                          <div className="min-w-0 text-right">
                             <span className="text-ink-muted">
                               {PAYROLL_MESSAGES.columns.netPay}
                             </span>
                             <p
                               className={cn(
-                                'font-bold tabular-nums',
+                                'whitespace-nowrap font-bold tabular-nums',
                                 slip.netPay < 0 ? 'text-red-600' : 'text-ink',
                               )}
                             >
@@ -2010,14 +2165,14 @@ export function PayrollBoard({
                         {slip.netPay < 0 ? (
                           <div className="mt-2">
                             <Badge tone="red" className="text-[11px]">
-                              <AlertTriangle className="size-3" aria-hidden="true" />
+                              <AlertTriangle className="size-3 shrink-0" aria-hidden="true" />
                               {PAYROLL_MESSAGES.badges.negativeCarryover}
                             </Badge>
                           </div>
                         ) : null}
 
                         {slip.advanceDeduction > 0 ? (
-                          <p className="mt-1.5 text-[11px] tabular-nums text-rose-700">
+                          <p className="mt-1.5 whitespace-nowrap text-[11px] tabular-nums text-rose-700">
                             {PAYROLL_MESSAGES.columns.advanceDeduction}:{' '}
                             {formatVnd(slip.advanceDeduction)}
                           </p>
@@ -2336,6 +2491,319 @@ export function PayrollBoard({
             onOpenChange={setUnlockPeriodOpen}
             period={periodQuery.data ?? null}
           />
+
+          {/* Mobile Filter Sheet (Opaque) */}
+          <Dialog open={mobileFilterOpen} onOpenChange={setMobileFilterOpen}>
+            <DialogContent className="bottom-0 left-0 top-auto max-h-[85dvh] w-full max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl border-x-0 border-b-0 bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:left-1/2 sm:top-1/2 sm:w-[calc(100vw-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-card sm:border sm:p-5">
+              <DialogTitle className="!text-lg">
+                {PAYROLL_MESSAGES.actions.filterSheetTitle}
+              </DialogTitle>
+              <DialogDescription className="sr-only">
+                {PAYROLL_MESSAGES.actions.filterSheetTitle}
+              </DialogDescription>
+              <div className="mt-4 space-y-3">
+                {!isSelfScope ? (
+                  <label className="block space-y-1">
+                    <span className="text-xs font-medium text-ink-muted">
+                      {PAYROLL_MESSAGES.columns.branchName}
+                    </span>
+                    <Select
+                      value={branchId}
+                      onChange={(event) => {
+                        setBranchId(event.target.value);
+                        setEmployeeId('');
+                        setPage(1);
+                      }}
+                      aria-label={PAYROLL_MESSAGES.filters.branchAria}
+                      className="w-full"
+                    >
+                      <option value="">{PAYROLL_MESSAGES.filters.branchAll}</option>
+                      {branchOptions.map((branch) => (
+                        <option key={branch.id} value={branch.id}>
+                          {branch.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                ) : null}
+
+                {!isSelfScope ? (
+                  <label className="block space-y-1">
+                    <span className="text-xs font-medium text-ink-muted">
+                      {PAYROLL_MESSAGES.columns.fullName}
+                    </span>
+                    <Select
+                      value={employeeId}
+                      onChange={(event) => {
+                        setEmployeeId(event.target.value);
+                        setPage(1);
+                      }}
+                      aria-label={PAYROLL_MESSAGES.filters.employeeAria}
+                      className="w-full"
+                    >
+                      <option value="">{PAYROLL_MESSAGES.filters.employeeAll}</option>
+                      {employeeOptions.map((emp) => (
+                        <option key={emp.id} value={emp.id}>
+                          {emp.fullName} ({emp.employeeNo})
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                ) : null}
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-ink-muted">
+                    {PAYROLL_MESSAGES.columns.status}
+                  </span>
+                  <Select
+                    value={statusFilter}
+                    onChange={(event) => {
+                      setStatusFilter(event.target.value as PayslipStatus | '');
+                      setPage(1);
+                    }}
+                    aria-label={PAYROLL_MESSAGES.filters.statusAria}
+                    className="w-full"
+                  >
+                    <option value="">{PAYROLL_MESSAGES.filters.statusAll}</option>
+                    {statusFilterOptions.map((opt) => (
+                      <option key={opt.status} value={opt.status}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+
+                <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
+                  {hasFilters ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setBranchId('');
+                        setEmployeeId('');
+                        setStatusFilter('');
+                        setPage(1);
+                      }}
+                    >
+                      <RotateCcw className="size-3.5" /> {PAYROLL_MESSAGES.actions.clearFilters}
+                    </Button>
+                  ) : null}
+                  <Button type="button" size="sm" onClick={() => setMobileFilterOpen(false)}>
+                    {PAYROLL_MESSAGES.actions.apply}
+                  </Button>
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
+
+          {/* Mobile Actions Sheet (Opaque — chống button wall) */}
+          <Dialog open={mobileActionsOpen} onOpenChange={setMobileActionsOpen}>
+            <DialogContent className="bottom-0 left-0 top-auto max-h-[85dvh] w-full max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl border-x-0 border-b-0 bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:left-1/2 sm:top-1/2 sm:w-[calc(100vw-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-card sm:border sm:p-5">
+              <DialogTitle className="!text-lg">
+                {PAYROLL_MESSAGES.actions.actionsSheetTitle}
+              </DialogTitle>
+              <DialogDescription className="sr-only">
+                {PAYROLL_MESSAGES.actions.actionsSheetTitle}
+              </DialogDescription>
+              <div className="mt-4 grid grid-cols-1 gap-2">
+                {canRecalculate ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-11 w-full justify-start"
+                    disabled={isAnyBatchActionBusy || isPeriodLocked}
+                    onClick={() => {
+                      setMobileActionsOpen(false);
+                      void handleRecalculate();
+                    }}
+                  >
+                    <RefreshCw className="size-4 shrink-0" />
+                    <span>{PAYROLL_MESSAGES.actions.recalculate}</span>
+                  </Button>
+                ) : null}
+
+                {canConfirm ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-11 w-full justify-start"
+                    disabled={isAnyBatchActionBusy || isPeriodLocked}
+                    onClick={() => {
+                      setMobileActionsOpen(false);
+                      handleConfirm();
+                    }}
+                  >
+                    <CheckCircle2 className="size-4 shrink-0" />
+                    <span>{PAYROLL_MESSAGES.actions.confirm}</span>
+                  </Button>
+                ) : null}
+
+                {!isSelfScope && canConfirm ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-11 w-full justify-start"
+                    disabled={isAnyBatchActionBusy || isPeriodLocked}
+                    onClick={() => {
+                      setMobileActionsOpen(false);
+                      handleOpenRemindDialog();
+                    }}
+                  >
+                    <BellRing className="size-4 shrink-0" />
+                    <span>{PAYROLL_MESSAGES.actions.remindConfirm}</span>
+                  </Button>
+                ) : null}
+
+                {canPayBatch ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-11 w-full justify-start"
+                    disabled={isAnyBatchActionBusy || isPeriodLocked}
+                    onClick={() => {
+                      setMobileActionsOpen(false);
+                      handleToolbarPayBatch();
+                    }}
+                  >
+                    <CreditCard className="size-4 shrink-0" />
+                    <span>
+                      {selectedItems.length > 0
+                        ? PAYROLL_MESSAGES.actions.payBatchSelected(selectedItems.length)
+                        : PAYROLL_MESSAGES.actions.payBatch}
+                    </span>
+                  </Button>
+                ) : null}
+
+                {canReopenAny ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-11 w-full justify-start"
+                    disabled={isAnyBatchActionBusy || isPeriodLocked}
+                    onClick={() => {
+                      setMobileActionsOpen(false);
+                      handleToolbarReopen();
+                    }}
+                  >
+                    <Undo2 className="size-4 shrink-0" />
+                    <span>{PAYROLL_MESSAGES.actions.reopen}</span>
+                  </Button>
+                ) : null}
+
+                {!isSelfScope && canPay && !isPeriodLocked ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-11 w-full justify-start"
+                    disabled={isAnyBatchActionBusy}
+                    onClick={() => {
+                      setMobileActionsOpen(false);
+                      setLockPeriodOpen(true);
+                    }}
+                  >
+                    <Lock className="size-4 shrink-0" />
+                    <span>{PAYROLL_MESSAGES.actions.lockPeriod}</span>
+                  </Button>
+                ) : null}
+
+                {!isSelfScope && isAdmin && isPeriodLocked ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-11 w-full justify-start"
+                    disabled={isAnyBatchActionBusy}
+                    onClick={() => {
+                      setMobileActionsOpen(false);
+                      setUnlockPeriodOpen(true);
+                    }}
+                  >
+                    <LockOpen className="size-4 shrink-0" />
+                    <span>{PAYROLL_MESSAGES.actions.unlockPeriod}</span>
+                  </Button>
+                ) : null}
+
+                {canPrintBoard ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="min-h-11 w-full justify-start"
+                      disabled={isAnyBatchActionBusy}
+                      onClick={() => {
+                        setMobileActionsOpen(false);
+                        void handlePrintBoard();
+                      }}
+                    >
+                      <Printer className="size-4 shrink-0" />
+                      <span>{PAYROLL_MESSAGES.actions.printBoard}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="min-h-11 w-full justify-start"
+                      disabled={isAnyBatchActionBusy}
+                      onClick={() => {
+                        setMobileActionsOpen(false);
+                        void handlePrintBatch();
+                      }}
+                    >
+                      <Files className="size-4 shrink-0" />
+                      <span>
+                        {selectedItems.length > 0
+                          ? PAYROLL_MESSAGES.actions.printBatchSelected(selectedItems.length)
+                          : PAYROLL_MESSAGES.actions.printBatchAll}
+                      </span>
+                    </Button>
+                  </>
+                ) : null}
+
+                {canExport ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="min-h-11 w-full justify-start"
+                      disabled={isAnyBatchActionBusy}
+                      onClick={() => {
+                        setMobileActionsOpen(false);
+                        void handleExportBankCsv();
+                      }}
+                    >
+                      <FileSpreadsheet className="size-4 shrink-0" />
+                      <span>{PAYROLL_MESSAGES.actions.exportBankCsv}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="min-h-11 w-full justify-start"
+                      disabled={isAnyBatchActionBusy}
+                      onClick={() => {
+                        setMobileActionsOpen(false);
+                        void handleExportExcel();
+                      }}
+                    >
+                      <Download className="size-4 shrink-0" />
+                      <span>{PAYROLL_MESSAGES.actions.exportExcel}</span>
+                    </Button>
+                  </>
+                ) : null}
+
+                {renderToolbarExtras
+                  ? renderToolbarExtras({
+                      month,
+                      branchId,
+                      employeeId,
+                      status: statusFilter,
+                      selectedIds: selectedItems.map((s) => s.id),
+                      items,
+                      summary,
+                      refetch: () => void payslipsQuery.refetch(),
+                    })
+                  : null}
+              </div>
+            </DialogContent>
+          </Dialog>
         </>
       )}
     </div>

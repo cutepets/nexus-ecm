@@ -76,6 +76,7 @@ const CORRECTION_HISTORY_LABEL: Record<string, string> = {
   APPROVED: 'Duyệt',
   REJECTED: 'Từ chối',
   REQUESTED_MORE_INFO: 'Yêu cầu bổ sung',
+  CANCEL_APPROVAL: 'Duyệt lại',
 };
 
 function isCompleteTime(value: string): boolean {
@@ -172,11 +173,14 @@ export function CorrectionRequestDialog({
       user?.permissionScopes?.['attendance:review'] === 'ALL' ||
       (user?.roles.includes('hr') && user?.permissionScopes?.['attendance:read'] === 'ALL'),
   );
+  const isFinalizedStatus = Boolean(
+    detailed && (detailed.status === 'APPROVED' || detailed.status === 'REJECTED'),
+  );
   const canWithdraw = Boolean(isEditableStatus && ((isOwner && canCreate) || canDeleteAny));
   const canProcess = Boolean(
     canReview &&
       detailed &&
-      (detailed.status === 'PENDING' || detailed.status === 'NEEDS_MORE_INFO'),
+      (detailed.status === 'PENDING' || detailed.status === 'NEEDS_MORE_INFO' || isFinalizedStatus),
   );
 
   const [editing, setEditing] = useState(false);
@@ -824,7 +828,7 @@ export function CorrectionRequestDialog({
     });
   };
 
-  const decide = (decision: 'APPROVED' | 'REJECTED' | 'NEEDS_MORE_INFO') => {
+  const decide = (decision: 'APPROVED' | 'REJECTED' | 'NEEDS_MORE_INFO' | 'CANCEL_APPROVAL') => {
     if (submittingRef.current || reviewCorrection.isPending) return;
     submittingRef.current = true;
     const parsedOt =
@@ -844,8 +848,19 @@ export function CorrectionRequestDialog({
           : {}),
       },
       {
-        onSuccess: () => onOpenChange(false),
-        onError: () => {
+        onSuccess: (updated) => {
+          if (decision === 'CANCEL_APPROVAL') {
+            setLiveCorrection({
+              record: updated,
+              updatedAt: Date.now(),
+            });
+            setReviewNote('');
+            void detailQuery.refetch();
+            return;
+          }
+          onOpenChange(false);
+        },
+        onSettled: () => {
           submittingRef.current = false;
         },
       },
@@ -875,6 +890,7 @@ export function CorrectionRequestDialog({
   });
   const proposedShiftsDisplay = resolveProposedShiftsDisplay({
     requestType,
+    status: detailed.status,
     proposed: {
       in1: shift1In,
       out1: shift1Out,
@@ -1778,6 +1794,7 @@ export function CorrectionRequestDialog({
 
       <ApprovalDecisionSection
         canProcess={canProcess}
+        isFinalized={isFinalizedStatus}
         canWithdraw={canWithdraw}
         withdrawLabel="Rút đơn"
         isWithdrawing={deleteCorrection.isPending}
@@ -1807,6 +1824,7 @@ export function CorrectionRequestDialog({
         onReject={() => decide('REJECTED')}
         onNeedsMoreInfo={() => decide('NEEDS_MORE_INFO')}
         onApprove={() => decide('APPROVED')}
+        onReopenApproval={() => decide('CANCEL_APPROVAL')}
       />
     </ApprovalDetailModalShell>
   );

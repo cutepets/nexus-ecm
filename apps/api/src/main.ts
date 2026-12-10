@@ -106,6 +106,16 @@ async function bootstrap() {
         return callback(null, false);
       }
     },
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'Accept',
+      'Origin',
+      'X-Requested-With',
+      'X-Request-Id',
+      'X-View-As-Role',
+      'X-View-As-Branch-Id',
+    ],
     credentials: true,
   });
 

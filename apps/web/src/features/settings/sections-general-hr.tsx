@@ -370,368 +370,372 @@ export function CompanySettingsSection({
   }
 
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        handleSave();
-      }}
-      className="space-y-4"
-    >
-      <fieldset disabled={!canUpdate || isLoading} className="min-w-0 space-y-4">
-        {/* Card 1: Nhận diện & Tên công ty */}
-        <SettingsCard
-          title="Nhận diện & Tên công ty"
-          subtitle="Logo hiển thị ở thanh điều hướng, phiếu lương và ảnh xem trước khi chia sẻ liên kết."
-        >
-          <div className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="flex flex-col items-center justify-between gap-3 rounded-2xl border border-dashed border-border bg-canvas/60 p-4 text-center">
-                {logoPreview ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={logoPreview}
-                    alt="Logo công ty"
-                    className="size-24 rounded-2xl border border-border bg-card object-contain p-2"
-                  />
-                ) : (
-                  <span className="flex size-24 items-center justify-center rounded-2xl bg-ink text-3xl font-semibold text-white">
-                    {form.companyName.trim().charAt(0).toUpperCase() || 'C'}
-                  </span>
-                )}
-                <p className="text-xs text-ink-subtle">PNG, JPG, WEBP · Tối đa 2MB</p>
-                {canUpdate ? (
-                  <div className="flex items-center justify-center gap-2">
-                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-ink hover:bg-canvas">
-                      <ImagePlus className="size-4" /> Tải logo
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        className="sr-only"
-                        disabled={!canUpdate}
-                        onChange={(event) => selectLogo(event.target.files?.[0])}
-                      />
-                    </label>
-                    {logoPreview ? (
-                      <button
-                        type="button"
-                        aria-label="Xóa"
-                        title="Xóa"
-                        className="inline-flex size-9 items-center justify-center rounded-xl border border-border bg-card text-ink-muted hover:bg-red-50 hover:text-red-600"
-                        onClick={() => {
-                          setLogoPreview(null);
-                          setForm((prev) => ({
-                            ...prev,
-                            logo: undefined,
-                            removeLogo: true,
-                          }));
-                        }}
-                      >
-                        <X className="size-4" />
-                      </button>
-                    ) : null}
-                  </div>
-                ) : null}
-                {logoError ? <p className="text-xs text-red-600">{logoError}</p> : null}
+    <div className="space-y-4">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          handleSave();
+        }}
+        className="space-y-4"
+      >
+        <fieldset disabled={!canUpdate || isLoading} className="min-w-0 space-y-4">
+          {/* Card 1: Nhận diện & Tên công ty */}
+          <SettingsCard
+            title="Nhận diện & Tên công ty"
+            subtitle="Logo hiển thị ở thanh điều hướng, phiếu lương và ảnh xem trước khi chia sẻ liên kết."
+          >
+            <div className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="flex flex-col items-center justify-between gap-3 rounded-2xl border border-dashed border-border bg-canvas/60 p-4 text-center">
+                  {logoPreview ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={logoPreview}
+                      alt="Logo công ty"
+                      className="size-24 rounded-2xl border border-border bg-card object-contain p-2"
+                    />
+                  ) : (
+                    <span className="flex size-24 items-center justify-center rounded-2xl bg-ink text-3xl font-semibold text-white">
+                      {form.companyName.trim().charAt(0).toUpperCase() || 'C'}
+                    </span>
+                  )}
+                  <p className="text-xs text-ink-subtle">PNG, JPG, WEBP · Tối đa 2MB</p>
+                  {canUpdate ? (
+                    <div className="flex items-center justify-center gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-ink hover:bg-canvas">
+                        <ImagePlus className="size-4" /> Tải logo
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="sr-only"
+                          disabled={!canUpdate}
+                          onChange={(event) => selectLogo(event.target.files?.[0])}
+                        />
+                      </label>
+                      {logoPreview ? (
+                        <button
+                          type="button"
+                          aria-label="Xóa"
+                          title="Xóa"
+                          className="inline-flex size-9 items-center justify-center rounded-xl border border-border bg-card text-ink-muted hover:bg-red-50 hover:text-red-600"
+                          onClick={() => {
+                            setLogoPreview(null);
+                            setForm((prev) => ({
+                              ...prev,
+                              logo: undefined,
+                              removeLogo: true,
+                            }));
+                          }}
+                        >
+                          <X className="size-4" />
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {logoError ? <p className="text-xs text-red-600">{logoError}</p> : null}
+                </div>
+
+                <div className="flex flex-col items-center justify-between gap-3 rounded-2xl border border-dashed border-border bg-canvas/60 p-4 text-center">
+                  {shareImagePreview ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={shareImagePreview}
+                      alt="Ảnh xem trước khi chia sẻ"
+                      className="aspect-[120/63] w-full max-w-60 rounded-xl border border-border bg-card object-contain"
+                    />
+                  ) : (
+                    <div className="flex aspect-[120/63] w-full max-w-60 items-center justify-center rounded-xl border border-dashed border-border bg-card text-xs text-ink-subtle">
+                      Chưa cài ảnh xem trước
+                    </div>
+                  )}
+                  <p className="text-xs text-ink-subtle">Tỉ lệ 120:63 · Tối đa 2MB</p>
+                  {canUpdate ? (
+                    <div className="flex items-center justify-center gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-ink hover:bg-canvas">
+                        <ImagePlus className="size-4" /> Tải ảnh
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="sr-only"
+                          disabled={!canUpdate}
+                          onChange={(event) => selectShareImage(event.target.files?.[0])}
+                        />
+                      </label>
+                      {shareImagePreview ? (
+                        <button
+                          type="button"
+                          aria-label="Xóa"
+                          title="Xóa"
+                          className="inline-flex size-9 items-center justify-center rounded-xl border border-border bg-card text-ink-muted hover:bg-red-50 hover:text-red-600"
+                          onClick={() => {
+                            setShareImagePreview(null);
+                            setForm((prev) => ({
+                              ...prev,
+                              shareImage: undefined,
+                              removeShareImage: true,
+                            }));
+                          }}
+                        >
+                          <X className="size-4" />
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {shareImageError ? (
+                    <p className="text-xs text-red-600">{shareImageError}</p>
+                  ) : null}
+                </div>
               </div>
 
-              <div className="flex flex-col items-center justify-between gap-3 rounded-2xl border border-dashed border-border bg-canvas/60 p-4 text-center">
-                {shareImagePreview ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={shareImagePreview}
-                    alt="Ảnh xem trước khi chia sẻ"
-                    className="aspect-[120/63] w-full max-w-60 rounded-xl border border-border bg-card object-contain"
-                  />
-                ) : (
-                  <div className="flex aspect-[120/63] w-full max-w-60 items-center justify-center rounded-xl border border-dashed border-border bg-card text-xs text-ink-subtle">
-                    Chưa cài ảnh xem trước
-                  </div>
-                )}
-                <p className="text-xs text-ink-subtle">Tỉ lệ 120:63 · Tối đa 2MB</p>
-                {canUpdate ? (
-                  <div className="flex items-center justify-center gap-2">
-                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-ink hover:bg-canvas">
-                      <ImagePlus className="size-4" /> Tải ảnh
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        className="sr-only"
-                        disabled={!canUpdate}
-                        onChange={(event) => selectShareImage(event.target.files?.[0])}
-                      />
-                    </label>
-                    {shareImagePreview ? (
-                      <button
-                        type="button"
-                        aria-label="Xóa"
-                        title="Xóa"
-                        className="inline-flex size-9 items-center justify-center rounded-xl border border-border bg-card text-ink-muted hover:bg-red-50 hover:text-red-600"
-                        onClick={() => {
-                          setShareImagePreview(null);
-                          setForm((prev) => ({
-                            ...prev,
-                            shareImage: undefined,
-                            removeShareImage: true,
-                          }));
-                        }}
-                      >
-                        <X className="size-4" />
-                      </button>
-                    ) : null}
-                  </div>
-                ) : null}
-                {shareImageError ? <p className="text-xs text-red-600">{shareImageError}</p> : null}
-              </div>
-            </div>
-
-            <SettingsField label="Tên công ty">
-              <Input
-                value={form.companyName}
-                onChange={(event) => {
-                  clearFieldError('companyName');
-                  setForm((prev) => ({
-                    ...prev,
-                    companyName: event.target.value,
-                  }));
-                }}
-                placeholder="Tên công ty"
-                maxLength={120}
-                required
-              />
-              {fieldErrors.companyName ? (
-                <span className="block text-xs text-red-600">{fieldErrors.companyName}</span>
-              ) : null}
-            </SettingsField>
-          </div>
-        </SettingsCard>
-
-        {/* Card 2: Thông tin pháp lý & liên hệ */}
-        <SettingsCard
-          title="Thông tin pháp lý & liên hệ"
-          subtitle="Dùng để hiển thị trên mẫu in phiếu lương và các chứng từ nội bộ."
-        >
-          <div className="grid gap-4 sm:grid-cols-2">
-            <SettingsField label="Mã số thuế">
-              <Input
-                value={form.taxCode}
-                onChange={(event) => {
-                  clearFieldError('taxCode');
-                  setForm((prev) => ({
-                    ...prev,
-                    taxCode: event.target.value,
-                  }));
-                }}
-                placeholder="VD: 0101234567"
-                maxLength={32}
-              />
-              {fieldErrors.taxCode ? (
-                <span className="block text-xs text-red-600">{fieldErrors.taxCode}</span>
-              ) : null}
-            </SettingsField>
-
-            <SettingsField label="Số điện thoại">
-              <Input
-                type="tel"
-                value={form.phone}
-                onChange={(event) => {
-                  clearFieldError('phone');
-                  setForm((prev) => ({
-                    ...prev,
-                    phone: event.target.value,
-                  }));
-                }}
-                placeholder="VD: 024 3999 8888"
-                maxLength={32}
-              />
-              {fieldErrors.phone ? (
-                <span className="block text-xs text-red-600">{fieldErrors.phone}</span>
-              ) : null}
-            </SettingsField>
-
-            <SettingsField label="Email liên hệ" className="sm:col-span-2">
-              <Input
-                type="email"
-                value={form.email}
-                onChange={(event) => {
-                  clearFieldError('email');
-                  setForm((prev) => ({
-                    ...prev,
-                    email: event.target.value,
-                  }));
-                }}
-                placeholder="VD: lienhe@congty.vn"
-                maxLength={120}
-              />
-              {fieldErrors.email ? (
-                <span className="block text-xs text-red-600">{fieldErrors.email}</span>
-              ) : null}
-            </SettingsField>
-
-            <SettingsField label="Địa chỉ trụ sở" className="sm:col-span-2">
-              <Input
-                value={form.address}
-                onChange={(event) => {
-                  clearFieldError('address');
-                  setForm((prev) => ({
-                    ...prev,
-                    address: event.target.value,
-                  }));
-                }}
-                placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành phố"
-                maxLength={300}
-              />
-              {fieldErrors.address ? (
-                <span className="block text-xs text-red-600">{fieldErrors.address}</span>
-              ) : null}
-            </SettingsField>
-          </div>
-        </SettingsCard>
-
-        {/* Card 3: Khu vực & thời gian */}
-        <SettingsCard
-          title="Khu vực & thời gian"
-          subtitle="Định dạng ngôn ngữ, tiền tệ, lịch tuần và múi giờ chuẩn toàn hệ thống."
-        >
-          <div className="grid gap-4 sm:grid-cols-2">
-            <SettingsField label="Ngôn ngữ">
-              <div className="relative flex items-center">
-                <Languages
-                  className="pointer-events-none absolute left-3 size-4 text-ink-subtle"
-                  aria-hidden="true"
+              <SettingsField label="Tên công ty">
+                <Input
+                  value={form.companyName}
+                  onChange={(event) => {
+                    clearFieldError('companyName');
+                    setForm((prev) => ({
+                      ...prev,
+                      companyName: event.target.value,
+                    }));
+                  }}
+                  placeholder="Tên công ty"
+                  maxLength={120}
+                  required
                 />
+                {fieldErrors.companyName ? (
+                  <span className="block text-xs text-red-600">{fieldErrors.companyName}</span>
+                ) : null}
+              </SettingsField>
+            </div>
+          </SettingsCard>
+
+          {/* Card 2: Thông tin pháp lý & liên hệ */}
+          <SettingsCard
+            title="Thông tin pháp lý & liên hệ"
+            subtitle="Dùng để hiển thị trên mẫu in phiếu lương và các chứng từ nội bộ."
+          >
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SettingsField label="Mã số thuế">
+                <Input
+                  value={form.taxCode}
+                  onChange={(event) => {
+                    clearFieldError('taxCode');
+                    setForm((prev) => ({
+                      ...prev,
+                      taxCode: event.target.value,
+                    }));
+                  }}
+                  placeholder="Nhập mã số thuế"
+                  maxLength={32}
+                />
+                {fieldErrors.taxCode ? (
+                  <span className="block text-xs text-red-600">{fieldErrors.taxCode}</span>
+                ) : null}
+              </SettingsField>
+
+              <SettingsField label="Số điện thoại">
+                <Input
+                  type="tel"
+                  value={form.phone}
+                  onChange={(event) => {
+                    clearFieldError('phone');
+                    setForm((prev) => ({
+                      ...prev,
+                      phone: event.target.value,
+                    }));
+                  }}
+                  placeholder="Nhập số điện thoại"
+                  maxLength={32}
+                />
+                {fieldErrors.phone ? (
+                  <span className="block text-xs text-red-600">{fieldErrors.phone}</span>
+                ) : null}
+              </SettingsField>
+
+              <SettingsField label="Email liên hệ" className="sm:col-span-2">
+                <Input
+                  type="email"
+                  value={form.email}
+                  onChange={(event) => {
+                    clearFieldError('email');
+                    setForm((prev) => ({
+                      ...prev,
+                      email: event.target.value,
+                    }));
+                  }}
+                  placeholder="Nhập email liên hệ"
+                  maxLength={120}
+                />
+                {fieldErrors.email ? (
+                  <span className="block text-xs text-red-600">{fieldErrors.email}</span>
+                ) : null}
+              </SettingsField>
+
+              <SettingsField label="Địa chỉ trụ sở" className="sm:col-span-2">
+                <Input
+                  value={form.address}
+                  onChange={(event) => {
+                    clearFieldError('address');
+                    setForm((prev) => ({
+                      ...prev,
+                      address: event.target.value,
+                    }));
+                  }}
+                  placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành phố"
+                  maxLength={300}
+                />
+                {fieldErrors.address ? (
+                  <span className="block text-xs text-red-600">{fieldErrors.address}</span>
+                ) : null}
+              </SettingsField>
+            </div>
+          </SettingsCard>
+
+          {/* Card 3: Khu vực & thời gian */}
+          <SettingsCard
+            title="Khu vực & thời gian"
+            subtitle="Định dạng ngôn ngữ, tiền tệ, lịch tuần và múi giờ chuẩn toàn hệ thống."
+          >
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SettingsField label="Ngôn ngữ">
+                <div className="relative flex items-center">
+                  <Languages
+                    className="pointer-events-none absolute left-3 size-4 text-ink-subtle"
+                    aria-hidden="true"
+                  />
+                  <Select
+                    className="pl-9"
+                    value={form.locale}
+                    onChange={(event) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        locale: event.target.value as CompanyFormState['locale'],
+                      }))
+                    }
+                  >
+                    <option value="vi-VN">Tiếng Việt</option>
+                    <option value="en-US">English</option>
+                  </Select>
+                </div>
+              </SettingsField>
+
+              <SettingsField label="Tiền tệ">
                 <Select
-                  className="pl-9"
-                  value={form.locale}
+                  value={form.currency}
                   onChange={(event) =>
                     setForm((prev) => ({
                       ...prev,
-                      locale: event.target.value as CompanyFormState['locale'],
+                      currency: event.target.value as CompanyFormState['currency'],
                     }))
                   }
                 >
-                  <option value="vi-VN">Tiếng Việt</option>
-                  <option value="en-US">English</option>
+                  <option value="VND">Việt Nam đồng (VND)</option>
+                  <option value="USD">US Dollar (USD)</option>
                 </Select>
-              </div>
-            </SettingsField>
+              </SettingsField>
 
-            <SettingsField label="Tiền tệ">
-              <Select
-                value={form.currency}
-                onChange={(event) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    currency: event.target.value as CompanyFormState['currency'],
-                  }))
-                }
-              >
-                <option value="VND">Việt Nam đồng (VND)</option>
-                <option value="USD">US Dollar (USD)</option>
-              </Select>
-            </SettingsField>
-
-            <SettingsField label="Ngày bắt đầu tuần">
-              <Select
-                value={form.weekStartsOn}
-                onChange={(event) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    weekStartsOn: Number(event.target.value),
-                  }))
-                }
-              >
-                <option value={1}>Thứ Hai</option>
-                <option value={0}>Chủ Nhật</option>
-              </Select>
-            </SettingsField>
-
-            <SettingsField
-              label="Múi giờ"
-              hint="Đổi múi giờ sẽ tự đánh dấu tính lại các phiếu lương nháp."
-            >
-              <div className="relative flex items-center">
-                <Globe2
-                  className="pointer-events-none absolute left-3 size-4 text-ink-subtle"
-                  aria-hidden="true"
-                />
+              <SettingsField label="Ngày bắt đầu tuần">
                 <Select
-                  className="pl-9"
-                  value={form.timezone}
-                  onChange={(event) => {
-                    clearFieldError('timezone');
+                  value={form.weekStartsOn}
+                  onChange={(event) =>
                     setForm((prev) => ({
                       ...prev,
-                      timezone: event.target.value,
-                    }));
-                  }}
+                      weekStartsOn: Number(event.target.value),
+                    }))
+                  }
                 >
-                  {timezoneOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
+                  <option value={1}>Thứ Hai</option>
+                  <option value={0}>Chủ Nhật</option>
                 </Select>
-              </div>
-              {fieldErrors.timezone ? (
-                <span className="block text-xs text-red-600">{fieldErrors.timezone}</span>
-              ) : null}
-            </SettingsField>
-          </div>
-        </SettingsCard>
+              </SettingsField>
 
-        {/* Card 4: Hiển thị trên phiếu lương */}
-        <SettingsCard
-          title="Hiển thị trên phiếu lương"
-          subtitle="Tùy chỉnh thông tin pháp lý và ghi chú cuối trang khi xem hoặc in phiếu lương."
-        >
-          <div className="space-y-4">
-            <SettingsSwitchRow
-              label="Hiển thị MST trên phiếu lương"
-              description="Khi tắt, mã số thuế công ty sẽ tự động ẩn khỏi mẫu in phiếu lương."
-              checked={form.showCompanyTaxOnPayslip}
-              disabled={!canUpdate || isLoading}
-              onCheckedChange={(checked) =>
-                setForm((prev) => ({
-                  ...prev,
-                  showCompanyTaxOnPayslip: checked,
-                }))
-              }
-            />
+              <SettingsField
+                label="Múi giờ"
+                hint="Đổi múi giờ sẽ tự đánh dấu tính lại các phiếu lương nháp."
+              >
+                <div className="relative flex items-center">
+                  <Globe2
+                    className="pointer-events-none absolute left-3 size-4 text-ink-subtle"
+                    aria-hidden="true"
+                  />
+                  <Select
+                    className="pl-9"
+                    value={form.timezone}
+                    onChange={(event) => {
+                      clearFieldError('timezone');
+                      setForm((prev) => ({
+                        ...prev,
+                        timezone: event.target.value,
+                      }));
+                    }}
+                  >
+                    {timezoneOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                {fieldErrors.timezone ? (
+                  <span className="block text-xs text-red-600">{fieldErrors.timezone}</span>
+                ) : null}
+              </SettingsField>
+            </div>
+          </SettingsCard>
 
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="company-payslip-footer-note"
-                  className="text-sm font-medium text-ink"
-                >
-                  Ghi chú chân phiếu lương
-                </label>
-                <span className="text-xs tabular-nums text-ink-subtle">
-                  {form.payslipFooterNote.length}/{MAX_FOOTER_NOTE_LENGTH}
-                </span>
-              </div>
-              <Textarea
-                id="company-payslip-footer-note"
-                rows={3}
-                maxLength={MAX_FOOTER_NOTE_LENGTH}
-                value={form.payslipFooterNote}
-                onChange={(event) => {
-                  clearFieldError('payslipFooterNote');
+          {/* Card 4: Hiển thị trên phiếu lương */}
+          <SettingsCard
+            title="Hiển thị trên phiếu lương"
+            subtitle="Tùy chỉnh thông tin pháp lý và ghi chú cuối trang khi xem hoặc in phiếu lương."
+          >
+            <div className="space-y-4">
+              <SettingsSwitchRow
+                label="Hiển thị MST trên phiếu lương"
+                description="Khi tắt, mã số thuế công ty sẽ tự động ẩn khỏi mẫu in phiếu lương."
+                checked={form.showCompanyTaxOnPayslip}
+                disabled={!canUpdate || isLoading}
+                onCheckedChange={(checked) =>
                   setForm((prev) => ({
                     ...prev,
-                    payslipFooterNote: event.target.value,
-                  }));
-                }}
-                placeholder="VD: Mọi thắc mắc về phiếu lương vui lòng liên hệ phòng Nhân sự trong vòng 3 ngày làm việc."
+                    showCompanyTaxOnPayslip: checked,
+                  }))
+                }
               />
-              {fieldErrors.payslipFooterNote ? (
-                <p className="text-xs text-red-600">{fieldErrors.payslipFooterNote}</p>
-              ) : null}
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="company-payslip-footer-note"
+                    className="text-sm font-medium text-ink"
+                  >
+                    Ghi chú chân phiếu lương
+                  </label>
+                  <span className="text-xs tabular-nums text-ink-subtle">
+                    {form.payslipFooterNote.length}/{MAX_FOOTER_NOTE_LENGTH}
+                  </span>
+                </div>
+                <Textarea
+                  id="company-payslip-footer-note"
+                  rows={3}
+                  maxLength={MAX_FOOTER_NOTE_LENGTH}
+                  value={form.payslipFooterNote}
+                  onChange={(event) => {
+                    clearFieldError('payslipFooterNote');
+                    setForm((prev) => ({
+                      ...prev,
+                      payslipFooterNote: event.target.value,
+                    }));
+                  }}
+                  placeholder="Nhập ghi chú chân phiếu lương"
+                />
+                {fieldErrors.payslipFooterNote ? (
+                  <p className="text-xs text-red-600">{fieldErrors.payslipFooterNote}</p>
+                ) : null}
+              </div>
             </div>
-          </div>
-        </SettingsCard>
-      </fieldset>
-    </form>
+          </SettingsCard>
+        </fieldset>
+      </form>
+    </div>
   );
 }
 

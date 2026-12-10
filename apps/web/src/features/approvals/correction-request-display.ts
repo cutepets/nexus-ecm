@@ -142,14 +142,17 @@ function buildShiftPair(params: {
   actualIn: string;
   actualOut: string;
   isShift2: boolean;
+  isFinalized?: boolean;
 }): ProposedShiftPairDisplay {
-  const { requestType, proposedIn, proposedOut, actualIn, actualOut, isShift2 } = params;
+  const { requestType, proposedIn, proposedOut, actualIn, actualOut, isShift2, isFinalized } =
+    params;
+  const emptySource: ProposedPunchSlotSource = isFinalized ? 'not_applicable' : 'missing';
 
   if (!isShift2 && requestType === 'LATE_ARRIVAL' && !proposedOut) {
     return {
       inSlot: proposedIn
         ? { time: proposedIn, source: 'proposed' }
-        : { time: '', source: 'missing' },
+        : { time: '', source: emptySource },
       outSlot: actualOut
         ? { time: actualOut, source: 'actual_fallback' }
         : { time: '', source: 'not_applicable' },
@@ -163,7 +166,7 @@ function buildShiftPair(params: {
         : { time: '', source: 'not_applicable' },
       outSlot: proposedOut
         ? { time: proposedOut, source: 'proposed' }
-        : { time: '', source: 'missing' },
+        : { time: '', source: emptySource },
     };
   }
 
@@ -171,19 +174,20 @@ function buildShiftPair(params: {
     ? { time: proposedIn, source: 'proposed' }
     : actualIn
       ? { time: actualIn, source: 'actual_fallback' }
-      : { time: '', source: 'missing' };
+      : { time: '', source: emptySource };
 
   const outSlot: ProposedPunchSlot = proposedOut
     ? { time: proposedOut, source: 'proposed' }
     : actualOut
       ? { time: actualOut, source: 'actual_fallback' }
-      : { time: '', source: 'missing' };
+      : { time: '', source: emptySource };
 
   return { inSlot, outSlot };
 }
 
 export function resolveProposedShiftsDisplay(params: {
   requestType: AttendanceCorrectionType;
+  status?: string | null;
   proposed: {
     in1: string;
     out1: string;
@@ -192,7 +196,8 @@ export function resolveProposedShiftsDisplay(params: {
   };
   actual: ActualAttendanceShiftTimes;
 }): ProposedShiftsDisplay {
-  const { requestType, proposed, actual } = params;
+  const { requestType, status, proposed, actual } = params;
+  const isFinalized = status === 'APPROVED' || status === 'REJECTED';
   const showShift2 = Boolean(proposed.in2 || proposed.out2);
   const requiresShift1 =
     requestType === 'MISSED_PUNCH' ||
@@ -207,6 +212,7 @@ export function resolveProposedShiftsDisplay(params: {
     actualIn: actual.in1,
     actualOut: actual.out1,
     isShift2: false,
+    isFinalized,
   });
 
   const shift2 = showShift2
@@ -217,6 +223,7 @@ export function resolveProposedShiftsDisplay(params: {
         actualIn: actual.in2,
         actualOut: actual.out2,
         isShift2: true,
+        isFinalized,
       })
     : null;
 

@@ -11,10 +11,11 @@ import { useCompanyBranding } from '@/features/settings/api';
 
 export function Sidebar({ open = false, onClose }: { open?: boolean; onClose?: () => void }) {
   const pathname = usePathname();
+  const user = useAuthStore((s) => s.user);
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const { data: branding } = useCompanyBranding();
 
-  const items = NAV_ITEMS.filter((item) => canAccessNavItem(item, hasPermission));
+  const items = NAV_ITEMS.filter((item) => canAccessNavItem(item, hasPermission, user));
 
   return (
     <>

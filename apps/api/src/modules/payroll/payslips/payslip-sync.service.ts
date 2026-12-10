@@ -8,6 +8,7 @@ import {
   workDateFromIsoDate,
 } from '../../../common/utils/company-time';
 import { PrismaService } from '../../../core/prisma/prisma.service';
+import { DIRECTOR_CHECK_EMPLOYEE_SELECT, isDirectorEmployee } from '../payroll-director.util';
 import { buildCarryoverAutoReason, computePreviousPeriodCarryover } from './payslip-carryover.util';
 import type {
   PayslipCompensationSliceSnapshot,
@@ -115,10 +116,17 @@ export class PayslipSyncService {
     try {
       const existing = await this.prisma.payslip.findUnique({
         where: { employeeId_payrollMonth: { employeeId, payrollMonth } },
-        select: { id: true, status: true },
+        select: {
+          id: true,
+          status: true,
+          employee: { select: DIRECTOR_CHECK_EMPLOYEE_SELECT },
+        },
       });
 
       if (existing) {
+        if (isDirectorEmployee(existing.employee)) {
+          return { created: false, payslipId: null, markedDirty: false };
+        }
         if (existing.status === 'DRAFT') {
           await this.markNeedsRecalc([employeeId], [payrollMonth], reason);
           return { created: false, payslipId: existing.id, markedDirty: true };
@@ -136,9 +144,20 @@ export class PayslipSyncService {
             id: true,
             employeeNo: true,
             fullName: true,
+            jobTitle: true,
             employmentType: true,
             primaryBranchId: true,
             primaryBranch: { select: { id: true, name: true } },
+            position: { select: { title: true } },
+            user: {
+              select: {
+                roles: {
+                  select: {
+                    role: { select: { code: true, name: true } },
+                  },
+                },
+              },
+            },
           },
         }),
         this.prisma.payrollSettings?.findUnique
@@ -192,6 +211,10 @@ export class PayslipSyncService {
         this.logger.warn(
           `Cannot ensure draft payslip: employee "${employeeId}" not found or deleted`,
         );
+        return { created: false, payslipId: null, markedDirty: false };
+      }
+
+      if (isDirectorEmployee(employee)) {
         return { created: false, payslipId: null, markedDirty: false };
       }
 

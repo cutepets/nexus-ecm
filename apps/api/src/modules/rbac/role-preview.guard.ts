@@ -1,0 +1,299 @@
+import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import type { RequestUser } from '../../common/decorators/current-user.decorator';
+import { PrismaService } from '../../core/prisma/prisma.service';
+import { isDirectorEmployee, normalizeVietnameseText } from '../payroll/payroll-director.util';
+
+export type RolePreviewTarget = 'MANAGER' | 'STAFF';
+
+export const ROLE_PREVIEW_ROLE_HEADER = 'x-view-as-role';
+export const ROLE_PREVIEW_BRANCH_HEADER = 'x-view-as-branch-id';
+
+/**
+ * Downgraded permission set when an Admin previews the application as a
+ * branch manager (`MANAGER`). Every grant is scoped to `BRANCH` with zero
+ * `ALL`-level `rbac`, `settings`, `security`, `audit`, or system permissions.
+ */
+export const MANAGER_PREVIEW_SCOPES: Readonly<Record<string, 'ALL' | 'BRANCH' | 'SELF'>> = {
+  'dashboard:read': 'BRANCH',
+  'branch:read': 'BRANCH',
+  'notification:read': 'BRANCH',
+  'notification:create': 'BRANCH',
+  'announcement:create': 'BRANCH',
+  'employee:read': 'BRANCH',
+  'employee:create': 'BRANCH',
+  'employee:manage:update': 'BRANCH',
+  'employee-history:update': 'BRANCH',
+  'employee-assets:update': 'BRANCH',
+  'employee-assets:delete': 'BRANCH',
+  'attendance:read': 'BRANCH',
+  'attendance:create': 'BRANCH',
+  'attendance:update': 'BRANCH',
+  'attendance:review': 'BRANCH',
+  'attendance:face:enroll': 'BRANCH',
+  'attendance-correction:read': 'BRANCH',
+  'attendance-correction:create': 'BRANCH',
+  'attendance-correction:update': 'BRANCH',
+  'attendance-policy:read': 'BRANCH',
+  'leave:read': 'BRANCH',
+  'leave:create': 'BRANCH',
+  'leave:update': 'BRANCH',
+  'leave:approve': 'BRANCH',
+  'timesheet:read': 'BRANCH',
+  'timesheet:create': 'BRANCH',
+  'timesheet:update': 'BRANCH',
+  'payroll:read': 'BRANCH',
+  'payslip:read': 'BRANCH',
+  'payslip:confirm': 'BRANCH',
+  'payslip:update': 'BRANCH',
+  'payroll-adjustment:read': 'BRANCH',
+  'payroll-adjustment:create': 'BRANCH',
+  'payroll-adjustment:update': 'BRANCH',
+  'payroll-adjustment:review': 'BRANCH',
+  'payroll-adjustment:approve': 'BRANCH',
+  'payroll-adjustment:collect': 'BRANCH',
+  'project:read': 'BRANCH',
+  'project:create': 'BRANCH',
+  'project:update': 'BRANCH',
+  'task:read': 'BRANCH',
+  'task:create': 'BRANCH',
+  'task:update': 'BRANCH',
+  'document:read': 'BRANCH',
+  'document:create': 'BRANCH',
+  'document:update': 'BRANCH',
+};
+
+/**
+ * Downgraded permission set when an Admin previews the application as a
+ * frontline staff member (`STAFF`). Strictly `SELF` scope only.
+ */
+export const STAFF_PREVIEW_SCOPES: Readonly<Record<string, 'ALL' | 'BRANCH' | 'SELF'>> = {
+  'dashboard:read': 'SELF',
+  'branch:read': 'SELF',
+  'notification:read': 'SELF',
+  'employee:read': 'SELF',
+  'attendance:read': 'SELF',
+  'attendance:create': 'SELF',
+  'attendance-correction:read': 'SELF',
+  'attendance-correction:create': 'SELF',
+  'leave:read': 'SELF',
+  'leave:create': 'SELF',
+  'timesheet:read': 'SELF',
+  'payslip:read': 'SELF',
+  'payroll-adjustment:read': 'SELF',
+  'task:read': 'SELF',
+  'task:update': 'SELF',
+  'document:read': 'SELF',
+};
+
+interface BranchEmployeeCandidate {
+  id: string;
+  employeeNo: string;
+  jobTitle: string | null;
+  primaryBranchId: string | null;
+  position: { title: string } | null;
+  user: {
+    id: string;
+    isActive: boolean;
+    roles: Array<{ role: { code: string; name: string } }>;
+  } | null;
+}
+
+/**
+ * Global downgrade-only guard executing immediately after `JwtAuthGuard` and
+ * before `PermissionsGuard`.
+ *
+ * When a real Admin sends `X-View-As-Role: MANAGER | STAFF` (and optionally
+ * `X-View-As-Branch-Id`), this guard replaces `req.user` with a downgraded
+ * branch/self context matching that role and branch. Non-admin users' headers
+ * are ignored completely (zero privilege escalation).
+ */
+@Injectable()
+export class RolePreviewGuard implements CanActivate {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    if (context.getType() !== 'http') return true;
+
+    const req = context.switchToHttp().getRequest<{
+      headers?: Record<string, string | string[] | undefined>;
+      user?: RequestUser;
+    }>();
+    const user = req?.user;
+    if (!user) return true;
+
+    // Strict downgrade-only check: only real Admins may preview lower roles.
+    if (!this.isRealAdmin(user)) {
+      return true;
+    }
+
+    const previewRole = this.parsePreviewRole(req.headers?.[ROLE_PREVIEW_ROLE_HEADER]);
+    if (!previewRole) {
+      return true;
+    }
+
+    const requestedBranchId = this.readHeader(req.headers?.[ROLE_PREVIEW_BRANCH_HEADER]);
+    const resolvedBranchId = await this.resolveBranchId(requestedBranchId, user.primaryBranchId);
+    const resolvedEmployeeId = resolvedBranchId
+      ? await this.resolvePreviewEmployeeId(resolvedBranchId, previewRole, user)
+      : (user.employeeId ?? null);
+
+    const scopes =
+      previewRole === 'MANAGER' ? { ...MANAGER_PREVIEW_SCOPES } : { ...STAFF_PREVIEW_SCOPES };
+
+    req.user = {
+      ...user,
+      isSuperAdmin: false,
+      branchId: resolvedBranchId,
+      primaryBranchId: resolvedBranchId,
+      branchAssignments: resolvedBranchId
+        ? [{ branchId: resolvedBranchId, effectiveFrom: new Date(0), effectiveTo: null }]
+        : [],
+      employeeId: resolvedEmployeeId,
+      roles: previewRole === 'MANAGER' ? ['manager'] : ['employee'],
+      permissions: Object.keys(scopes),
+      permissionScopes: scopes,
+    };
+
+    return true;
+  }
+
+  private isRealAdmin(user: RequestUser): boolean {
+    if (user.isSuperAdmin === true) return true;
+    return Boolean(user.roles?.some((role) => role.trim().toLowerCase() === 'admin'));
+  }
+
+  private readHeader(raw: string | string[] | undefined): string | null {
+    const value = Array.isArray(raw) ? raw[0] : raw;
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+
+  private parsePreviewRole(raw: string | string[] | undefined): RolePreviewTarget | null {
+    const value = this.readHeader(raw)?.toUpperCase();
+    if (value === 'MANAGER' || value === 'STAFF') return value;
+    return null;
+  }
+
+  private async resolveBranchId(
+    requestedBranchId: string | null,
+    fallbackBranchId?: string | null,
+  ): Promise<string | null> {
+    if (requestedBranchId && this.prisma.branch?.findFirst) {
+      const matched = await this.prisma.branch.findFirst({
+        where: { id: requestedBranchId, isActive: true },
+        select: { id: true },
+      });
+      if (matched) return matched.id;
+    }
+
+    if (this.prisma.branch?.findFirst) {
+      const firstActive = await this.prisma.branch.findFirst({
+        where: { isActive: true },
+        orderBy: [{ displayOrder: 'asc' }, { code: 'asc' }],
+        select: { id: true },
+      });
+      if (firstActive) return firstActive.id;
+    }
+
+    return fallbackBranchId?.trim() || null;
+  }
+
+  private async resolvePreviewEmployeeId(
+    branchId: string,
+    previewRole: RolePreviewTarget,
+    realUser: RequestUser,
+  ): Promise<string | null> {
+    if (!this.prisma.employee?.findMany) {
+      return realUser.primaryBranchId === branchId ? (realUser.employeeId ?? null) : null;
+    }
+
+    const now = new Date();
+    const candidates = (await this.prisma.employee.findMany({
+      where: {
+        deletedAt: null,
+        workStatus: { notIn: ['INACTIVE', 'ABANDONED'] },
+        OR: [
+          { primaryBranchId: branchId },
+          {
+            branchAssignments: {
+              some: {
+                branchId,
+                effectiveFrom: { lte: now },
+                OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
+              },
+            },
+          },
+        ],
+      },
+      select: {
+        id: true,
+        employeeNo: true,
+        jobTitle: true,
+        primaryBranchId: true,
+        position: { select: { title: true } },
+        user: {
+          select: {
+            id: true,
+            isActive: true,
+            roles: {
+              select: {
+                role: { select: { code: true, name: true } },
+              },
+            },
+          },
+        },
+      },
+      orderBy: [{ employeeNo: 'asc' }],
+    })) as BranchEmployeeCandidate[];
+
+    const nonDirectors = candidates.filter((emp) => !isDirectorEmployee(emp));
+    if (nonDirectors.length === 0) {
+      return realUser.primaryBranchId === branchId ? (realUser.employeeId ?? null) : null;
+    }
+
+    const activeUserFirst = (list: BranchEmployeeCandidate[]) => {
+      const active = list.filter((e) => e.user?.isActive !== false);
+      return active.length > 0 ? active : list;
+    };
+
+    const pool = activeUserFirst(nonDirectors);
+
+    if (previewRole === 'STAFF') {
+      const pureStaff = pool.find((emp) => {
+        const codes = (emp.user?.roles ?? []).map((r) => r.role.code.toLowerCase());
+        const pos = normalizeVietnameseText(emp.position?.title ?? emp.jobTitle);
+        return (
+          codes.includes('employee') &&
+          !codes.includes('manager') &&
+          !codes.includes('admin') &&
+          !codes.includes('hr') &&
+          !pos.includes('quan ly') &&
+          !pos.includes('manager')
+        );
+      });
+      if (pureStaff) return pureStaff.id;
+
+      const anyStaff = pool.find((emp) => {
+        const codes = (emp.user?.roles ?? []).map((r) => r.role.code.toLowerCase());
+        return !codes.includes('admin');
+      });
+      return anyStaff?.id ?? pool[0].id;
+    }
+
+    // MANAGER: prefer a manager/HR employee in that branch, fallback to any non-director active employee.
+    const branchManager = pool.find((emp) => {
+      const codes = (emp.user?.roles ?? []).map((r) => r.role.code.toLowerCase());
+      const pos = normalizeVietnameseText(emp.position?.title ?? emp.jobTitle);
+      return (
+        codes.includes('manager') ||
+        codes.includes('hr') ||
+        pos.includes('quan ly') ||
+        pos.includes('manager')
+      );
+    });
+    if (branchManager) return branchManager.id;
+
+    return pool[0].id;
+  }
+}

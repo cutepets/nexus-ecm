@@ -1021,11 +1021,6 @@ export class AttendanceController {
       if (!user.isSuperAdmin && !user.permissions.includes('attendance:review')) {
         throw new ForbiddenException('Không có quyền duyệt đơn chấm công');
       }
-      if (dto.decision === 'CANCEL_APPROVAL') {
-        throw new BadRequestException(
-          'Đơn duyệt công không hỗ trợ thao tác hủy duyệt qua luồng này',
-        );
-      }
       const scope = permissionScope(user, 'attendance:review');
       const branchIds = scope === 'BRANCH' ? await this.resolveManagerBranchIds(user) : undefined;
       const reviewed = await this.attendance.reviewCorrectionRequest(

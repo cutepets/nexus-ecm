@@ -2074,8 +2074,9 @@ export class AttendanceService {
     if (branchIds) await this.assertEmployeeInBranches(before.employeeId, branchIds);
     await this.assertPayslipEditableForDate(before.workDate, [before.employeeId]);
     if (dto.cancelApproval) {
-      if (before.approvalStatus !== 'APPROVED')
-        throw new BadRequestException('Chỉ phiếu đã duyệt mới có thể hủy duyệt');
+      if (!['APPROVED', 'REJECTED'].includes(before.approvalStatus))
+        throw new BadRequestException('Chỉ phiếu đã duyệt hoặc từ chối mới có thể duyệt lại');
+      const wasApproved = before.approvalStatus === 'APPROVED';
       const approvalUpdate = (before.approvalUpdate ?? {}) as unknown as AttendanceApprovalUpdate;
       const items = approvalUpdate.items?.map((item) =>
         item.fromCorrectionId || item.source === 'CORRECTION'
@@ -2094,6 +2095,24 @@ export class AttendanceService {
             Boolean(item.manualScheduleTimes),
         ),
       );
+      const keepShadowLateWaive = Boolean(
+        approvalUpdate.items?.some(
+          (item) =>
+            (item.fromCorrectionId || item.source === 'CORRECTION') &&
+            item.type === 'LATE_ARRIVAL' &&
+            item.decision === 'APPROVED',
+        ),
+      );
+      const hadIndependentLateWaive = Boolean(
+        wasApproved &&
+          (before.exceptionType === 'LATE_ARRIVAL' ||
+            approvalUpdate.items?.some(
+              (item) =>
+                !item.fromCorrectionId &&
+                item.source !== 'CORRECTION' &&
+                item.type === 'LATE_ARRIVAL',
+            )),
+      );
       const pendingUpdate: AttendanceApprovalUpdate = {
         ...approvalUpdate,
         ...(items ? { items } : {}),
@@ -2101,6 +2120,9 @@ export class AttendanceService {
       delete pendingUpdate.reviewState;
       if (hadManualOtSchedule) {
         delete pendingUpdate.manualScheduleTimes;
+      }
+      if (hadIndependentLateWaive && !keepShadowLateWaive) {
+        delete pendingUpdate.latePenaltyWaived;
       }
       const record = await this.prisma.attendance.update({
         where: { id },
@@ -2112,6 +2134,7 @@ export class AttendanceService {
           ...(hadManualOtSchedule && before.manualWorkScheduleName === 'Thủ công'
             ? { manualWorkScheduleName: null }
             : {}),
+          ...(hadIndependentLateWaive && !keepShadowLateWaive ? { latePenaltyWaived: false } : {}),
           approvalUpdate: pendingUpdate as Prisma.InputJsonValue,
         },
       });
@@ -2132,19 +2155,21 @@ export class AttendanceService {
         const workDateStr = before.workDate.toISOString().slice(0, 10);
         await this.notifications.notifyEmployee(before.employeeId, {
           type: 'ATTENDANCE_APPROVAL_CANCELLED',
-          title: 'Yêu cầu chấm công bị hủy duyệt',
-          body: `Yêu cầu chấm công ngày ${workDateStr} đã bị hủy duyệt${dto.note ? `: ${dto.note}` : ''}`,
+          title: 'Phiếu chấm công được mở duyệt lại',
+          body: `Phiếu chấm công ngày ${workDateStr} đã được chuyển về trạng thái chờ duyệt lại${dto.note ? `: ${dto.note}` : ''}`,
           data: {
             attendanceId: id,
             actionUrl: `/dashboard/phe-duyet?attendanceId=${id}`,
           },
         });
       }
-      await this.safeMarkPayslipNeedsRecalc(
-        [before.employeeId],
-        before.workDate,
-        'attendance:cancel-approval',
-      );
+      if (wasApproved) {
+        await this.safeMarkPayslipNeedsRecalc(
+          [before.employeeId],
+          before.workDate,
+          'attendance:cancel-approval',
+        );
+      }
       return this.withoutAuditPhotoKeys(record);
     }
     if (before.approvalStatus !== 'PENDING')
@@ -3381,8 +3406,15 @@ export class AttendanceService {
       (await this.resolveActorNames((safe.history ?? []).map((entry) => entry.actorId)));
     const history = (safe.history ?? []).map((entry) => {
       const meta = parseHistoryChangeMeta(entry.snapshot);
+      const snapObj =
+        entry.snapshot && typeof entry.snapshot === 'object' && !Array.isArray(entry.snapshot)
+          ? (entry.snapshot as Record<string, unknown>)
+          : null;
+      const effectiveAction =
+        snapObj?.operation === 'CANCEL_APPROVAL' ? 'CANCEL_APPROVAL' : entry.action;
       return {
         ...entry,
+        action: effectiveAction,
         actorName:
           entry.actorName ?? (entry.actorId ? (resolvedActors.get(entry.actorId) ?? null) : null),
         ...(meta.editedByManager ? { editedByManager: true } : {}),
@@ -4055,14 +4087,132 @@ export class AttendanceService {
       }
     }
 
-    if (!['PENDING', 'NEEDS_MORE_INFO'].includes(request.status))
+    if (dto.decision === 'CANCEL_APPROVAL') {
+      if (!['APPROVED', 'REJECTED'].includes(request.status)) {
+        throw new BadRequestException('Chỉ đơn đã duyệt hoặc từ chối mới có thể duyệt lại');
+      }
+    } else if (!['PENDING', 'NEEDS_MORE_INFO'].includes(request.status)) {
       throw new BadRequestException('Yêu cầu này đã được xử lý');
+    }
 
     await this.assertWorkDateIsEditable(request.workDate);
     await this.assertPayslipEditableForDate(request.workDate, [request.employeeId]);
 
     const requestType: AttendanceCorrectionTypeDtoValue =
       (request.requestType as AttendanceCorrectionTypeDtoValue | undefined) ?? 'MISSED_PUNCH';
+
+    if (dto.decision === 'CANCEL_APPROVAL') {
+      const wasApproved = request.status === 'APPROVED';
+      await this.prisma.$transaction(async (tx) => {
+        if (wasApproved) {
+          const linkedAttendance = request.attendanceId
+            ? await tx.attendance.findUnique({ where: { id: request.attendanceId } })
+            : await tx.attendance.findUnique({
+                where: {
+                  employeeId_workDate: {
+                    employeeId: request.employeeId,
+                    workDate: request.workDate,
+                  },
+                },
+              });
+          if (linkedAttendance) {
+            const currentApprovalUpdate = (linkedAttendance.approvalUpdate ??
+              {}) as unknown as AttendanceApprovalUpdate;
+            const existingItems = Array.isArray(currentApprovalUpdate.items)
+              ? currentApprovalUpdate.items
+              : [];
+            const remainingItems = existingItems.filter(
+              (item) => item.fromCorrectionId !== request.id,
+            );
+            const hasRemainingLateWaive = remainingItems.some(
+              (item) => item.type === 'LATE_ARRIVAL' && item.decision === 'APPROVED',
+            );
+            if (remainingItems.length !== existingItems.length) {
+              currentApprovalUpdate.items = remainingItems;
+              if (!hasRemainingLateWaive) {
+                delete currentApprovalUpdate.latePenaltyWaived;
+              }
+              await tx.attendance.update({
+                where: { id: linkedAttendance.id },
+                data: {
+                  ...(requestType === 'LATE_ARRIVAL' && !hasRemainingLateWaive
+                    ? { latePenaltyWaived: false }
+                    : {}),
+                  approvalUpdate: currentApprovalUpdate as Prisma.InputJsonValue,
+                },
+              });
+            }
+          }
+        }
+
+        await tx.attendanceCorrectionRequest.update({
+          where: { id },
+          data: {
+            status: 'PENDING',
+            reviewedAt: null,
+            reviewedById: null,
+            reviewNote: dto.note ?? null,
+            overtimeApprovedMinutes: null,
+          },
+        });
+        await tx.attendanceCorrectionHistory.create({
+          data: {
+            requestId: id,
+            action: 'UPDATED',
+            actorId: ctx.actorId,
+            note: dto.note ?? null,
+            snapshot: {
+              requestType,
+              operation: 'CANCEL_APPROVAL',
+              statusBefore: request.status,
+              statusAfter: 'PENDING',
+            },
+          },
+        });
+      });
+
+      await this.audit.record({
+        action: 'UPDATE',
+        entity: 'AttendanceCorrectionRequest',
+        entityId: id,
+        after: {
+          decision: 'CANCEL_APPROVAL',
+          requestType,
+          note: dto.note,
+        },
+        ctx,
+      });
+
+      if (typeof this.notifications?.notifyEmployee === 'function') {
+        const workDateStr = request.workDate.toISOString().slice(0, 10);
+        await this.notifications.notifyEmployee(request.employeeId, {
+          type: 'ATTENDANCE_CORRECTION_REOPENED',
+          title: 'Đơn xin duyệt công được mở duyệt lại',
+          body: `Đơn ngày ${workDateStr} đã được chuyển về trạng thái chờ duyệt lại${dto.note ? `: ${dto.note}` : ''}`,
+          data: {
+            correctionId: id,
+            attendanceId: request.attendanceId ?? undefined,
+            requestType,
+            actionUrl: `/dashboard/phe-duyet?correctionId=${id}`,
+          },
+        });
+      }
+
+      if (wasApproved) {
+        await this.safeMarkPayslipNeedsRecalc(
+          [request.employeeId],
+          request.workDate,
+          'attendance:review-correction-reopened',
+        );
+      }
+
+      const reopened = await this.prisma.attendanceCorrectionRequest.findUniqueOrThrow({
+        where: { id },
+        include: CORRECTION_REQUEST_INCLUDE,
+      });
+      return this.hydrateCorrectionRequest(reopened as CorrectionRequestRaw);
+    }
+    const reviewDecision = dto.decision;
     const timezone = await this.companyTimezone();
     let attendanceId: string | undefined;
     let resolvedOvertimeApprovedMinutes: number | null | undefined;
@@ -4433,7 +4583,7 @@ export class AttendanceService {
       await tx.attendanceCorrectionRequest.update({
         where: { id },
         data: {
-          status: dto.decision,
+          status: reviewDecision,
           reviewedAt: new Date(),
           reviewedById: ctx.actorId,
           reviewNote: dto.note ?? null,

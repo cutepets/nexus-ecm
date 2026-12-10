@@ -18,6 +18,7 @@ import { MonthSelectPicker } from '@/features/reward-penalty/month-select-picker
 import { vnTodayIso } from '@/lib/vn-time';
 import { useAuthStore } from '@/stores/auth-store';
 import { PAYROLL_MESSAGES } from './payroll-messages';
+import { excludeDirectorCandidates } from './director-filter';
 import {
   PAYMENT_METHODS,
   PAYMENT_METHOD_LABELS,
@@ -287,7 +288,7 @@ export function SalaryAdvanceDialog({
                 }}
               >
                 <option value="">{PAYROLL_MESSAGES.salaryAdvance.employeePlaceholder}</option>
-                {(employeesQuery.data?.items ?? []).map((emp) => (
+                {excludeDirectorCandidates(employeesQuery.data?.items).map((emp) => (
                   <option key={emp.id} value={emp.id}>
                     {emp.fullName} ({emp.employeeNo})
                   </option>

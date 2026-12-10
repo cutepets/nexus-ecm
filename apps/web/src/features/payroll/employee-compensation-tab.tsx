@@ -151,49 +151,49 @@ export function EmployeeCompensationTab({
             </div>
           ) : shownComp ? (
             <div className="mt-4 space-y-3">
-              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                <div className="rounded-xl border border-border bg-canvas/50 p-3">
-                  <dt className="text-xs text-ink-muted">{baseSalaryTitle}</dt>
-                  <dd className="mt-1 text-base font-bold tabular-nums text-ink">
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-4">
+                <div className="min-w-0 sm:rounded-xl sm:border sm:border-border sm:bg-canvas/50 sm:p-3">
+                  <dt className="truncate text-xs text-ink-muted">{baseSalaryTitle}</dt>
+                  <dd className="mt-1 whitespace-nowrap text-base font-bold tabular-nums text-ink">
                     {formatVnd(baseSalaryAmount)}
                   </dd>
                 </div>
-                <div className="rounded-xl border border-border bg-canvas/50 p-3">
-                  <dt className="text-xs text-ink-muted">Giờ / công</dt>
-                  <dd className="mt-1 text-base font-semibold tabular-nums text-ink">
+                <div className="min-w-0 sm:rounded-xl sm:border sm:border-border sm:bg-canvas/50 sm:p-3">
+                  <dt className="truncate text-xs text-ink-muted">Giờ / công</dt>
+                  <dd className="mt-1 whitespace-nowrap text-base font-semibold tabular-nums text-ink">
                     {formatPayrollNumber(shownComp.hoursPerWorkUnit)}
                   </dd>
                 </div>
-                <div className="rounded-xl border border-border bg-canvas/50 p-3">
-                  <dt className="text-xs text-ink-muted">
+                <div className="min-w-0 sm:rounded-xl sm:border sm:border-border sm:bg-canvas/50 sm:p-3">
+                  <dt className="truncate text-xs text-ink-muted">
                     {shownComp.seniorityYears !== undefined
-                      ? `Phụ cấp thâm niên (${shownComp.seniorityYears} năm)`
+                      ? `Thâm niên (${shownComp.seniorityYears} năm)`
                       : 'Phụ cấp thâm niên'}
                   </dt>
-                  <dd className="mt-1 text-sm font-semibold tabular-nums text-ink">
+                  <dd className="mt-1 whitespace-nowrap text-sm font-semibold tabular-nums text-ink">
                     {formatVnd(shownComp.seniorityAllowance)}
                   </dd>
                 </div>
-                <div className="rounded-xl border border-border bg-canvas/50 p-3">
-                  <dt className="text-xs text-ink-muted">Phụ cấp trách nhiệm</dt>
-                  <dd className="mt-1 text-sm font-semibold tabular-nums text-ink">
+                <div className="min-w-0 sm:rounded-xl sm:border sm:border-border sm:bg-canvas/50 sm:p-3">
+                  <dt className="truncate text-xs text-ink-muted">Phụ cấp trách nhiệm</dt>
+                  <dd className="mt-1 whitespace-nowrap text-sm font-semibold tabular-nums text-ink">
                     {formatVnd(shownComp.responsibilityAllowance)}
                   </dd>
                 </div>
-                <div className="rounded-xl border border-border bg-canvas/50 p-3">
-                  <dt className="text-xs text-ink-muted">Thưởng doanh số</dt>
-                  <dd className="mt-1 text-sm font-semibold tabular-nums text-ink">
+                <div className="min-w-0 sm:rounded-xl sm:border sm:border-border sm:bg-canvas/50 sm:p-3">
+                  <dt className="truncate text-xs text-ink-muted">Thưởng doanh số</dt>
+                  <dd className="mt-1 whitespace-nowrap text-sm font-semibold tabular-nums text-ink">
                     {formatPayrollNumber(shownComp.salesBonusRate)}%
                   </dd>
                 </div>
-                <div className="rounded-xl border border-border bg-canvas/50 p-3">
-                  <dt className="text-xs text-ink-muted">Thưởng SPA</dt>
-                  <dd className="mt-1 text-sm font-semibold tabular-nums text-ink">
+                <div className="min-w-0 sm:rounded-xl sm:border sm:border-border sm:bg-canvas/50 sm:p-3">
+                  <dt className="truncate text-xs text-ink-muted">Thưởng SPA</dt>
+                  <dd className="mt-1 whitespace-nowrap text-sm font-semibold tabular-nums text-ink">
                     {formatPayrollNumber(shownComp.spaBonusRate)}%
                   </dd>
                 </div>
-                <div className="rounded-xl border border-border bg-canvas/50 p-3">
-                  <dt className="text-xs text-ink-muted">Đóng BHXH</dt>
+                <div className="min-w-0 sm:rounded-xl sm:border sm:border-border sm:bg-canvas/50 sm:p-3">
+                  <dt className="truncate text-xs text-ink-muted">Đóng BHXH</dt>
                   <dd className="mt-1">
                     {shownComp.socialInsuranceApplies ? (
                       <Badge tone="mint">Có</Badge>
@@ -202,16 +202,16 @@ export function EmployeeCompensationTab({
                     )}
                   </dd>
                 </div>
-                <div className="rounded-xl border border-border bg-canvas/50 p-3">
-                  <dt className="text-xs text-ink-muted">Lương BHXH</dt>
-                  <dd className="mt-1 text-sm font-semibold tabular-nums text-ink">
+                <div className="min-w-0 sm:rounded-xl sm:border sm:border-border sm:bg-canvas/50 sm:p-3">
+                  <dt className="truncate text-xs text-ink-muted">Lương BHXH</dt>
+                  <dd className="mt-1 whitespace-nowrap text-sm font-semibold tabular-nums text-ink">
                     {shownComp.socialInsuranceApplies
                       ? formatVnd(shownComp.socialInsuranceSalary)
                       : 'Không áp dụng'}
                   </dd>
                 </div>
                 {shownComp.note ? (
-                  <div className="rounded-xl border border-border bg-canvas/50 p-3">
+                  <div className="col-span-2 min-w-0 sm:col-span-1 sm:rounded-xl sm:border sm:border-border sm:bg-canvas/50 sm:p-3">
                     <dt className="text-xs text-ink-muted">Ghi chú</dt>
                     <dd className="mt-1 text-sm text-ink">{shownComp.note}</dd>
                   </div>

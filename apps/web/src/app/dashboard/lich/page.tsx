@@ -1,7 +1,17 @@
 'use client';
 
 import { useEffect, useId, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Copy, MoreHorizontal, Plus, Trash2, X } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Filter,
+  MapPin,
+  MoreHorizontal,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { PageHeader } from '@/components/shared/page-header';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -85,6 +95,8 @@ export default function KalenderPage() {
   const [employeeSearch, setEmployeeSearch] = useState('');
   const [employeePickerOpen, setEmployeePickerOpen] = useState(false);
   const [mobileSelectedDate, setMobileSelectedDate] = useState(() => vnTodayIso());
+  const [mobileViewMode, setMobileViewMode] = useState<'week' | 'month'>('week');
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const todayKey = vnTodayIso();
   const currentMonth = todayKey.slice(0, 7);
   useEffect(() => {
@@ -160,6 +172,8 @@ export default function KalenderPage() {
   const activeBranch = visibleBranches.some((branch) => branch.id === branchId)
     ? branchId
     : visibleBranches[0]?.id;
+  const activeBranchName =
+    visibleBranches.find((branch) => branch.id === activeBranch)?.name ?? 'Chi nhánh';
   const entries = useMemo(
     () =>
       (roster?.entries ?? []).filter(
@@ -206,6 +220,21 @@ export default function KalenderPage() {
     ...Array(leading).fill(null),
     ...Array.from({ length: days }, (_, index) => index + 1),
   ];
+  const mobileWeekDates = useMemo(() => {
+    const selectedDayNum = Number(mobileSelectedDate.slice(8, 10)) || 1;
+    const base = new Date(year, monthIndex, selectedDayNum);
+    const weekdayOffset = (base.getDay() + 6) % 7;
+    const monday = new Date(year, monthIndex, selectedDayNum - weekdayOffset);
+    return Array.from({ length: 7 }, (_, idx) => {
+      const current = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + idx);
+      return {
+        key: dateKey(current.getFullYear(), current.getMonth(), current.getDate()),
+        day: current.getDate(),
+        inCurrentMonth: current.getMonth() === monthIndex,
+      };
+    });
+  }, [mobileSelectedDate, monthIndex, year]);
+  const mobileActiveFilterCount = employeeFilterId ? 1 : 0;
   const selectedEntries = selectedDate ? (byDate.get(selectedDate) ?? []) : [];
   const mobileSelectedEntries = byDate.get(mobileSelectedDate) ?? [];
   const partTimeEntries = selectedEntries.filter(
@@ -323,7 +352,7 @@ export default function KalenderPage() {
               </span>
             ) : null}
           </div>
-          <div className="truncate text-xs text-ink-muted">
+          <div className="truncate text-xs tabular-nums text-ink-muted">
             {entry.scheduleName} ·{' '}
             {entry.segments
               .map((segment) => `${segment.startTime}–${segment.endTime} (${segment.branch.name})`)
@@ -361,51 +390,55 @@ export default function KalenderPage() {
   );
 
   return (
-    <div className="space-y-6">
-      <PageHeader title="Lịch làm việc" />
-      <section className="rounded-card border border-border bg-card p-4 shadow-card sm:p-6">
-        <div className="mb-4">
-          <div className="flex items-center justify-between gap-2 sm:hidden">
+    <div className="space-y-4 sm:space-y-6">
+      <PageHeader title="Xếp ca" />
+      <section className="min-w-0 rounded-card border border-border bg-card p-3.5 shadow-card sm:p-6">
+        <div className="mb-3 sm:mb-4">
+          {/* Mobile 1-row toolbar (< sm) */}
+          <div className="flex min-w-0 items-center gap-1.5 sm:hidden">
             <Button
               variant="secondary"
               size="icon"
-              className="min-h-11 min-w-11 [&_svg]:size-4"
+              className="min-h-11 min-w-11 shrink-0 [&_svg]:size-4"
               aria-label="Tháng trước"
               onClick={() => setCursor(new Date(year, monthIndex - 1, 1))}
             >
               <ChevronLeft />
             </Button>
-            <h3 className="min-w-0 flex-1 text-center text-base font-medium capitalize">
-              {cursor.toLocaleDateString('vi-VN', { month: 'long', year: 'numeric' })}
+            <h3 className="min-w-0 flex-1 truncate text-center text-sm font-semibold tabular-nums capitalize">
+              {`Thg ${monthIndex + 1}/${year}`}
             </h3>
             <Button
               variant="secondary"
               size="icon"
-              className="min-h-11 min-w-11 [&_svg]:size-4"
+              className="min-h-11 min-w-11 shrink-0 [&_svg]:size-4"
               aria-label="Tháng sau"
               onClick={() => setCursor(new Date(year, monthIndex + 1, 1))}
             >
               <ChevronRight />
             </Button>
-          </div>
-          <div className="mt-2 flex items-center gap-2 sm:hidden">
-            {canManage && (
-              <Button
-                className="min-h-11 flex-1"
-                variant="secondary"
-                onClick={() => setCreatingRange(true)}
-              >
-                <Plus className="size-4" />
-                Tạo
-              </Button>
-            )}
+            <Button
+              type="button"
+              variant="secondary"
+              className="relative min-h-11 shrink-0 px-3"
+              aria-label="Lọc lịch"
+              onClick={() => setMobileFilterOpen(true)}
+            >
+              <Filter className="size-4 shrink-0" />
+              <span>Lọc</span>
+              {mobileActiveFilterCount > 0 ? (
+                <span className="rounded-full bg-ink px-1.5 py-0.5 text-[11px] leading-none tabular-nums text-white">
+                  {mobileActiveFilterCount}
+                </span>
+              ) : null}
+            </Button>
             {(canManage || month !== currentMonth) && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant="secondary"
                     size="icon"
-                    className="min-h-11 min-w-11"
+                    className="min-h-11 min-w-11 shrink-0"
                     aria-label="Thao tác lịch"
                   >
                     <MoreHorizontal className="size-4" />
@@ -414,6 +447,9 @@ export default function KalenderPage() {
                 <DropdownMenuContent align="end">
                   {canManage && (
                     <>
+                      <DropdownMenuItem onSelect={() => setCreatingRange(true)}>
+                        <Plus className="size-4" /> Tạo ca
+                      </DropdownMenuItem>
                       <DropdownMenuItem
                         onSelect={() => {
                           setSelectingDays((value) => !value);
@@ -438,12 +474,59 @@ export default function KalenderPage() {
                         clearDaySelection();
                       }}
                     >
-                      Về tháng hiện tại
+                      Tháng hiện tại
                     </DropdownMenuItem>
                   )}
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
+          </div>
+
+          {/* Mobile branch chip + Week/Month switcher (< sm) */}
+          <div className="mt-2.5 flex min-w-0 items-center justify-between gap-2 sm:hidden">
+            <button
+              type="button"
+              onClick={() => setMobileFilterOpen(true)}
+              className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 rounded-xl bg-canvas px-3 text-left text-xs font-medium text-ink"
+            >
+              <MapPin className="size-3.5 shrink-0 text-purple-700" aria-hidden="true" />
+              <span className="truncate">
+                {activeBranchName}
+                {filteredEmployee ? ` · ${filteredEmployee.fullName}` : ''}
+              </span>
+            </button>
+            <div
+              role="tablist"
+              aria-label="Chế độ lịch"
+              className="inline-flex shrink-0 items-center rounded-xl border border-border bg-canvas p-0.5"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileViewMode === 'week'}
+                onClick={() => setMobileViewMode('week')}
+                className={`min-h-8 rounded-lg px-2.5 text-xs font-medium transition-colors ${
+                  mobileViewMode === 'week'
+                    ? 'bg-ink text-white shadow-sm'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                Tuần
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileViewMode === 'month'}
+                onClick={() => setMobileViewMode('month')}
+                className={`min-h-8 rounded-lg px-2.5 text-xs font-medium transition-colors ${
+                  mobileViewMode === 'month'
+                    ? 'bg-ink text-white shadow-sm'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                Tháng
+              </button>
+            </div>
           </div>
           <div className="hidden items-center justify-between gap-3 sm:flex">
             <div className="flex min-w-0 items-center gap-3">
@@ -523,34 +606,20 @@ export default function KalenderPage() {
             </div>
           </div>
         </div>
-        <div className="mb-4 flex min-w-0 flex-col gap-2 border-b border-border pb-3 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="mb-4 hidden min-w-0 flex-col gap-2 border-b border-border pb-3 sm:flex sm:flex-row sm:flex-wrap sm:items-center">
           {visibleBranches.length > 0 ? (
-            <>
-              <Select
-                className="h-11 w-full sm:hidden"
-                aria-label="Chi nhánh"
-                value={activeBranch ?? ''}
-                onChange={(event) => setBranchId(event.target.value)}
-              >
-                {visibleBranches.map((branch) => (
-                  <option key={branch.id} value={branch.id}>
-                    {branch.name}
-                  </option>
-                ))}
-              </Select>
-              <div className="hidden min-w-0 flex-1 flex-wrap gap-2 sm:flex">
-                {visibleBranches.map((branch) => (
-                  <button
-                    key={branch.id}
-                    type="button"
-                    onClick={() => setBranchId(branch.id)}
-                    className={`rounded-lg px-3 py-2 text-sm ${activeBranch === branch.id ? 'bg-ink text-white' : 'bg-canvas text-ink-muted'}`}
-                  >
-                    {branch.name}
-                  </button>
-                ))}
-              </div>
-            </>
+            <div className="flex min-w-0 flex-1 flex-wrap gap-2">
+              {visibleBranches.map((branch) => (
+                <button
+                  key={branch.id}
+                  type="button"
+                  onClick={() => setBranchId(branch.id)}
+                  className={`rounded-lg px-3 py-2 text-sm ${activeBranch === branch.id ? 'bg-ink text-white' : 'bg-canvas text-ink-muted'}`}
+                >
+                  {branch.name}
+                </button>
+              ))}
+            </div>
           ) : (
             <span className="py-2 text-sm text-ink-muted">Chưa có dữ liệu lịch cho tháng này.</span>
           )}
@@ -677,7 +746,58 @@ export default function KalenderPage() {
             )}
           </div>
         )}
-        <div className="mt-1 grid grid-cols-7 gap-1 sm:gap-1.5">
+        {/* Mobile compact week strip (< sm when week mode active) */}
+        {mobileViewMode === 'week' && !selectingDays && !copySource ? (
+          <div className="mt-1 grid grid-cols-7 gap-1 sm:hidden">
+            {mobileWeekDates.map((item) => {
+              const dayEntries = byDate.get(item.key) ?? [];
+              const isSelectedDay = item.key === mobileSelectedDate;
+              const isToday = item.key === todayKey;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  aria-current={isToday ? 'date' : undefined}
+                  aria-pressed={isSelectedDay}
+                  onClick={() => {
+                    if (!item.inCurrentMonth) {
+                      const [y, m] = item.key.split('-').map(Number);
+                      setCursor(new Date(y, m - 1, 1));
+                    }
+                    setMobileSelectedDate(item.key);
+                  }}
+                  className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-xl border p-1 transition-colors ${
+                    isSelectedDay
+                      ? 'border-purple-600 bg-purple-700 text-white shadow-sm'
+                      : isToday
+                        ? 'border-amber-400 bg-amber-50 text-ink'
+                        : item.inCurrentMonth
+                          ? 'border-border bg-card text-ink'
+                          : 'border-transparent bg-canvas/50 text-ink-subtle'
+                  }`}
+                >
+                  <span className="text-sm font-semibold tabular-nums">{item.day}</span>
+                  <span
+                    className={`inline-flex min-h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-none tabular-nums ${
+                      dayEntries.length > 0
+                        ? isSelectedDay
+                          ? 'bg-white/20 text-white'
+                          : 'bg-accent-purple/15 text-purple-900'
+                        : 'opacity-0'
+                    }`}
+                  >
+                    {dayEntries.length > 9 ? '9+' : dayEntries.length}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+        <div
+          className={`mt-1 grid-cols-7 gap-1 sm:grid sm:gap-1.5 ${
+            mobileViewMode === 'week' && !selectingDays && !copySource ? 'hidden' : 'grid'
+          }`}
+        >
           {cells.map((day, index) => {
             if (!day)
               return (
@@ -886,6 +1006,70 @@ export default function KalenderPage() {
                 </p>
               )}
             </section>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={mobileFilterOpen} onOpenChange={setMobileFilterOpen}>
+        <DialogContent className="max-w-[min(24rem,92vw)] p-5">
+          <DialogTitle className="pr-10 !text-lg">Lọc lịch ca</DialogTitle>
+          <DialogDescription className="sr-only">
+            Chọn chi nhánh và nhân viên để lọc lịch phân ca.
+          </DialogDescription>
+          <div className="mt-4 space-y-3">
+            {visibleBranches.length > 0 ? (
+              <label className="block space-y-1 text-xs font-medium text-ink-muted">
+                <span>Chi nhánh</span>
+                <Select
+                  className="min-h-11 w-full"
+                  aria-label="Chi nhánh"
+                  value={activeBranch ?? ''}
+                  onChange={(event) => setBranchId(event.target.value)}
+                >
+                  {visibleBranches.map((branch) => (
+                    <option key={branch.id} value={branch.id}>
+                      {branch.name}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            ) : null}
+            <label className="block space-y-1 text-xs font-medium text-ink-muted">
+              <span>Nhân viên</span>
+              <Select
+                className="min-h-11 w-full"
+                aria-label="Lọc nhân viên"
+                value={employeeFilterId}
+                onChange={(event) => {
+                  setEmployeeFilterId(event.target.value);
+                  setEmployeeSearch('');
+                }}
+              >
+                <option value="">Tất cả nhân viên</option>
+                {coworkerOptions.map((employee) => (
+                  <option key={employee.id} value={employee.id}>
+                    {employee.fullName}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              {employeeFilterId ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-h-11"
+                  onClick={() => {
+                    setEmployeeFilterId('');
+                    setEmployeeSearch('');
+                  }}
+                >
+                  Đặt lại
+                </Button>
+              ) : null}
+              <Button type="button" className="min-h-11" onClick={() => setMobileFilterOpen(false)}>
+                Áp dụng
+              </Button>
+            </div>
           </div>
         </DialogContent>
       </Dialog>

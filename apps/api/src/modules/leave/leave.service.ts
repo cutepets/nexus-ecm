@@ -670,22 +670,24 @@ export class LeaveService {
     if (!request) throw new NotFoundException('Leave request not found');
     const cancelApproval = dto.decision === 'CANCEL_APPROVAL';
     const reviewableStatuses = ['PENDING', 'NEEDS_MORE_INFO'] as const;
+    const reopenableStatuses = ['APPROVED', 'REJECTED'] as const;
     if (dto.decision === 'NEEDS_MORE_INFO' && !dto.comment?.trim()) {
       throw new BadRequestException('Please explain what information the employee needs to add');
     }
     if (
       cancelApproval
-        ? request.status !== 'APPROVED'
+        ? !reopenableStatuses.includes(request.status as (typeof reopenableStatuses)[number])
         : !reviewableStatuses.includes(request.status as (typeof reviewableStatuses)[number])
     ) {
       throw new BadRequestException(
         cancelApproval
-          ? 'Only approved requests can be returned to pending'
+          ? 'Chỉ đơn đã duyệt hoặc từ chối mới có thể duyệt lại'
           : 'Request is not awaiting a decision',
       );
     }
     await this.assertLeaveRangeEditable(request.employeeId, request.startDate, request.endDate);
-    const affectsPayroll = dto.decision === 'APPROVED' || cancelApproval;
+    const wasApproved = request.status === 'APPROVED';
+    const affectsPayroll = dto.decision === 'APPROVED' || (cancelApproval && wasApproved);
     const affectedMonths =
       affectsPayroll && this.payslipSync
         ? this.payslipSync.payrollMonthsInRange(request.startDate, request.endDate)
@@ -694,7 +696,12 @@ export class LeaveService {
     await this.prisma.$transaction(
       async (tx) => {
         const result = await tx.leaveRequest.updateMany({
-          where: { id, status: cancelApproval ? 'APPROVED' : { in: [...reviewableStatuses] } },
+          where: {
+            id,
+            status: cancelApproval
+              ? { in: [...reopenableStatuses] }
+              : { in: [...reviewableStatuses] },
+          },
           data: { status: nextStatus },
         });
         if (!result.count)
@@ -716,7 +723,7 @@ export class LeaveService {
             request.endDate,
             tx,
           );
-        } else if (cancelApproval) {
+        } else if (cancelApproval && wasApproved) {
           await this.restoreBalance(
             request.employeeId,
             request.leaveTypeId,
@@ -776,7 +783,7 @@ export class LeaveService {
             ? 'Đơn xin phép bị từ chối'
             : dto.decision === 'NEEDS_MORE_INFO'
               ? 'Đơn xin phép cần bổ sung'
-              : 'Đơn xin phép đã được hủy duyệt',
+              : 'Đơn xin phép được mở duyệt lại',
       body:
         dto.decision === 'APPROVED'
           ? `Đơn ${request.leaveType.name} của bạn đã được duyệt`

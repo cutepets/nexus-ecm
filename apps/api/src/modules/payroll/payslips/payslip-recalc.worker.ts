@@ -7,6 +7,7 @@ import {
   zonedDateParts,
 } from '../../../common/utils/company-time';
 import { PrismaService } from '../../../core/prisma/prisma.service';
+import { buildExcludeDirectorEmployeeWhere } from '../payroll-director.util';
 import { PayslipCalculationEngine } from './payslip-calculation.engine';
 import type { PayslipCalculationResult } from './payslip-engine.types';
 import { PayslipSyncService } from './payslip-sync.service';
@@ -153,6 +154,7 @@ export class PayslipRecalcWorkerService implements OnModuleInit, OnModuleDestroy
         where: {
           status: 'DRAFT',
           needsRecalc: true,
+          employee: buildExcludeDirectorEmployeeWhere(),
           AND: andFilters,
         },
         select: {

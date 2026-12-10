@@ -501,13 +501,8 @@ export function EmployeeForm({ defaultValues, employeeId, submitting, onSubmit, 
                       setUsername(event.target.value.replace(/\s/g, '').toLowerCase());
                     }}
                     autoComplete="username"
-                    placeholder="pdthanh"
+                    placeholder="Tên đăng nhập"
                   />
-                  {isCreate && (
-                    <p className="mt-1 text-xs text-ink-muted">
-                      Gợi ý: viết tắt họ và tên đệm, ghép với tên không dấu.
-                    </p>
-                  )}
                 </Field>
                 {isCreate && (
                   <Field label="Mật khẩu khởi tạo" error={errors.password} required>
@@ -647,9 +642,8 @@ export function EmployeeForm({ defaultValues, employeeId, submitting, onSubmit, 
                     name="identityCode"
                     inputMode="numeric"
                     defaultValue={defaultValues?.identityCode ?? ''}
-                    placeholder="001099000000"
+                    placeholder="Số CCCD / CMND"
                   />
-                  <p className="mt-1 text-xs text-ink-muted">Có thể để trống và bổ sung sau.</p>
                 </Field>
                 <Field label="Ngày sinh">
                   <Input

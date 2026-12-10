@@ -2356,5 +2356,133 @@ describe('Work Approval Requests (Unified AttendanceCorrectionRequest + Leave)',
         m.service.removeApprovalRequest('att-locked', { actorId: 'user-admin' }),
       ).rejects.toThrow(ConflictException);
     });
+
+    it('supports Duyệt lại (CANCEL_APPROVAL) from both APPROVED and REJECTED on CORRECTION and ATTENDANCE', async () => {
+      const m = makeBaseMocks();
+      const baseEmp = {
+        id: 'emp-1',
+        fullName: 'Nguyễn Văn A',
+        employeeNo: 'NV001',
+        primaryBranchId: 'branch-a',
+        primaryBranch: { id: 'branch-a', name: 'Chi nhánh A' },
+        branchAssignments: [{ branchId: 'branch-a' }],
+      };
+
+      // 1) CORRECTION: create -> APPROVED -> CANCEL_APPROVAL (PENDING) -> REJECTED -> CANCEL_APPROVAL (PENDING)
+      const createdCorr = await m.service.createCorrectionRequest(
+        'emp-1',
+        {
+          requestType: 'LATE_ARRIVAL',
+          workDate: '2026-12-03',
+          workScheduleId: 'sched-full',
+          branchId: 'branch-a',
+          proposedCheckIn: '2026-12-03T01:30:00.000Z',
+          reason: 'Xin đi muộn kẹt xe buổi sáng',
+          evidencePhotos: ['data:image/jpeg;base64,/9j/4AAQ'],
+        },
+        { actorId: 'user-emp-1' },
+      );
+
+      const approvedCorr = await m.service.reviewCorrectionRequest(
+        createdCorr.id,
+        { decision: 'APPROVED', note: 'Duyệt lần 1' },
+        { actorId: 'user-admin' },
+      );
+      expect(approvedCorr.status).toBe('APPROVED');
+
+      const controller = new AttendanceController(
+        m.service,
+        {} as unknown as SchedulesService,
+        {} as unknown as WorkRosterService,
+      );
+      const adminUser: RequestUser = {
+        id: 'user-admin',
+        email: 'admin@nexus.local',
+        roles: ['admin'],
+        permissions: ['attendance:read', 'attendance:review', 'attendance:delete'],
+        permissionScopes: {
+          'attendance:read': 'ALL',
+          'attendance:review': 'ALL',
+          'attendance:delete': 'ALL',
+        },
+        isSuperAdmin: true,
+      };
+
+      const reopenedFromApproved = await controller.reviewWorkApprovalRequest(
+        'correction',
+        createdCorr.id,
+        { decision: 'CANCEL_APPROVAL', note: 'Mở duyệt lại' },
+        adminUser,
+      );
+      expect(reopenedFromApproved.status).toBe('PENDING');
+
+      const rejectedCorr = await controller.reviewWorkApprovalRequest(
+        'correction',
+        createdCorr.id,
+        { decision: 'REJECTED', note: 'Từ chối nhầm' },
+        adminUser,
+      );
+      expect(rejectedCorr.status).toBe('REJECTED');
+
+      const reopenedFromRejected = await controller.reviewWorkApprovalRequest(
+        'correction',
+        createdCorr.id,
+        { decision: 'CANCEL_APPROVAL', note: 'Duyệt lại phiếu bị từ chối' },
+        adminUser,
+      );
+      expect(reopenedFromRejected.status).toBe('PENDING');
+      const historyMock = (m.prisma as unknown as { attendanceCorrectionHistory: { create: Mock } })
+        .attendanceCorrectionHistory;
+      expect(historyMock.create).toHaveBeenLastCalledWith({
+        data: expect.objectContaining({
+          requestId: createdCorr.id,
+          action: 'UPDATED',
+          note: 'Duyệt lại phiếu bị từ chối',
+          snapshot: expect.objectContaining({
+            operation: 'CANCEL_APPROVAL',
+            statusBefore: 'REJECTED',
+            statusAfter: 'PENDING',
+          }),
+        }),
+      });
+
+      // 2) ATTENDANCE: REJECTED -> cancelApproval (Duyệt lại) -> PENDING
+      m.setAttendanceRows([
+        {
+          id: 'att-rej-1',
+          employeeId: 'emp-1',
+          workDate: new Date('2026-12-04T00:00:00.000Z'),
+          checkInAt: new Date('2026-12-04T01:00:00.000Z'),
+          checkOutAt: null,
+          checkInLocationId: 'loc-a1',
+          checkOutLocationId: null,
+          approvalStatus: 'REJECTED',
+          exceptionType: 'GPS_UNAVAILABLE',
+          approvalRequestNote: 'Lỗi GPS ngoài cửa hàng',
+          approvalUpdate: {
+            items: [{ type: 'GPS_UNAVAILABLE', decision: 'REJECTED', branchLocationId: 'loc-a1' }],
+            appliesTo: 'CHECK_IN',
+          },
+          approvalEvidencePhotoUrls: [],
+          manualWorkScheduleId: null,
+          manualWorkScheduleName: null,
+          approvalReviewedAt: new Date('2026-12-04T02:00:00.000Z'),
+          approvalReviewedById: 'user-admin',
+          approvalReviewNote: 'Từ chối',
+          deviceInfo: null,
+          createdAt: new Date('2026-12-04T01:00:00.000Z'),
+          employee: baseEmp,
+          sessions: [],
+        },
+      ]);
+
+      const reopenedAtt = await controller.reviewWorkApprovalRequest(
+        'attendance',
+        'att-rej-1',
+        { decision: 'CANCEL_APPROVAL', note: 'Mở duyệt lại phiếu từ chối' },
+        adminUser,
+      );
+      expect(reopenedAtt.status).toBe('PENDING');
+    });
   });
 });

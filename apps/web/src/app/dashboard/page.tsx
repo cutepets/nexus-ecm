@@ -42,7 +42,9 @@ const vietnamMonthKey = (date: Date) => vietnamDateKey(date).slice(0, 7);
 
 export default function DashboardPage() {
   const user = useAuthStore((state) => state.user);
-  const isAdmin = user?.roles.some((role) => role.toUpperCase() === 'ADMIN') ?? false;
+  const isAdmin =
+    Boolean(user?.isSuperAdmin) ||
+    (user?.roles.some((role) => role.toUpperCase() === 'ADMIN') ?? false);
   const employeeReadScope = user?.permissionScopes?.['employee:read'];
   const canSeeCompany =
     isAdmin ||
@@ -91,90 +93,87 @@ function CompanyDashboard() {
   const branchList = [...branchGroups.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       <PageHeader
         title="Tổng quan"
-        description={`Điều hành công ty · ${now.toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`}
+        description={now.toLocaleDateString('vi-VN', {
+          weekday: 'short',
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+        })}
       />
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-3 2xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-3 2xl:grid-cols-5">
         <KpiCard
-          label="Tổng nhân viên"
+          label="Nhân viên"
           value={s?.totalEmployees ?? 0}
           icon={Users}
           accent="purple"
           loading={isLoading}
         />
         <KpiCard
-          label="Có mặt hôm nay"
+          label="Có mặt"
           value={s?.presentToday ?? 0}
           icon={CalendarCheck}
           accent="mint"
           loading={isLoading}
         />
         <KpiCard
-          label="Dự án hoạt động"
+          label="Dự án"
           value={s?.activeProjects ?? 0}
           icon={FolderKanban}
           accent="pink"
           loading={isLoading}
         />
         <KpiCard
-          label="Công việc đang xử lý"
+          label="Công việc"
           value={s?.pendingTasks ?? 0}
           icon={ListTodo}
           accent="purple"
           loading={isLoading}
         />
         <KpiCard
-          label="Nghỉ phép chờ duyệt"
+          label="Nghỉ chờ duyệt"
           value={s?.pendingLeaves ?? 0}
           icon={CalendarOff}
           accent="cyan"
           loading={isLoading}
         />
       </div>
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.8fr)]">
-        <section className="rounded-card border border-border bg-card p-4 shadow-card sm:p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="text-base font-semibold">Ca làm hôm nay</h2>
-              <p className="mt-1 text-sm text-ink-muted">
-                Lịch nhân sự theo chi nhánh và khung giờ
-              </p>
-            </div>
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_15rem]">
+        <section className="min-w-0 rounded-card border border-border bg-card p-4 shadow-card sm:p-5">
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <h2 className="truncate text-base font-semibold">Ca làm hôm nay</h2>
             <Link
               href="/dashboard/lich"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-canvas px-3 py-2 text-sm font-medium text-ink hover:bg-accent-purple/10"
+              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-canvas px-3 py-2 text-sm font-medium text-ink hover:bg-accent-purple/10"
             >
-              Mở lịch làm việc <ArrowRight className="size-4" />
+              Mở lịch <ArrowRight className="size-4 shrink-0" />
             </Link>
           </div>
           {!canReadAttendance ? (
-            <div className="mt-4 rounded-xl bg-canvas px-4 py-5 text-sm text-ink-muted">
-              Tài khoản chưa được cấp quyền xem lịch ca.
+            <div className="mt-3 rounded-xl bg-canvas px-4 py-4 text-sm text-ink-muted">
+              Chưa có quyền xem lịch ca.
             </div>
           ) : rosterLoading ? (
-            <div className="mt-4 space-y-2">
+            <div className="mt-3 space-y-2">
               <div className="h-16 animate-pulse rounded-xl bg-canvas" />
               <div className="h-16 animate-pulse rounded-xl bg-canvas" />
             </div>
           ) : branchList.length ? (
-            <div className="mt-4 space-y-3">
+            <div className="mt-3 space-y-3">
               {branchList.map((branch) => (
-                <div
-                  key={branch.name}
-                  className="rounded-xl border border-border/80 bg-canvas/50 p-3 sm:p-4"
-                >
-                  <div className="mb-2 flex items-center justify-between gap-3">
-                    <h3 className="flex min-w-0 items-center gap-2 truncate text-sm font-semibold">
+                <div key={branch.name} className="rounded-xl bg-canvas/70 p-3 sm:p-4">
+                  <div className="mb-2 flex min-w-0 items-center justify-between gap-2">
+                    <h3 className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold">
                       <MapPin className="size-4 shrink-0 text-purple-600" />
-                      {branch.name}
+                      <span className="truncate">{branch.name}</span>
                     </h3>
-                    <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-xs text-ink-muted">
+                    <span className="shrink-0 whitespace-nowrap rounded-full bg-card px-2.5 py-0.5 text-xs tabular-nums text-ink-muted">
                       {branch.entries.length} nhân sự
                     </span>
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-2 2xl:grid-cols-4">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-[repeat(auto-fill,minmax(255px,1fr))]">
                     {branch.entries.map(({ entry, times }, index) => {
                       const attendance = attendanceByEmployee.get(entry.employee.id);
                       const statusLabel = !attendance
@@ -202,19 +201,22 @@ function CompanyDashboard() {
                       return (
                         <div
                           key={entry.id + '-' + index}
-                          className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 rounded-lg bg-white px-3 py-2.5"
+                          className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 rounded-lg bg-card px-3 py-2.5"
                         >
                           <div className="min-w-0">
-                            <p className="truncate text-sm font-medium">
+                            <p
+                              className="line-clamp-2 break-words text-sm font-medium leading-snug"
+                              title={entry.employee.fullName}
+                            >
                               {entry.employee.fullName}
                             </p>
-                            <p className="truncate text-xs text-ink-muted">
+                            <p className="mt-0.5 truncate text-xs tabular-nums text-ink-muted">
                               {entry.scheduleName} · {times.join(' · ')}
                             </p>
                           </div>
-                          <div className="flex min-w-20 flex-col items-end gap-1">
+                          <div className="flex shrink-0 flex-col items-end gap-1">
                             <Badge tone={statusTone}>{statusLabel}</Badge>
-                            <p className="text-right text-xs tabular-nums text-ink-muted">
+                            <p className="whitespace-nowrap text-right text-xs tabular-nums text-ink-muted">
                               Vào{' '}
                               {attendance?.checkInAt
                                 ? new Date(attendance.checkInAt).toLocaleTimeString('en-GB', {
@@ -223,9 +225,9 @@ function CompanyDashboard() {
                                     minute: '2-digit',
                                     hourCycle: 'h23',
                                   })
-                                : ''}
+                                : '—'}
                             </p>
-                            <p className="text-right text-xs tabular-nums text-ink-muted">
+                            <p className="whitespace-nowrap text-right text-xs tabular-nums text-ink-muted">
                               Ra{' '}
                               {attendance?.checkOutAt
                                 ? new Date(attendance.checkOutAt).toLocaleTimeString('en-GB', {
@@ -234,7 +236,7 @@ function CompanyDashboard() {
                                     minute: '2-digit',
                                     hourCycle: 'h23',
                                   })
-                                : ''}
+                                : '—'}
                             </p>
                           </div>
                         </div>
@@ -243,77 +245,77 @@ function CompanyDashboard() {
                   </div>
                 </div>
               ))}
-              <div className="flex flex-wrap gap-x-5 gap-y-1 px-1 text-xs text-ink-muted">
-                <span>{todayEntries.length} ca đã xếp</span>
-                <span>{branchList.length} chi nhánh có ca</span>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 px-1 text-xs tabular-nums text-ink-muted">
+                <span className="whitespace-nowrap">{todayEntries.length} ca</span>
+                <span className="whitespace-nowrap">{branchList.length} chi nhánh</span>
               </div>
             </div>
           ) : (
-            <div className="mt-4 rounded-xl border border-dashed border-border bg-canvas/50 px-4 py-8 text-center">
-              <CalendarCheck className="mx-auto size-7 text-ink-subtle" />
-              <p className="mt-2 text-sm font-medium">Chưa có ca được xếp cho hôm nay</p>
-              <p className="mt-1 text-xs text-ink-muted">
-                Kiểm tra lịch roster để cập nhật ca cho các chi nhánh.
-              </p>
+            <div className="mt-3 rounded-xl bg-canvas/60 px-4 py-7 text-center">
+              <CalendarCheck className="mx-auto size-6 text-ink-subtle" />
+              <p className="mt-2 text-sm font-medium">Chưa có ca hôm nay</p>
             </div>
           )}
         </section>
-        <section className="rounded-card border border-border bg-card p-4 shadow-card sm:p-5">
-          <h2 className="text-base font-semibold">Việc cần theo dõi</h2>
-          <p className="mt-1 text-sm text-ink-muted">Các đầu việc vận hành đang mở</p>
-          <div className="mt-4 space-y-2">
+        <section className="min-w-0 rounded-card border border-border bg-card p-3.5 shadow-card sm:p-4">
+          <h2 className="text-sm font-semibold">Cần theo dõi</h2>
+          <div className="mt-3 space-y-2">
             <Link
               href="/dashboard/phe-duyet"
-              className="flex items-center justify-between gap-3 rounded-xl bg-canvas/70 p-3 hover:bg-accent-purple/10"
+              className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-canvas/70 px-3 py-2 hover:bg-accent-purple/10"
             >
-              <span className="flex items-center gap-3">
-                <span className="flex size-9 items-center justify-center rounded-lg bg-accent-cyan/20 text-cyan-700">
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent-cyan/20 text-cyan-700">
                   <CalendarOff className="size-4" />
                 </span>
-                <span className="text-sm font-medium">Đơn nghỉ chờ duyệt</span>
+                <span className="truncate text-sm font-medium sm:text-xs">Nghỉ chờ duyệt</span>
               </span>
-              <span className="text-lg font-semibold tabular-nums">{s?.pendingLeaves ?? ''}</span>
+              <span className="shrink-0 whitespace-nowrap text-base font-semibold tabular-nums">
+                {s?.pendingLeaves ?? 0}
+              </span>
             </Link>
             <Link
               href="/dashboard/cong-viec"
-              className="flex items-center justify-between gap-3 rounded-xl bg-canvas/70 p-3 hover:bg-accent-purple/10"
+              className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-canvas/70 px-3 py-2 hover:bg-accent-purple/10"
             >
-              <span className="flex items-center gap-3">
-                <span className="flex size-9 items-center justify-center rounded-lg bg-accent-purple/15 text-purple-700">
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent-purple/15 text-purple-700">
                   <ListTodo className="size-4" />
                 </span>
-                <span className="text-sm font-medium">Công việc chưa hoàn tất</span>
+                <span className="truncate text-sm font-medium sm:text-xs">Việc chưa xong</span>
               </span>
-              <span className="text-lg font-semibold tabular-nums">{s?.pendingTasks ?? ''}</span>
+              <span className="shrink-0 whitespace-nowrap text-base font-semibold tabular-nums">
+                {s?.pendingTasks ?? 0}
+              </span>
             </Link>
             <Link
               href="/dashboard/cham-cong"
-              className="flex items-center justify-between gap-3 rounded-xl bg-canvas/70 p-3 hover:bg-accent-mint/20"
+              className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-canvas/70 px-3 py-2 hover:bg-accent-mint/20"
             >
-              <span className="flex items-center gap-3">
-                <span className="flex size-9 items-center justify-center rounded-lg bg-accent-mint/20 text-emerald-700">
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent-mint/20 text-emerald-700">
                   <Clock className="size-4" />
                 </span>
-                <span className="text-sm font-medium">Chấm công hôm nay</span>
+                <span className="truncate text-sm font-medium sm:text-xs">Hiện diện hôm nay</span>
               </span>
-              <span className="text-sm font-semibold">
-                {s?.presentToday ?? ''} / {s?.activeEmployees ?? ''} có mặt
+              <span className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums">
+                {s?.presentToday ?? 0}/{s?.activeEmployees ?? 0}
               </span>
             </Link>
           </div>
-          <div className="mt-4 rounded-xl border border-border p-3">
+          <div className="mt-3 rounded-xl bg-canvas/60 p-3">
             <div className="flex items-center justify-between text-xs text-ink-muted">
-              <span>Tiến độ hiện diện</span>
-              <span>
+              <span>Tỷ lệ hiện diện</span>
+              <span className="whitespace-nowrap font-semibold tabular-nums text-ink">
                 {s?.activeEmployees
                   ? Math.round(((s.presentToday ?? 0) / s.activeEmployees) * 100)
                   : 0}
                 %
               </span>
             </div>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-canvas">
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-card">
               <div
-                className="h-full rounded-full bg-emerald-500 transition-all"
+                className="h-full rounded-full bg-emerald-500 transition-[width] duration-200"
                 style={{
                   width: `${s?.activeEmployees ? Math.min(100, ((s.presentToday ?? 0) / s.activeEmployees) * 100) : 0}%`,
                 }}
@@ -421,44 +423,32 @@ function PersonalDashboard() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-4">
-      <PageHeader
-        title={`Xin chào, ${user?.fullName ?? ''}`}
-        description="Lịch làm việc và tổng kết chấm công của bạn"
-      />
+      <PageHeader title={user?.fullName ? `Chào, ${user.fullName}` : 'Tổng quan'} />
 
-      <section className="rounded-card border border-border bg-card p-4 shadow-card sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold">Tổng quan chi nhánh hôm nay</h2>
-            <p className="mt-1 text-sm text-ink-muted">
-              Nhân sự và ca làm tại các chi nhánh bạn được phân công hôm nay
-            </p>
-          </div>
-          <span className="rounded-full bg-accent-purple/10 px-3 py-1.5 text-xs font-medium text-purple-800">
+      <section className="min-w-0 rounded-card border border-border bg-card p-4 shadow-card sm:p-5">
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <h2 className="truncate text-base font-semibold sm:text-lg">Ca hôm nay</h2>
+          <span className="shrink-0 whitespace-nowrap rounded-full bg-accent-purple/10 px-2.5 py-1 text-xs font-medium tabular-nums text-purple-800">
             {branchEntries.reduce((total, branch) => total + branch.entries.length, 0)} nhân sự ·{' '}
             {branchEntries.length} chi nhánh
           </span>
         </div>
         {!queryEnabled ? (
-          <p className="mt-4 rounded-xl bg-canvas px-4 py-5 text-sm text-ink-muted">
-            Tổng quan chi nhánh cần tài khoản được liên kết hồ sơ nhân viên và có quyền xem lịch làm
-            việc.
+          <p className="mt-3 rounded-xl bg-canvas px-4 py-4 text-sm text-ink-muted">
+            Chưa liên kết hồ sơ hoặc chưa có quyền xem lịch.
           </p>
         ) : todayRosterLoading ? (
-          <div className="mt-4 h-24 animate-pulse rounded-xl bg-canvas" />
+          <div className="mt-3 h-24 animate-pulse rounded-xl bg-canvas" />
         ) : branchEntries.length ? (
           <div className="mt-3 grid gap-3">
             {branchEntries.map((branch) => (
-              <div
-                key={branch.id}
-                className="rounded-xl border border-border bg-canvas/40 p-3 sm:p-4"
-              >
-                <div className="mb-3 flex items-center justify-between gap-3">
-                  <h3 className="flex items-center gap-2 font-semibold">
-                    <MapPin className="size-4 text-purple-600" />
-                    {branch.name}
+              <div key={branch.id} className="rounded-xl bg-canvas/70 p-3 sm:p-4">
+                <div className="mb-2.5 flex min-w-0 items-center justify-between gap-2">
+                  <h3 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
+                    <MapPin className="size-4 shrink-0 text-purple-600" />
+                    <span className="truncate">{branch.name}</span>
                   </h3>
-                  <span className="rounded-full bg-card px-2.5 py-1 text-xs text-ink-muted">
+                  <span className="shrink-0 whitespace-nowrap rounded-full bg-card px-2.5 py-0.5 text-xs tabular-nums text-ink-muted">
                     {branch.entries.length} nhân sự
                   </span>
                 </div>
@@ -466,12 +456,12 @@ function PersonalDashboard() {
                   {branch.entries.map(({ entry, times }, index) => (
                     <div
                       key={`${entry.id}-${index}`}
-                      className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 ${entry.employee.id === employeeId ? 'border-purple-300 bg-accent-purple/10 ring-1 ring-purple-200' : 'border-transparent bg-card'}`}
+                      className={`flex min-w-0 items-center justify-between gap-2.5 rounded-lg border px-3 py-2.5 ${entry.employee.id === employeeId ? 'border-purple-300 bg-accent-purple/10 ring-1 ring-purple-200' : 'border-transparent bg-card'}`}
                     >
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold">
                           {entry.employee.fullName}
-                          {entry.employee.id === employeeId ? ' · Ca của bạn' : ''}
+                          {entry.employee.id === employeeId ? ' · Bạn' : ''}
                         </p>
                         <p
                           className={`truncate text-xs ${entry.employee.id === employeeId ? 'font-medium text-purple-800' : 'text-ink-muted'}`}
@@ -479,7 +469,7 @@ function PersonalDashboard() {
                           {entry.scheduleName}
                         </p>
                       </div>
-                      <span className="shrink-0 text-right text-xs font-medium tabular-nums text-ink-muted">
+                      <span className="shrink-0 whitespace-nowrap text-right text-xs font-medium tabular-nums text-ink-muted">
                         {times.join(' · ')}
                       </span>
                     </div>
@@ -489,30 +479,21 @@ function PersonalDashboard() {
             ))}
           </div>
         ) : (
-          <div className="mt-4 rounded-xl border border-dashed border-border bg-canvas/50 px-4 py-7 text-center">
+          <div className="mt-3 rounded-xl bg-canvas/60 px-4 py-6 text-center">
             <CalendarDays className="mx-auto size-6 text-ink-subtle" />
-            <p className="mt-2 text-sm font-medium">
-              Hôm nay chưa có ca được xếp tại chi nhánh của bạn
-            </p>
-            <p className="mt-1 text-xs text-ink-muted">
-              Lịch ca tháng vẫn hiển thị ở phần tổng kết bên dưới.
-            </p>
+            <p className="mt-2 text-sm font-medium">Hôm nay chưa có ca</p>
           </div>
         )}
       </section>
 
-      <section className="rounded-card border border-border bg-card p-4 shadow-card sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold">Tổng quan tháng</h2>
-            <p className="mt-1 text-sm text-ink-muted">
-              Ca làm và tình hình chấm công của riêng bạn
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
+      <section className="min-w-0 rounded-card border border-border bg-card p-4 shadow-card sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <h2 className="text-base font-semibold sm:text-lg">Tổng kết tháng</h2>
+          <div className="flex w-full items-center gap-1.5 sm:w-auto sm:gap-2">
             <Button
               variant="secondary"
               size="icon"
+              className="min-h-11 min-w-11 shrink-0 sm:min-h-9 sm:min-w-9"
               aria-label="Tháng trước"
               onClick={() => changeMonth(-1)}
             >
@@ -520,7 +501,7 @@ function PersonalDashboard() {
             </Button>
             <input
               aria-label="Chọn tháng"
-              className="h-10 rounded-lg border border-border bg-card px-3 text-sm"
+              className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-card px-3 text-sm tabular-nums sm:h-9 sm:flex-none"
               type="month"
               value={month}
               max={currentMonth}
@@ -529,6 +510,7 @@ function PersonalDashboard() {
             <Button
               variant="secondary"
               size="icon"
+              className="min-h-11 min-w-11 shrink-0 sm:min-h-9 sm:min-w-9"
               aria-label="Tháng sau"
               disabled={month >= currentMonth}
               onClick={() => changeMonth(1)}
@@ -538,14 +520,12 @@ function PersonalDashboard() {
           </div>
         </div>
         {!queryEnabled ? (
-          <div className="mt-4 rounded-xl bg-canvas px-4 py-5 text-sm text-ink-muted">
-            {!canReadAttendance
-              ? 'Tài khoản chưa được cấp quyền xem tổng kết chấm công.'
-              : 'Tài khoản chưa được liên kết với hồ sơ nhân viên.'}
+          <div className="mt-3 rounded-xl bg-canvas px-4 py-4 text-sm text-ink-muted">
+            {!canReadAttendance ? 'Chưa có quyền xem tổng kết.' : 'Chưa liên kết hồ sơ nhân viên.'}
           </div>
         ) : (
           <>
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-5">
+            <div className="mt-3 grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-5">
               <KpiCard
                 label="Ca đã xếp"
                 value={monthEntries.length}
@@ -583,8 +563,8 @@ function PersonalDashboard() {
               />
             </div>
             <div className="mt-4 border-t border-border pt-4">
-              <h3 className="mb-3 font-semibold">Yêu cầu chấm công trong tháng</h3>
-              <div className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-4">
+              <h3 className="mb-3 text-sm font-semibold sm:text-base">Phiếu trong tháng</h3>
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-4">
                 <KpiCard
                   label="Chờ duyệt"
                   value={requestCounts.pending}
@@ -607,7 +587,7 @@ function PersonalDashboard() {
                   loading={historyLoading}
                 />
                 <KpiCard
-                  label="Bị từ chối"
+                  label="Từ chối"
                   value={requestCounts.rejected}
                   icon={CalendarOff}
                   accent="purple"

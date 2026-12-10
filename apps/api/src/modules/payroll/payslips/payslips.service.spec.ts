@@ -448,6 +448,7 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       expect(prisma.payslip.count).toHaveBeenCalledWith({
         where: {
           employeeId: 'emp-1',
+          employee: expect.objectContaining({ NOT: expect.any(Object) }),
           payrollMonth: { startsWith: '2026-' },
           status: 'DRAFT',
         },
@@ -1412,7 +1413,11 @@ describe('PayslipsService (Phase 3 Chặng 2c)', () => {
       expect(prisma.payslip.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
-            AND: [{ employeeId: 'emp-1' }, { payrollMonth: '2026-12' }],
+            AND: expect.arrayContaining([
+              { employee: expect.objectContaining({ NOT: expect.any(Object) }) },
+              { employeeId: 'emp-1' },
+              { payrollMonth: '2026-12' },
+            ]),
           },
         }),
       );

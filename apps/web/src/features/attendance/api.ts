@@ -733,7 +733,7 @@ export function useReviewAttendanceApproval() {
         variables.decision === 'APPROVED'
           ? 'Đã duyệt chấm công'
           : variables.cancelApproval
-            ? 'Đã hủy duyệt chấm công'
+            ? 'Đã mở duyệt lại đơn'
             : variables.decision === 'NEEDS_MORE_INFO'
               ? 'Đã yêu cầu nhân viên bổ sung'
               : 'Đã từ chối yêu cầu',
@@ -1106,7 +1106,7 @@ export function useReviewAttendanceCorrection() {
       overtimeApprovedMinutes,
     }: {
       id: string;
-      decision: 'APPROVED' | 'REJECTED' | 'NEEDS_MORE_INFO';
+      decision: 'APPROVED' | 'REJECTED' | 'NEEDS_MORE_INFO' | 'CANCEL_APPROVAL';
       note?: string;
       overtimeApprovedMinutes?: number;
     }) =>
@@ -1124,7 +1124,9 @@ export function useReviewAttendanceCorrection() {
           ? 'Đã duyệt yêu cầu'
           : variables.decision === 'REJECTED'
             ? 'Đã từ chối yêu cầu'
-            : 'Đã yêu cầu nhân viên bổ sung thông tin',
+            : variables.decision === 'CANCEL_APPROVAL'
+              ? 'Đã mở duyệt lại đơn'
+              : 'Đã yêu cầu nhân viên bổ sung thông tin',
       );
     },
     onError: (e) => toast.error(errMsg(e, 'Không thể xử lý yêu cầu')),

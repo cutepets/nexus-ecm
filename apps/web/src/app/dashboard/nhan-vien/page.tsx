@@ -1,16 +1,18 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Check, ChevronDown, Filter, Plus, ScanFace, Search } from 'lucide-react';
+import { Check, ChevronDown, Filter, Plus, RotateCcw, ScanFace, Search } from 'lucide-react';
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
 import type { ColumnDef } from '@tanstack/react-table';
 import { DataTable } from '@/components/shared/data-table';
+import { EmptyState } from '@/components/shared/empty-state';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Input } from '@/components/ui/input';
 import {
@@ -155,8 +157,10 @@ export default function KaryawanPage() {
   const statusFilter =
     workStatuses.filter((status) => status !== 'UPCOMING_EXIT').join(',') || undefined;
   const [branchId, setBranchId] = useState('');
+  const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const searchComposingRef = useRef(false);
   const [faceEmployee, setFaceEmployee] = useState<EmployeeListItem | null>(null);
   const [faceAppendMode, setFaceAppendMode] = useState(false);
   const [faceDeleteEmployee, setFaceDeleteEmployee] = useState<EmployeeListItem | null>(null);
@@ -607,13 +611,25 @@ export default function KaryawanPage() {
     </>
   );
 
+  const defaultWorkStatuses: WorkStatusFilter[] = [
+    'PROBATION',
+    'PERMANENT',
+    'UPCOMING_EXIT',
+    'ON_LEAVE',
+  ];
+  const isCustomWorkStatus =
+    workStatuses.length !== defaultWorkStatuses.length ||
+    defaultWorkStatuses.some((status) => !workStatuses.includes(status));
+  const activeMobileFilterCount =
+    (departmentId ? 1 : 0) + (branchId ? 1 : 0) + (isCustomWorkStatus ? 1 : 0);
+
   return (
-    <div className="flex h-full min-h-0 flex-col gap-6">
-      <div className="flex items-start justify-between gap-2">
+    <div className="flex h-full min-h-0 flex-col gap-4 md:gap-6">
+      <div className="flex min-w-0 items-center justify-between gap-2">
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight text-ink">Nhân viên</h1>
-          <p className="mt-1 text-sm text-ink-muted">
-            {isError ? 0 : (data?.total ?? 0)} Nhân viên
+          <h1 className="truncate text-2xl font-bold tracking-tight text-ink">Nhân viên</h1>
+          <p className="mt-0.5 whitespace-nowrap text-xs tabular-nums text-ink-muted sm:mt-1 sm:text-sm">
+            {isError ? 0 : (data?.total ?? 0)} nhân viên
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -622,10 +638,10 @@ export default function KaryawanPage() {
             compactOnMobile
           />
           {canCreate && (
-            <Button className="shrink-0" asChild>
+            <Button className="shrink-0 whitespace-nowrap" asChild>
               <Link href="/dashboard/nhan-vien/moi" aria-label="Thêm nhân viên">
                 <Plus />
-                <span className="hidden sm:inline">Thêm</span>
+                <span>Thêm</span>
               </Link>
             </Button>
           )}
@@ -641,53 +657,327 @@ export default function KaryawanPage() {
         </div>
       )}
 
-      <DataTable
-        tableId="employee-directory"
-        fillAvailableHeight
-        columns={columns}
-        data={filteredEmployees}
-        initialColumnVisibility={EMPLOYEE_HIDDEN_COLUMNS}
-        loading={isLoading && !isError}
-        searchable={false}
-        toolbarContent={
-          <>
-            <div className="relative min-w-0 flex-1 sm:min-w-[260px] sm:max-w-md">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
-              <Input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                className="pl-9"
-                placeholder="Tìm theo tên, mã nhân viên hoặc email..."
-                aria-label="Tìm nhân viên"
-              />
-            </div>
-            <div className="hidden items-center gap-3 sm:flex">{renderFilterControls()}</div>
-            <div className="relative shrink-0 sm:hidden">
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-11 bg-card sm:min-h-9"
-                aria-expanded={filtersOpen}
-                onClick={() => setFiltersOpen((open) => !open)}
-              >
-                <Filter className="size-4" /> Lọc
-              </Button>
-              {filtersOpen && (
-                <div className="absolute right-0 top-full z-50 mt-2 flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-3 rounded-2xl border border-border bg-card p-3 shadow-xl">
-                  {renderFilterControls()}
+      {/* Mobile toolbar + card list (< md) */}
+      <div className="space-y-3 md:hidden">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
+            <Input
+              value={searchInput}
+              onCompositionStart={() => {
+                searchComposingRef.current = true;
+              }}
+              onCompositionEnd={(event) => {
+                searchComposingRef.current = false;
+                const val = event.currentTarget.value;
+                setSearchInput(val);
+                setSearch(val);
+              }}
+              onChange={(event) => {
+                const val = event.target.value;
+                setSearchInput(val);
+                if (!searchComposingRef.current) {
+                  setSearch(val);
+                }
+              }}
+              className="pl-9"
+              placeholder="Tên, mã NV, email…"
+              aria-label="Tìm nhân viên"
+            />
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="min-h-10 shrink-0 whitespace-nowrap bg-card"
+            onClick={() => setFiltersOpen(true)}
+          >
+            <Filter className="size-4 shrink-0" />
+            <span>Lọc</span>
+            {activeMobileFilterCount > 0 ? (
+              <span className="inline-flex size-5 items-center justify-center rounded-full bg-ink text-[11px] font-semibold tabular-nums text-white">
+                {activeMobileFilterCount}
+              </span>
+            ) : null}
+          </Button>
+        </div>
+
+        {isLoading && !isError ? (
+          <div className="space-y-2.5">
+            {Array.from({ length: 5 }).map((_, index) => (
+              <Skeleton key={index} className="h-24 w-full rounded-card" />
+            ))}
+          </div>
+        ) : filteredEmployees.length > 0 ? (
+          <div className="space-y-2.5">
+            {filteredEmployees.map((emp) => {
+              const marker = employeeDateMarker(emp.joinDate, emp.exitDate);
+              const upcoming = daysUntilExit(emp.exitDate) !== null;
+              const enrolled = (emp._count?.faceProfiles ?? 0) > 0;
+              const tenureText = formatTenure(emp.joinDate, emp.exitDate);
+              const isNewTenure = tenureDaysUnderOneMonth(emp) !== null;
+              const subtitle = [
+                emp.position?.title ?? emp.jobTitle,
+                emp.department?.name,
+                emp.primaryBranch?.name,
+              ]
+                .filter(Boolean)
+                .join(' · ');
+
+              return (
+                <div
+                  key={emp.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => router.push(`/dashboard/nhan-vien/${emp.id}`)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      router.push(`/dashboard/nhan-vien/${emp.id}`);
+                    }
+                  }}
+                  className="w-full cursor-pointer rounded-card border border-border bg-card p-3.5 text-left shadow-card transition-colors active:bg-canvas"
+                >
+                  <div className="flex min-w-0 items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="relative shrink-0">
+                        <Avatar className="size-10">
+                          {emp.photoUrl ? (
+                            <AvatarImage src={emp.photoUrl} alt={emp.fullName} />
+                          ) : null}
+                          <AvatarFallback className="text-xs">
+                            {initials(emp.fullName)}
+                          </AvatarFallback>
+                        </Avatar>
+                        {marker ? (
+                          <span
+                            className={`absolute -right-1 -top-1 inline-flex size-4 items-center justify-center rounded-full text-[9px] font-bold ${marker.tone === 'rose' ? 'bg-rose-200 text-rose-800' : 'bg-amber-100 text-amber-900'}`}
+                            title={marker.title}
+                          >
+                            {marker.value}
+                          </span>
+                        ) : null}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-ink">{emp.fullName}</p>
+                        <p className="mt-0.5 truncate text-xs tabular-nums text-ink-muted">
+                          {emp.employeeNo}
+                          {subtitle ? ` · ${subtitle}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="shrink-0">
+                      <StatusBadge
+                        status={upcoming ? 'UPCOMING_EXIT' : emp.workStatus}
+                        label={
+                          upcoming
+                            ? 'Sắp nghỉ'
+                            : emp.workStatus === 'INACTIVE'
+                              ? 'Đã nghỉ'
+                              : undefined
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mt-2.5 flex min-w-0 items-center justify-between gap-2 border-t border-border/60 pt-2 text-xs text-ink-muted">
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="whitespace-nowrap tabular-nums">
+                        Vào {formatDateOnly(emp.joinDate)}
+                      </span>
+                      {tenureText ? (
+                        <span
+                          className={
+                            isNewTenure
+                              ? 'whitespace-nowrap rounded-md bg-amber-50 px-1.5 py-0.5 font-semibold tabular-nums text-amber-900'
+                              : 'whitespace-nowrap tabular-nums'
+                          }
+                        >
+                          · {tenureText}
+                        </span>
+                      ) : null}
+                    </div>
+                    {canEnrollFace ? (
+                      <div onClick={(event) => event.stopPropagation()}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className={
+                            enrolled
+                              ? 'size-8 shrink-0 text-sky-600 hover:bg-sky-50 hover:text-sky-700'
+                              : 'size-8 shrink-0 text-slate-400 hover:text-slate-600'
+                          }
+                          disabled={purgeFace.isPending}
+                          onClick={() => {
+                            if (enrolled) {
+                              setFaceDeleteImgError(false);
+                              setFaceDeleteEmployee(emp);
+                            } else {
+                              setFaceAppendMode(false);
+                              setFaceEmployee(emp);
+                            }
+                          }}
+                          aria-label={enrolled ? 'Khuôn mặt chấm công' : 'Đăng ký khuôn mặt'}
+                          title={enrolled ? 'Khuôn mặt chấm công' : 'Đăng ký khuôn mặt'}
+                        >
+                          <ScanFace className="size-4" />
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
-              )}
+              );
+            })}
+          </div>
+        ) : (
+          <EmptyState
+            title={isError ? 'Không tải được dữ liệu' : 'Chưa có nhân viên'}
+            className="border border-border bg-card"
+          />
+        )}
+      </div>
+
+      {/* Desktop table (>= md) */}
+      <div className="hidden min-h-0 flex-1 flex-col md:flex">
+        <DataTable
+          tableId="employee-directory"
+          fillAvailableHeight
+          columns={columns}
+          data={filteredEmployees}
+          initialColumnVisibility={EMPLOYEE_HIDDEN_COLUMNS}
+          loading={isLoading && !isError}
+          searchable={false}
+          toolbarContent={
+            <>
+              <div className="relative min-w-0 flex-1 sm:min-w-[260px] sm:max-w-md">
+                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
+                <Input
+                  value={searchInput}
+                  onCompositionStart={() => {
+                    searchComposingRef.current = true;
+                  }}
+                  onCompositionEnd={(event) => {
+                    searchComposingRef.current = false;
+                    const val = event.currentTarget.value;
+                    setSearchInput(val);
+                    setSearch(val);
+                  }}
+                  onChange={(event) => {
+                    const val = event.target.value;
+                    setSearchInput(val);
+                    if (!searchComposingRef.current) {
+                      setSearch(val);
+                    }
+                  }}
+                  className="pl-9"
+                  placeholder="Tìm theo tên, mã NV, email…"
+                  aria-label="Tìm nhân viên"
+                />
+              </div>
+              <div className="flex items-center gap-3">{renderFilterControls()}</div>
+            </>
+          }
+          emptyTitle={isError ? 'Không tải được dữ liệu' : 'Chưa có nhân viên'}
+          onRowClick={(row) => router.push(`/dashboard/nhan-vien/${row.id}`)}
+        />
+      </div>
+
+      {/* Mobile Filter Sheet (Opaque) */}
+      <Dialog open={filtersOpen} onOpenChange={setFiltersOpen}>
+        <DialogContent className="bottom-0 left-0 top-auto max-h-[85dvh] w-full max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl border-x-0 border-b-0 bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:left-1/2 sm:top-1/2 sm:w-[calc(100vw-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-card sm:border sm:p-5">
+          <DialogTitle className="!text-lg">Bộ lọc</DialogTitle>
+          <DialogDescription className="sr-only">Lọc danh sách nhân viên</DialogDescription>
+          <div className="mt-4 space-y-3.5">
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-ink-muted">Phòng ban</span>
+              <Select
+                value={departmentId}
+                onChange={(event) => setDepartmentId(event.target.value)}
+                className="w-full"
+              >
+                <option value="">Tất cả phòng ban</option>
+                {departments?.map((department) => (
+                  <option key={department.id} value={department.id}>
+                    {department.name}
+                  </option>
+                ))}
+              </Select>
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-ink-muted">Chi nhánh</span>
+              <Select
+                value={branchId}
+                onChange={(event) => setBranchId(event.target.value)}
+                className="w-full"
+              >
+                <option value="">Tất cả chi nhánh</option>
+                {branches?.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name}
+                  </option>
+                ))}
+              </Select>
+            </label>
+
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium text-ink-muted">Trạng thái làm việc</span>
+              <div className="grid grid-cols-2 gap-2">
+                {WORK_STATUS_FILTERS.map(({ value, label }) => {
+                  const checked = workStatuses.includes(value);
+                  return (
+                    <label
+                      key={value}
+                      className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${
+                        checked
+                          ? 'border-purple-400 bg-purple-50/70 text-ink'
+                          : 'border-border bg-card text-ink-muted'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(event) =>
+                          setWorkStatuses((current) =>
+                            event.target.checked
+                              ? current.includes(value)
+                                ? current
+                                : [...current, value]
+                              : current.filter((status) => status !== value),
+                          )
+                        }
+                        className="size-3.5 shrink-0 accent-ink"
+                      />
+                      <span className="truncate">{label}</span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
-          </>
-        }
-        emptyTitle={isError ? 'Không tải được dữ liệu' : 'Chưa có nhân viên'}
-        emptyDescription={
-          isError
-            ? 'Danh sách được ẩn do không thể kết nối với cơ sở dữ liệu.'
-            : 'Thêm nhân viên đầu tiên để bắt đầu.'
-        }
-        onRowClick={(row) => router.push(`/dashboard/nhan-vien/${row.id}`)}
-      />
+
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
+              {activeMobileFilterCount > 0 ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setDepartmentId('');
+                    setBranchId('');
+                    setWorkStatuses([...defaultWorkStatuses]);
+                  }}
+                >
+                  <RotateCcw className="size-3.5" /> Đặt lại
+                </Button>
+              ) : null}
+              <Button type="button" size="sm" onClick={() => setFiltersOpen(false)}>
+                Áp dụng
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={!!faceEmployee}
         onOpenChange={(open) => {

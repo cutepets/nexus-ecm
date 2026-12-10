@@ -37,16 +37,16 @@ export function KpiCard({
   loading,
 }: KpiCardProps) {
   return (
-    <div className="rounded-card border border-border bg-card p-6 shadow-card transition-shadow duration-200 hover:shadow-card-hover">
-      <div className="flex items-start justify-between">
-        <div className="flex items-center gap-2 text-sm text-ink-muted">
-          {!Icon && <span className={cn('size-2 rounded-full', ACCENT_DOT[accent])} />}
-          {label}
+    <div className="min-w-0 rounded-card border border-border bg-card p-3.5 shadow-card transition-shadow duration-200 hover:shadow-card-hover sm:p-5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2 text-xs font-medium text-ink-muted sm:text-sm">
+          {!Icon && <span className={cn('size-2 shrink-0 rounded-full', ACCENT_DOT[accent])} />}
+          <span className="truncate">{label}</span>
         </div>
         {Icon && (
           <span
             className={cn(
-              'flex size-9 items-center justify-center rounded-xl',
+              'flex size-8 shrink-0 items-center justify-center rounded-xl sm:size-9',
               ACCENT_ICON[accent],
             )}
           >
@@ -56,22 +56,24 @@ export function KpiCard({
       </div>
 
       {loading ? (
-        <Skeleton className="mt-3 h-9 w-24" />
+        <Skeleton className="mt-2.5 h-8 w-20 sm:mt-3 sm:h-9 sm:w-24" />
       ) : (
-        <div className="mt-3 text-3xl font-medium tracking-tight">{value}</div>
+        <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums sm:mt-3 sm:text-3xl sm:font-medium">
+          {value}
+        </div>
       )}
 
       {delta !== undefined && !loading && (
         <div
           className={cn(
-            'mt-2 inline-flex items-center gap-1 text-xs font-medium',
+            'mt-2 inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium tabular-nums',
             delta >= 0 ? 'text-emerald-600' : 'text-red-600',
           )}
         >
           {delta >= 0 ? (
-            <ArrowUpRight className="size-3.5" />
+            <ArrowUpRight className="size-3.5 shrink-0" />
           ) : (
-            <ArrowDownRight className="size-3.5" />
+            <ArrowDownRight className="size-3.5 shrink-0" />
           )}
           {Math.abs(delta)}%<span className="text-ink-subtle">so với tháng trước</span>
         </div>

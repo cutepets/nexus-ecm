@@ -8,6 +8,7 @@ import { permissionScope, RequestUser } from '../../../common/decorators/current
 import { workDateFromIsoDate } from '../../../common/utils/company-time';
 import { AuditContext, AuditService } from '../../../core/audit/audit.service';
 import { PrismaService } from '../../../core/prisma/prisma.service';
+import { buildExcludeDirectorEmployeeWhere } from '../payroll-director.util';
 import {
   PAYSLIP_PERMISSIONS,
   type PayrollPeriodStatus,
@@ -75,7 +76,10 @@ export class PayrollPeriodsService {
         include: PERIOD_INCLUDE,
       }),
       this.prisma.payslip.findMany({
-        where: { payrollMonth },
+        where: {
+          payrollMonth,
+          employee: buildExcludeDirectorEmployeeWhere(),
+        },
         select: { status: true },
       }),
       this.prisma.timesheetPeriod.findMany({

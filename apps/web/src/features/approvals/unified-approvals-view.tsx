@@ -4,6 +4,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCheck,
   Filter,
   Image as ImageIcon,
@@ -18,6 +21,7 @@ import { DataTable } from '@/components/shared/data-table';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { useAuthStore } from '@/stores/auth-store';
@@ -848,7 +852,7 @@ export function UnifiedApprovalsView({
         <div
           role="group"
           aria-label="Lọc nhanh theo trạng thái"
-          className="flex max-w-full flex-wrap items-center gap-1.5"
+          className="flex w-full max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:w-auto sm:flex-wrap sm:overflow-visible sm:pb-0"
         >
           {STATUS_CHIPS.map((chip) => {
             const count = countsByStatus[chip.key];
@@ -863,7 +867,7 @@ export function UnifiedApprovalsView({
                 aria-pressed={isSelected}
                 onClick={() => handleStatusChange(chip.value)}
                 className={cn(
-                  'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                  'inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors sm:min-h-8',
                   isSelected
                     ? 'border-ink bg-ink text-white'
                     : 'border-border bg-card text-ink-muted hover:bg-canvas hover:text-ink',
@@ -889,224 +893,222 @@ export function UnifiedApprovalsView({
       </div>
 
       <section className="flex min-h-[24rem] flex-1 flex-col rounded-card border border-border bg-card p-3 shadow-card sm:p-4 lg:min-h-0">
-        <DataTable
-          tableId="unified-work-approvals"
-          fillAvailableHeight
-          searchable={false}
-          columns={columns}
-          data={items}
-          loading={isLoading}
-          emptyTitle={emptyTitle}
-          onRowClick={(item) => setSelectedRaw(item.raw)}
-          manualPagination={{
-            page: currentPage,
-            pageSize: currentPageSize,
-            total,
-            totalPages,
-            onPageChange: setPage,
-            onPageSizeChange: (nextSize) => {
-              setPageSize(nextSize);
-              setPage(1);
-            },
-          }}
-          toolbarContent={
-            <>
-              {/* Desktop inline toolbar */}
-              <div className="hidden w-full min-w-0 gap-2.5 lg:flex lg:flex-wrap lg:items-end">
-                <div className="relative min-w-48 flex-1">
-                  <Search
-                    className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle"
-                    aria-hidden="true"
-                  />
-                  <Input
-                    type="search"
-                    aria-label="Tìm kiếm phiếu duyệt"
-                    className="pl-9"
-                    placeholder="Tìm tên NV, mã NV, lý do…"
-                    value={filters.search}
-                    onChange={(event) =>
-                      setFilters((prev) => ({
-                        ...prev,
-                        search: event.target.value,
-                      }))
-                    }
-                  />
-                </div>
+        {/* Mobile approval cards (< md) */}
+        <div className="space-y-3 md:hidden">
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate text-xs font-medium tabular-nums text-ink-muted">
+              {total} phiếu
+            </span>
+            <Button
+              type="button"
+              variant="secondary"
+              className="min-h-11 bg-card"
+              onClick={() => setFiltersOpen(true)}
+            >
+              <Filter className="size-4" />
+              <span>Lọc</span>
+              {activeFilterCount > 0 ? (
+                <span className="rounded-full bg-ink px-1.5 py-0.5 text-xs tabular-nums text-white">
+                  {activeFilterCount}
+                </span>
+              ) : null}
+            </Button>
+          </div>
 
-                <div>
-                  <Select
-                    aria-label="Loại phiếu"
-                    value={effectiveCategory}
-                    onChange={(event) =>
-                      setFilters((prev) => ({
-                        ...prev,
-                        category: event.target.value as typeof prev.category,
-                      }))
-                    }
+          {isLoading ? (
+            <div className="space-y-2.5">
+              <div className="h-28 animate-pulse rounded-xl bg-canvas" />
+              <div className="h-28 animate-pulse rounded-xl bg-canvas" />
+            </div>
+          ) : items.length ? (
+            <div className="space-y-2.5">
+              {items.map((item) => {
+                const dateDisplay = formatAppliedDateRange(item);
+                const isPendingState =
+                  item.status === 'PENDING' || item.status === 'NEEDS_MORE_INFO';
+                const canDecideItem =
+                  isPendingState &&
+                  (item.source === 'LEAVE' ? canApproveLeave : canReviewAttendance) &&
+                  item.employeeId !== user?.employeeId;
+
+                return (
+                  <article
+                    key={item.key}
+                    className="rounded-xl border border-border bg-card p-3.5 transition-colors"
                   >
-                    {availableCategoryOptions.map((option) => (
-                      <option key={option.value || 'all'} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedRaw(item.raw)}
+                      className="block w-full min-w-0 text-left"
+                    >
+                      <div className="flex min-w-0 items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-ink">
+                            {item.employee.fullName}
+                          </p>
+                          <p className="mt-0.5 truncate text-xs tabular-nums text-ink-muted">
+                            {item.employee.employeeNo}
+                            {item.branchName ? ` · ${item.branchName}` : ''}
+                          </p>
+                        </div>
+                        <div className="shrink-0">
+                          <StatusBadge status={item.status} />
+                        </div>
+                      </div>
 
-                <div>
-                  <Select
-                    aria-label="Trạng thái"
-                    value={effectiveStatus}
-                    onChange={(event) =>
-                      handleStatusChange(event.target.value as StatusFilterValue)
-                    }
+                      <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5">
+                        <Badge tone={item.typeTone}>{item.typeLabel}</Badge>
+                        <span className="whitespace-nowrap text-xs font-medium tabular-nums text-ink">
+                          {dateDisplay.primary}
+                        </span>
+                        {dateDisplay.secondary ? (
+                          <span className="whitespace-nowrap text-xs tabular-nums text-ink-muted">
+                            ({dateDisplay.secondary})
+                          </span>
+                        ) : null}
+                        {item.evidenceCount > 0 ? (
+                          <Badge
+                            tone="neutral"
+                            className="inline-flex items-center gap-1 px-2 py-0 text-[11px]"
+                          >
+                            <ImageIcon className="size-3" aria-hidden="true" />
+                            {item.evidenceCount} ảnh
+                          </Badge>
+                        ) : null}
+                        {item.hasDocument ? (
+                          <Badge
+                            tone="neutral"
+                            className="inline-flex items-center gap-1 px-2 py-0 text-[11px]"
+                          >
+                            <Paperclip className="size-3" aria-hidden="true" />
+                            Tệp
+                          </Badge>
+                        ) : null}
+                      </div>
+
+                      {item.reason ? (
+                        <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-ink-muted">
+                          {item.reason}
+                        </p>
+                      ) : null}
+                    </button>
+
+                    <div className="mt-3 flex items-center gap-2 border-t border-border pt-2.5">
+                      {canDecideItem ? (
+                        <>
+                          <Button
+                            type="button"
+                            className="min-h-11 flex-1"
+                            onClick={() => setSelectedRaw(item.raw)}
+                          >
+                            <Check className="size-4 shrink-0" /> Duyệt
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            className="min-h-11 flex-1 text-red-600 hover:text-red-700"
+                            onClick={() => setSelectedRaw(item.raw)}
+                          >
+                            <X className="size-4 shrink-0" /> Từ chối
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="min-h-11 w-full"
+                          onClick={() => setSelectedRaw(item.raw)}
+                        >
+                          Chi tiết
+                        </Button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+
+              {totalPages > 1 ? (
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="min-h-10"
+                    disabled={currentPage <= 1}
+                    onClick={() => setPage(Math.max(1, currentPage - 1))}
                   >
-                    <option value="">Tất cả trạng thái ({countsByStatus.ALL})</option>
-                    <option value={ACTIONABLE_DEFAULT_STATUS}>
-                      Chờ xử lý ({actionablePendingCount})
-                    </option>
-                    <option value="PENDING">Chờ duyệt ({countsByStatus.PENDING})</option>
-                    <option value="NEEDS_MORE_INFO">
-                      Cần bổ sung ({countsByStatus.NEEDS_MORE_INFO})
-                    </option>
-                    <option value="APPROVED">Đã duyệt ({countsByStatus.APPROVED})</option>
-                    <option value="REJECTED">Từ chối ({countsByStatus.REJECTED})</option>
-                    <option value="WITHDRAWN">Đã rút ({countsByStatus.WITHDRAWN})</option>
-                  </Select>
+                    <ChevronLeft className="size-4" /> Trước
+                  </Button>
+                  <span className="whitespace-nowrap text-xs font-medium tabular-nums text-ink-muted">
+                    Trang {currentPage}/{totalPages}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="min-h-10"
+                    disabled={currentPage >= totalPages}
+                    onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
+                  >
+                    Sau <ChevronRight className="size-4" />
+                  </Button>
                 </div>
+              ) : null}
+            </div>
+          ) : (
+            <div className="rounded-xl bg-canvas/60 px-4 py-8 text-center text-sm text-ink-muted">
+              {emptyTitle}
+            </div>
+          )}
+        </div>
 
-                {canFilterEmployees && activeViewMode !== 'mine' ? (
-                  <div data-approvals-employee-filter className="relative min-w-44">
-                    <label htmlFor="approvals-employee-filter" className="sr-only">
-                      Nhân viên
-                    </label>
-                    <Input
-                      id="approvals-employee-filter"
-                      aria-label="Nhân viên"
-                      role="combobox"
-                      aria-expanded={employeeFilterOpen}
-                      autoComplete="off"
-                      value={
-                        employeeFilterOpen
-                          ? employeeSearch
-                          : filters.employeeIds.length
-                            ? `${filters.employeeIds.length} nhân viên`
-                            : ''
-                      }
-                      placeholder="Tất cả nhân viên"
-                      onFocus={() => {
-                        setEmployeeSearch('');
-                        setEmployeeFilterOpen(true);
-                      }}
-                      onChange={(event) => {
-                        setEmployeeSearch(event.target.value);
-                        setEmployeeFilterOpen(true);
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Escape') {
-                          setEmployeeFilterOpen(false);
-                        }
-                      }}
+        {/* Desktop DataTable (>= md) */}
+        <div className="hidden md:flex md:min-h-0 md:flex-1 md:flex-col">
+          <DataTable
+            tableId="unified-work-approvals"
+            fillAvailableHeight
+            searchable={false}
+            columns={columns}
+            data={items}
+            loading={isLoading}
+            emptyTitle={emptyTitle}
+            onRowClick={(item) => setSelectedRaw(item.raw)}
+            manualPagination={{
+              page: currentPage,
+              pageSize: currentPageSize,
+              total,
+              totalPages,
+              onPageChange: setPage,
+              onPageSizeChange: (nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              },
+            }}
+            toolbarContent={
+              <>
+                {/* Desktop inline toolbar */}
+                <div className="hidden w-full min-w-0 gap-2.5 lg:flex lg:flex-wrap lg:items-end">
+                  <div className="relative min-w-48 flex-1">
+                    <Search
+                      className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle"
+                      aria-hidden="true"
                     />
-                    {employeeFilterOpen ? employeeDropdown : null}
-                  </div>
-                ) : null}
-
-                {branchOptions.length > 0 ? (
-                  <div>
-                    <Select
-                      aria-label="Chi nhánh"
-                      value={filters.branchId}
+                    <Input
+                      type="search"
+                      aria-label="Tìm kiếm phiếu duyệt"
+                      className="pl-9"
+                      placeholder="Tìm tên NV, mã NV, lý do…"
+                      value={filters.search}
                       onChange={(event) =>
                         setFilters((prev) => ({
                           ...prev,
-                          branchId: event.target.value,
+                          search: event.target.value,
                         }))
                       }
-                    >
-                      <option value="">Tất cả chi nhánh</option>
-                      {branchOptions.map((branch) => (
-                        <option key={branch.id} value={branch.id}>
-                          {branch.name}
-                        </option>
-                      ))}
-                    </Select>
+                    />
                   </div>
-                ) : null}
 
-                <div>
-                  <Input
-                    type="date"
-                    aria-label="Từ ngày"
-                    value={filters.from}
-                    onChange={(event) =>
-                      setFilters((prev) => ({
-                        ...prev,
-                        from: event.target.value,
-                      }))
-                    }
-                  />
-                </div>
-
-                <div>
-                  <Input
-                    type="date"
-                    aria-label="Đến ngày"
-                    value={filters.to}
-                    onChange={(event) =>
-                      setFilters((prev) => ({
-                        ...prev,
-                        to: event.target.value,
-                      }))
-                    }
-                  />
-                </div>
-
-                {hasActiveFilters ? (
-                  <Button type="button" variant="secondary" className="h-11" onClick={resetFilters}>
-                    <X className="size-4" /> Đặt lại
-                  </Button>
-                ) : null}
-              </div>
-
-              {/* Mobile filter popover */}
-              <div className="relative ml-auto lg:hidden">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="min-h-11 bg-card"
-                  aria-expanded={filtersOpen}
-                  onClick={() => setFiltersOpen((open) => !open)}
-                >
-                  <Filter className="size-4" />
-                  <span>Lọc</span>
-                  {activeFilterCount > 0 ? (
-                    <span className="rounded-full bg-ink px-1.5 py-0.5 text-xs text-white tabular-nums">
-                      {activeFilterCount}
-                    </span>
-                  ) : null}
-                </Button>
-                {filtersOpen ? (
-                  <div className="absolute right-0 top-full z-50 mt-2 grid w-[min(22rem,calc(100vw-2rem))] grid-cols-1 gap-3 rounded-2xl border border-border bg-card p-3 shadow-xl">
-                    <div className="relative">
-                      <Search
-                        className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle"
-                        aria-hidden="true"
-                      />
-                      <Input
-                        type="search"
-                        aria-label="Tìm kiếm phiếu duyệt"
-                        className="pl-9"
-                        placeholder="Tìm tên NV, mã NV, lý do…"
-                        value={filters.search}
-                        onChange={(event) =>
-                          setFilters((prev) => ({
-                            ...prev,
-                            search: event.target.value,
-                          }))
-                        }
-                      />
-                    </div>
-
+                  <div>
                     <Select
                       aria-label="Loại phiếu"
                       value={effectiveCategory}
@@ -1123,7 +1125,9 @@ export function UnifiedApprovalsView({
                         </option>
                       ))}
                     </Select>
+                  </div>
 
+                  <div>
                     <Select
                       aria-label="Trạng thái"
                       value={effectiveStatus}
@@ -1143,45 +1147,47 @@ export function UnifiedApprovalsView({
                       <option value="REJECTED">Từ chối ({countsByStatus.REJECTED})</option>
                       <option value="WITHDRAWN">Đã rút ({countsByStatus.WITHDRAWN})</option>
                     </Select>
+                  </div>
 
-                    {canFilterEmployees && activeViewMode !== 'mine' ? (
-                      <div data-approvals-employee-filter className="relative">
-                        <label htmlFor="approvals-employee-filter-mobile" className="sr-only">
-                          Nhân viên
-                        </label>
-                        <Input
-                          id="approvals-employee-filter-mobile"
-                          aria-label="Nhân viên"
-                          role="combobox"
-                          aria-expanded={employeeFilterOpen}
-                          autoComplete="off"
-                          value={
-                            employeeFilterOpen
-                              ? employeeSearch
-                              : filters.employeeIds.length
-                                ? `${filters.employeeIds.length} nhân viên`
-                                : ''
+                  {canFilterEmployees && activeViewMode !== 'mine' ? (
+                    <div data-approvals-employee-filter className="relative min-w-44">
+                      <label htmlFor="approvals-employee-filter" className="sr-only">
+                        Nhân viên
+                      </label>
+                      <Input
+                        id="approvals-employee-filter"
+                        aria-label="Nhân viên"
+                        role="combobox"
+                        aria-expanded={employeeFilterOpen}
+                        autoComplete="off"
+                        value={
+                          employeeFilterOpen
+                            ? employeeSearch
+                            : filters.employeeIds.length
+                              ? `${filters.employeeIds.length} nhân viên`
+                              : ''
+                        }
+                        placeholder="Tất cả nhân viên"
+                        onFocus={() => {
+                          setEmployeeSearch('');
+                          setEmployeeFilterOpen(true);
+                        }}
+                        onChange={(event) => {
+                          setEmployeeSearch(event.target.value);
+                          setEmployeeFilterOpen(true);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') {
+                            setEmployeeFilterOpen(false);
                           }
-                          placeholder="Tất cả nhân viên"
-                          onFocus={() => {
-                            setEmployeeSearch('');
-                            setEmployeeFilterOpen(true);
-                          }}
-                          onChange={(event) => {
-                            setEmployeeSearch(event.target.value);
-                            setEmployeeFilterOpen(true);
-                          }}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Escape') {
-                              setEmployeeFilterOpen(false);
-                            }
-                          }}
-                        />
-                        {employeeFilterOpen ? employeeDropdown : null}
-                      </div>
-                    ) : null}
+                        }}
+                      />
+                      {employeeFilterOpen ? employeeDropdown : null}
+                    </div>
+                  ) : null}
 
-                    {branchOptions.length > 0 ? (
+                  {branchOptions.length > 0 ? (
+                    <div>
                       <Select
                         aria-label="Chi nhánh"
                         value={filters.branchId}
@@ -1199,50 +1205,262 @@ export function UnifiedApprovalsView({
                           </option>
                         ))}
                       </Select>
-                    ) : null}
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <Input
-                        type="date"
-                        aria-label="Từ ngày"
-                        value={filters.from}
-                        onChange={(event) =>
-                          setFilters((prev) => ({
-                            ...prev,
-                            from: event.target.value,
-                          }))
-                        }
-                      />
-                      <Input
-                        type="date"
-                        aria-label="Đến ngày"
-                        value={filters.to}
-                        onChange={(event) =>
-                          setFilters((prev) => ({
-                            ...prev,
-                            to: event.target.value,
-                          }))
-                        }
-                      />
                     </div>
+                  ) : null}
 
-                    {hasActiveFilters ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="justify-self-start"
-                        onClick={resetFilters}
-                      >
-                        Đặt lại
-                      </Button>
-                    ) : null}
+                  <div>
+                    <Input
+                      type="date"
+                      aria-label="Từ ngày"
+                      value={filters.from}
+                      onChange={(event) =>
+                        setFilters((prev) => ({
+                          ...prev,
+                          from: event.target.value,
+                        }))
+                      }
+                    />
                   </div>
-                ) : null}
-              </div>
-            </>
-          }
-        />
+
+                  <div>
+                    <Input
+                      type="date"
+                      aria-label="Đến ngày"
+                      value={filters.to}
+                      onChange={(event) =>
+                        setFilters((prev) => ({
+                          ...prev,
+                          to: event.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+
+                  {hasActiveFilters ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="h-11"
+                      onClick={resetFilters}
+                    >
+                      <X className="size-4" /> Đặt lại
+                    </Button>
+                  ) : null}
+                </div>
+
+                {/* Tablet filter trigger (md..lg) */}
+                <div className="ml-auto lg:hidden">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-11 bg-card"
+                    onClick={() => setFiltersOpen(true)}
+                  >
+                    <Filter className="size-4" />
+                    <span>Lọc</span>
+                    {activeFilterCount > 0 ? (
+                      <span className="rounded-full bg-ink px-1.5 py-0.5 text-xs tabular-nums text-white">
+                        {activeFilterCount}
+                      </span>
+                    ) : null}
+                  </Button>
+                </div>
+              </>
+            }
+          />
+        </div>
       </section>
+
+      <Dialog open={filtersOpen} onOpenChange={setFiltersOpen}>
+        <DialogContent className="max-w-[min(24rem,92vw)] p-5">
+          <DialogTitle className="pr-10 !text-lg">Lọc phiếu duyệt</DialogTitle>
+          <DialogDescription className="sr-only">
+            Tìm kiếm và lọc danh sách phiếu duyệt theo loại, trạng thái, nhân viên và khoảng ngày.
+          </DialogDescription>
+          <div className="mt-4 space-y-3">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle"
+                aria-hidden="true"
+              />
+              <Input
+                type="search"
+                aria-label="Tìm kiếm phiếu duyệt"
+                className="min-h-11 pl-9"
+                placeholder="Tìm tên NV, mã NV, lý do…"
+                value={filters.search}
+                onChange={(event) =>
+                  setFilters((prev) => ({
+                    ...prev,
+                    search: event.target.value,
+                  }))
+                }
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                  if (event.key === 'Enter') setFiltersOpen(false);
+                }}
+              />
+            </div>
+
+            <label className="block space-y-1 text-xs font-medium text-ink-muted">
+              <span>Loại phiếu</span>
+              <Select
+                aria-label="Loại phiếu"
+                className="min-h-11"
+                value={effectiveCategory}
+                onChange={(event) =>
+                  setFilters((prev) => ({
+                    ...prev,
+                    category: event.target.value as typeof prev.category,
+                  }))
+                }
+              >
+                {availableCategoryOptions.map((option) => (
+                  <option key={option.value || 'all'} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </Select>
+            </label>
+
+            <label className="block space-y-1 text-xs font-medium text-ink-muted">
+              <span>Trạng thái</span>
+              <Select
+                aria-label="Trạng thái"
+                className="min-h-11"
+                value={effectiveStatus}
+                onChange={(event) => handleStatusChange(event.target.value as StatusFilterValue)}
+              >
+                <option value="">Tất cả trạng thái ({countsByStatus.ALL})</option>
+                <option value={ACTIONABLE_DEFAULT_STATUS}>
+                  Chờ xử lý ({actionablePendingCount})
+                </option>
+                <option value="PENDING">Chờ duyệt ({countsByStatus.PENDING})</option>
+                <option value="NEEDS_MORE_INFO">
+                  Cần bổ sung ({countsByStatus.NEEDS_MORE_INFO})
+                </option>
+                <option value="APPROVED">Đã duyệt ({countsByStatus.APPROVED})</option>
+                <option value="REJECTED">Từ chối ({countsByStatus.REJECTED})</option>
+                <option value="WITHDRAWN">Đã rút ({countsByStatus.WITHDRAWN})</option>
+              </Select>
+            </label>
+
+            {canFilterEmployees && activeViewMode !== 'mine' ? (
+              <div data-approvals-employee-filter className="relative space-y-1">
+                <label
+                  htmlFor="approvals-employee-filter-mobile"
+                  className="block text-xs font-medium text-ink-muted"
+                >
+                  Nhân viên
+                </label>
+                <Input
+                  id="approvals-employee-filter-mobile"
+                  aria-label="Nhân viên"
+                  role="combobox"
+                  aria-expanded={employeeFilterOpen}
+                  autoComplete="off"
+                  className="min-h-11"
+                  value={
+                    employeeFilterOpen
+                      ? employeeSearch
+                      : filters.employeeIds.length
+                        ? `${filters.employeeIds.length} nhân viên`
+                        : ''
+                  }
+                  placeholder="Tất cả nhân viên"
+                  onFocus={() => {
+                    setEmployeeSearch('');
+                    setEmployeeFilterOpen(true);
+                  }}
+                  onChange={(event) => {
+                    setEmployeeSearch(event.target.value);
+                    setEmployeeFilterOpen(true);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      setEmployeeFilterOpen(false);
+                    }
+                  }}
+                />
+                {employeeFilterOpen ? employeeDropdown : null}
+              </div>
+            ) : null}
+
+            {branchOptions.length > 0 ? (
+              <label className="block space-y-1 text-xs font-medium text-ink-muted">
+                <span>Chi nhánh</span>
+                <Select
+                  aria-label="Chi nhánh"
+                  className="min-h-11"
+                  value={filters.branchId}
+                  onChange={(event) =>
+                    setFilters((prev) => ({
+                      ...prev,
+                      branchId: event.target.value,
+                    }))
+                  }
+                >
+                  <option value="">Tất cả chi nhánh</option>
+                  {branchOptions.map((branch) => (
+                    <option key={branch.id} value={branch.id}>
+                      {branch.name}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            ) : null}
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="space-y-1 text-xs font-medium text-ink-muted">
+                <span>Từ ngày</span>
+                <Input
+                  type="date"
+                  aria-label="Từ ngày"
+                  className="min-h-11"
+                  value={filters.from}
+                  onChange={(event) =>
+                    setFilters((prev) => ({
+                      ...prev,
+                      from: event.target.value,
+                    }))
+                  }
+                />
+              </label>
+              <label className="space-y-1 text-xs font-medium text-ink-muted">
+                <span>Đến ngày</span>
+                <Input
+                  type="date"
+                  aria-label="Đến ngày"
+                  className="min-h-11"
+                  value={filters.to}
+                  onChange={(event) =>
+                    setFilters((prev) => ({
+                      ...prev,
+                      to: event.target.value,
+                    }))
+                  }
+                />
+              </label>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              {hasActiveFilters ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-h-11"
+                  onClick={resetFilters}
+                >
+                  Đặt lại
+                </Button>
+              ) : null}
+              <Button type="button" className="min-h-11" onClick={() => setFiltersOpen(false)}>
+                Áp dụng
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {activeSelectedRaw?.kind === 'LEAVE' ? (
         <LeaveRequestDialog

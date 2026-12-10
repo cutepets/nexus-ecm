@@ -391,9 +391,6 @@ export function PayrollSettingsPanel() {
                 })
               }
             />
-            <span className="block text-xs text-ink-muted">
-              Mặc định 0.5 — làm đủ ít nhất nửa ca tính 1 ngày chuyên cần.
-            </span>
           </label>
         </div>
       </section>
@@ -499,9 +496,6 @@ export function PayrollSettingsPanel() {
                 })
               }
             />
-            <span className="block text-xs text-ink-muted">
-              {PAYROLL_MESSAGES.salaryAdvance.settingsLimitHint}
-            </span>
           </label>
         </div>
       </section>

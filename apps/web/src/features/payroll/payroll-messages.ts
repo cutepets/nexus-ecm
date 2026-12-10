@@ -44,6 +44,11 @@ export const PAYROLL_MESSAGES = {
     printBatchSelected: (count: number) => `In đã chọn (${count})`,
     exportExcel: 'Xuất Excel',
     clearFilters: 'Xóa lọc',
+    filter: 'Lọc',
+    moreActions: 'Thao tác',
+    filterSheetTitle: 'Bộ lọc',
+    actionsSheetTitle: 'Thao tác bảng lương',
+    apply: 'Áp dụng',
     columns: (visible: number, total: number) => `Cột (${visible}/${total})`,
     columnsHeading: (total: number) => `Hiển thị cột (${total})`,
     columnsDefault: 'Cột chính',
@@ -196,7 +201,7 @@ export const PAYROLL_MESSAGES = {
     paymentMethodLabel: 'Hình thức chi *',
     paidAtLabel: 'Thời điểm chi trả',
     reasonLabel: 'Lý do / ghi chú',
-    reasonPlaceholder: 'Ví dụ: Chi trước đợt 1, phần còn lại chuyển kỳ sau',
+    reasonPlaceholder: 'Nhập lý do hoặc ghi chú',
     partialPreview: (paid: string, remaining: string) =>
       `Chi một phần ${paid} · Công ty còn nợ NV ${remaining} chuyển kỳ sau.`,
     unpaidPreview: (remaining: string) =>
@@ -220,9 +225,9 @@ export const PAYROLL_MESSAGES = {
     onBehalfTitle: 'Xác nhận thay nhân viên',
     onBehalfDescription: 'Quản lý xác nhận phiếu lương thay nhân viên kèm lý do ghi nhật ký',
     noteLabel: 'Ghi chú (tùy chọn)',
-    notePlaceholder: 'Ví dụ: Đã kiểm tra công và phụ cấp đầy đủ',
+    notePlaceholder: 'Nhập ghi chú',
     reasonLabel: 'Lý do xác nhận thay *',
-    reasonPlaceholder: 'Ví dụ: Nhân viên đã xác nhận qua điện thoại / Zalo',
+    reasonPlaceholder: 'Nhập lý do xác nhận thay',
     reasonTooShort: 'Lý do xác nhận thay phải có ít nhất 3 ký tự.',
     selfSubmit: 'Xác nhận',
     onBehalfSubmit: 'Xác nhận thay',
@@ -232,7 +237,7 @@ export const PAYROLL_MESSAGES = {
     description: 'Gửi phản hồi để chuyển phiếu về Dự tính cho quản lý kiểm tra và điều chỉnh',
     notice: 'Sau khi gửi phản hồi, phiếu sẽ quay về trạng thái Dự tính để quản lý rà soát lại.',
     reasonLabel: 'Nội dung phản hồi *',
-    reasonPlaceholder: 'Ví dụ: Thiếu 2h tăng ca ngày 15 hoặc nhầm ngày nghỉ phép',
+    reasonPlaceholder: 'Nhập nội dung cần kiểm tra lại',
     reasonTooShort: 'Nội dung phản hồi phải có ít nhất 3 ký tự.',
     confirmSubmit: 'Phản hồi',
   },
@@ -255,7 +260,7 @@ export const PAYROLL_MESSAGES = {
     targetSummary: (count: number, monthLabel: string) =>
       `Sắp chốt ${count} phiếu ở trạng thái Dự tính (${monthLabel}).`,
     noteLabel: 'Ghi chú chốt phiếu (tùy chọn)',
-    notePlaceholder: 'Ví dụ: Chốt đợt 1 sau khi kiểm tra bảng công',
+    notePlaceholder: 'Nhập ghi chú chốt phiếu',
     skippedTitle: 'Một số phiếu chưa thể chốt',
   },
   periodControls: {
@@ -276,7 +281,7 @@ export const PAYROLL_MESSAGES = {
     lockDialogHasWarnings: (count: number) =>
       `Kỳ lương vẫn còn ${count} cảnh báo. Bạn vẫn có thể khóa kỳ nếu đã rà soát.`,
     lockNoteLabel: 'Ghi chú khóa kỳ (tùy chọn)',
-    lockNotePlaceholder: 'Ví dụ: Đã hoàn tất đối soát kỳ lương tháng',
+    lockNotePlaceholder: 'Nhập ghi chú khóa kỳ',
     unlockDialogTitle: (monthLabel: string) => `Mở khóa kỳ lương ${monthLabel}`,
     unlockDialogDescription: 'Chỉ quản trị viên mới có quyền mở khóa kỳ lương đã khóa',
     unlockReasonLabel: 'Lý do mở khóa *',
@@ -294,9 +299,9 @@ export const PAYROLL_MESSAGES = {
     advanceDateLabel: 'Ngày ứng *',
     paymentMethodLabel: 'Hình thức chi *',
     reasonLabel: 'Lý do ứng lương *',
-    reasonPlaceholder: 'Ví dụ: Ứng lương giải quyết việc gia đình',
+    reasonPlaceholder: 'Nhập lý do ứng lương',
     noteLabel: 'Ghi chú (tùy chọn)',
-    notePlaceholder: 'Ví dụ: Chi tại quầy chi nhánh',
+    notePlaceholder: 'Nhập ghi chú',
     estimatedSalaryInfo: (estimated: string, existing: string) =>
       `Lương tạm tính: ${estimated} · Đã ứng trong kỳ: ${existing}`,
     limitInlineInfo: (percent: number, limitAmount: string) =>
@@ -316,7 +321,7 @@ export const PAYROLL_MESSAGES = {
     cancelDialogDescription:
       'Nhập lý do hủy khoản ứng lương và tự động cập nhật lại phiếu lương dự tính',
     cancelReasonLabel: 'Lý do hủy *',
-    cancelReasonPlaceholder: 'Ví dụ: Nhân viên hoàn tiền trong ngày',
+    cancelReasonPlaceholder: 'Nhập lý do hủy khoản ứng',
     cancelReasonTooShort: 'Lý do hủy phải có ít nhất 3 ký tự.',
     cancelSubmit: 'Hủy khoản',
     settingsLimitLabel: 'Hạn mức cảnh báo ứng lương tối đa (% lương tạm tính)',
@@ -409,7 +414,7 @@ export const PAYROLL_MESSAGES = {
     emptyListTitle: 'Không có khiếu nại phù hợp',
     loadErrorTitle: 'Không tải được danh sách khiếu nại',
     subjectLabel: 'Tiêu đề (tùy chọn)',
-    subjectPlaceholder: 'Ví dụ: Thiếu giờ tăng ca ngày 15',
+    subjectPlaceholder: 'Nhập tiêu đề khiếu nại',
     contentLabel: 'Nội dung khiếu nại *',
     contentPlaceholder: 'Mô tả rõ mục cần kiểm tra lại (tối thiểu 3 ký tự)',
     contentTooShort: 'Nội dung khiếu nại phải có ít nhất 3 ký tự.',
@@ -421,7 +426,7 @@ export const PAYROLL_MESSAGES = {
     statusUpdateTitle: 'Cập nhật trạng thái khiếu nại',
     statusLabel: 'Trạng thái',
     resolutionNoteLabel: 'Ghi chú xử lý (tùy chọn)',
-    resolutionNotePlaceholder: 'Ví dụ: Đã đối soát bảng công và cập nhật lại',
+    resolutionNotePlaceholder: 'Nhập ghi chú xử lý',
     updateStatusAction: 'Cập nhật',
     resolvedMeta: (actor: string, time: string) =>
       `Giải quyết bởi ${actor}${time ? ` lúc ${time}` : ''}`,
@@ -477,7 +482,7 @@ export const PAYROLL_MESSAGES = {
     ineligibleNotice: (count: number) =>
       `${count} phiếu đã chọn không ở trạng thái Đã xác nhận sẽ được bỏ qua.`,
     settleNegativeLabel: 'Tự chốt Ghi nợ cho phiếu thực nhận ≤ 0đ',
-    notePlaceholder: 'Ví dụ: Chi lương đợt 1 tháng',
+    notePlaceholder: 'Nhập ghi chú chi lương',
     noTargetError: 'Không có phiếu Đã xác nhận nào hợp lệ để chi trả.',
     resultTitle: 'Kết quả chi lương hàng loạt',
     resultSummary: (

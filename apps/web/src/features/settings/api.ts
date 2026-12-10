@@ -522,6 +522,20 @@ export function useBranches(enabled = true) {
     enabled,
   });
 }
+
+/**
+ * Fetch branches using the real Admin session (bypassing X-View-As-* headers)
+ * so an Admin previewing Manager/Staff always sees every branch in the switcher.
+ */
+export function useRolePreviewBranches(enabled = true) {
+  return useQuery({
+    queryKey: ['role-preview', 'branches'],
+    queryFn: async () =>
+      (await api.get<Branch[]>('/settings/branches', { skipRolePreview: true })).data,
+    enabled,
+    staleTime: 60_000,
+  });
+}
 export function useCreateBranch() {
   const queryClient = useQueryClient();
   return useMutation({

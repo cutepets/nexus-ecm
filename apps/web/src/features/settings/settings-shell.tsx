@@ -583,7 +583,7 @@ export function SettingsShell() {
             className={cn(
               'space-y-4',
               activeMeta.wideLayout ? 'max-w-full' : 'max-w-4xl',
-              showSaveBar ? 'pb-24 lg:pb-6' : 'pb-6',
+              showSaveBar ? 'pb-36 md:pb-24 lg:pb-6' : 'pb-6',
             )}
           >
             {/* Mobile Sticky Detail Header */}
@@ -688,7 +688,7 @@ export function SettingsShell() {
 
           {/* Mobile Fixed Bottom Save Bar */}
           {showSaveBar ? (
-            <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
+            <div className="fixed inset-x-0 bottom-[calc(58px+env(safe-area-inset-bottom))] z-30 border-t border-border bg-card px-4 py-3 md:bottom-0 md:pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden">
               <div className="mx-auto flex max-w-4xl items-center gap-2.5">
                 {currentDirty ? (
                   <Button

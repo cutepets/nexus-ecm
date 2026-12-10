@@ -1029,8 +1029,8 @@ export class UpdateAttendanceCorrectionDto {
 }
 
 export class ReviewAttendanceCorrectionDto {
-  @IsIn(['APPROVED', 'REJECTED', 'NEEDS_MORE_INFO'])
-  decision!: 'APPROVED' | 'REJECTED' | 'NEEDS_MORE_INFO';
+  @IsIn(['APPROVED', 'REJECTED', 'NEEDS_MORE_INFO', 'CANCEL_APPROVAL'])
+  decision!: 'APPROVED' | 'REJECTED' | 'NEEDS_MORE_INFO' | 'CANCEL_APPROVAL';
 
   @IsOptional()
   @IsString()

@@ -1,6 +1,7 @@
 'use client';
 
-import { Clock3, ExternalLink, Paperclip, Plus, Trash2, X } from 'lucide-react';
+import Link from 'next/link';
+import { ArrowUpRight, ExternalLink, Paperclip, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   UpdateWorkApprovalRequestInput,
@@ -58,6 +59,8 @@ import {
   canProposeInOutForType,
   MANUAL_SCHEDULE_OPTION_VALUE,
   resolveCurrentAttendanceDisplay,
+  resolveProposedShiftsDisplay,
+  type ProposedPunchSlot,
 } from '@/features/approvals/correction-request-display';
 import {
   canManagerEditWorkApproval,
@@ -107,64 +110,46 @@ function requestedDateTime(workDate: string, time: string) {
   return time ? new Date(`${workDate.slice(0, 10)}T${time}:00+07:00`).toISOString() : undefined;
 }
 
-function attendanceItemDetail(item: NonNullable<AttendanceRecord['approvalItems']>[number]) {
-  const hasShift2 = Boolean(item.proposedCheckIn2 || item.proposedCheckOut2);
-  const formatProposedParts = () =>
-    [
-      item.proposedCheckIn &&
-        `${hasShift2 ? 'In 1' : 'In'}: ${requestedTime(item.proposedCheckIn)}`,
-      item.proposedCheckOut &&
-        `${hasShift2 ? 'Out 1' : 'Out'}: ${requestedTime(item.proposedCheckOut)}`,
-      item.proposedCheckIn2 && `In 2: ${requestedTime(item.proposedCheckIn2)}`,
-      item.proposedCheckOut2 && `Out 2: ${requestedTime(item.proposedCheckOut2)}`,
-    ]
-      .filter(Boolean)
-      .join(' · ');
-
-  if (item.type === 'WRONG_SCHEDULE') {
-    if (item.manualScheduleTimes?.startTime && item.manualScheduleTimes?.endTime) {
-      const m = item.manualScheduleTimes;
-      return m.secondStartTime && m.secondEndTime
-        ? `Ca thủ công · Ca 1: ${m.startTime}–${m.endTime} · Ca 2: ${m.secondStartTime}–${m.secondEndTime}`
-        : `Ca thủ công: ${m.startTime}–${m.endTime}`;
-    }
-    return item.workScheduleName ? `Ca mới: ${item.workScheduleName}` : 'Thay đổi ca làm';
+function ProposedPunchInline({ label, slot }: { label: 'In' | 'Out'; slot: ProposedPunchSlot }) {
+  if (slot.source === 'proposed') {
+    return (
+      <span>
+        <span className="text-ink-muted">{label}:</span> {slot.time}
+      </span>
+    );
   }
-  if (item.type === 'OVERTIME') {
-    if (item.manualScheduleTimes?.startTime && item.manualScheduleTimes?.endTime) {
-      const m = item.manualScheduleTimes;
-      return m.secondStartTime && m.secondEndTime
-        ? `Ca thủ công · Ca 1: ${m.startTime}–${m.endTime} · Ca 2: ${m.secondStartTime}–${m.secondEndTime}`
-        : `Ca thủ công: ${m.startTime}–${m.endTime}`;
-    }
-    return `Xin ${item.overtimeMinutes ?? 0} phút${item.decision === 'APPROVED' ? ` · Duyệt ${item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 0} phút` : ''}`;
+  if (slot.source === 'actual_fallback') {
+    return (
+      <span>
+        <span className="text-ink-muted">{label}:</span> {slot.time}{' '}
+        <span className="text-xs font-normal text-ink-muted">(đã chấm)</span>
+      </span>
+    );
   }
-  if (item.type === 'LATE_ARRIVAL') {
-    return item.proposedCheckIn
-      ? `Giờ dự kiến đến: ${requestedTime(item.proposedCheckIn)}`
-      : 'Xin miễn phạt đi muộn';
+  if (slot.source === 'missing') {
+    return <span className="text-rose-600">{label}: Chưa điền</span>;
   }
-  return canProposeInOutForType(item.type) ? formatProposedParts() : '';
+  return <span className="text-ink-muted">{label}: —</span>;
 }
 
 const HISTORY_LABEL: Record<string, string> = {
-  CREATE: 'Gửi phiếu',
-  UPDATE: 'Cập nhật phiếu',
-  CANCEL_APPROVAL: 'Hủy duyệt',
+  CREATE: 'Gửi đơn duyệt công',
+  UPDATE: 'Cập nhật đơn',
+  CANCEL_APPROVAL: 'Duyệt lại',
   NEEDS_MORE_INFO: 'Yêu cầu bổ sung',
   APPROVE: 'Duyệt',
   REJECT: 'Từ chối',
-  DELETE: 'Xóa phiếu',
+  DELETE: 'Xóa đơn',
   EXPORT: 'Xuất',
 };
 
 const LEAVE_ACTION_LABEL: Record<string, string> = {
-  CREATED: 'Tạo đơn',
-  UPDATED: 'Sửa đơn / bổ sung thông tin',
-  APPROVED: 'Duyệt đơn',
-  REJECTED: 'Từ chối đơn',
+  CREATED: 'Gửi đơn duyệt công',
+  UPDATED: 'Cập nhật đơn',
+  APPROVED: 'Duyệt',
+  REJECTED: 'Từ chối',
   NEEDS_MORE_INFO: 'Yêu cầu bổ sung',
-  APPROVAL_CANCELLED: 'Hủy duyệt',
+  APPROVAL_CANCELLED: 'Duyệt lại',
   WITHDRAWN: 'Rút đơn',
   DELETED: 'Xóa đơn',
 };
@@ -193,6 +178,10 @@ export function ApprovalRequestDialog({
   );
   const canReadAttendance = hasPermission('attendance:read');
   const canReviewAttendance = hasPermission('attendance:review');
+  const canViewDailyTimesheet =
+    hasPermission('attendance:update') ||
+    canReviewAttendance ||
+    (hasPermission('timesheet:read') && canReadAttendance);
   const attendanceReadScope = permissionScopes?.['attendance:read'];
   const canReadAttendanceDetail = Boolean(
     canReadAttendance &&
@@ -283,13 +272,15 @@ export function ApprovalRequestDialog({
       ['PENDING', 'NEEDS_MORE_INFO', 'REJECTED'].includes(leaveData.status) &&
       !canManagerEditLeave,
   );
+  const isFinalizedAttendance = status === 'APPROVED' || status === 'REJECTED';
+  const isFinalizedLeave = Boolean(
+    leaveData && (leaveData.status === 'APPROVED' || leaveData.status === 'REJECTED'),
+  );
   const canProcessAttendance = Boolean(
-    displayAttendance && canReviewAttendance && (isEditableStatus || status === 'APPROVED'),
+    displayAttendance && canReviewAttendance && (isEditableStatus || isFinalizedAttendance),
   );
   const canProcessLeave = Boolean(
-    leaveData &&
-      hasPermission('leave:approve') &&
-      (isEditableStatus || leaveData.status === 'APPROVED'),
+    leaveData && hasPermission('leave:approve') && (isEditableStatus || isFinalizedLeave),
   );
   const canDeleteLeave = Boolean(
     leaveData &&
@@ -427,9 +418,19 @@ export function ApprovalRequestDialog({
     return null;
   }, [attendanceDetail, dayHistoryRow, displayAttendance, isDifferentPunchDate]);
   const actualTimes = useMemo(() => extractActualPunchTimes(matchedDayRecord), [matchedDayRecord]);
+  const hasImmediateAttendanceData =
+    !isDifferentPunchDate &&
+    Boolean(
+      attendanceDetailQuery.data ||
+        displayAttendance?.sessions !== undefined ||
+        displayAttendance?.workScheduleName ||
+        displayAttendance?.manualWorkScheduleName ||
+        displayAttendance?.attendanceBranchName,
+    );
   const isLoadingCurrentAttendance = Boolean(
     canReadAttendance &&
       displayAttendance &&
+      !hasImmediateAttendanceData &&
       !dayHistoryRow &&
       (attendanceDetailQuery.isLoading || dayAttendanceQuery.isLoading),
   );
@@ -443,10 +444,10 @@ export function ApprovalRequestDialog({
     [actualTimes, dayHistoryRow, matchedDayRecord],
   );
   const { data: schedules } = useManualAttendanceWorkSchedules(
-    Boolean(open && canReadAttendance && (editing || managerEditing) && displayAttendance),
+    Boolean(open && canReadAttendance && displayAttendance),
   );
   const { data: branches } = useAttendanceBranchOptions(
-    Boolean(open && canReadAttendance && displayAttendance && (managerEditing || editing)),
+    Boolean(open && canReadAttendance && displayAttendance),
   );
   const { data: attSuggestions } = useManualAttendanceSuggestions(
     displayAttendance?.employee.id ?? '',
@@ -1333,8 +1334,30 @@ export function ApprovalRequestDialog({
           : {}),
       },
       {
-        onSuccess: () => onOpenChange(false),
-        onError: () => {
+        onSuccess: (updatedRecord) => {
+          if (decision === 'CANCEL_APPROVAL') {
+            setLiveAttendance({
+              record: {
+                ...displayAttendance,
+                ...updatedRecord,
+                approvalStatus: 'PENDING',
+                approvalDisplayStatus: 'PENDING',
+                approvalItems: (displayAttendance.approvalItems ?? []).map((item) => ({
+                  ...item,
+                  decision: 'PENDING',
+                })),
+              },
+              previousId: displayAttendance.id,
+              updatedAt: Date.now(),
+            });
+            setReviewNote('');
+            void attendanceDetailQuery.refetch();
+            void historyQuery.refetch();
+            return;
+          }
+          onOpenChange(false);
+        },
+        onSettled: () => {
           submittingRef.current = false;
         },
       },
@@ -1348,16 +1371,26 @@ export function ApprovalRequestDialog({
     decideLeave.mutate(
       { decision, comment: reviewNote.trim() || undefined },
       {
-        onSuccess: () => onOpenChange(false),
-        onError: () => {
+        onSuccess: (updatedLeave) => {
+          if (decision === 'CANCEL_APPROVAL') {
+            setLiveLeave({
+              record: updatedLeave
+                ? { ...leaveData, ...updatedLeave, status: 'PENDING' }
+                : { ...leaveData, status: 'PENDING' },
+              updatedAt: Date.now(),
+            });
+            setReviewNote('');
+            void leaveDetailQuery.refetch();
+            return;
+          }
+          onOpenChange(false);
+        },
+        onSettled: () => {
           submittingRef.current = false;
         },
       },
     );
   };
-  const notedApprovalItems = (displayAttendance?.approvalItems ?? []).filter((item) =>
-    Boolean(item.note?.trim()),
-  );
   const attendanceTypeBadgeLabel = displayAttendance
     ? (ATTENDANCE_REASON[
         displayAttendance.approvalItems?.[0]?.type ?? displayAttendance.exceptionType ?? ''
@@ -1384,6 +1417,7 @@ export function ApprovalRequestDialog({
               entry.action),
           actorName: entry.actor?.fullName ?? 'Hệ thống',
           createdAt: entry.createdAt,
+          note: isManagerEdit ? null : entry.editNote,
           isManagerEdit,
           editNote: entry.editNote,
           changes: entry.changes,
@@ -1408,6 +1442,100 @@ export function ApprovalRequestDialog({
           },
         )
       : [];
+
+  const proposedAttendanceScheduleSummary = useMemo(() => {
+    if (!displayAttendance) return '—';
+    const item = firstItem;
+    if (item?.manualScheduleTimes?.startTime && item?.manualScheduleTimes?.endTime) {
+      const m = item.manualScheduleTimes;
+      return `Ca thủ công (${m.startTime}–${m.endTime}${
+        m.secondStartTime && m.secondEndTime ? ` · ${m.secondStartTime}–${m.secondEndTime}` : ''
+      })`;
+    }
+    if (item?.workScheduleId) {
+      const matched = schedules?.find((s) => s.id === item.workScheduleId);
+      if (matched) {
+        return `${matched.name} (${matched.startTime}–${matched.endTime}${
+          matched.secondStartTime && matched.secondEndTime
+            ? ` · ${matched.secondStartTime}–${matched.secondEndTime}`
+            : ''
+        })`;
+      }
+    }
+    if (item?.workScheduleName) return item.workScheduleName;
+    return currentAttendanceDisplay.scheduleSummary !== 'Chưa xếp ca'
+      ? currentAttendanceDisplay.scheduleSummary
+      : '—';
+  }, [currentAttendanceDisplay.scheduleSummary, displayAttendance, firstItem, schedules]);
+
+  const proposedAttendanceBranchSummary = useMemo(() => {
+    if (!displayAttendance) return { primary: '—', secondary: null as string | null };
+    const item = firstItem;
+    const branchIds = (item?.workScheduleBranchIds ?? []).filter(Boolean);
+    if (branchIds.length > 0 && branches?.length) {
+      const b1 = branches.find((b) => b.id === branchIds[0])?.name;
+      const b2 =
+        branchIds[1] && branchIds[1] !== branchIds[0]
+          ? (branches.find((b) => b.id === branchIds[1])?.name ?? null)
+          : null;
+      if (b1) return { primary: b1, secondary: b2 };
+    }
+    return {
+      primary: displayAttendance.attendanceBranchName || '—',
+      secondary: null,
+    };
+  }, [branches, displayAttendance, firstItem]);
+
+  const attendanceProposedShiftsDisplay = useMemo(() => {
+    const itemType = firstItem?.type ?? displayAttendance?.exceptionType ?? '';
+    const in1 = requestedTime(firstItem?.proposedCheckIn);
+    const out1 = requestedTime(firstItem?.proposedCheckOut);
+    const in2 = requestedTime(firstItem?.proposedCheckIn2);
+    const out2 = requestedTime(firstItem?.proposedCheckOut2);
+    if (!canProposeInOutForType(itemType)) return null;
+    if (itemType !== 'MISSED_PUNCH' && !in1 && !out1 && !in2 && !out2) return null;
+    return resolveProposedShiftsDisplay({
+      requestType: 'MISSED_PUNCH',
+      status,
+      proposed: { in1, out1, in2, out2 },
+      actual: actualTimes,
+    });
+  }, [actualTimes, displayAttendance?.exceptionType, firstItem, status]);
+
+  const latestAttendanceDecisionEntry = useMemo(
+    () =>
+      [...historyEntries]
+        .reverse()
+        .find((entry) =>
+          ['Duyệt', 'Từ chối', 'Yêu cầu bổ sung', 'Duyệt lại'].includes(entry.title),
+        ) ?? null,
+    [historyEntries],
+  );
+
+  const latestLeaveReviewEvent = useMemo(() => {
+    if (!leaveData?.events?.length) return null;
+    return (
+      [...leaveData.events]
+        .reverse()
+        .find(
+          (event) =>
+            ['APPROVED', 'REJECTED', 'NEEDS_MORE_INFO', 'APPROVAL_CANCELLED'].includes(
+              event.action,
+            ) && Boolean(event.comment?.trim()),
+        ) ?? null
+    );
+  }, [leaveData?.events]);
+
+  const leaveTotalDays = useMemo(() => {
+    if (!leaveData) return 1;
+    const start = new Date(leaveData.startDate);
+    const end = new Date(leaveData.endDate);
+    const diff =
+      (Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate()) -
+        Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate())) /
+      86_400_000;
+    return Math.max(1, Math.floor(diff) + 1);
+  }, [leaveData]);
 
   const employeeName = displayAttendance
     ? displayAttendance.employee.fullName
@@ -1499,15 +1627,27 @@ export function ApprovalRequestDialog({
         status={status}
         headerAction={
           displayAttendance ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={() => setAttendanceDetailOpen(true)}
-            >
-              Xem chấm công
-              <Clock3 className="size-3.5" aria-hidden="true" />
-            </Button>
+            canViewDailyTimesheet && !displayAttendance.id.startsWith('scheduled:') ? (
+              <Button asChild type="button" size="sm" variant="secondary">
+                <Link
+                  href={`/dashboard/bang-cong?view=daily&attendanceId=${encodeURIComponent(displayAttendance.id)}`}
+                  onClick={() => onOpenChange(false)}
+                >
+                  Xem chấm công
+                  <ArrowUpRight className="size-3.5" aria-hidden="true" />
+                </Link>
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => setAttendanceDetailOpen(true)}
+              >
+                Xem chấm công
+                <ArrowUpRight className="size-3.5" aria-hidden="true" />
+              </Button>
+            )
           ) : null
         }
         historyEntries={historyEntries}
@@ -2576,61 +2716,165 @@ export function ApprovalRequestDialog({
                 <>
                   <div className="grid gap-3 text-sm sm:grid-cols-2">
                     <div>
-                      <p className="text-xs text-ink-muted">Nội dung đề xuất</p>
-                      {displayAttendance.approvalItems?.length ? (
-                        displayAttendance.approvalItems.map((item, index) => (
-                          <p
-                            key={`${item.type}-time-${index}`}
-                            className="mt-0.5 font-medium tabular-nums"
-                          >
-                            {attendanceItemDetail(item) ||
-                              ATTENDANCE_REASON[item.type] ||
-                              'Xem xét chấm công'}
-                          </p>
-                        ))
-                      ) : (
-                        <p className="mt-0.5 font-medium">
-                          {attendanceTypeBadgeLabel || 'Xem xét chấm công'}
-                        </p>
-                      )}
+                      <p className="text-xs text-ink-muted">Ca đề xuất</p>
+                      <p className="mt-0.5 font-medium">{proposedAttendanceScheduleSummary}</p>
                     </div>
-                    {displayAttendance.attendanceBranchName ||
-                    displayAttendance.manualWorkScheduleName ||
-                    displayAttendance.workScheduleName ? (
-                      <div className="space-y-1">
-                        {displayAttendance.attendanceBranchName ? (
-                          <div>
-                            <p className="text-xs text-ink-muted">Chi nhánh</p>
-                            <p className="font-medium">{displayAttendance.attendanceBranchName}</p>
-                          </div>
-                        ) : null}
-                        {displayAttendance.manualWorkScheduleName ||
-                        displayAttendance.workScheduleName ? (
-                          <div>
-                            <p className="text-xs text-ink-muted">Ca đề xuất / áp dụng</p>
-                            <p className="font-medium">
-                              {displayAttendance.manualWorkScheduleName ??
-                                displayAttendance.workScheduleName}
-                            </p>
-                          </div>
-                        ) : null}
+                    <div>
+                      <p className="text-xs text-ink-muted">
+                        {proposedAttendanceBranchSummary.secondary
+                          ? 'Chi nhánh ca 1'
+                          : 'Chi nhánh đề xuất'}
+                      </p>
+                      <p className="mt-0.5 font-medium">
+                        {proposedAttendanceBranchSummary.primary}
+                      </p>
+                    </div>
+                    {proposedAttendanceBranchSummary.secondary ? (
+                      <div className="sm:col-span-2">
+                        <p className="text-xs text-ink-muted">Chi nhánh ca 2</p>
+                        <p className="mt-0.5 font-medium">
+                          {proposedAttendanceBranchSummary.secondary}
+                        </p>
                       </div>
                     ) : null}
                   </div>
+
+                  {attendanceProposedShiftsDisplay &&
+                  (attendanceProposedShiftsDisplay.hasShift1 ||
+                    attendanceProposedShiftsDisplay.showShift2) ? (
+                    <div
+                      className={
+                        attendanceProposedShiftsDisplay.showShift2
+                          ? 'grid gap-3 border-t border-sky-200/80 pt-3 text-sm sm:grid-cols-2'
+                          : 'border-t border-sky-200/80 pt-3 text-sm'
+                      }
+                    >
+                      <div className="rounded-lg border border-sky-200/80 bg-white px-3 py-2.5">
+                        <p className="text-xs font-medium text-ink-muted">
+                          {attendanceProposedShiftsDisplay.showShift2
+                            ? 'Ca 1 đề xuất'
+                            : 'Giờ đề xuất'}
+                        </p>
+                        <p className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-medium tabular-nums">
+                          <ProposedPunchInline
+                            label="In"
+                            slot={attendanceProposedShiftsDisplay.shift1.inSlot}
+                          />
+                          <span className="text-ink-subtle">·</span>
+                          <ProposedPunchInline
+                            label="Out"
+                            slot={attendanceProposedShiftsDisplay.shift1.outSlot}
+                          />
+                        </p>
+                      </div>
+
+                      {attendanceProposedShiftsDisplay.showShift2 &&
+                      attendanceProposedShiftsDisplay.shift2 ? (
+                        <div className="rounded-lg border border-sky-200/80 bg-white px-3 py-2.5">
+                          <p className="text-xs font-medium text-ink-muted">Ca 2 đề xuất</p>
+                          <p className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-medium tabular-nums">
+                            <ProposedPunchInline
+                              label="In"
+                              slot={attendanceProposedShiftsDisplay.shift2.inSlot}
+                            />
+                            <span className="text-ink-subtle">·</span>
+                            <ProposedPunchInline
+                              label="Out"
+                              slot={attendanceProposedShiftsDisplay.shift2.outSlot}
+                            />
+                          </p>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : firstItem?.type === 'LATE_ARRIVAL' && firstItem.proposedCheckIn ? (
+                    <div className="border-t border-sky-200/80 pt-3 text-sm">
+                      <div className="rounded-lg border border-sky-200/80 bg-white px-3 py-2.5">
+                        <p className="text-xs font-medium text-ink-muted">Giờ dự kiến đến</p>
+                        <p className="mt-1 font-medium tabular-nums">
+                          {requestedTime(firstItem.proposedCheckIn)}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (firstItem?.type === 'OVERTIME' || firstItem?.type === 'WRONG_SCHEDULE') &&
+                    firstItem?.manualScheduleTimes?.startTime &&
+                    firstItem?.manualScheduleTimes?.endTime ? (
+                    <div
+                      className={
+                        firstItem.manualScheduleTimes.secondStartTime &&
+                        firstItem.manualScheduleTimes.secondEndTime
+                          ? 'grid gap-3 border-t border-sky-200/80 pt-3 text-sm sm:grid-cols-2'
+                          : 'border-t border-sky-200/80 pt-3 text-sm'
+                      }
+                    >
+                      <div className="rounded-lg border border-sky-200/80 bg-white px-3 py-2.5">
+                        <p className="text-xs font-medium text-ink-muted">
+                          {firstItem.manualScheduleTimes.secondStartTime &&
+                          firstItem.manualScheduleTimes.secondEndTime
+                            ? 'Ca 1 thủ công'
+                            : 'Khung giờ ca thủ công'}
+                        </p>
+                        <p className="mt-1 font-medium tabular-nums">
+                          <span className="text-ink-muted">Bắt đầu:</span>{' '}
+                          {firstItem.manualScheduleTimes.startTime}{' '}
+                          <span className="text-ink-subtle">·</span>{' '}
+                          <span className="text-ink-muted">Kết thúc:</span>{' '}
+                          {firstItem.manualScheduleTimes.endTime}
+                        </p>
+                      </div>
+                      {firstItem.manualScheduleTimes.secondStartTime &&
+                      firstItem.manualScheduleTimes.secondEndTime ? (
+                        <div className="rounded-lg border border-sky-200/80 bg-white px-3 py-2.5">
+                          <p className="text-xs font-medium text-ink-muted">Ca 2 thủ công</p>
+                          <p className="mt-1 font-medium tabular-nums">
+                            <span className="text-ink-muted">Bắt đầu:</span>{' '}
+                            {firstItem.manualScheduleTimes.secondStartTime}{' '}
+                            <span className="text-ink-subtle">·</span>{' '}
+                            <span className="text-ink-muted">Kết thúc:</span>{' '}
+                            {firstItem.manualScheduleTimes.secondEndTime}
+                          </p>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : firstItem?.type === 'OVERTIME' && isLegacyMinutesOt ? (
+                    <div className="border-t border-sky-200/80 pt-3 text-sm">
+                      <div className="rounded-lg border border-sky-200/80 bg-white px-3 py-2.5">
+                        <p className="text-xs font-medium text-ink-muted">Làm thêm giờ (OT)</p>
+                        <p className="mt-1 font-medium tabular-nums">
+                          Đề xuất: {firstItem.overtimeMinutes ?? 0} phút
+                          {firstItem.decision === 'APPROVED'
+                            ? ` · Đã duyệt: ${firstItem.overtimeApprovedMinutes ?? firstItem.overtimeMinutes ?? 0} phút`
+                            : ''}
+                        </p>
+                      </div>
+                    </div>
+                  ) : null}
+
                   <div>
                     <p className="text-sm font-medium">Lý do</p>
                     <p className="mt-1 whitespace-pre-wrap text-sm text-ink-muted">
                       {displayAttendance.approvalRequestNote || '—'}
                     </p>
                   </div>
+
                   {displayAttendance.approvalReviewNote ? (
                     <div className="rounded-lg border border-amber-200/80 bg-amber-50/60 p-3">
-                      <p className="text-sm font-medium text-amber-950">Phản hồi quản lý</p>
+                      <p className="text-sm font-medium text-amber-950">
+                        Phản hồi quản lý
+                        {latestAttendanceDecisionEntry?.actorName
+                          ? ` · ${latestAttendanceDecisionEntry.actorName}`
+                          : ''}
+                      </p>
                       <p className="mt-1 whitespace-pre-wrap text-sm text-amber-900">
                         {displayAttendance.approvalReviewNote}
                       </p>
+                      {latestAttendanceDecisionEntry?.createdAt ? (
+                        <p className="mt-1 text-xs text-amber-800/80">
+                          {formatVnDateTime(latestAttendanceDecisionEntry.createdAt, 'medium')}
+                        </p>
+                      ) : null}
                     </div>
                   ) : null}
+
                   {!editing && (attendanceDetail?.approvalEvidencePhotos?.length ?? 0) > 0 ? (
                     <div>
                       <p className="mb-2 text-sm font-medium">
@@ -2649,22 +2893,9 @@ export function ApprovalRequestDialog({
               )}
             </ApprovalProposalCard>
 
-            {notedApprovalItems.length > 0 ? (
-              <div className="space-y-2">
-                {notedApprovalItems.map((item, index) => (
-                  <div
-                    key={`${item.type}-${index}`}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4"
-                  >
-                    <p className="text-sm text-ink-muted">{item.note}</p>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-
             <ApprovalDecisionSection
               canProcess={canProcessAttendance}
-              isApproved={status === 'APPROVED'}
+              isFinalized={isFinalizedAttendance}
               canWithdraw={canDeleteAttendance}
               withdrawLabel={canWithdrawAttendance ? 'Rút đơn' : 'Xóa đơn'}
               isWithdrawing={isRemovingAttendance}
@@ -2775,7 +3006,7 @@ export function ApprovalRequestDialog({
               onReject={() => decide('REJECTED')}
               onNeedsMoreInfo={() => decide('NEEDS_MORE_INFO')}
               onApprove={() => decide('APPROVED')}
-              onCancelApproval={() => decide('CANCEL_APPROVAL')}
+              onReopenApproval={() => decide('CANCEL_APPROVAL')}
             />
           </>
         ) : leaveData ? (
@@ -2892,35 +3123,63 @@ export function ApprovalRequestDialog({
                   </label>
                 </div>
               ) : (
-                <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                <div className="grid gap-3 text-sm sm:grid-cols-2">
                   <div>
-                    <p className="text-xs text-ink-muted">Thời gian xin · Bắt đầu</p>
-                    <p>{formatVnDate(leaveData.startDate)}</p>
+                    <p className="text-xs text-ink-muted">Từ ngày</p>
+                    <p className="mt-0.5 font-medium tabular-nums">
+                      {formatVnDate(leaveData.startDate)}
+                    </p>
                   </div>
                   <div>
-                    <p className="text-xs text-ink-muted">Kết thúc</p>
-                    <p>{formatVnDate(leaveData.endDate)}</p>
+                    <p className="text-xs text-ink-muted">Đến ngày</p>
+                    <p className="mt-0.5 font-medium tabular-nums">
+                      {formatVnDate(leaveData.endDate)}{' '}
+                      <span className="text-xs font-normal text-ink-muted">
+                        ({leaveTotalDays} ngày)
+                      </span>
+                    </p>
                   </div>
                 </div>
               )}
               {!managerEditing ? (
-                <label className="mt-3 block text-sm font-medium">
-                  Nội dung
-                  {canEditLeave && editing ? (
+                canEditLeave && editing ? (
+                  <label className="block text-sm font-medium">
+                    Lý do
                     <Textarea
                       value={leaveReason}
                       onChange={(event) => setLeaveReason(event.target.value)}
-                      className="mt-1 min-h-24"
+                      className="mt-1 min-h-24 bg-white"
                     />
-                  ) : (
-                    <span className="mt-1 block whitespace-pre-wrap font-normal text-ink-muted">
-                      {leaveData.reason}
-                    </span>
-                  )}
-                </label>
+                  </label>
+                ) : (
+                  <div>
+                    <p className="text-sm font-medium">Lý do</p>
+                    <p className="mt-1 whitespace-pre-wrap text-sm text-ink-muted">
+                      {leaveData.reason || '—'}
+                    </p>
+                  </div>
+                )
+              ) : null}
+              {!managerEditing && !editing && latestLeaveReviewEvent?.comment ? (
+                <div className="rounded-lg border border-amber-200/80 bg-amber-50/60 p-3">
+                  <p className="text-sm font-medium text-amber-950">
+                    Phản hồi quản lý
+                    {latestLeaveReviewEvent.actor?.fullName
+                      ? ` · ${latestLeaveReviewEvent.actor.fullName}`
+                      : ''}
+                  </p>
+                  <p className="mt-1 whitespace-pre-wrap text-sm text-amber-900">
+                    {latestLeaveReviewEvent.comment}
+                  </p>
+                  {latestLeaveReviewEvent.createdAt ? (
+                    <p className="mt-1 text-xs text-amber-800/80">
+                      {formatVnDateTime(latestLeaveReviewEvent.createdAt, 'medium')}
+                    </p>
+                  ) : null}
+                </div>
               ) : null}
               {editing && canEditLeave ? (
-                <div className="mt-3 space-y-2">
+                <div className="space-y-2">
                   <p className="text-sm font-medium">
                     Ảnh minh chứng ({(leaveData.evidencePhotos?.length ?? 0) + leavePhotos.length}
                     /5)
@@ -2957,8 +3216,49 @@ export function ApprovalRequestDialog({
                   ) : null}
                 </div>
               ) : null}
+              {!editing && (leaveData.evidencePhotos?.length ?? 0) > 0 ? (
+                <div>
+                  <p className="mb-2 text-sm font-medium">
+                    Ảnh minh chứng ({leaveData.evidencePhotos?.length})
+                  </p>
+                  {leaveDetailQuery.isLoading ? (
+                    <p className="text-xs text-ink-muted">Đang tải ảnh minh chứng…</p>
+                  ) : (
+                    <EvidencePhotoGrid
+                      photos={leaveData.evidencePhotos ?? []}
+                      altPrefix="Ảnh minh chứng"
+                    />
+                  )}
+                </div>
+              ) : null}
+              {!editing && leaveData.documentDownloadUrl ? (
+                <div>
+                  <p className="mb-2 flex items-center gap-1.5 text-sm font-medium">
+                    <Paperclip className="size-4" aria-hidden="true" />
+                    Tệp minh chứng đính kèm
+                  </p>
+                  {leaveDetailQuery.isLoading ? (
+                    <p className="text-xs text-ink-muted">Đang tải tệp đính kèm…</p>
+                  ) : /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(leaveData.documentUrl ?? '') ? (
+                    <EvidencePhotoGrid
+                      photos={[leaveData.documentDownloadUrl]}
+                      altPrefix="Tệp minh chứng"
+                    />
+                  ) : (
+                    <a
+                      href={resolveClientUrl(leaveData.documentDownloadUrl)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-white px-3 py-2 text-sm font-medium text-ink hover:bg-canvas/70"
+                    >
+                      <ExternalLink className="size-4" aria-hidden="true" />
+                      Mở / Tải tệp đính kèm
+                    </a>
+                  )}
+                </div>
+              ) : null}
               {canEditLeave && editing ? (
-                <div className="mt-3 flex justify-end gap-2">
+                <div className="flex justify-end gap-2">
                   <Button type="button" variant="secondary" onClick={() => setEditing(false)}>
                     Hủy
                   </Button>
@@ -3006,48 +3306,9 @@ export function ApprovalRequestDialog({
               ) : null}
             </ApprovalProposalCard>
 
-            {leaveData.evidencePhotos?.length ? (
-              <section className="rounded-xl border border-border p-4">
-                <h3 className="mb-3 font-medium">
-                  Ảnh chứng minh ({leaveData.evidencePhotos.length})
-                </h3>
-                {leaveDetailQuery.isLoading ? (
-                  <p className="text-xs text-ink-muted">Đang tải ảnh minh chứng…</p>
-                ) : (
-                  <EvidencePhotoGrid photos={leaveData.evidencePhotos} altPrefix="Ảnh chứng minh" />
-                )}
-              </section>
-            ) : null}
-            {leaveData.documentDownloadUrl ? (
-              <section className="rounded-xl border border-border p-4">
-                <h3 className="mb-2 flex items-center gap-1.5 font-medium">
-                  <Paperclip className="size-4" aria-hidden="true" />
-                  Tệp minh chứng đính kèm
-                </h3>
-                {leaveDetailQuery.isLoading ? (
-                  <p className="text-xs text-ink-muted">Đang tải tệp đính kèm…</p>
-                ) : /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(leaveData.documentUrl ?? '') ? (
-                  <EvidencePhotoGrid
-                    photos={[leaveData.documentDownloadUrl]}
-                    altPrefix="Tệp minh chứng"
-                  />
-                ) : (
-                  <a
-                    href={resolveClientUrl(leaveData.documentDownloadUrl)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-canvas px-3 py-2 text-sm font-medium text-ink hover:bg-canvas/70"
-                  >
-                    <ExternalLink className="size-4" aria-hidden="true" />
-                    Mở / Tải tệp đính kèm
-                  </a>
-                )}
-              </section>
-            ) : null}
-
             <ApprovalDecisionSection
               canProcess={canProcessLeave}
-              isApproved={leaveData.status === 'APPROVED'}
+              isFinalized={isFinalizedLeave}
               canWithdraw={canRemoveLeave}
               withdrawLabel={canWithdrawOwnLeave ? 'Rút đơn' : 'Xóa đơn'}
               isWithdrawing={isRemovingLeave}
@@ -3059,7 +3320,7 @@ export function ApprovalRequestDialog({
               onReject={() => decideLeaveRequest('REJECTED')}
               onNeedsMoreInfo={() => decideLeaveRequest('NEEDS_MORE_INFO')}
               onApprove={() => decideLeaveRequest('APPROVED')}
-              onCancelApproval={() => decideLeaveRequest('CANCEL_APPROVAL')}
+              onReopenApproval={() => decideLeaveRequest('CANCEL_APPROVAL')}
             />
           </>
         ) : null}

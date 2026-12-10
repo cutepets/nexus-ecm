@@ -1099,7 +1099,7 @@ export function PayslipDetailDialog({
                 <Input
                   value={draftReason}
                   disabled={isAnyActionPending}
-                  placeholder="Ví dụ: Điều chỉnh theo xác nhận quản lý"
+                  placeholder="Nhập lý do điều chỉnh"
                   onChange={(event) => {
                     setDraftReason(event.target.value);
                     if (editError) setEditError(null);
@@ -1982,7 +1982,7 @@ export function PayslipDetailDialog({
                       previewNetPay={displayedNetPay}
                       error={bonusLineError}
                       rowErrors={bonusRowErrors}
-                      reasonPlaceholder="Ví dụ: Hỗ trợ kiểm kê kho cuối tuần"
+                      reasonPlaceholder="Nhập lý do thưởng khác"
                       emptyText="Chưa có khoản thưởng khác."
                       onStartEdit={() => startLineEdit('otherBonus')}
                       onChange={(next) => {
@@ -2087,7 +2087,7 @@ export function PayslipDetailDialog({
                       previewNetPay={displayedNetPay}
                       error={deductionLineError}
                       rowErrors={deductionRowErrors}
-                      reasonPlaceholder="Ví dụ: Bồi hoàn dụng cụ làm hỏng"
+                      reasonPlaceholder="Nhập lý do phạt khác"
                       emptyText="Chưa có khoản phạt khác."
                       onStartEdit={() => startLineEdit('otherDeduction')}
                       onChange={(next) => {

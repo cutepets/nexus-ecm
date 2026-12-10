@@ -9,7 +9,9 @@ import {
   CalendarDays,
   CalendarRange,
   CheckCircle2,
+  Filter,
   Lock,
+  MoreHorizontal,
   Plus,
   RefreshCw,
   ShieldAlert,
@@ -24,6 +26,12 @@ import { StatusBadge } from '@/components/shared/status-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useAuthStore } from '@/stores/auth-store';
@@ -254,6 +262,7 @@ function TimesheetsPageContent() {
   const [createOpen, setCreateOpen] = useState(false);
   const [reopenOpen, setReopenOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
   const currentYearMonth = useMemo(() => vnTodayIso().slice(0, 7), []);
   const [createMonth, setCreateMonth] = useState(currentYearMonth);
@@ -485,8 +494,121 @@ function TimesheetsPageContent() {
         />
       ) : (
         <>
-          <section className="rounded-card border border-border bg-card p-4 shadow-card">
-            <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
+          <section className="min-w-0 rounded-card border border-border bg-card p-3.5 shadow-card sm:p-4">
+            {/* Mobile compact control bar (< md) */}
+            <div className="space-y-2.5 md:hidden">
+              <div className="flex min-w-0 items-center gap-2">
+                <Select
+                  className="min-h-11 min-w-0 flex-1"
+                  aria-label="Kỳ bảng công"
+                  value={selectedPeriodId}
+                  onChange={(event) => {
+                    setSelectedPeriodId(event.target.value);
+                    setSelectedEntry(null);
+                  }}
+                  disabled={periodsQuery.isLoading || !periods.length}
+                >
+                  {!periods.length ? (
+                    <option value="">Chưa có kỳ công</option>
+                  ) : (
+                    periods.map((period) => (
+                      <option key={period.id} value={period.id}>
+                        {periodOptionLabel(period)}
+                      </option>
+                    ))
+                  )}
+                </Select>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-h-11 shrink-0 px-3"
+                  aria-label="Lọc bảng công"
+                  onClick={() => setMobileFilterOpen(true)}
+                >
+                  <Filter className="size-4 shrink-0" />
+                  <span>Lọc</span>
+                  {employeeId ? (
+                    <span className="rounded-full bg-ink px-1.5 py-0.5 text-[11px] leading-none tabular-nums text-white">
+                      1
+                    </span>
+                  ) : null}
+                </Button>
+                {activePeriod && (canUpdateTimesheet || canDeleteTimesheet) ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="icon"
+                        className="min-h-11 min-w-11 shrink-0"
+                        aria-label="Thao tác kỳ công"
+                        disabled={busy}
+                      >
+                        <MoreHorizontal className="size-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {canUpdateTimesheet && activePeriod.status === 'DRAFT' ? (
+                        <DropdownMenuItem onSelect={() => submitReview.mutate(activePeriod.id)}>
+                          <CheckCircle2 className="size-4" /> Gửi duyệt
+                        </DropdownMenuItem>
+                      ) : null}
+                      {canUpdateTimesheet && activePeriod.status === 'REVIEW' ? (
+                        <DropdownMenuItem onSelect={() => lockPeriod.mutate(activePeriod.id)}>
+                          <Lock className="size-4" /> Chốt kỳ
+                        </DropdownMenuItem>
+                      ) : null}
+                      {canUpdateTimesheet && activePeriod.status === 'LOCKED' ? (
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            setReopenReason('');
+                            setReopenOpen(true);
+                          }}
+                        >
+                          <Unlock className="size-4" /> Mở lại kỳ
+                        </DropdownMenuItem>
+                      ) : null}
+                      {canDeleteTimesheet && activePeriod.status === 'DRAFT' ? (
+                        <DropdownMenuItem
+                          className="text-red-600 focus:text-red-700"
+                          onSelect={() => setDeleteOpen(true)}
+                        >
+                          <Trash2 className="size-4" /> Xóa kỳ
+                        </DropdownMenuItem>
+                      ) : null}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null}
+              </div>
+
+              {activePeriod ? (
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <StatusBadge status={activePeriod.status} />
+                    {activePeriodInfo ? (
+                      <span className="whitespace-nowrap text-xs font-medium tabular-nums text-ink-muted">
+                        {activePeriodInfo.dateRange}
+                      </span>
+                    ) : null}
+                  </div>
+                  {canUpdateTimesheet && activePeriod.status !== 'LOCKED' ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="min-h-10 shrink-0"
+                      disabled={busy}
+                      onClick={() => recalculate.mutate(activePeriod.id)}
+                    >
+                      <RefreshCw className={recalculate.isPending ? 'animate-spin' : ''} />
+                      {recalculate.isPending ? 'Đang tính…' : 'Tính lại'}
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
+            {/* Desktop toolbar (>= md) */}
+            <div className="hidden flex-col gap-3 md:flex xl:flex-row xl:items-end xl:justify-between">
               <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
                 <label className="min-w-0 flex-1 text-sm font-medium text-ink sm:min-w-[17rem] sm:max-w-[22rem]">
                   Kỳ bảng công
@@ -609,34 +731,40 @@ function TimesheetsPageContent() {
             </div>
 
             {activePeriod ? (
-              <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-border pt-4 sm:grid-cols-3 lg:grid-cols-6">
-                <div className="rounded-xl bg-canvas/60 p-3">
-                  <dt className="text-xs text-ink-muted">Tổng công</dt>
-                  <dd className="mt-1 text-lg font-bold tabular-nums">
+              <dl className="mt-3 grid grid-cols-2 gap-2 border-t border-border pt-3 sm:mt-4 sm:grid-cols-3 sm:gap-3 sm:pt-4 lg:grid-cols-6">
+                <div className="min-w-0 rounded-xl bg-canvas/70 p-2.5 sm:p-3">
+                  <dt className="truncate text-xs text-ink-muted">Tổng công</dt>
+                  <dd className="mt-0.5 whitespace-nowrap text-base font-bold tabular-nums sm:mt-1 sm:text-lg">
                     {formatUnits(summary.workUnits)}
                   </dd>
                 </div>
-                <div className="rounded-xl bg-canvas/60 p-3">
-                  <dt className="text-xs text-ink-muted">Tổng giờ công</dt>
-                  <dd className="mt-1 text-lg font-bold tabular-nums">
+                <div className="min-w-0 rounded-xl bg-canvas/70 p-2.5 sm:p-3">
+                  <dt className="truncate text-xs text-ink-muted">Giờ công</dt>
+                  <dd className="mt-0.5 whitespace-nowrap text-base font-bold tabular-nums sm:mt-1 sm:text-lg">
                     {formatHours(summary.roundedMinutes, { unit: 'minutes' })}
                   </dd>
                 </div>
-                <div className="rounded-xl bg-canvas/60 p-3">
-                  <dt className="text-xs text-ink-muted">Đi muộn</dt>
-                  <dd className="mt-1 text-lg font-bold tabular-nums">{summary.lateMinutes}p</dd>
+                <div className="min-w-0 rounded-xl bg-canvas/70 p-2.5 sm:p-3">
+                  <dt className="truncate text-xs text-ink-muted">Đi muộn</dt>
+                  <dd className="mt-0.5 whitespace-nowrap text-base font-bold tabular-nums sm:mt-1 sm:text-lg">
+                    {summary.lateMinutes}p
+                  </dd>
                 </div>
-                <div className="rounded-xl bg-canvas/60 p-3">
-                  <dt className="text-xs text-ink-muted">Thiếu chấm</dt>
-                  <dd className="mt-1 text-lg font-bold tabular-nums">{summary.missingCount}</dd>
+                <div className="min-w-0 rounded-xl bg-canvas/70 p-2.5 sm:p-3">
+                  <dt className="truncate text-xs text-ink-muted">Thiếu chấm</dt>
+                  <dd className="mt-0.5 whitespace-nowrap text-base font-bold tabular-nums sm:mt-1 sm:text-lg">
+                    {summary.missingCount}
+                  </dd>
                 </div>
-                <div className="rounded-xl bg-canvas/60 p-3">
-                  <dt className="text-xs text-ink-muted">OT đã duyệt</dt>
-                  <dd className="mt-1 text-lg font-bold tabular-nums">{summary.otApproved}p</dd>
+                <div className="min-w-0 rounded-xl bg-canvas/70 p-2.5 sm:p-3">
+                  <dt className="truncate text-xs text-ink-muted">OT duyệt</dt>
+                  <dd className="mt-0.5 whitespace-nowrap text-base font-bold tabular-nums sm:mt-1 sm:text-lg">
+                    {summary.otApproved}p
+                  </dd>
                 </div>
-                <div className="rounded-xl bg-canvas/60 p-3">
-                  <dt className="text-xs text-ink-muted">Tổng phạt</dt>
-                  <dd className="mt-1 text-lg font-bold tabular-nums text-rose-700">
+                <div className="min-w-0 rounded-xl bg-canvas/70 p-2.5 sm:p-3">
+                  <dt className="truncate text-xs text-ink-muted">Tổng phạt</dt>
+                  <dd className="mt-0.5 whitespace-nowrap text-base font-bold tabular-nums text-rose-700 sm:mt-1 sm:text-lg">
                     {formatCurrency(summary.penalties)}
                   </dd>
                 </div>
@@ -684,18 +812,133 @@ function TimesheetsPageContent() {
                 }
               />
             ) : (
-              <DataTable
-                tableId="timesheet-entries"
-                fillAvailableHeight
-                columns={ENTRY_COLUMNS}
-                data={entries}
-                loading={periodsQuery.isLoading || entriesQuery.isLoading}
-                searchable={false}
-                emptyTitle="Chưa có dữ liệu công trong kỳ này"
-                onRowClick={(entry) => setSelectedEntry(entry)}
-              />
+              <>
+                {/* Mobile high-density timesheet cards (< md) */}
+                <div className="md:hidden">
+                  {periodsQuery.isLoading || entriesQuery.isLoading ? (
+                    <div className="space-y-2">
+                      <div className="h-20 animate-pulse rounded-xl bg-canvas" />
+                      <div className="h-20 animate-pulse rounded-xl bg-canvas" />
+                    </div>
+                  ) : entries.length ? (
+                    <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+                      {entries.map((entry) => {
+                        const totalPenalty =
+                          toNumber(entry.latePenalty) + toNumber(entry.missingPunchPenalty);
+                        return (
+                          <button
+                            key={entry.id}
+                            type="button"
+                            onClick={() => setSelectedEntry(entry)}
+                            className="flex w-full min-w-0 flex-col gap-1.5 px-3.5 py-3 text-left transition-colors active:bg-canvas"
+                          >
+                            <div className="flex min-w-0 items-start justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm font-semibold text-ink">
+                                  {entry.employee.fullName}
+                                </p>
+                                <p className="mt-0.5 whitespace-nowrap text-xs tabular-nums text-ink-muted">
+                                  {formatVnDate(entry.workDate)} · {entry.employee.employeeNo}
+                                </p>
+                              </div>
+                              <div className="shrink-0 text-right">
+                                <span className="whitespace-nowrap text-sm font-bold tabular-nums text-ink">
+                                  {formatUnits(entry.workUnits)} công
+                                </span>
+                                <p className="mt-0.5 whitespace-nowrap text-xs tabular-nums text-ink-muted">
+                                  {formatHours(entry.roundedWorkMinutes, { unit: 'minutes' })}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs tabular-nums">
+                              {entry.lateMinutes > 0 ? (
+                                <Badge tone="amber">Muộn {entry.lateMinutes}p</Badge>
+                              ) : null}
+                              {entry.earlyLeaveMinutes > 0 ? (
+                                <Badge tone="neutral">Sớm {entry.earlyLeaveMinutes}p</Badge>
+                              ) : null}
+                              {entry.overtimeApprovedMinutes > 0 ? (
+                                <Badge tone="mint">OT {entry.overtimeApprovedMinutes}p</Badge>
+                              ) : null}
+                              {entry.missingPunch ? <Badge tone="amber">Thiếu chấm</Badge> : null}
+                              {totalPenalty > 0 ? (
+                                <span className="ml-auto whitespace-nowrap font-semibold text-rose-700">
+                                  -{formatCurrency(totalPenalty)}
+                                </span>
+                              ) : null}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <EmptyState icon={Calculator} title="Chưa có dữ liệu công" />
+                  )}
+                </div>
+
+                {/* Desktop DataTable (>= md) */}
+                <div className="hidden md:flex md:min-h-0 md:flex-1 md:flex-col">
+                  <DataTable
+                    tableId="timesheet-entries"
+                    fillAvailableHeight
+                    columns={ENTRY_COLUMNS}
+                    data={entries}
+                    loading={periodsQuery.isLoading || entriesQuery.isLoading}
+                    searchable={false}
+                    emptyTitle="Chưa có dữ liệu công trong kỳ này"
+                    onRowClick={(entry) => setSelectedEntry(entry)}
+                  />
+                </div>
+              </>
             )}
           </section>
+
+          <Dialog open={mobileFilterOpen} onOpenChange={setMobileFilterOpen}>
+            <DialogContent className="max-w-[min(24rem,92vw)] p-5">
+              <DialogTitle className="pr-10 !text-lg">Lọc bảng công</DialogTitle>
+              <DialogDescription className="sr-only">
+                Chọn nhân viên để lọc bảng công trong kỳ đang xem.
+              </DialogDescription>
+              <div className="mt-4 space-y-3">
+                <label className="block space-y-1 text-xs font-medium text-ink-muted">
+                  <span>Nhân viên</span>
+                  <Select
+                    className="min-h-11 w-full"
+                    aria-label="Lọc nhân viên"
+                    value={employeeId}
+                    onChange={(event) => setEmployeeId(event.target.value)}
+                    disabled={!selectedPeriodId}
+                  >
+                    <option value="">Tất cả nhân viên</option>
+                    {employeesQuery.data?.items.map((employee) => (
+                      <option key={employee.id} value={employee.id}>
+                        {employee.fullName} · {employee.employeeNo}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  {employeeId ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="min-h-11"
+                      onClick={() => setEmployeeId('')}
+                    >
+                      Đặt lại
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    className="min-h-11"
+                    onClick={() => setMobileFilterOpen(false)}
+                  >
+                    Áp dụng
+                  </Button>
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
 
           <TimesheetEntryDetailDialog
             entry={selectedEntry}

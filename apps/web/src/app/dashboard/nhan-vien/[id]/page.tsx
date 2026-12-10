@@ -16,16 +16,22 @@ import {
   ShieldCheck,
   Clock3,
   KeyRound,
+  MoreHorizontal,
   ScanFace,
   PackagePlus,
   RotateCcw,
 } from 'lucide-react';
-import { PageHeader } from '@/components/shared/page-header';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { EmptyState } from '@/components/shared/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
@@ -552,81 +558,152 @@ function EmployeeDetailPageContent() {
             ? 'assets'
             : 'jobs';
 
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Hồ sơ nhân viên"
-        description={`Hồ sơ ${data.fullName}`}
-        action={
-          <div className="flex gap-2">
-            {isOwnProfile ? (
-              <SelfProfileActions />
-            ) : (
-              canUpdate && (
-                <Button asChild variant="secondary">
-                  <Link href={`/dashboard/nhan-vien/${id}/sua`}>
-                    <Pencil />
-                  </Link>
-                </Button>
-              )
-            )}
-            {!isOwnProfile && canResetPassword && data.user && (
-              <Button
-                variant="secondary"
-                aria-label="Đặt lại mật khẩu"
-                title="Đặt lại mật khẩu"
-                onClick={() => setResetPasswordOpen(true)}
-              >
-                <KeyRound />
-              </Button>
-            )}
-            {canEnrollOrAppendFace && faceStatus && (
-              <Button
-                variant="secondary"
-                aria-label="Khuôn mặt chấm công"
-                title={faceStatus.enrolled ? 'Khuôn mặt chấm công' : 'Đăng ký khuôn mặt'}
-                className={
-                  faceStatus.enrolled
-                    ? 'border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:text-sky-800'
-                    : 'text-ink-muted'
-                }
-                onClick={() => {
-                  if (faceStatus.enrolled) {
-                    setDeleteFaceOpen(true);
-                  } else {
-                    setEnrollFaceAppendMode(false);
-                    setAppendFaceOpen(true);
-                  }
-                }}
-              >
-                <ScanFace />
-              </Button>
-            )}
-            {canUpdateEmployment && (
-              <Button
-                aria-label="Cập nhật quá trình làm việc"
-                title="Cập nhật quá trình làm việc"
-                onClick={() => setEmploymentUpdateOpen(true)}
-              >
-                <Clock3 />
-              </Button>
-            )}
-            {canPermanentlyDelete && (
-              <Button
-                variant="danger"
-                onClick={() => setPermanentDeleteOpen(true)}
-                disabled={del.isPending}
-              >
-                <Trash2 />
-              </Button>
-            )}
-          </div>
-        }
-      />
+  const hasMobileSecondaryActions = Boolean(
+    (!isOwnProfile && canResetPassword && data.user) ||
+      (canEnrollOrAppendFace && faceStatus) ||
+      canUpdateEmployment ||
+      canPermanentlyDelete,
+  );
 
-      <section className="overflow-hidden rounded-card border border-border bg-card shadow-card">
-        <div className="grid gap-6 p-4 sm:p-6 lg:grid-cols-[280px_minmax(0,1fr)] lg:p-8">
-          <aside className="rounded-card border border-border bg-canvas/40 p-5">
+  return (
+    <div className="space-y-4 md:space-y-6">
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <h1 className="truncate text-2xl font-bold tracking-tight text-ink">Hồ sơ nhân viên</h1>
+
+        {/* Mobile actions (< md): max 1 primary + 1 Thao tác dropdown */}
+        <div className="flex shrink-0 items-center gap-1.5 md:hidden">
+          {isOwnProfile ? (
+            <SelfProfileActions />
+          ) : canUpdate ? (
+            <Button asChild size="sm" className="min-h-9 shrink-0 whitespace-nowrap">
+              <Link href={`/dashboard/nhan-vien/${id}/sua`}>
+                <Pencil className="size-3.5" /> Sửa
+              </Link>
+            </Button>
+          ) : null}
+
+          {hasMobileSecondaryActions ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="min-h-9 shrink-0 whitespace-nowrap bg-card"
+                  aria-label="Thao tác hồ sơ"
+                >
+                  <MoreHorizontal className="size-4" /> Thao tác
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52 bg-card">
+                {canUpdateEmployment ? (
+                  <DropdownMenuItem onSelect={() => setEmploymentUpdateOpen(true)}>
+                    <Clock3 className="size-4" /> Cập nhật quá trình
+                  </DropdownMenuItem>
+                ) : null}
+                {canEnrollOrAppendFace && faceStatus ? (
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      if (faceStatus.enrolled) {
+                        setDeleteFaceOpen(true);
+                      } else {
+                        setEnrollFaceAppendMode(false);
+                        setAppendFaceOpen(true);
+                      }
+                    }}
+                  >
+                    <ScanFace className="size-4" />
+                    {faceStatus.enrolled ? 'Khuôn mặt chấm công' : 'Đăng ký khuôn mặt'}
+                  </DropdownMenuItem>
+                ) : null}
+                {!isOwnProfile && canResetPassword && data.user ? (
+                  <DropdownMenuItem onSelect={() => setResetPasswordOpen(true)}>
+                    <KeyRound className="size-4" /> Đặt lại mật khẩu
+                  </DropdownMenuItem>
+                ) : null}
+                {canPermanentlyDelete ? (
+                  <DropdownMenuItem
+                    disabled={del.isPending}
+                    className="text-rose-700 focus:text-rose-800"
+                    onSelect={() => setPermanentDeleteOpen(true)}
+                  >
+                    <Trash2 className="size-4" /> Xóa nhân viên
+                  </DropdownMenuItem>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+        </div>
+
+        {/* Desktop actions (>= md) */}
+        <div className="hidden shrink-0 items-center gap-2 md:flex">
+          {isOwnProfile ? (
+            <SelfProfileActions />
+          ) : (
+            canUpdate && (
+              <Button asChild variant="secondary">
+                <Link href={`/dashboard/nhan-vien/${id}/sua`}>
+                  <Pencil />
+                </Link>
+              </Button>
+            )
+          )}
+          {!isOwnProfile && canResetPassword && data.user && (
+            <Button
+              variant="secondary"
+              aria-label="Đặt lại mật khẩu"
+              title="Đặt lại mật khẩu"
+              onClick={() => setResetPasswordOpen(true)}
+            >
+              <KeyRound />
+            </Button>
+          )}
+          {canEnrollOrAppendFace && faceStatus && (
+            <Button
+              variant="secondary"
+              aria-label="Khuôn mặt chấm công"
+              title={faceStatus.enrolled ? 'Khuôn mặt chấm công' : 'Đăng ký khuôn mặt'}
+              className={
+                faceStatus.enrolled
+                  ? 'border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:text-sky-800'
+                  : 'text-ink-muted'
+              }
+              onClick={() => {
+                if (faceStatus.enrolled) {
+                  setDeleteFaceOpen(true);
+                } else {
+                  setEnrollFaceAppendMode(false);
+                  setAppendFaceOpen(true);
+                }
+              }}
+            >
+              <ScanFace />
+            </Button>
+          )}
+          {canUpdateEmployment && (
+            <Button
+              aria-label="Cập nhật quá trình làm việc"
+              title="Cập nhật quá trình làm việc"
+              onClick={() => setEmploymentUpdateOpen(true)}
+            >
+              <Clock3 />
+            </Button>
+          )}
+          {canPermanentlyDelete && (
+            <Button
+              variant="danger"
+              onClick={() => setPermanentDeleteOpen(true)}
+              disabled={del.isPending}
+            >
+              <Trash2 />
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <section className="md:overflow-hidden md:rounded-card md:border md:border-border md:bg-card md:shadow-card">
+        <div className="grid gap-4 md:gap-6 md:p-6 lg:grid-cols-[280px_minmax(0,1fr)] lg:p-8">
+          <aside className="rounded-card border border-border bg-card p-4 shadow-card md:bg-canvas/40 md:p-5 md:shadow-none">
             <h2 className="flex items-center gap-2 font-semibold">
               <ContactIcon />
               Thông tin nhân viên
@@ -806,19 +883,19 @@ function EmployeeDetailPageContent() {
             </div>
           </div>
         </div>
-        <div className="border-t border-border px-4 sm:px-8">
+        <div className="mt-4 md:mt-0 md:border-t md:border-border md:px-8">
           <Tabs key={defaultTab} defaultValue={defaultTab}>
-            <TabsList className="h-auto max-w-full flex-wrap bg-transparent p-0">
+            <TabsList className="flex h-auto w-full flex-nowrap justify-start overflow-x-auto border-b border-border bg-transparent p-0 md:inline-flex md:w-auto md:flex-wrap md:border-b-0">
               <TabsTrigger
                 value="jobs"
-                className="rounded-none border-b-2 border-transparent px-4 py-4 data-[state=active]:border-purple-700 data-[state=active]:bg-transparent"
+                className="shrink-0 whitespace-nowrap rounded-none border-b-2 border-transparent px-3.5 py-3 text-sm data-[state=active]:border-purple-700 data-[state=active]:bg-transparent md:px-4 md:py-4"
               >
                 Quá trình làm việc
               </TabsTrigger>
               {canShowSalaryTab && (
                 <TabsTrigger
                   value="salary"
-                  className="rounded-none border-b-2 border-transparent px-4 py-4 data-[state=active]:border-purple-700 data-[state=active]:bg-transparent"
+                  className="shrink-0 whitespace-nowrap rounded-none border-b-2 border-transparent px-3.5 py-3 text-sm data-[state=active]:border-purple-700 data-[state=active]:bg-transparent md:px-4 md:py-4"
                 >
                   Lương
                 </TabsTrigger>
@@ -826,91 +903,140 @@ function EmployeeDetailPageContent() {
               {canReadRewardPenalty && (
                 <TabsTrigger
                   value="reward-penalty"
-                  className="rounded-none border-b-2 border-transparent px-4 py-4 data-[state=active]:border-purple-700 data-[state=active]:bg-transparent"
+                  className="shrink-0 whitespace-nowrap rounded-none border-b-2 border-transparent px-3.5 py-3 text-sm data-[state=active]:border-purple-700 data-[state=active]:bg-transparent md:px-4 md:py-4"
                 >
                   Thưởng phạt
                 </TabsTrigger>
               )}
               <TabsTrigger
                 value="docs"
-                className="rounded-none border-b-2 border-transparent px-4 py-4 data-[state=active]:border-purple-700 data-[state=active]:bg-transparent"
+                className="shrink-0 whitespace-nowrap rounded-none border-b-2 border-transparent px-3.5 py-3 text-sm data-[state=active]:border-purple-700 data-[state=active]:bg-transparent md:px-4 md:py-4"
               >
                 Tài liệu
               </TabsTrigger>
               <TabsTrigger
                 value="assets"
-                className="rounded-none border-b-2 border-transparent px-4 py-4 data-[state=active]:border-purple-700 data-[state=active]:bg-transparent"
+                className="shrink-0 whitespace-nowrap rounded-none border-b-2 border-transparent px-3.5 py-3 text-sm data-[state=active]:border-purple-700 data-[state=active]:bg-transparent md:px-4 md:py-4"
               >
                 Tài sản
               </TabsTrigger>
             </TabsList>
 
-            <TabsContent value="jobs" className="pb-6 pt-6">
+            <TabsContent value="jobs" className="pb-6 pt-4 md:pt-6">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-semibold">Quá trình làm việc</h3>
                 {historyTimeline.length ? (
-                  <span className="text-xs text-ink-muted">{historyTimeline.length} mốc</span>
+                  <span className="whitespace-nowrap text-xs tabular-nums text-ink-muted">
+                    {historyTimeline.length} mốc
+                  </span>
                 ) : null}
               </div>
               {canReadPayroll && compensationsQuery.isLoading ? (
                 <Skeleton className="mb-4 h-32 w-full rounded-card" />
               ) : historyTimeline.length ? (
-                <div className="overflow-x-auto rounded-card border border-border bg-card shadow-card">
-                  <table className="w-full min-w-[680px] border-collapse text-sm">
-                    <thead>
-                      <tr className="border-b border-border bg-canvas/50 text-left text-xs font-medium text-ink-subtle">
-                        <th className="px-3 py-3">Ngày</th>
-                        <th className="px-3 py-3">Loại</th>
-                        <th className="px-3 py-3">Nội dung</th>
-                        <th className="px-3 py-3">Người thực hiện</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {historyTimeline.map((row) => (
-                        <tr
-                          key={row.id}
-                          className="border-b border-border align-top last:border-0 hover:bg-canvas/40"
-                        >
-                          <td className="whitespace-nowrap px-3 py-3 font-medium tabular-nums text-ink">
+                <>
+                  {/* Mobile timeline cards (< md) */}
+                  <div className="space-y-2.5 md:hidden">
+                    {historyTimeline.map((row) => (
+                      <div
+                        key={row.id}
+                        className="rounded-card border border-border bg-card p-3.5 shadow-card"
+                      >
+                        <div className="flex min-w-0 items-center justify-between gap-2">
+                          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                            <Badge tone={row.badgeTone}>{row.kindLabel}</Badge>
+                            {row.isLatestSalary ? <Badge tone="mint">Mới nhất</Badge> : null}
+                          </div>
+                          <span className="shrink-0 whitespace-nowrap text-xs font-medium tabular-nums text-ink-muted">
                             {formatVnDate(row.date)}
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-3">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <Badge tone={row.badgeTone}>{row.kindLabel}</Badge>
-                              {row.isLatestSalary ? <Badge tone="mint">Mới nhất</Badge> : null}
-                            </div>
-                          </td>
-                          <td className="px-3 py-3 text-ink">
-                            <div>{row.summary}</div>
-                            {row.extraMeta ? (
-                              <div className="mt-1 text-xs text-ink-muted">{row.extraMeta}</div>
-                            ) : null}
-                            {row.documents && row.documents.length > 0 ? (
-                              <div className="mt-2 flex flex-wrap gap-2">
-                                {row.documents.map((document) => (
-                                  <a
-                                    key={document.id}
-                                    href={document.fileUrl}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex items-center gap-1 rounded-lg bg-canvas px-2.5 py-1 text-xs text-purple-700 hover:underline"
-                                  >
-                                    <FileText size={13} />
-                                    {document.fileName}
-                                    <ExternalLink size={11} />
-                                  </a>
-                                ))}
-                              </div>
-                            ) : null}
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-3 text-ink-muted">
-                            {row.actor}
-                          </td>
+                          </span>
+                        </div>
+                        <p className="mt-2 break-words text-sm text-ink">{row.summary}</p>
+                        {row.extraMeta ? (
+                          <p className="mt-1 break-words text-xs text-ink-muted">{row.extraMeta}</p>
+                        ) : null}
+                        {row.documents && row.documents.length > 0 ? (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {row.documents.map((document) => (
+                              <a
+                                key={document.id}
+                                href={document.fileUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex max-w-full items-center gap-1 rounded-lg bg-canvas px-2.5 py-1 text-xs text-purple-700 hover:underline"
+                              >
+                                <FileText size={13} className="shrink-0" />
+                                <span className="truncate">{document.fileName}</span>
+                                <ExternalLink size={11} className="shrink-0" />
+                              </a>
+                            ))}
+                          </div>
+                        ) : null}
+                        <p className="mt-2 border-t border-border/60 pt-1.5 text-[11px] text-ink-subtle">
+                          {row.actor}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop table (>= md) */}
+                  <div className="hidden overflow-x-auto rounded-card border border-border bg-card shadow-card md:block">
+                    <table className="w-full min-w-[680px] border-collapse text-sm">
+                      <thead>
+                        <tr className="border-b border-border bg-canvas/50 text-left text-xs font-medium text-ink-subtle">
+                          <th className="px-3 py-3">Ngày</th>
+                          <th className="px-3 py-3">Loại</th>
+                          <th className="px-3 py-3">Nội dung</th>
+                          <th className="px-3 py-3">Người thực hiện</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody>
+                        {historyTimeline.map((row) => (
+                          <tr
+                            key={row.id}
+                            className="border-b border-border align-top last:border-0 hover:bg-canvas/40"
+                          >
+                            <td className="whitespace-nowrap px-3 py-3 font-medium tabular-nums text-ink">
+                              {formatVnDate(row.date)}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <Badge tone={row.badgeTone}>{row.kindLabel}</Badge>
+                                {row.isLatestSalary ? <Badge tone="mint">Mới nhất</Badge> : null}
+                              </div>
+                            </td>
+                            <td className="px-3 py-3 text-ink">
+                              <div>{row.summary}</div>
+                              {row.extraMeta ? (
+                                <div className="mt-1 text-xs text-ink-muted">{row.extraMeta}</div>
+                              ) : null}
+                              {row.documents && row.documents.length > 0 ? (
+                                <div className="mt-2 flex flex-wrap gap-2">
+                                  {row.documents.map((document) => (
+                                    <a
+                                      key={document.id}
+                                      href={document.fileUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1 rounded-lg bg-canvas px-2.5 py-1 text-xs text-purple-700 hover:underline"
+                                    >
+                                      <FileText size={13} />
+                                      {document.fileName}
+                                      <ExternalLink size={11} />
+                                    </a>
+                                  ))}
+                                </div>
+                              ) : null}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3 text-ink-muted">
+                              {row.actor}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               ) : (
                 <p className="text-sm text-ink-muted">Chưa có mốc quá trình làm việc.</p>
               )}
@@ -1063,10 +1189,7 @@ function EmployeeDetailPageContent() {
                   ))}
                 </div>
               ) : (
-                <EmptyState
-                  title="Chưa có tài sản được cấp"
-                  description="Thêm tài sản để lưu lại thông tin bàn giao cho nhân viên."
-                />
+                <EmptyState title="Chưa có tài sản" />
               )}
               <Dialog open={assetOpen} onOpenChange={setAssetOpen}>
                 <DialogContent className="p-6 sm:max-w-xl">
@@ -1104,7 +1227,7 @@ function EmployeeDetailPageContent() {
                           id="asset-name"
                           value={assetName}
                           onChange={(e) => setAssetName(e.target.value)}
-                          placeholder="Ví dụ: Áo đồng phục"
+                          placeholder="Áo đồng phục"
                           required
                         />
                       </div>
@@ -1459,8 +1582,8 @@ function ProfileCard({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-card border border-border p-4 sm:p-5">
-      <h3 className="flex items-center gap-2 text-lg font-semibold [&_svg]:text-purple-700">
+    <section className="rounded-card border border-border bg-card p-4 shadow-card md:p-5 md:shadow-none">
+      <h3 className="flex items-center gap-2 text-base font-semibold sm:text-lg [&_svg]:text-purple-700">
         {icon}
         {title}
       </h3>
@@ -1619,10 +1742,7 @@ function DocsTab({
           })}
         </div>
       ) : (
-        <EmptyState
-          title="Chưa có tài liệu"
-          description="Tải lên CCCD, mã số thuế, CV hoặc hợp đồng."
-        />
+        <EmptyState title="Chưa có tài liệu" />
       )}
     </div>
   );

@@ -52,7 +52,7 @@ export function NotificationSoundSettings() {
               Phát âm thanh khi có thông báo mới
             </span>
             <span className="block text-xs text-ink-muted">
-              Áp dụng cho báo duyệt, tin nhắn và các thông báo hệ thống.
+              Áp dụng cho báo duyệt và các thông báo hệ thống.
             </span>
           </span>
           <input

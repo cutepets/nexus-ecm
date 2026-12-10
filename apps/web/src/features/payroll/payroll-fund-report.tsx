@@ -6,6 +6,7 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   Building2,
+  Filter,
   RefreshCw,
   RotateCcw,
   TrendingUp,
@@ -15,6 +16,7 @@ import {
 import { EmptyState } from '@/components/shared/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useEmployeeBranches } from '@/features/employees/api';
@@ -80,6 +82,7 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
   const [month, setMonth] = useState(defaultMonth);
   const [branchId, setBranchId] = useState('');
   const [months, setMonths] = useState<number>(6);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
 
   const branchesQuery = useEmployeeBranches();
   const branchOptions = useMemo(() => branchesQuery.data ?? [], [branchesQuery.data]);
@@ -108,10 +111,39 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
     return null;
   }
 
+  const activeFilterCount = (branchId ? 1 : 0) + (months !== 6 ? 1 : 0);
+
   return (
     <div className="space-y-4">
-      {/* Filters */}
-      <section className="rounded-card border border-border bg-card p-3.5 shadow-card">
+      {/* Mobile compact filter bar */}
+      <div className="flex min-w-0 items-center gap-2 md:hidden">
+        <MonthSelectPicker
+          value={month}
+          onChange={(nextValue) => {
+            if (nextValue) setMonth(nextValue);
+          }}
+          aria-label={PAYROLL_MESSAGES.filters.monthAria}
+          className="min-w-0 flex-1"
+        />
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="min-h-10 shrink-0 whitespace-nowrap bg-card"
+          onClick={() => setFilterSheetOpen(true)}
+        >
+          <Filter className="size-4 shrink-0" />
+          <span>{PAYROLL_MESSAGES.actions.filter}</span>
+          {activeFilterCount > 0 ? (
+            <span className="inline-flex size-5 items-center justify-center rounded-full bg-ink text-[11px] font-semibold tabular-nums text-white">
+              {activeFilterCount}
+            </span>
+          ) : null}
+        </Button>
+      </div>
+
+      {/* Desktop Filters */}
+      <section className="hidden rounded-card border border-border bg-card p-3.5 shadow-card md:block">
         <div className="flex flex-wrap items-center gap-2.5">
           <MonthSelectPicker
             value={month}
@@ -292,41 +324,43 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
               <p className="text-xs text-ink-muted">{PAYROLL_MESSAGES.fundReport.emptyBranch}</p>
             ) : (
               <>
-                {/* Mobile cards */}
-                <div className="space-y-2.5 md:hidden">
+                {/* Mobile list (anti card-in-card) */}
+                <div className="divide-y divide-border md:hidden">
                   {report.byBranch.map((b) => (
                     <div
                       key={b.branchId ?? b.branchName}
-                      className="rounded-xl border border-border bg-canvas/40 p-3 text-xs"
+                      className="py-3 text-xs first:pt-0 last:pb-0"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-ink">{b.branchName}</span>
-                        <Badge tone="neutral">{b.current.employeeCount} NV</Badge>
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        <span className="truncate font-semibold text-ink">{b.branchName}</span>
+                        <Badge tone="neutral" className="shrink-0 whitespace-nowrap tabular-nums">
+                          {b.current.employeeCount} NV
+                        </Badge>
                       </div>
-                      <div className="mt-2 grid grid-cols-2 gap-2 border-t border-border/60 pt-2">
-                        <div>
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <div className="min-w-0">
                           <span className="text-ink-subtle">
                             {PAYROLL_MESSAGES.fundReport.colNetPay}
                           </span>
-                          <p className="font-bold tabular-nums text-ink">
+                          <p className="whitespace-nowrap font-bold tabular-nums text-ink">
                             {formatVnd(b.current.totalNetPay)}
                           </p>
                         </div>
-                        <div className="text-right">
+                        <div className="min-w-0 text-right">
                           <span className="text-ink-subtle">
                             {PAYROLL_MESSAGES.fundReport.colPaid}
                           </span>
-                          <p className="font-semibold tabular-nums text-emerald-700">
+                          <p className="whitespace-nowrap font-semibold tabular-nums text-emerald-700">
                             {formatVnd(b.current.totalPaidAmount)}
                           </p>
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <span className="text-ink-subtle">
                             {PAYROLL_MESSAGES.fundReport.colDiff}
                           </span>
                           <p
                             className={cn(
-                              'font-medium tabular-nums',
+                              'whitespace-nowrap font-medium tabular-nums',
                               b.netPayDiff > 0
                                 ? 'text-emerald-700'
                                 : b.netPayDiff < 0
@@ -338,11 +372,11 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
                             {formatPercentChange(b.netPayChangePercent)})
                           </p>
                         </div>
-                        <div className="text-right">
+                        <div className="min-w-0 text-right">
                           <span className="text-ink-subtle">
                             {PAYROLL_MESSAGES.fundReport.colAdvanceDebt}
                           </span>
-                          <p className="font-medium tabular-nums text-orange-700">
+                          <p className="whitespace-nowrap font-medium tabular-nums text-orange-700">
                             {formatVnd(b.outstandingAdvanceDebt)}
                           </p>
                         </div>
@@ -582,40 +616,39 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
                 <p className="text-xs text-ink-muted">{PAYROLL_MESSAGES.fundReport.emptyDebtors}</p>
               ) : (
                 <>
-                  {/* Mobile cards */}
-                  <div className="space-y-2 md:hidden">
+                  {/* Mobile list (anti card-in-card) */}
+                  <div className="divide-y divide-border md:hidden">
                     {report.advanceDebtSummary.topDebtors.map((debtor) => (
-                      <div
-                        key={debtor.employeeId}
-                        className="rounded-xl border border-border bg-canvas/40 p-3 text-xs"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <p className="font-semibold text-ink">{debtor.fullName}</p>
-                            <p className="text-ink-muted">
+                      <div key={debtor.employeeId} className="py-3 text-xs first:pt-0 last:pb-0">
+                        <div className="flex min-w-0 items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-ink">{debtor.fullName}</p>
+                            <p className="truncate text-ink-muted">
                               {[debtor.employeeNo, debtor.branchName].filter(Boolean).join(' · ')}
                             </p>
                           </div>
                           {debtor.latestPayslipStatus ? (
-                            <PayslipStatusBadge status={debtor.latestPayslipStatus} />
+                            <div className="shrink-0">
+                              <PayslipStatusBadge status={debtor.latestPayslipStatus} />
+                            </div>
                           ) : null}
                         </div>
-                        <div className="mt-2 grid grid-cols-2 gap-2 border-t border-border/60 pt-2 tabular-nums">
-                          <div>
+                        <div className="mt-2 grid grid-cols-2 gap-2 tabular-nums">
+                          <div className="min-w-0">
                             <span className="text-ink-subtle">
                               {PAYROLL_MESSAGES.fundReport.colPendingDraft}
                             </span>
-                            <p className="font-medium text-amber-700">
+                            <p className="whitespace-nowrap font-medium text-amber-700">
                               {formatVnd(debtor.pendingDraftAdvance)}
                             </p>
                           </div>
-                          <div className="text-right">
+                          <div className="min-w-0 text-right">
                             <span className="text-ink-subtle">
                               {PAYROLL_MESSAGES.fundReport.colCarryOver}
                             </span>
                             <p
                               className={cn(
-                                'font-bold',
+                                'whitespace-nowrap font-bold',
                                 debtor.carryOverDebt < 0
                                   ? 'text-rose-700'
                                   : debtor.carryOverDebt > 0
@@ -697,6 +730,68 @@ export function PayrollFundReport({ defaultMonth }: { defaultMonth: string }) {
           </section>
         </>
       )}
+
+      {/* Mobile Filter Sheet */}
+      <Dialog open={filterSheetOpen} onOpenChange={setFilterSheetOpen}>
+        <DialogContent className="bottom-0 left-0 top-auto max-h-[85dvh] w-full max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl border-x-0 border-b-0 bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:left-1/2 sm:top-1/2 sm:w-[calc(100vw-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-card sm:border sm:p-5">
+          <DialogTitle className="!text-lg">
+            {PAYROLL_MESSAGES.actions.filterSheetTitle}
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            {PAYROLL_MESSAGES.actions.filterSheetTitle}
+          </DialogDescription>
+          <div className="mt-4 space-y-3">
+            <Select
+              value={branchId}
+              onChange={(event) => setBranchId(event.target.value)}
+              aria-label={PAYROLL_MESSAGES.filters.branchAria}
+              className="w-full"
+            >
+              <option value="">{PAYROLL_MESSAGES.filters.branchAll}</option>
+              {branchOptions.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {branch.name}
+                </option>
+              ))}
+            </Select>
+            <Select
+              value={String(months)}
+              onChange={(event) => {
+                const parsed = Number(event.target.value);
+                if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 12) {
+                  setMonths(parsed);
+                }
+              }}
+              aria-label={PAYROLL_MESSAGES.fundReport.trendRangeAria}
+              className="w-full"
+            >
+              {TREND_MONTH_OPTIONS.map((m) => (
+                <option key={m} value={String(m)}>
+                  {PAYROLL_MESSAGES.fundReport.trendRangeOption(m)}
+                </option>
+              ))}
+            </Select>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
+              {activeFilterCount > 0 ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setBranchId('');
+                    setMonths(6);
+                  }}
+                >
+                  <RotateCcw className="size-3.5" /> {PAYROLL_MESSAGES.actions.clearFilters}
+                </Button>
+              ) : null}
+              <Button type="button" size="sm" onClick={() => setFilterSheetOpen(false)}>
+                {PAYROLL_MESSAGES.actions.apply}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

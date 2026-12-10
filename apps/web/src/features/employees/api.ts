@@ -26,11 +26,12 @@ const keys = {
   positions: (deptId?: string) => ['positions', deptId ?? 'all'] as const,
 };
 
-export function useEmployeeBranches() {
+export function useEmployeeBranches(enabled = true) {
   return useQuery({
     queryKey: ['employees', 'branch-options'],
     queryFn: async () =>
       (await api.get<{ id: string; name: string }[]>('/employees/options/branches')).data,
+    enabled,
   });
 }
 

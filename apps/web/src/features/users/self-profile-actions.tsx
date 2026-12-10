@@ -142,12 +142,13 @@ export function SelfProfileActions() {
         queryClient.invalidateQueries({ queryKey: ['employees'] }),
       ]);
       const auth = useAuthStore.getState();
-      if (auth.accessToken && auth.refreshToken && auth.user) {
+      const baseUser = auth.realUser ?? auth.user;
+      if (auth.accessToken && auth.refreshToken && baseUser) {
         auth.setAuth({
           accessToken: auth.accessToken,
           refreshToken: auth.refreshToken,
           user: {
-            ...auth.user,
+            ...baseUser,
             avatarUrl: result.avatarUrl,
             avatarPortraitUrl: result.avatarUrl,
             avatarCropUrl: result.avatarCropUrl,

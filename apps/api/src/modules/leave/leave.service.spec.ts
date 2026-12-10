@@ -297,4 +297,81 @@ describe('LeaveService', () => {
       ConflictException,
     );
   });
+
+  it('reopens both APPROVED and REJECTED leave requests via CANCEL_APPROVAL and only restores balance when previously APPROVED', async () => {
+    const { prisma, storage, audit, notify } = createService();
+    let currentStatus: 'APPROVED' | 'REJECTED' | 'PENDING' = 'APPROVED';
+    const balanceUpdate = vi.fn().mockResolvedValue({});
+    const tx = {
+      leaveType: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'lt-annual',
+          name: 'Nghỉ phép năm',
+          defaultQuota: 12,
+          requiresDoc: false,
+        }),
+      },
+      leaveBalance: {
+        findUnique: vi.fn().mockResolvedValue({ id: 'bal-1', allocated: 12, used: 1 }),
+        update: balanceUpdate,
+      },
+      leaveRequest: {
+        updateMany: vi.fn().mockImplementation(async ({ data }) => {
+          currentStatus = data.status;
+          return { count: 1 };
+        }),
+      },
+      leaveRequestEvent: {
+        create: vi.fn().mockResolvedValue({ id: 'evt-reopen' }),
+      },
+    };
+    const makeRecord = () => ({
+      id: 'req-reopen',
+      employeeId: 'emp-1',
+      leaveTypeId: 'lt-annual',
+      startDate: new Date('2026-12-10T00:00:00.000Z'),
+      endDate: new Date('2026-12-10T00:00:00.000Z'),
+      reason: 'Nghỉ phép năm',
+      status: currentStatus,
+      evidencePhotoUrls: [],
+      employee: { id: 'emp-1', fullName: 'Nguyễn Văn A', employeeNo: 'EMP-001' },
+      leaveType: { id: 'lt-annual', name: 'Nghỉ phép năm', requiresDoc: false },
+      events: [],
+    });
+    const customPrisma = {
+      ...prisma,
+      leaveRequest: {
+        findUnique: vi.fn().mockImplementation(async () => makeRecord()),
+        findFirst: vi.fn().mockImplementation(async () => makeRecord()),
+      },
+      $transaction: vi.fn((fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+    };
+    const service = new LeaveService(
+      customPrisma as unknown as PrismaService,
+      storage as unknown as StorageService,
+      audit as unknown as AuditService,
+      notify as unknown as NotificationService,
+    );
+
+    const fromApproved = await service.decide(
+      'req-reopen',
+      { decision: 'CANCEL_APPROVAL', comment: 'Duyệt lại từ Đã duyệt' },
+      'user-mgr',
+      { actorId: 'user-mgr' },
+    );
+    expect(fromApproved.status).toBe('PENDING');
+    expect(balanceUpdate).toHaveBeenCalledTimes(1);
+
+    currentStatus = 'REJECTED';
+    balanceUpdate.mockClear();
+
+    const fromRejected = await service.decide(
+      'req-reopen',
+      { decision: 'CANCEL_APPROVAL', comment: 'Duyệt lại từ Từ chối' },
+      'user-mgr',
+      { actorId: 'user-mgr' },
+    );
+    expect(fromRejected.status).toBe('PENDING');
+    expect(balanceUpdate).not.toHaveBeenCalled();
+  });
 });

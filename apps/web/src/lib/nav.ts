@@ -7,17 +7,23 @@ import {
   FolderKanban,
   ListTodo,
   FileText,
-  MessagesSquare,
+  Bell,
   UserRoundPlus,
   Calculator,
   Award,
   Banknote,
   Settings,
+  Shield,
   type LucideIcon,
 } from 'lucide-react';
-import { PAYROLL_ADJUSTMENT_PERMISSIONS, PAYSLIP_PERMISSIONS, type AuthUser } from '@nexus/shared';
+import {
+  PAYROLL_ADJUSTMENT_PERMISSIONS,
+  PAYSLIP_PERMISSIONS,
+  RBAC_PERMISSIONS,
+  type AuthUser,
+} from '@nexus/shared';
 import { useAuthStore } from '@/stores/auth-store';
-import { canAccessSettings } from '@/features/settings/permissions';
+import { canAccessSettings, hasScopeAll } from '@/features/settings/permissions';
 
 export interface NavItem {
   label: string;
@@ -100,7 +106,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   { label: 'Công việc', href: '/dashboard/cong-viec', icon: ListTodo, permission: 'task:read' },
   { label: 'Tài liệu', href: '/dashboard/tai-lieu', icon: FileText, permission: 'document:read' },
-  { label: 'Trò chuyện', href: '/dashboard/chat', icon: MessagesSquare, permission: 'chat:read' },
+  { label: 'Thông báo', href: '/dashboard/thong-bao', icon: Bell },
 ];
 
 export function canAccessNavItem(
@@ -128,6 +134,12 @@ export function findNavItemForPath(pathname: string) {
       href: '/dashboard/cai-dat',
       icon: Settings,
       customCheck: (user) => canAccessSettings(user),
+    },
+    {
+      label: 'Phân quyền',
+      href: '/dashboard/phan-quyen',
+      icon: Shield,
+      customCheck: (user) => hasScopeAll(user, RBAC_PERMISSIONS.READ),
     },
   ];
   return [...NAV_ITEMS, ...routeAccessItems]

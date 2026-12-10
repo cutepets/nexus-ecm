@@ -9,6 +9,11 @@ const packagesDir = path.resolve(rootDir, '../../packages');
 export default mergeConfig(
   baseConfig,
   defineConfig({
+    oxc: {
+      jsx: {
+        runtime: 'automatic',
+      },
+    },
     resolve: {
       alias: {
         '@': path.join(rootDir, 'src'),

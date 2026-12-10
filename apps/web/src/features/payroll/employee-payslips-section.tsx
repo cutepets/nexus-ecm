@@ -12,6 +12,7 @@ import {
   Download,
   Eye,
   FilePlus2,
+  Filter,
   Loader2,
   MessageSquareWarning,
   Printer,
@@ -24,6 +25,7 @@ import { toast } from 'sonner';
 import { EmptyState } from '@/components/shared/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -151,6 +153,7 @@ export function EmployeePayslipsSection({
   const [monthFilter, setMonthFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<PayslipStatus | ''>('');
   const [page, setPage] = useState(1);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
 
   // Ensure month state for admin/hr/manager (or admin viewing own profile)
   const [ensureMonth, setEnsureMonth] = useState<string>(currentMonth);
@@ -367,7 +370,7 @@ export function EmployeePayslipsSection({
               {/* Net pay highlight */}
               <div
                 className={cn(
-                  'mt-3 flex items-baseline justify-between gap-2 rounded-xl border px-3 py-2.5',
+                  'mt-3 flex min-w-0 items-baseline justify-between gap-2 rounded-xl border px-3 py-2.5',
                   slip.netPay < 0
                     ? 'border-red-200 bg-red-50/70'
                     : 'border-emerald-200 bg-emerald-50/50',
@@ -378,7 +381,7 @@ export function EmployeePayslipsSection({
                 </span>
                 <span
                   className={cn(
-                    'text-lg font-bold tabular-nums',
+                    'whitespace-nowrap text-lg font-bold tabular-nums',
                     slip.netPay < 0 ? 'text-red-700' : 'text-emerald-800',
                   )}
                 >
@@ -386,33 +389,33 @@ export function EmployeePayslipsSection({
                 </span>
               </div>
 
-              {/* 3-col compact metrics */}
-              <div className="mt-2.5 grid grid-cols-3 gap-2 text-xs">
-                <div className="rounded-lg bg-canvas/60 px-2 py-1.5">
-                  <span className="block text-[10px] text-ink-subtle">
+              {/* 3-col compact metrics (anti card-in-card) */}
+              <div className="mt-2.5 grid grid-cols-3 gap-2 border-t border-border/60 pt-2 text-xs">
+                <div className="min-w-0">
+                  <span className="block truncate text-[10px] text-ink-subtle">
                     {PAYROLL_MESSAGES.mobileSlip.workUnitsLabel}
                   </span>
-                  <p className="mt-0.5 font-semibold tabular-nums text-ink">
+                  <p className="mt-0.5 whitespace-nowrap font-semibold tabular-nums text-ink">
                     {formatPayrollNumber(slip.actualWorkUnits)}/
                     {formatPayrollNumber(slip.standardWorkUnits)}
                   </p>
-                  <span className="text-[10px] tabular-nums text-ink-muted">
+                  <span className="whitespace-nowrap text-[10px] tabular-nums text-ink-muted">
                     {formatHours(slip.totalHours)}
                   </span>
                 </div>
-                <div className="rounded-lg bg-canvas/60 px-2 py-1.5">
-                  <span className="block text-[10px] text-ink-subtle">
+                <div className="min-w-0">
+                  <span className="block truncate text-[10px] text-ink-subtle">
                     {PAYROLL_MESSAGES.mobileSlip.grossLabel}
                   </span>
-                  <p className="mt-0.5 font-semibold tabular-nums text-ink">
+                  <p className="mt-0.5 whitespace-nowrap font-semibold tabular-nums text-ink">
                     {formatVnd(slip.grossTotal)}
                   </p>
                 </div>
-                <div className="rounded-lg bg-canvas/60 px-2 py-1.5 text-right">
-                  <span className="block text-[10px] text-ink-subtle">
+                <div className="min-w-0 text-right">
+                  <span className="block truncate text-[10px] text-ink-subtle">
                     {PAYROLL_MESSAGES.mobileSlip.deductionsLabel}
                   </span>
-                  <p className="mt-0.5 font-semibold tabular-nums text-rose-700">
+                  <p className="mt-0.5 whitespace-nowrap font-semibold tabular-nums text-rose-700">
                     {formatVnd(slip.totalDeductions)}
                   </p>
                 </div>
@@ -781,95 +784,124 @@ export function EmployeePayslipsSection({
 
       {/* Bộ lọc dành cho hồ sơ của chính mình (GET /payroll/payslips/me) */}
       {canReadSelf ? (
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Select
-            aria-label="Lọc theo năm"
-            value={yearFilter}
-            onChange={(event) => {
-              setYearFilter(event.target.value);
-              setMonthFilter('');
-              setPage(1);
-            }}
-            className="h-9 w-36"
-          >
-            <option value="">Tất cả năm</option>
-            {yearOptions.map((y) => (
-              <option key={y} value={String(y)}>
-                Năm {y}
-              </option>
-            ))}
-          </Select>
-
-          <MonthSelectPicker
-            value={monthFilter}
-            allowClear
-            placeholder="Tất cả tháng"
-            aria-label="Lọc theo tháng lương"
-            onChange={(nextMonth) => {
-              setMonthFilter(nextMonth);
-              if (nextMonth) {
-                setYearFilter(nextMonth.slice(0, 4));
-              }
-              setPage(1);
-            }}
-          />
-
-          <Select
-            aria-label="Lọc theo trạng thái phiếu lương"
-            value={statusFilter}
-            onChange={(event) => {
-              setStatusFilter(event.target.value as PayslipStatus | '');
-              setPage(1);
-            }}
-            className="h-9 w-44"
-          >
-            <option value="">Tất cả trạng thái</option>
-            {PAYSLIP_STATUSES.map((st) => (
-              <option key={st} value={st}>
-                {PAYSLIP_STATUS_LABELS[st]}
-              </option>
-            ))}
-          </Select>
-
-          {hasActiveFilters ? (
-            <Button type="button" size="sm" variant="ghost" onClick={clearFilters}>
-              <RotateCcw className="size-3.5" /> Xóa lọc
+        <>
+          <div className="flex min-w-0 items-center gap-2 md:hidden">
+            <MonthSelectPicker
+              value={monthFilter}
+              allowClear
+              placeholder="Tất cả tháng"
+              aria-label="Lọc theo tháng lương"
+              onChange={(nextMonth) => {
+                setMonthFilter(nextMonth);
+                if (nextMonth) {
+                  setYearFilter(nextMonth.slice(0, 4));
+                }
+                setPage(1);
+              }}
+              className="min-w-0 flex-1"
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="min-h-10 shrink-0 whitespace-nowrap bg-card"
+              onClick={() => setFilterSheetOpen(true)}
+            >
+              <Filter className="size-4 shrink-0" />
+              <span>{PAYROLL_MESSAGES.actions.filter}</span>
+              {(yearFilter ? 1 : 0) + (statusFilter ? 1 : 0) > 0 ? (
+                <span className="inline-flex size-5 items-center justify-center rounded-full bg-ink text-[11px] font-semibold tabular-nums text-white">
+                  {(yearFilter ? 1 : 0) + (statusFilter ? 1 : 0)}
+                </span>
+              ) : null}
             </Button>
-          ) : null}
-        </div>
+          </div>
+
+          <div className="hidden flex-wrap items-center gap-2.5 md:flex">
+            <Select
+              aria-label="Lọc theo năm"
+              value={yearFilter}
+              onChange={(event) => {
+                setYearFilter(event.target.value);
+                setMonthFilter('');
+                setPage(1);
+              }}
+              className="h-9 w-36"
+            >
+              <option value="">Tất cả năm</option>
+              {yearOptions.map((y) => (
+                <option key={y} value={String(y)}>
+                  Năm {y}
+                </option>
+              ))}
+            </Select>
+
+            <MonthSelectPicker
+              value={monthFilter}
+              allowClear
+              placeholder="Tất cả tháng"
+              aria-label="Lọc theo tháng lương"
+              onChange={(nextMonth) => {
+                setMonthFilter(nextMonth);
+                if (nextMonth) {
+                  setYearFilter(nextMonth.slice(0, 4));
+                }
+                setPage(1);
+              }}
+            />
+
+            <Select
+              aria-label="Lọc theo trạng thái phiếu lương"
+              value={statusFilter}
+              onChange={(event) => {
+                setStatusFilter(event.target.value as PayslipStatus | '');
+                setPage(1);
+              }}
+              className="h-9 w-44"
+            >
+              <option value="">Tất cả trạng thái</option>
+              {PAYSLIP_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {PAYSLIP_STATUS_LABELS[st]}
+                </option>
+              ))}
+            </Select>
+
+            {hasActiveFilters ? (
+              <Button type="button" size="sm" variant="ghost" onClick={clearFilters}>
+                <RotateCcw className="size-3.5" /> Xóa lọc
+              </Button>
+            ) : null}
+          </div>
+        </>
       ) : null}
 
       {/* Thanh xem/tạo phiếu lương theo tháng dành cho Admin/HR/Quản lý */}
       {canEnsure ? (
-        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-canvas/50 p-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <MonthSelectPicker
-              value={ensureMonth}
-              aria-label="Chọn tháng xem hoặc tạo phiếu lương"
-              onChange={(nextMonth) => {
-                if (nextMonth) setEnsureMonth(nextMonth);
-                setEnsureError(null);
-              }}
-            />
-            <Button
-              type="button"
-              size="sm"
-              disabled={ensureMutation.isPending || !ensureMonth}
-              onClick={handleEnsureForMonth}
-            >
-              {ensureMutation.isPending ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <FilePlus2 className="size-4" />
-              )}
-              {ensureButtonLabel}
-            </Button>
-          </div>
-          {!isOwnProfile ? (
-            <span className="text-xs text-ink-subtle">
-              Tạo mới hoặc đồng bộ phiếu lương tháng đã chọn của {employee.fullName}
-            </span>
-          ) : null}
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <MonthSelectPicker
+            value={ensureMonth}
+            aria-label="Chọn tháng mở phiếu lương"
+            onChange={(nextMonth) => {
+              if (nextMonth) setEnsureMonth(nextMonth);
+              setEnsureError(null);
+            }}
+            className="min-w-0 flex-1 sm:flex-none"
+          />
+          <Button
+            type="button"
+            size="sm"
+            className="shrink-0 whitespace-nowrap"
+            disabled={ensureMutation.isPending || !ensureMonth}
+            onClick={handleEnsureForMonth}
+          >
+            {ensureMutation.isPending ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <FilePlus2 className="size-4" />
+            )}
+            {ensureButtonLabel}
+          </Button>
         </div>
       ) : null}
 
@@ -962,14 +994,7 @@ export function EmployeePayslipsSection({
         ) : (
           <EmptyState
             icon={Receipt}
-            title={
-              hasActiveFilters ? 'Không có phiếu lương phù hợp bộ lọc' : 'Chưa có phiếu lương nào'
-            }
-            description={
-              hasActiveFilters
-                ? 'Thử thay đổi năm, tháng hoặc trạng thái lọc để xem các kỳ lương khác.'
-                : 'Phiếu lương từng tháng sẽ xuất hiện tại đây khi kỳ lương được khởi tạo.'
-            }
+            title={hasActiveFilters ? 'Không có phiếu phù hợp' : 'Chưa có phiếu lương'}
             className="border border-dashed border-border bg-canvas/40 py-8"
           />
         )
@@ -978,17 +1003,67 @@ export function EmployeePayslipsSection({
       ) : (
         <EmptyState
           icon={Receipt}
-          title={
-            canEnsure ? 'Chọn tháng để xem hoặc tạo phiếu lương' : 'Chưa có phiếu lương được mở'
-          }
-          description={
-            canEnsure
-              ? `Chọn tháng ở thanh phía trên và nhấn "${ensureButtonLabel}" để tải phiếu lương thật của ${employee.fullName}.`
-              : 'Bạn chỉ có quyền xem chi tiết khi mở trực tiếp một phiếu lương cụ thể.'
-          }
+          title={canEnsure ? 'Chọn tháng để mở phiếu' : 'Chưa có phiếu lương'}
           className="border border-dashed border-border bg-canvas/40 py-8"
         />
       )}
+
+      {/* Mobile Self Filter Sheet */}
+      <Dialog open={filterSheetOpen} onOpenChange={setFilterSheetOpen}>
+        <DialogContent className="bottom-0 left-0 top-auto max-h-[85dvh] w-full max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl border-x-0 border-b-0 bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:left-1/2 sm:top-1/2 sm:w-[calc(100vw-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-card sm:border sm:p-5">
+          <DialogTitle className="!text-lg">
+            {PAYROLL_MESSAGES.actions.filterSheetTitle}
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            {PAYROLL_MESSAGES.actions.filterSheetTitle}
+          </DialogDescription>
+          <div className="mt-4 space-y-3">
+            <Select
+              aria-label="Lọc theo năm"
+              value={yearFilter}
+              onChange={(event) => {
+                setYearFilter(event.target.value);
+                setMonthFilter('');
+                setPage(1);
+              }}
+              className="w-full"
+            >
+              <option value="">Tất cả năm</option>
+              {yearOptions.map((y) => (
+                <option key={y} value={String(y)}>
+                  Năm {y}
+                </option>
+              ))}
+            </Select>
+            <Select
+              aria-label="Lọc theo trạng thái phiếu lương"
+              value={statusFilter}
+              onChange={(event) => {
+                setStatusFilter(event.target.value as PayslipStatus | '');
+                setPage(1);
+              }}
+              className="w-full"
+            >
+              <option value="">Tất cả trạng thái</option>
+              {PAYSLIP_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {PAYSLIP_STATUS_LABELS[st]}
+                </option>
+              ))}
+            </Select>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
+              {hasActiveFilters ? (
+                <Button type="button" size="sm" variant="secondary" onClick={clearFilters}>
+                  <RotateCcw className="size-3.5" /> Xóa lọc
+                </Button>
+              ) : null}
+              <Button type="button" size="sm" onClick={() => setFilterSheetOpen(false)}>
+                {PAYROLL_MESSAGES.actions.apply}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <PayslipDetailDialog
         payslipId={activePayslipId}

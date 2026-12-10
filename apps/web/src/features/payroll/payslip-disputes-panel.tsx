@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Eye,
+  Filter,
   Loader2,
   MessageSquare,
   MessageSquarePlus,
@@ -681,6 +682,7 @@ export function PayrollDisputesTab({
   const [branchId, setBranchId] = useState('');
   const [status, setStatus] = useState<PayslipDisputeStatus | ''>('');
   const [page, setPage] = useState(1);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
 
   const branchesQuery = useEmployeeBranches();
   const branchOptions = useMemo(() => branchesQuery.data ?? [], [branchesQuery.data]);
@@ -698,10 +700,42 @@ export function PayrollDisputesTab({
   const totalPages = disputesQuery.data?.totalPages ?? 0;
 
   const hasFilters = Boolean((!isSelfScope && branchId) || status);
+  const activeFilterCount = (!isSelfScope && branchId ? 1 : 0) + (status ? 1 : 0);
 
   return (
     <div className="space-y-4">
-      <section className="rounded-card border border-border bg-card p-3.5 shadow-card">
+      {/* Mobile compact filter bar */}
+      <div className="flex min-w-0 items-center gap-2 md:hidden">
+        <MonthSelectPicker
+          value={month}
+          allowClear
+          placeholder={PAYROLL_MESSAGES.filters.monthAll}
+          aria-label={PAYROLL_MESSAGES.filters.monthAria}
+          onChange={(nextValue) => {
+            setMonth(nextValue);
+            setPage(1);
+          }}
+          className="min-w-0 flex-1"
+        />
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="min-h-10 shrink-0 whitespace-nowrap bg-card"
+          onClick={() => setFilterSheetOpen(true)}
+        >
+          <Filter className="size-4 shrink-0" />
+          <span>{PAYROLL_MESSAGES.actions.filter}</span>
+          {activeFilterCount > 0 ? (
+            <span className="inline-flex size-5 items-center justify-center rounded-full bg-ink text-[11px] font-semibold tabular-nums text-white">
+              {activeFilterCount}
+            </span>
+          ) : null}
+        </Button>
+      </div>
+
+      {/* Desktop filters */}
+      <section className="hidden rounded-card border border-border bg-card p-3.5 shadow-card md:block">
         <div className="flex flex-wrap items-center gap-2.5">
           <MonthSelectPicker
             value={month}
@@ -939,7 +973,7 @@ export function PayrollDisputesTab({
 
           {totalPages > 1 ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-border bg-card px-4 py-2.5 text-xs text-ink-muted shadow-card">
-              <span className="tabular-nums">
+              <span className="whitespace-nowrap tabular-nums">
                 {PAYROLL_MESSAGES.pagination.itemSummary(
                   page,
                   Math.max(1, totalPages),
@@ -971,6 +1005,73 @@ export function PayrollDisputesTab({
           ) : null}
         </>
       )}
+
+      {/* Mobile Filter Sheet */}
+      <Dialog open={filterSheetOpen} onOpenChange={setFilterSheetOpen}>
+        <DialogContent className="bottom-0 left-0 top-auto max-h-[85dvh] w-full max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl border-x-0 border-b-0 bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:left-1/2 sm:top-1/2 sm:w-[calc(100vw-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-card sm:border sm:p-5">
+          <DialogTitle className="!text-lg">
+            {PAYROLL_MESSAGES.actions.filterSheetTitle}
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            {PAYROLL_MESSAGES.actions.filterSheetTitle}
+          </DialogDescription>
+          <div className="mt-4 space-y-3">
+            {!isSelfScope ? (
+              <Select
+                value={branchId}
+                onChange={(event) => {
+                  setBranchId(event.target.value);
+                  setPage(1);
+                }}
+                aria-label={PAYROLL_MESSAGES.filters.branchAria}
+                className="w-full"
+              >
+                <option value="">{PAYROLL_MESSAGES.filters.branchAll}</option>
+                {branchOptions.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name}
+                  </option>
+                ))}
+              </Select>
+            ) : null}
+            <Select
+              value={status}
+              onChange={(event) => {
+                setStatus(event.target.value as PayslipDisputeStatus | '');
+                setPage(1);
+              }}
+              aria-label={PAYROLL_MESSAGES.filters.statusAria}
+              className="w-full"
+            >
+              <option value="">{PAYROLL_MESSAGES.filters.statusAll}</option>
+              {PAYSLIP_DISPUTE_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {PAYSLIP_DISPUTE_STATUS_LABELS[st]}
+                </option>
+              ))}
+            </Select>
+            <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
+              {hasFilters ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setBranchId('');
+                    setStatus('');
+                    setPage(1);
+                  }}
+                >
+                  <RotateCcw className="size-3.5" /> {PAYROLL_MESSAGES.actions.clearFilters}
+                </Button>
+              ) : null}
+              <Button type="button" size="sm" onClick={() => setFilterSheetOpen(false)}>
+                {PAYROLL_MESSAGES.actions.apply}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

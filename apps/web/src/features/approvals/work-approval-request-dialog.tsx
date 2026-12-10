@@ -1066,14 +1066,14 @@ export function WorkApprovalRequestDialog({
         ? 'Mô tả tình trạng sức khỏe'
         : 'Nhập lý do nghỉ phép'
       : attendanceType === 'MISSED_PUNCH'
-        ? 'VD: Quên chấm vào ca sáng'
+        ? 'Nhập lý do bù công'
         : attendanceType === 'WRONG_SCHEDULE'
-          ? 'VD: Đổi sang ca chiều theo phân công cửa hàng'
+          ? 'Nhập lý do đổi ca'
           : attendanceType === 'LATE_ARRIVAL'
-            ? 'VD: Kẹt xe hoặc có việc đột xuất buổi sáng'
+            ? 'Nhập lý do đi muộn / về sớm'
             : attendanceType === 'OVERTIME'
-              ? 'Mô tả công việc làm thêm giờ'
-              : 'Nhập nội dung cần quản lý xem xét';
+              ? 'Mô tả công việc làm thêm'
+              : 'Nhập nội dung cần xem xét';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

@@ -8,6 +8,11 @@ import {
 import { isoDateInTimeZone, loadCompanyTimezone } from '../../../common/utils/company-time';
 import { PrismaService } from '../../../core/prisma/prisma.service';
 import {
+  buildExcludeDirectorEmployeeWhere,
+  DIRECTOR_CHECK_EMPLOYEE_SELECT,
+  isDirectorEmployee,
+} from '../payroll-director.util';
+import {
   PAYSLIP_PERMISSIONS,
   PAYSLIP_STATUSES,
   PayrollFundReportQueryDto,
@@ -121,10 +126,11 @@ export class PayrollReportsService {
 
     const payslipWhere: Prisma.PayslipWhereInput = {
       payrollMonth: { in: allQueryMonths },
+      employee: buildExcludeDirectorEmployeeWhere(),
       ...(scopedBranchIds ? { branchId: { in: scopedBranchIds } } : {}),
     };
 
-    const [payslips, advanceDebtSummary] = await Promise.all([
+    const [rawPayslips, advanceDebtSummary] = await Promise.all([
       this.prisma.payslip.findMany({
         where: payslipWhere,
         select: {
@@ -147,10 +153,12 @@ export class PayrollReportsService {
           paidAmount: true,
           remainingDebtAmount: true,
           branch: { select: { id: true, code: true, name: true } },
+          employee: { select: DIRECTOR_CHECK_EMPLOYEE_SELECT },
         },
       }),
       this.computeAdvanceDebtSummary(payrollMonth, scopedBranchIds),
     ]);
+    const payslips = rawPayslips.filter((p) => !isDirectorEmployee(p.employee));
 
     const currentRows = payslips.filter((p) => p.payrollMonth === payrollMonth);
     const previousRows = payslips.filter((p) => p.payrollMonth === previousMonth);
@@ -252,19 +260,32 @@ export class PayrollReportsService {
   ): Promise<PayrollFundAdvanceDebtSummary> {
     const employeeWhere: Prisma.EmployeeWhereInput = {
       deletedAt: null,
+      ...buildExcludeDirectorEmployeeWhere(),
       ...(scopedBranchIds ? { primaryBranchId: { in: scopedBranchIds } } : {}),
     };
 
-    const employees = await this.prisma.employee.findMany({
+    const rawEmployees = await this.prisma.employee.findMany({
       where: employeeWhere,
       select: {
         id: true,
         employeeNo: true,
         fullName: true,
+        jobTitle: true,
         primaryBranchId: true,
         primaryBranch: { select: { id: true, name: true } },
+        position: { select: { title: true } },
+        user: {
+          select: {
+            roles: {
+              select: {
+                role: { select: { code: true, name: true } },
+              },
+            },
+          },
+        },
       },
     });
+    const employees = rawEmployees.filter((e) => !isDirectorEmployee(e));
     if (employees.length === 0) {
       return {
         totalActiveAdvanceInMonth: 0,

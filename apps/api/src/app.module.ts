@@ -22,7 +22,6 @@ import { AttendanceModule } from './modules/attendance/attendance.module';
 import { LeaveModule } from './modules/leave/leave.module';
 import { ProjectsModule } from './modules/projects/projects.module';
 import { DocumentsModule } from './modules/documents/documents.module';
-import { ChatModule } from './modules/chat/chat.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
@@ -31,6 +30,7 @@ import { CandidatesModule } from './modules/candidates/candidates.module';
 import { SecurityModule } from './modules/security/security.module';
 import { IpSecurityGuard } from './modules/security/ip-security.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { RolePreviewGuard } from './modules/rbac/role-preview.guard';
 import { PermissionsGuard } from './common/guards/permissions.guard';
 
 @Module({
@@ -66,7 +66,6 @@ import { PermissionsGuard } from './common/guards/permissions.guard';
     LeaveModule,
     ProjectsModule,
     DocumentsModule,
-    ChatModule,
     DashboardModule,
     SettingsModule,
     IntegrationsModule,
@@ -75,10 +74,11 @@ import { PermissionsGuard } from './common/guards/permissions.guard';
     SecurityModule,
   ],
   providers: [
-    // Order matters: throttle → authenticate → authorize.
+    // Order matters: throttle → authenticate → role-preview (downgrade-only) → authorize.
     { provide: APP_GUARD, useClass: IpSecurityGuard },
     { provide: APP_GUARD, useClass: AppThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: RolePreviewGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
   ],
 })

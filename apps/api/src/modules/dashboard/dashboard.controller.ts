@@ -1,9 +1,23 @@
-import { Controller, ForbiddenException, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { DashboardService } from './dashboard.service';
 import { NotificationsService } from './notifications.service';
 import { SearchService } from './search.service';
 import { CalendarService } from './calendar.service';
+import { BroadcastNotificationDto, ListNotificationsQueryDto } from './dto/notifications.dto';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 import {
   CurrentUser,
@@ -79,28 +93,72 @@ export class DashboardController {
     });
   }
 
-  // ---- Notifications ----
+  // ---- Notifications (static routes MUST be declared BEFORE `:id` routes) ----
   @Get('notifications')
   @RequirePermissions('notification:read')
-  myNotifications(@CurrentUser() user: RequestUser, @Query('unread') unread?: string) {
-    return this.notifications.list(user.id, unread === 'true');
+  @ApiOperation({ summary: 'List current user notifications with pagination & filter' })
+  myNotifications(@CurrentUser() user: RequestUser, @Query() query: ListNotificationsQueryDto) {
+    return this.notifications.list(user.id, query);
   }
 
   @Get('notifications/unread-count')
   @RequirePermissions('notification:read')
+  @ApiOperation({ summary: 'Get unread notification count for current user' })
   unreadCount(@CurrentUser() user: RequestUser) {
     return this.notifications.unreadCount(user.id);
   }
 
-  @Post('notifications/:id/read')
+  @Patch('notifications/read-all')
+  @HttpCode(HttpStatus.OK)
   @RequirePermissions('notification:read')
-  markRead(@Param('id') id: string, @CurrentUser() user: RequestUser) {
-    return this.notifications.markRead(user.id, id);
+  @ApiOperation({ summary: 'Mark all notifications of current user as read (PATCH)' })
+  markAllReadPatch(@CurrentUser() user: RequestUser) {
+    return this.notifications.markAllRead(user.id);
   }
 
   @Post('notifications/read-all')
+  @HttpCode(HttpStatus.OK)
   @RequirePermissions('notification:read')
+  @ApiOperation({ summary: 'Mark all notifications of current user as read (POST compatibility)' })
   markAllRead(@CurrentUser() user: RequestUser) {
     return this.notifications.markAllRead(user.id);
+  }
+
+  @Post('notifications/broadcast')
+  @HttpCode(HttpStatus.CREATED)
+  @RequirePermissions('notification:read')
+  @ApiOperation({
+    summary: 'Broadcast internal notification (Admin: ALL/BRANCH, Manager: own BRANCH)',
+  })
+  broadcastNotification(
+    @Body() dto: BroadcastNotificationDto,
+    @CurrentUser() user: RequestUser,
+    @Req() req?: Request,
+  ) {
+    const ip =
+      (typeof req?.headers?.['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0]?.trim()
+        : undefined) ?? req?.ip;
+    const ua =
+      typeof req?.headers?.['user-agent'] === 'string' ? req.headers['user-agent'] : undefined;
+    return this.notifications.broadcast(dto, user, { actorId: user.id, ip, ua });
+  }
+
+  @Patch('notifications/:id/read')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('notification:read')
+  @ApiOperation({ summary: 'Mark a single notification of current user as read (PATCH)' })
+  markReadPatch(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.notifications.markRead(user.id, id);
+  }
+
+  @Post('notifications/:id/read')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('notification:read')
+  @ApiOperation({
+    summary: 'Mark a single notification of current user as read (POST compatibility)',
+  })
+  markRead(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.notifications.markRead(user.id, id);
   }
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { Pencil, Trash2, X } from 'lucide-react';
+import { Pencil, RotateCcw, Trash2, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -297,6 +297,7 @@ export function ApprovalProposalCard({
 export function ApprovalDecisionSection({
   canProcess,
   isApproved = false,
+  isFinalized = false,
   canWithdraw,
   withdrawLabel = 'Rút đơn',
   isWithdrawing = false,
@@ -309,11 +310,13 @@ export function ApprovalDecisionSection({
   onApprove,
   onReject,
   onNeedsMoreInfo,
+  onReopenApproval,
   onCancelApproval,
   hideStandaloneWithdraw = false,
 }: {
   canProcess: boolean;
   isApproved?: boolean;
+  isFinalized?: boolean;
   canWithdraw: boolean;
   withdrawLabel?: string;
   isWithdrawing?: boolean;
@@ -326,9 +329,13 @@ export function ApprovalDecisionSection({
   onApprove: () => void;
   onReject: () => void;
   onNeedsMoreInfo: () => void;
+  onReopenApproval?: () => void;
   onCancelApproval?: () => void;
   hideStandaloneWithdraw?: boolean;
 }) {
+  const finalized = isFinalized || isApproved;
+  const handleReopen = onReopenApproval ?? onCancelApproval;
+
   if (!canProcess) {
     if (!canWithdraw || hideStandaloneWithdraw) return null;
     return (
@@ -351,13 +358,13 @@ export function ApprovalDecisionSection({
 
   return (
     <section className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-      {!isApproved ? extraFields : null}
+      {!finalized ? extraFields : null}
       <div>
         <label
           htmlFor="approval-decision-review-note"
           className="block text-sm font-medium text-amber-950"
         >
-          {isApproved ? 'Ghi chú hủy duyệt (không bắt buộc)' : 'Ghi chú phê duyệt'}
+          {finalized ? 'Ghi chú duyệt lại (không bắt buộc)' : 'Ghi chú phê duyệt'}
         </label>
         <Textarea
           id="approval-decision-review-note"
@@ -368,15 +375,15 @@ export function ApprovalDecisionSection({
         />
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {isApproved && onCancelApproval ? (
+        {finalized && handleReopen ? (
           <Button
             type="button"
             variant="secondary"
             className="min-h-11"
             disabled={isSubmitting}
-            onClick={onCancelApproval}
+            onClick={handleReopen}
           >
-            <X /> Hủy duyệt
+            <RotateCcw className="size-4" aria-hidden="true" /> Duyệt lại
           </Button>
         ) : (
           <>

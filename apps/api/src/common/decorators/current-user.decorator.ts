@@ -8,6 +8,7 @@ export interface RequestUser {
   permissionScopes?: Record<string, 'ALL' | 'BRANCH' | 'SELF'>;
   branchAssignments?: { branchId: string; effectiveFrom: Date; effectiveTo: Date | null }[];
   primaryBranchId?: string | null;
+  branchId?: string | null;
   employeeId?: string | null;
   isSuperAdmin?: boolean;
   sessionId?: string | null;
