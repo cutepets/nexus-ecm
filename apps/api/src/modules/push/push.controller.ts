@@ -13,8 +13,10 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { CurrentUser, type RequestUser } from '../../common/decorators/current-user.decorator';
-import type { WebPushService } from '../../core/notification/web-push.service';
-import type { SubscribePushDto, UnsubscribePushDto } from './dto/push.dto';
+// biome-ignore lint/style/useImportType: NestJS DI requires runtime class metadata
+import { WebPushService } from '../../core/notification/web-push.service';
+// biome-ignore lint/style/useImportType: NestJS ValidationPipe requires runtime DTO metadata
+import { SubscribePushDto, UnsubscribePushDto } from './dto/push.dto';
 
 @ApiTags('push')
 @ApiBearerAuth()

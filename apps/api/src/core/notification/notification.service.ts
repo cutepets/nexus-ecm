@@ -1,13 +1,16 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import type { NotificationEventKey } from '../../modules/settings/dto/notification-channels.dto';
-import type { PrismaService } from '../prisma/prisma.service';
-import type {
+// biome-ignore lint/style/useImportType: NestJS DI requires runtime class metadata
+import { PrismaService } from '../prisma/prisma.service';
+// biome-ignore lint/style/useImportType: NestJS DI requires runtime class metadata
+import {
   NotificationChannelsService,
-  RuntimeChannelSettings,
-  RuntimeTemplate,
+  type RuntimeChannelSettings,
+  type RuntimeTemplate,
 } from './notification-channels.service';
 import { renderNotificationTemplate } from './notification-template.util';
-import type { WebPushService } from './web-push.service';
+// biome-ignore lint/style/useImportType: NestJS DI requires runtime class metadata
+import { WebPushService } from './web-push.service';
 
 export interface NotifyInput {
   type: string;

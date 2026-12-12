@@ -5,9 +5,12 @@ import {
   permissionScope,
   type RequestUser,
 } from '../../common/decorators/current-user.decorator';
-import type { AuditContext, AuditService } from '../../core/audit/audit.service';
-import type { WebPushService } from '../../core/notification/web-push.service';
-import type { PrismaService } from '../../core/prisma/prisma.service';
+// biome-ignore lint/style/useImportType: NestJS DI requires runtime class metadata
+import { type AuditContext, AuditService } from '../../core/audit/audit.service';
+// biome-ignore lint/style/useImportType: NestJS DI requires runtime class metadata
+import { WebPushService } from '../../core/notification/web-push.service';
+// biome-ignore lint/style/useImportType: NestJS DI requires runtime class metadata
+import { PrismaService } from '../../core/prisma/prisma.service';
 import type { BroadcastNotificationDto, ListNotificationsQueryDto } from './dto/notifications.dto';
 
 export interface SerializedNotificationItem {

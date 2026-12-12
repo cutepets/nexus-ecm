@@ -7,7 +7,8 @@ import {
   type OnModuleDestroy,
 } from '@nestjs/common';
 import webpush from 'web-push';
-import type { PrismaService } from '../prisma/prisma.service';
+// biome-ignore lint/style/useImportType: NestJS DI requires runtime class metadata
+import { PrismaService } from '../prisma/prisma.service';
 import { buildWebPushPayload, type WebPushNotificationInput } from './web-push.payload.util';
 
 export interface SubscribeWebPushInput {
