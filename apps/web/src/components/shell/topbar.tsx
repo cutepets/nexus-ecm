@@ -50,6 +50,7 @@ import {
   playNotificationTone,
 } from '@/features/notifications/sound';
 import { NotificationSoundDialog } from '@/features/notifications/notification-sound-dialog';
+import { syncAppBadge, unsubscribeCurrentDevice } from '@/features/notifications/web-push';
 import { MobileBottomNavSettingsDialog } from '@/components/layout/mobile-bottom-nav-settings';
 import { RolePreviewSwitcher } from '@/components/layout/role-preview-switcher';
 import { getRolePreviewLabel, isRealAdminUser } from '@/stores/role-preview';
@@ -129,6 +130,16 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   const [browserPermission, setBrowserPermission] = useState<
     NotificationPermission | 'unsupported'
   >('unsupported');
+
+  useEffect(() => {
+    if (!canReadNotifications) {
+      syncAppBadge(0);
+      return;
+    }
+    if (unread) {
+      syncAppBadge(unread.count);
+    }
+  }, [canReadNotifications, unread]);
 
   useEffect(() => {
     if ('Notification' in window) setBrowserPermission(window.Notification.permission);
@@ -593,9 +604,13 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
             <DropdownMenuSeparator />
             <DropdownMenuItem
               className="text-red-600 focus:text-red-700"
-              onSelect={() =>
-                logout.mutate(undefined, { onSuccess: () => router.replace('/login') })
-              }
+              onSelect={() => {
+                void unsubscribeCurrentDevice()
+                  .catch(() => undefined)
+                  .finally(() => {
+                    logout.mutate(undefined, { onSuccess: () => router.replace('/login') });
+                  });
+              }}
             >
               <LogOut /> Đăng xuất
             </DropdownMenuItem>

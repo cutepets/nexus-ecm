@@ -96,6 +96,7 @@ model User {
   securityPolicySettingsUpdated    SecurityPolicySettings[]      @relation("SecurityPolicySettingsUpdatedBy")
   notificationChannelSettingsUpdated NotificationChannelSettings[] @relation("NotificationChannelSettingsUpdatedBy")
   notificationTemplatesUpdated       NotificationTemplate[]        @relation("NotificationTemplateUpdatedBy")
+  pushSubscriptions                  PushSubscription[]
 
   @@index([email])
   @@map("users")
@@ -333,6 +334,22 @@ model Notification {
 
   @@index([userId, isRead])
   @@map("notifications")
+}
+
+model PushSubscription {
+  id         String    @id @default(cuid())
+  userId     String
+  endpoint   String    @unique @db.Text
+  p256dh     String    @db.VarChar(255)
+  auth       String    @db.VarChar(255)
+  userAgent  String?   @db.VarChar(512)
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  disabledAt DateTime?
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, disabledAt])
+  @@map("push_subscriptions")
 }
 
 /// Singleton notification channel & SMTP settings (Settings Phase 3 Stage 3).

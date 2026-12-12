@@ -1,12 +1,13 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import type { NotificationEventKey } from '../../modules/settings/dto/notification-channels.dto';
-import { PrismaService } from '../prisma/prisma.service';
-import {
+import type { PrismaService } from '../prisma/prisma.service';
+import type {
   NotificationChannelsService,
-  type RuntimeChannelSettings,
-  type RuntimeTemplate,
+  RuntimeChannelSettings,
+  RuntimeTemplate,
 } from './notification-channels.service';
 import { renderNotificationTemplate } from './notification-template.util';
+import type { WebPushService } from './web-push.service';
 
 export interface NotifyInput {
   type: string;
@@ -58,6 +59,7 @@ export class NotificationService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly channels?: NotificationChannelsService,
+    @Optional() private readonly webPush?: WebPushService,
   ) {}
 
   private async resolveChannelSettings(): Promise<RuntimeChannelSettings> {
@@ -189,6 +191,13 @@ export class NotificationService {
             body: resolvedBody,
             data: (input.data as object) ?? undefined,
           },
+        });
+        this.webPush?.enqueueSendToUsers([userId], {
+          type: input.type,
+          eventKey: input.eventKey,
+          title: resolvedTitle,
+          body: resolvedBody,
+          data: input.data,
         });
       }
 

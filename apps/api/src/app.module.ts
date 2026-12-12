@@ -28,6 +28,7 @@ import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { PayrollModule } from './modules/payroll/payroll.module';
 import { CandidatesModule } from './modules/candidates/candidates.module';
 import { SecurityModule } from './modules/security/security.module';
+import { PushModule } from './modules/push/push.module';
 import { IpSecurityGuard } from './modules/security/ip-security.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolePreviewGuard } from './modules/rbac/role-preview.guard';
@@ -72,6 +73,7 @@ import { PermissionsGuard } from './common/guards/permissions.guard';
     PayrollModule,
     CandidatesModule,
     SecurityModule,
+    PushModule,
   ],
   providers: [
     // Order matters: throttle → authenticate → role-preview (downgrade-only) → authorize.

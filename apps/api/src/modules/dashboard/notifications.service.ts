@@ -5,8 +5,9 @@ import {
   permissionScope,
   type RequestUser,
 } from '../../common/decorators/current-user.decorator';
-import { type AuditContext, AuditService } from '../../core/audit/audit.service';
-import { PrismaService } from '../../core/prisma/prisma.service';
+import type { AuditContext, AuditService } from '../../core/audit/audit.service';
+import type { WebPushService } from '../../core/notification/web-push.service';
+import type { PrismaService } from '../../core/prisma/prisma.service';
 import type { BroadcastNotificationDto, ListNotificationsQueryDto } from './dto/notifications.dto';
 
 export interface SerializedNotificationItem {
@@ -102,6 +103,7 @@ export class NotificationsService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly audit?: AuditService,
+    @Optional() private readonly webPush?: WebPushService,
   ) {}
 
   async list(
@@ -234,6 +236,13 @@ export class NotificationsService {
           body: bodyText || null,
           data: dataPayload as Prisma.InputJsonValue,
         })),
+      });
+
+      this.webPush?.enqueueSendToUsers(recipientUserIds, {
+        type: 'ANNOUNCEMENT',
+        title,
+        body: bodyText || null,
+        data: dataPayload,
       });
     }
 
