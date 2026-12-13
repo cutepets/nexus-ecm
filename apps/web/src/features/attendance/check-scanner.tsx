@@ -9,10 +9,13 @@ import { Button } from '@/components/ui/button';
 import { useFaceCamera } from './face/useFaceCamera';
 import { captureAttendancePhoto } from './attendance-photo';
 import {
+  classifyAttendanceLocationError,
   findPreferredAttendanceLocation,
   getAttendanceLocation,
   isNearAttendanceLocation,
+  openNativeLocationSettings,
   readAttendanceLocation,
+  type AttendanceLocationErrorCode,
   type AttendanceLocationFix,
   type PreferredAttendanceLocation,
 } from './attendance-location';
@@ -126,6 +129,9 @@ export function CheckScanner({
   }, [coords, eligibleLocations, preflightLocation]);
   const matchedLocation = nearestLocation?.inRange ? nearestLocation.location : null;
   const [locationError, setLocationError] = useState('');
+  const [locationErrorCode, setLocationErrorCode] = useState<AttendanceLocationErrorCode | null>(
+    null,
+  );
   const [locationLoading, setLocationLoading] = useState(false);
   const [gpsExceptionType, setGpsExceptionType] = useState<
     'GPS_UNAVAILABLE' | 'GPS_PERMISSION_DENIED' | 'OUTSIDE_GEOFENCE'
@@ -141,6 +147,7 @@ export function CheckScanner({
     cameraReady,
     recognitionReady,
     error: cameraError,
+    permissionDenied: cameraPermissionDenied,
     capturePhoto: captureRawPhoto,
     facingMode,
     switchCamera,
@@ -422,6 +429,7 @@ export function CheckScanner({
           accuracyMeters: cached.accuracyMeters,
         });
         setLocationError('');
+        setLocationErrorCode(null);
         setLocationLoading(false);
         setActiveIncident((current) =>
           current && isGpsAttendanceIncident(current.exceptionType) ? null : current,
@@ -431,9 +439,10 @@ export function CheckScanner({
       }
 
       setLocationError('');
+      setLocationErrorCode(null);
       setLocationLoading(true);
       setHint('Đang xác định vị trí…');
-      void getAttendanceLocation(forceFresh || Boolean(cached))
+      void getAttendanceLocation(forceFresh || Boolean(cached), { promptEnableLocation: true })
         .then((fix) => {
           if (fix.nativeVerified) {
             nativeIntegrityRef.current = {
@@ -448,6 +457,7 @@ export function CheckScanner({
           if (fix.isMock) {
             setCoords(null);
             setGpsExceptionType('GPS_UNAVAILABLE');
+            setLocationErrorCode('UNAVAILABLE');
             setLocationError(
               'Phát hiện vị trí giả lập (Fake GPS). Vui lòng tắt ứng dụng giả lập vị trí và định vị lại.',
             );
@@ -465,6 +475,7 @@ export function CheckScanner({
           setCoords(nextCoords);
           if (isNearBranch || !eligibleLocations?.length) {
             setLocationError('');
+            setLocationErrorCode(null);
             setGpsExceptionType('GPS_UNAVAILABLE');
             setActiveIncident((current) =>
               current && isGpsAttendanceIncident(current.exceptionType) ? null : current,
@@ -473,6 +484,7 @@ export function CheckScanner({
             const msg =
               'Vị trí vẫn ngoài phạm vi các điểm chấm công. Hãy đến gần chi nhánh rồi định vị lại.';
             setLocationError(msg);
+            setLocationErrorCode(null);
             setGpsExceptionType('OUTSIDE_GEOFENCE');
             if (gpsRequired) {
               const preferred = findPreferredAttendanceLocation(fix, eligibleLocations);
@@ -494,18 +506,12 @@ export function CheckScanner({
           setHint('Đang khởi động camera…');
         })
         .catch((error: unknown) => {
-          const geolocationError = error as GeolocationPositionError;
+          const classified = classifyAttendanceLocationError(error);
           const exType =
-            geolocationError.code === geolocationError.PERMISSION_DENIED
-              ? 'GPS_PERMISSION_DENIED'
-              : 'GPS_UNAVAILABLE';
-          const msg =
-            geolocationError.code === geolocationError.PERMISSION_DENIED
-              ? 'Quyền Vị trí đang bị từ chối. Hãy bật quyền Vị trí cho trình duyệt rồi thử lại.'
-              : error instanceof Error
-                ? error.message
-                : 'Không lấy được vị trí GPS. Hãy bật Dịch vụ định vị và thử lại.';
+            classified.code === 'PERMISSION_DENIED' ? 'GPS_PERMISSION_DENIED' : 'GPS_UNAVAILABLE';
+          const msg = classified.message;
           setGpsExceptionType(exType);
+          setLocationErrorCode(classified.code);
           setLocationError(msg);
           setLocationLoading(false);
           if (gpsRequired) {
@@ -1124,6 +1130,15 @@ export function CheckScanner({
               : hint
       : hint);
 
+  const hasNativeLocationSettings = Boolean(getDeviceIntegrityPlugin()?.openLocationSettings);
+  const locationPermissionDenied =
+    gpsRequired && Boolean(locationError) && locationErrorCode === 'PERMISSION_DENIED';
+  const locationServiceOff =
+    gpsRequired &&
+    Boolean(locationError) &&
+    (locationErrorCode === 'LOCATION_SERVICES_DISABLED' ||
+      locationErrorCode === 'LOCATION_SERVICES_DENIED');
+
   return (
     <AttendanceCameraView
       videoRef={videoRef}
@@ -1134,9 +1149,12 @@ export function CheckScanner({
       gpsRequired={gpsRequired}
       countdown={countdown}
       cameraPermissionDenied={Boolean(
-        cameraError?.toLowerCase().includes('quyền camera') ||
+        cameraPermissionDenied ||
+          cameraError?.toLowerCase().includes('quyền camera') ||
           cameraError?.toLowerCase().includes('quyền truy cập camera'),
       )}
+      locationPermissionDenied={locationPermissionDenied}
+      locationServiceOff={locationServiceOff}
       hasLocation={Boolean(coords)}
       locationLoading={gpsRequired && locationLoading}
       locationError={effectiveLocationError}
@@ -1150,6 +1168,9 @@ export function CheckScanner({
       onExit={exitScanner}
       onRetry={tryAgain}
       onRequestCameraPermission={() => void retryCameraPermission()}
+      onOpenLocationSettings={
+        hasNativeLocationSettings ? () => void openNativeLocationSettings() : undefined
+      }
       onOpenIncidentApproval={onOpenIncidentApproval ? handleOpenIncidentApproval : undefined}
       onSwitchCamera={changeCamera}
       onDone={() => {

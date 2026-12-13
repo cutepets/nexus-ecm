@@ -12,7 +12,6 @@ import {
   MapPin,
   PlusSquare,
   Share,
-  ShieldAlert,
 } from 'lucide-react';
 
 interface MiniAppIconProps {
@@ -20,6 +19,7 @@ interface MiniAppIconProps {
   monogram: string;
   alt: string;
   sizeClass?: string;
+  fit?: 'contain' | 'cover';
 }
 
 export function MiniAppIcon({
@@ -28,6 +28,7 @@ export function MiniAppIcon({
   alt,
   sizeClass = 'size-10',
   pixelSize = 48,
+  fit = 'contain',
 }: MiniAppIconProps & { pixelSize?: number }) {
   if (iconUrl) {
     return (
@@ -37,7 +38,9 @@ export function MiniAppIcon({
         width={pixelSize}
         height={pixelSize}
         unoptimized
-        className={`${sizeClass} shrink-0 rounded-xl bg-white object-contain ring-1 ring-border`}
+        className={`${sizeClass} shrink-0 rounded-xl ${
+          fit === 'cover' ? 'bg-ink object-cover' : 'bg-white object-contain'
+        } ring-1 ring-border`}
       />
     );
   }
@@ -88,24 +91,22 @@ export function AndroidUnknownSourceVisual() {
 
 export function AndroidPlayProtectVisual() {
   return (
-    <div
-      aria-hidden="true"
-      className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-canvas px-3.5 py-2.5 text-[13px]"
-    >
-      <span className="flex items-center gap-2 text-ink-muted">
-        <ShieldAlert className="size-4 shrink-0 text-amber-600" />
-        <span>Đã chặn bởi Play Protect</span>
-      </span>
-      <span className="flex flex-wrap items-center gap-1.5">
-        <span className="rounded-lg bg-white px-2.5 py-1 font-medium text-ink ring-2 ring-red-500">
-          Chi tiết khác
-        </span>
-        <ArrowRight className="size-3.5 shrink-0 text-ink-muted" />
-        <span className="rounded-lg bg-white px-2.5 py-1 font-semibold text-ink ring-2 ring-red-500">
-          Vẫn cài đặt
-        </span>
-      </span>
-    </div>
+    <figure className="mt-2.5 rounded-xl bg-canvas p-2.5 sm:p-3">
+      <div className="mx-auto w-full max-w-[260px] overflow-hidden rounded-lg">
+        <Image
+          src="/images/play-protect-install-no-scan.jpg"
+          alt='Màn hình Google Play Protect: bấm chữ nhỏ "Cài đặt mà không quét", không bấm "Quét ứng dụng"'
+          width={640}
+          height={1013}
+          unoptimized
+          className="block h-auto w-full"
+        />
+      </div>
+      <figcaption className="mt-2 text-center text-[13px] leading-snug text-ink-muted">
+        Bấm chữ nhỏ <strong className="font-semibold text-ink">Cài đặt mà không quét</strong> trong
+        khung đỏ, không bấm <strong className="font-semibold text-ink">Quét ứng dụng</strong>.
+      </figcaption>
+    </figure>
   );
 }
 

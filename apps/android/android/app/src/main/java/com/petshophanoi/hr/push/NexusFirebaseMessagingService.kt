@@ -58,7 +58,8 @@ object LocalNotificationHelper {
         val pendingIntent = PendingIntent.getActivity(context, requestCode, tapIntent, pendingIntentFlags)
 
         val builder = NotificationCompat.Builder(context, spec.id)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_notification)
+            .setColor(ContextCompat.getColor(context, R.color.colorAccent))
             .setContentTitle(title.ifBlank { "Cutepets HR" })
             .setContentText(body.ifBlank { "Chạm để mở ứng dụng và xem chi tiết." })
             .setStyle(NotificationCompat.BigTextStyle().bigText(body.ifBlank { "Chạm để mở ứng dụng và xem chi tiết." }))
@@ -75,7 +76,8 @@ object LocalNotificationHelper {
 
         if (spec.id == NotificationChannelRegistry.CHANNEL_PAYROLL) {
             val publicVersion = NotificationCompat.Builder(context, spec.id)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_notification)
+                .setColor(ContextCompat.getColor(context, R.color.colorAccent))
                 .setContentTitle("Thông báo bảng lương mới")
                 .setContentText("Mở khóa màn hình để xem chi tiết.")
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

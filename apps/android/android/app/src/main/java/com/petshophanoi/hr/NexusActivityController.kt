@@ -1,38 +1,177 @@
 package com.petshophanoi.hr
 
+import android.app.Activity
 import android.content.Intent
 import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import com.getcapacitor.BridgeActivity
+import com.google.android.gms.common.api.ResolvableApiException
+import com.google.android.gms.location.LocationServices
+import com.petshophanoi.hr.integrity.LocationServiceResolution
+import com.petshophanoi.hr.integrity.LocationSettingsHelper
 import com.petshophanoi.hr.ota.OtaUpdaterPlugin
 import com.petshophanoi.hr.push.NotificationChannelRegistry
 import com.petshophanoi.hr.web.FileDownloadHandler
 import com.petshophanoi.hr.web.NexusWebChromeClient
 import com.petshophanoi.hr.web.NexusWebViewClient
+import java.util.ArrayDeque
 
 /**
  * Kotlin controller invoked by [MainActivity] to harden WebView, configure custom UA,
  * install local `/models/v1/` interception, auto-grant Camera/GPS for the trusted origin,
+ * resolve system Location Services (GPS) prompts via Play Services SettingsClient (or Settings fallback),
  * attach native PDF/Excel download/share handling, handle App Shortcuts, and prune old OTA APKs.
  */
 class NexusActivityController(private val activity: BridgeActivity) {
 
-    private var pendingPermissionCallback: ((Boolean) -> Unit)? = null
+    private data class PendingPermissionRequest(
+        val permissions: Array<String>,
+        val onResult: (Boolean) -> Unit
+    )
+
+    private val permissionQueue = ArrayDeque<PendingPermissionRequest>()
+    private var activePermissionRequest: PendingPermissionRequest? = null
     private lateinit var permissionLauncher: ActivityResultLauncher<Array<String>>
 
-    fun initPermissionLauncher() {
+    private val locationResolutionCallbacks = mutableListOf<(LocationServiceResolution) -> Unit>()
+    private var locationResolutionInFlight = false
+    private lateinit var locationResolutionLauncher: ActivityResultLauncher<IntentSenderRequest>
+    private lateinit var locationSettingsLauncher: ActivityResultLauncher<Intent>
+
+    fun initActivityResultLaunchers() {
         permissionLauncher = activity.registerForActivityResult(
             ActivityResultContracts.RequestMultiplePermissions()
         ) { grants ->
-            val callback = pendingPermissionCallback
-            pendingPermissionCallback = null
+            val current = activePermissionRequest
+            activePermissionRequest = null
             val allGranted = grants.isNotEmpty() && grants.values.all { it }
             val anyGranted = grants.values.any { it }
             // Location requests ask FINE + COARSE together; either being granted satisfies Geolocation.
             val accepted = if (grants.keys.any { it.contains("LOCATION") }) anyGranted else allGranted
-            callback?.invoke(accepted)
+            current?.onResult?.invoke(accepted)
+            drainPermissionQueue()
+        }
+
+        locationResolutionLauncher = activity.registerForActivityResult(
+            ActivityResultContracts.StartIntentSenderForResult()
+        ) { result ->
+            val enabledNow = LocationSettingsHelper.isLocationServiceEnabled(activity)
+            val outcome = LocationSettingsHelper.classifyDialogOutcome(
+                resultCodeOk = result.resultCode == Activity.RESULT_OK,
+                serviceNowEnabled = enabledNow
+            )
+            finishLocationResolution(outcome)
+        }
+
+        locationSettingsLauncher = activity.registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) {
+            val enabledNow = LocationSettingsHelper.isLocationServiceEnabled(activity)
+            val outcome = LocationSettingsHelper.classifySettingsReturn(enabledNow)
+            finishLocationResolution(outcome)
+        }
+    }
+
+    private fun enqueuePermissionRequest(permissions: Array<String>, onResult: (Boolean) -> Unit) {
+        activity.runOnUiThread {
+            permissionQueue.addLast(PendingPermissionRequest(permissions, onResult))
+            drainPermissionQueue()
+        }
+    }
+
+    private fun drainPermissionQueue() {
+        if (activePermissionRequest != null) return
+        val next = permissionQueue.pollFirst() ?: return
+        activePermissionRequest = next
+        try {
+            permissionLauncher.launch(next.permissions)
+        } catch (_: Exception) {
+            activePermissionRequest = null
+            next.onResult(false)
+            drainPermissionQueue()
+        }
+    }
+
+    /**
+     * Checks whether Android system Location Services (GPS) are enabled.
+     * When disabled, shows Google Play Services' native "Turn on device location" dialog
+     * (`SettingsClient` / `LocationSettingsRequest`), falling back to `ACTION_LOCATION_SOURCE_SETTINGS`
+     * on devices without Play Services or when in-place resolution is unavailable.
+     */
+    fun ensureLocationServiceEnabled(onResult: (LocationServiceResolution) -> Unit) {
+        activity.runOnUiThread {
+            if (LocationSettingsHelper.isLocationServiceEnabled(activity)) {
+                onResult(LocationServiceResolution.ALREADY_ENABLED)
+                return@runOnUiThread
+            }
+
+            locationResolutionCallbacks.add(onResult)
+            if (locationResolutionInFlight) {
+                return@runOnUiThread
+            }
+            locationResolutionInFlight = true
+
+            val settingsRequest = LocationSettingsHelper.buildHighAccuracyLocationSettingsRequest()
+            try {
+                LocationServices.getSettingsClient(activity)
+                    .checkLocationSettings(settingsRequest)
+                    .addOnSuccessListener(activity) {
+                        val enabledNow = LocationSettingsHelper.isLocationServiceEnabled(activity)
+                        if (enabledNow) {
+                            finishLocationResolution(LocationServiceResolution.ALREADY_ENABLED)
+                        } else {
+                            launchLocationSettingsFallback()
+                        }
+                    }
+                    .addOnFailureListener(activity) { exception ->
+                        if (exception is ResolvableApiException) {
+                            try {
+                                val senderRequest = IntentSenderRequest.Builder(
+                                    exception.resolution.intentSender
+                                ).build()
+                                locationResolutionLauncher.launch(senderRequest)
+                            } catch (_: Exception) {
+                                launchLocationSettingsFallback()
+                            }
+                        } else {
+                            launchLocationSettingsFallback()
+                        }
+                    }
+            } catch (_: Exception) {
+                launchLocationSettingsFallback()
+            }
+        }
+    }
+
+    fun openLocationSettings(): Boolean {
+        return try {
+            val intent = LocationSettingsHelper.buildLocationSettingsIntent().apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            activity.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun launchLocationSettingsFallback() {
+        try {
+            locationSettingsLauncher.launch(LocationSettingsHelper.buildLocationSettingsIntent())
+        } catch (_: Exception) {
+            finishLocationResolution(LocationServiceResolution.STILL_DISABLED_AFTER_SETTINGS)
+        }
+    }
+
+    private fun finishLocationResolution(outcome: LocationServiceResolution) {
+        val callbacks = locationResolutionCallbacks.toList()
+        locationResolutionCallbacks.clear()
+        locationResolutionInFlight = false
+        for (cb in callbacks) {
+            cb(outcome)
         }
     }
 
@@ -62,11 +201,17 @@ class NexusActivityController(private val activity: BridgeActivity) {
             }
         }
 
-        // 3. Install custom ChromeClient (WebRTC Camera & GPS auto-grant) and WebViewClient (local models + offline fallback).
-        webView.webChromeClient = NexusWebChromeClient(bridge) { permissions, onResult ->
-            pendingPermissionCallback = onResult
-            permissionLauncher.launch(permissions)
-        }
+        // 3. Install custom ChromeClient (WebRTC Camera & GPS auto-grant + system GPS prompt)
+        //    and WebViewClient (local models + offline fallback).
+        webView.webChromeClient = NexusWebChromeClient(
+            capBridge = bridge,
+            requestRuntimePermissions = { permissions, onResult ->
+                enqueuePermissionRequest(permissions, onResult)
+            },
+            ensureLocationServiceEnabled = { onResolved ->
+                ensureLocationServiceEnabled(onResolved)
+            }
+        )
         webView.webViewClient = NexusWebViewClient(bridge, activity.applicationContext)
 
         // 4. Attach native DownloadListener for PDF/Excel files & Share intent.

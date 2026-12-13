@@ -74,8 +74,18 @@ export function EnrollScanner({
   const [appendMode, setAppendMode] = useState(initialAppend);
   const idleHint = (isGlassesStep: boolean) =>
     isGlassesStep ? 'Đeo kính vào và nhìn thẳng camera' : 'Bỏ kính ra và nhìn thẳng camera';
-  const { videoRef, ready, error, capturePhoto, facingMode, switchCamera, retry, stopCamera } =
-    useFaceCamera();
+  const {
+    videoRef,
+    ready,
+    error,
+    permissionDenied,
+    capturePhoto,
+    facingMode,
+    switchCamera,
+    retry,
+    requestPermission,
+    stopCamera,
+  } = useFaceCamera();
   const enroll = useEnrollFace();
   const [phase, setPhase] = useState<EnrollmentViewPhase>('idle');
   const [count, setCount] = useState(0);
@@ -268,6 +278,10 @@ export function EnrollScanner({
     setCount(0);
     setPhase('idle');
     setHint(idleHint(appendMode));
+    if (permissionDenied) {
+      void requestPermission();
+      return;
+    }
     retry();
   };
   const handleAddGlasses = () => {
@@ -293,6 +307,7 @@ export function EnrollScanner({
       targetFrames={TARGET_FRAMES}
       ready={ready}
       hasCameraError={Boolean(error)}
+      cameraPermissionDenied={permissionDenied}
       statusMessage={error ?? hint}
       append={appendMode}
       onExit={handleExit}

@@ -2,9 +2,15 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Loader2, Send, X } from 'lucide-react';
+import { IosPermissionGuideCard } from '@/components/shared/ios-permission-guide-card';
 import { useAuthStore } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import {
+  isCameraPermissionDeniedError,
+  isIosWebEnvironment,
+  queryWebPermissionState,
+} from '@/lib/ios-permission-guide';
 import {
   useCreateManualAttendanceRequest,
   useManualAttendanceLocations,
@@ -49,6 +55,7 @@ export function ManualAttendanceDialog({
   const [error, setError] = useState('');
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
+  const [cameraPermissionDenied, setCameraPermissionDenied] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const submittingRef = useRef(false);
   const manualAttendance = useCreateManualAttendanceRequest();
@@ -82,6 +89,7 @@ export function ManualAttendanceDialog({
           : 'Camera không nhận diện được khuôn mặt.',
     );
     setError('');
+    setCameraPermissionDenied(exceptionType === 'CAMERA_PERMISSION_DENIED');
   }, [exceptionType, initialPhoto, open]);
 
   useEffect(() => {
@@ -116,12 +124,21 @@ export function ManualAttendanceDialog({
         if (!video) throw new Error('Không tìm thấy khung camera.');
         video.srcObject = stream;
         await video.play();
-        if (!cancelled) setCameraReady(true);
+        if (!cancelled) {
+          setCameraPermissionDenied(false);
+          setCameraReady(true);
+        }
       } catch (caught) {
+        const deniedByError = isCameraPermissionDeniedError(caught);
+        const permState = deniedByError ? 'denied' : await queryWebPermissionState('camera');
+        const denied = deniedByError || permState === 'denied';
+        setCameraPermissionDenied(denied);
         setError(
-          caught instanceof Error
-            ? caught.message
-            : 'Không thể mở camera. Hãy kiểm tra quyền camera rồi thử lại.',
+          denied
+            ? 'Quyền camera đang bị từ chối. Hãy bật quyền Camera rồi thử lại.'
+            : caught instanceof Error
+              ? caught.message
+              : 'Không thể mở camera. Hãy kiểm tra quyền camera rồi thử lại.',
         );
         setCameraActive(false);
       }
@@ -273,6 +290,18 @@ export function ManualAttendanceDialog({
               </div>
             )}
           </div>
+
+          {cameraPermissionDenied && isIosWebEnvironment() ? (
+            <IosPermissionGuideCard
+              permission="camera"
+              variant="light"
+              onRetry={() => {
+                setError('');
+                setCameraPermissionDenied(false);
+                setCameraActive(true);
+              }}
+            />
+          ) : null}
 
           {exceptionType === 'CAMERA_PERMISSION_DENIED' ? null : cameraActive ? (
             <Button type="button" className="w-full" onClick={capturePhoto} disabled={!cameraReady}>

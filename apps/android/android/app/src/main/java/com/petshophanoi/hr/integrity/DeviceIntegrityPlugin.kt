@@ -21,7 +21,11 @@ import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import com.petshophanoi.hr.BuildConfig
+import com.petshophanoi.hr.MainActivity
 import java.util.concurrent.atomic.AtomicBoolean
 
 @CapacitorPlugin(
@@ -60,20 +64,171 @@ class DeviceIntegrityPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun checkLocationStatus(call: PluginCall) {
+        val permissionGranted = hasLocationPermission()
+        val locationEnabled = LocationSettingsHelper.isLocationServiceEnabled(context)
+        val payload = JSObject().apply {
+            put("permissionGranted", permissionGranted)
+            put("locationEnabled", locationEnabled)
+            put("ready", permissionGranted && locationEnabled)
+        }
+        call.resolve(payload)
+    }
+
+    @PluginMethod
+    fun ensureLocationEnabled(call: PluginCall) {
+        val requestPermission = call.getBoolean("requestPermission", true) ?: true
+        if (!hasLocationPermission()) {
+            if (!requestPermission) {
+                call.resolve(
+                    JSObject().apply {
+                        put("enabled", false)
+                        put("prompted", false)
+                        put("resolution", LocationServiceResolution.PERMISSION_DENIED.wireName)
+                        put("message", LocationSettingsHelper.errorMessageForResolution(LocationServiceResolution.PERMISSION_DENIED))
+                    }
+                )
+                return
+            }
+            requestPermissionForAlias("location", call, "handleEnsureLocationPermissionResult")
+            return
+        }
+        resolveLocationServiceForEnsure(call)
+    }
+
+    @PermissionCallback
+    private fun handleEnsureLocationPermissionResult(call: PluginCall) {
+        if (getPermissionState("location") == PermissionState.GRANTED || hasLocationPermission()) {
+            resolveLocationServiceForEnsure(call)
+        } else {
+            call.resolve(
+                JSObject().apply {
+                    put("enabled", false)
+                    put("prompted", true)
+                    put("resolution", LocationServiceResolution.PERMISSION_DENIED.wireName)
+                    put("message", LocationSettingsHelper.errorMessageForResolution(LocationServiceResolution.PERMISSION_DENIED))
+                }
+            )
+        }
+    }
+
+    private fun resolveLocationServiceForEnsure(call: PluginCall) {
+        if (LocationSettingsHelper.isLocationServiceEnabled(context)) {
+            call.resolve(
+                JSObject().apply {
+                    put("enabled", true)
+                    put("prompted", false)
+                    put("resolution", LocationServiceResolution.ALREADY_ENABLED.wireName)
+                }
+            )
+            return
+        }
+
+        val mainActivity = activity as? MainActivity
+        if (mainActivity == null) {
+            call.resolve(
+                JSObject().apply {
+                    put("enabled", false)
+                    put("prompted", false)
+                    put("resolution", LocationServiceResolution.STILL_DISABLED_AFTER_SETTINGS.wireName)
+                    put(
+                        "message",
+                        LocationSettingsHelper.errorMessageForResolution(
+                            LocationServiceResolution.STILL_DISABLED_AFTER_SETTINGS
+                        )
+                    )
+                }
+            )
+            return
+        }
+
+        mainActivity.ensureLocationServiceEnabled { outcome ->
+            call.resolve(
+                JSObject().apply {
+                    put("enabled", outcome.isEnabled)
+                    put("prompted", outcome != LocationServiceResolution.ALREADY_ENABLED)
+                    put("resolution", outcome.wireName)
+                    if (!outcome.isEnabled) {
+                        put("message", LocationSettingsHelper.errorMessageForResolution(outcome))
+                    }
+                }
+            )
+        }
+    }
+
+    @PluginMethod
+    fun openLocationSettings(call: PluginCall) {
+        val mainActivity = activity as? MainActivity
+        val opened = mainActivity?.openLocationSettings() ?: try {
+            val intent = LocationSettingsHelper.buildLocationSettingsIntent().apply {
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+        call.resolve(JSObject().apply { put("opened", opened) })
+    }
+
+    @PluginMethod
     fun getVerifiedLocation(call: PluginCall) {
         if (!hasLocationPermission()) {
             requestPermissionForAlias("location", call, "handleLocationPermissionResult")
             return
         }
-        fetchVerifiedLocation(call)
+        ensureServiceThenFetchLocation(call)
     }
 
     @PermissionCallback
     private fun handleLocationPermissionResult(call: PluginCall) {
         if (getPermissionState("location") == PermissionState.GRANTED || hasLocationPermission()) {
-            fetchVerifiedLocation(call)
+            ensureServiceThenFetchLocation(call)
         } else {
-            call.reject("Quyền Vị trí đang bị từ chối. Hãy cấp quyền Vị trí để chấm công.", "PERMISSION_DENIED")
+            call.reject(
+                LocationSettingsHelper.errorMessageForResolution(LocationServiceResolution.PERMISSION_DENIED),
+                LocationSettingsHelper.ERROR_CODE_PERMISSION_DENIED
+            )
+        }
+    }
+
+    private fun ensureServiceThenFetchLocation(call: PluginCall) {
+        if (LocationSettingsHelper.isLocationServiceEnabled(context)) {
+            fetchVerifiedLocation(call, justEnabledLocation = false)
+            return
+        }
+
+        val promptEnableLocation = call.getBoolean("promptEnableLocation", true) ?: true
+        if (!promptEnableLocation) {
+            call.reject(
+                LocationSettingsHelper.errorMessageForResolution(
+                    LocationServiceResolution.STILL_DISABLED_AFTER_SETTINGS
+                ),
+                LocationSettingsHelper.ERROR_CODE_SERVICES_DISABLED
+            )
+            return
+        }
+
+        val mainActivity = activity as? MainActivity
+        if (mainActivity == null) {
+            call.reject(
+                LocationSettingsHelper.errorMessageForResolution(
+                    LocationServiceResolution.STILL_DISABLED_AFTER_SETTINGS
+                ),
+                LocationSettingsHelper.ERROR_CODE_SERVICES_DISABLED
+            )
+            return
+        }
+
+        mainActivity.ensureLocationServiceEnabled { outcome ->
+            if (outcome.isEnabled) {
+                fetchVerifiedLocation(call, justEnabledLocation = true)
+            } else {
+                call.reject(
+                    LocationSettingsHelper.errorMessageForResolution(outcome),
+                    LocationSettingsHelper.errorCodeForResolution(outcome)
+                )
+            }
         }
     }
 
@@ -86,15 +241,18 @@ class DeviceIntegrityPlugin : Plugin() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun fetchVerifiedLocation(call: PluginCall) {
+    private fun fetchVerifiedLocation(call: PluginCall, justEnabledLocation: Boolean) {
         val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         if (locationManager == null) {
             call.reject("Thiết bị không hỗ trợ dịch vụ định vị.", "LOCATION_UNAVAILABLE")
             return
         }
 
-        val forceFresh = call.getBoolean("forceFresh", false) ?: false
-        val timeoutMs = (call.getInt("timeoutMs", 8000) ?: 8000).coerceIn(2000, 15000).toLong()
+        val forceFresh = (call.getBoolean("forceFresh", false) ?: false) || justEnabledLocation
+        val defaultTimeout = if (justEnabledLocation) 12_000 else 8_000
+        val timeoutMs = (call.getInt("timeoutMs", defaultTimeout) ?: defaultTimeout)
+            .coerceIn(2_000, 15_000)
+            .toLong()
         val rootCheck = DeviceIntegrityChecker.collectDeviceRootCheck(context)
 
         if (!forceFresh) {
@@ -105,53 +263,97 @@ class DeviceIntegrityPlugin : Plugin() {
             }
         }
 
-        val provider = resolveBestProvider(locationManager)
-        if (provider == null) {
-            val fallback = findBestRecentLocation(locationManager, maxAgeMs = 300_000L)
-            if (fallback != null) {
-                call.resolve(buildLocationPayload(fallback, rootCheck))
-            } else {
-                call.reject("Vui lòng bật Dịch vụ định vị (GPS) trên điện thoại và thử lại.", "GPS_DISABLED")
-            }
-            return
-        }
-
+        // Prefer Google Play Services FusedLocationProviderClient first (fastest fix right after
+        // enabling Location via SettingsClient dialog) with seamless fallback to LocationManagerCompat.
         val settled = AtomicBoolean(false)
-        val cancellationSignal = CancellationSignal()
+        val gmsCancellation = CancellationTokenSource()
+        val legacyCancellation = CancellationSignal()
 
         val timeoutRunnable = Runnable {
             if (!settled.compareAndSet(false, true)) return@Runnable
-            cancellationSignal.cancel()
+            gmsCancellation.cancel()
+            legacyCancellation.cancel()
             val fallback = findBestRecentLocation(locationManager, maxAgeMs = 300_000L)
             if (fallback != null) {
                 call.resolve(buildLocationPayload(fallback, rootCheck))
+            } else if (!LocationSettingsHelper.isLocationServiceEnabled(context)) {
+                call.reject(
+                    LocationSettingsHelper.errorMessageForResolution(
+                        LocationServiceResolution.STILL_DISABLED_AFTER_SETTINGS
+                    ),
+                    LocationSettingsHelper.ERROR_CODE_SERVICES_DISABLED
+                )
             } else {
                 call.reject("Hết thời gian định vị GPS. Hãy thử lại ở nơi thoáng hơn.", "TIMEOUT")
             }
         }
         mainHandler.postDelayed(timeoutRunnable, timeoutMs)
 
-        try {
-            LocationManagerCompat.getCurrentLocation(
-                locationManager,
-                provider,
-                cancellationSignal,
-                ContextCompat.getMainExecutor(context)
-            ) { location ->
-                if (!settled.compareAndSet(false, true)) return@getCurrentLocation
+        fun fallbackToLocationManager() {
+            if (settled.get()) return
+            val provider = resolveBestProvider(locationManager)
+            if (provider == null) {
+                if (!settled.compareAndSet(false, true)) return
                 mainHandler.removeCallbacks(timeoutRunnable)
-                val resolved = location ?: findBestRecentLocation(locationManager, maxAgeMs = 300_000L)
-                if (resolved != null) {
-                    call.resolve(buildLocationPayload(resolved, rootCheck))
+                val fallback = findBestRecentLocation(locationManager, maxAgeMs = 300_000L)
+                if (fallback != null) {
+                    call.resolve(buildLocationPayload(fallback, rootCheck))
                 } else {
-                    call.reject("Không lấy được vị trí GPS. Hãy bật GPS và thử lại.", "LOCATION_UNAVAILABLE")
+                    call.reject(
+                        LocationSettingsHelper.errorMessageForResolution(
+                            LocationServiceResolution.STILL_DISABLED_AFTER_SETTINGS
+                        ),
+                        LocationSettingsHelper.ERROR_CODE_SERVICES_DISABLED
+                    )
+                }
+                return
+            }
+
+            try {
+                LocationManagerCompat.getCurrentLocation(
+                    locationManager,
+                    provider,
+                    legacyCancellation,
+                    ContextCompat.getMainExecutor(context)
+                ) { location ->
+                    if (!settled.compareAndSet(false, true)) return@getCurrentLocation
+                    mainHandler.removeCallbacks(timeoutRunnable)
+                    val resolved = location ?: findBestRecentLocation(locationManager, maxAgeMs = 300_000L)
+                    if (resolved != null) {
+                        call.resolve(buildLocationPayload(resolved, rootCheck))
+                    } else {
+                        call.reject(
+                            "Không lấy được vị trí GPS. Hãy bật Dịch vụ định vị và thử lại.",
+                            "LOCATION_UNAVAILABLE"
+                        )
+                    }
+                }
+            } catch (ex: Exception) {
+                if (settled.compareAndSet(false, true)) {
+                    mainHandler.removeCallbacks(timeoutRunnable)
+                    call.reject(ex.message ?: "Không thể lấy vị trí GPS.", "LOCATION_ERROR")
                 }
             }
-        } catch (ex: Exception) {
-            if (settled.compareAndSet(false, true)) {
-                mainHandler.removeCallbacks(timeoutRunnable)
-                call.reject(ex.message ?: "Không thể lấy vị trí GPS.", "LOCATION_ERROR")
-            }
+        }
+
+        try {
+            val fusedClient = LocationServices.getFusedLocationProviderClient(context)
+            fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, gmsCancellation.token)
+                .addOnSuccessListener { location ->
+                    if (location != null) {
+                        if (settled.compareAndSet(false, true)) {
+                            mainHandler.removeCallbacks(timeoutRunnable)
+                            call.resolve(buildLocationPayload(location, rootCheck))
+                        }
+                    } else {
+                        fallbackToLocationManager()
+                    }
+                }
+                .addOnFailureListener {
+                    fallbackToLocationManager()
+                }
+        } catch (_: Exception) {
+            fallbackToLocationManager()
         }
     }
 

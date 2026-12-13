@@ -1,10 +1,11 @@
 {
   "name": "@nexus/android",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Multi-flavor Capacitor Android shell for Cutepets HR (nexus-ecm) and Cutepets POS",
   "scripts": {
     "cap:sync": "cap sync android",
+    "android:generate-icons": "node scripts/generate-icons.mjs",
     "android:sync-models": "node scripts/sync-assets.mjs",
     "android:test": "node scripts/run-gradle.mjs testNexusHrDebugUnitTest",
     "android:build:debug": "node scripts/run-gradle.mjs assembleNexusHrDebug",

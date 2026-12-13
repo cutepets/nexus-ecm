@@ -130,7 +130,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   useEffect(() => {
     if (!hydrated || !accessToken) return;
-    void getAttendanceLocation().catch(() => undefined);
+    void getAttendanceLocation(false, { promptEnableLocation: false }).catch(() => undefined);
   }, [accessToken, hydrated]);
 
   useEffect(() => {

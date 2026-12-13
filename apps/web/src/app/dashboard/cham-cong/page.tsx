@@ -25,9 +25,15 @@ import { useAuthStore } from '@/stores/auth-store';
 import { vnTodayIso } from '@/lib/vn-time';
 import { WorkApprovalRequestDialog } from '@/features/approvals/work-approval-request-dialog';
 import { useBranches } from '@/features/settings/api';
+import { IosPermissionGuideCard } from '@/components/shared/ios-permission-guide-card';
+import { isIosWebEnvironment, queryWebPermissionState } from '@/lib/ios-permission-guide';
+import { getDeviceIntegrityPlugin } from '@/lib/mobile-app';
 import {
+  classifyAttendanceLocationError,
   findPreferredAttendanceLocation,
   getAttendanceLocation,
+  openNativeLocationSettings,
+  type AttendanceLocationErrorCode,
   type AttendanceLocationFix,
   type PreferredAttendanceLocation,
 } from '@/features/attendance/attendance-location';
@@ -136,12 +142,12 @@ function PunchCameraDialog({
   } | null>(null);
 
   useEffect(() => {
-    if (!employeeId) return;
+    if (!open || !employeeId) return;
     const existingRequest = locationRequestRef.current;
     const request =
       existingRequest?.employeeId === employeeId
         ? existingRequest.promise
-        : getAttendanceLocation(true);
+        : getAttendanceLocation(true, { promptEnableLocation: true });
     locationRequestRef.current = { employeeId, promise: request };
     let cancelled = false;
     void request
@@ -154,7 +160,7 @@ function PunchCameraDialog({
     return () => {
       cancelled = true;
     };
-  }, [employeeId]);
+  }, [employeeId, open]);
 
   const preflightLocation: PreferredAttendanceLocation | null = useMemo(
     () =>
@@ -169,6 +175,7 @@ function PunchCameraDialog({
       setLockedKind((current) => current ?? derivedKind);
       return;
     }
+    locationRequestRef.current = null;
     setLockedKind(null);
     setMode('camera');
     setReceiptVisible(false);
@@ -283,6 +290,10 @@ function PersonalView() {
   const [heroCoords, setHeroCoords] = useState<AttendanceLocationFix | null>(null);
   const [heroGpsLoading, setHeroGpsLoading] = useState(false);
   const [heroGpsError, setHeroGpsError] = useState(false);
+  const [heroGpsErrorCode, setHeroGpsErrorCode] = useState<AttendanceLocationErrorCode | null>(
+    null,
+  );
+  const [heroGpsErrorMessage, setHeroGpsErrorMessage] = useState('');
   const [filters, setFilters] = useState({
     from: '',
     to: '',
@@ -377,12 +388,20 @@ function PersonalView() {
       if (!employeeId) return;
       setHeroGpsLoading(true);
       setHeroGpsError(false);
-      void getAttendanceLocation(forceFresh)
+      setHeroGpsErrorCode(null);
+      setHeroGpsErrorMessage('');
+      void getAttendanceLocation(forceFresh, { promptEnableLocation: true })
         .then((fix) => {
           setHeroCoords(fix);
+          setHeroGpsError(false);
+          setHeroGpsErrorCode(null);
+          setHeroGpsErrorMessage('');
         })
-        .catch(() => {
+        .catch((caught: unknown) => {
+          const classified = classifyAttendanceLocationError(caught);
           setHeroGpsError(true);
+          setHeroGpsErrorCode(classified.code);
+          setHeroGpsErrorMessage(classified.message);
         })
         .finally(() => {
           setHeroGpsLoading(false);
@@ -394,6 +413,22 @@ function PersonalView() {
   useEffect(() => {
     refreshHeroLocation(false);
   }, [refreshHeroLocation]);
+
+  useEffect(() => {
+    if (!employeeId || !isIosWebEnvironment()) return;
+    let active = true;
+    void queryWebPermissionState('geolocation').then((state) => {
+      if (!active || state !== 'denied') return;
+      setHeroGpsError(true);
+      setHeroGpsErrorCode('PERMISSION_DENIED');
+      setHeroGpsErrorMessage(
+        'Quyền Vị trí đang bị từ chối. Hãy bật quyền Vị trí cho Safari rồi thử lại.',
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [employeeId]);
 
   const heroLocation = useMemo<PreferredAttendanceLocation | null>(
     () =>
@@ -481,6 +516,48 @@ function PersonalView() {
                 </button>
               </div>
             </div>
+
+            {heroGpsError && heroGpsErrorCode === 'PERMISSION_DENIED' && isIosWebEnvironment() ? (
+              <IosPermissionGuideCard
+                permission="location"
+                variant="light"
+                onRetry={() => refreshHeroLocation(true)}
+              />
+            ) : heroGpsError &&
+              (heroGpsErrorCode === 'LOCATION_SERVICES_DISABLED' ||
+                heroGpsErrorCode === 'LOCATION_SERVICES_DENIED') ? (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-950"
+              >
+                <span className="min-w-0 flex-1 leading-snug">
+                  {heroGpsErrorMessage ||
+                    'Dịch vụ định vị (GPS) trên điện thoại đang tắt. Hãy bật Vị trí để chấm công.'}
+                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    className="h-8"
+                    onClick={() => refreshHeroLocation(true)}
+                  >
+                    <MapPin className="size-3.5" /> Bật định vị
+                  </Button>
+                  {getDeviceIntegrityPlugin()?.openLocationSettings ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="h-8 bg-white"
+                      onClick={() => void openNativeLocationSettings()}
+                    >
+                      Cài đặt
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
 
             {/* Today's status & Shift 1 / Shift 2 strip */}
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">

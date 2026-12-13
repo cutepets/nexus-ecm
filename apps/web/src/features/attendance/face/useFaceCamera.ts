@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isCameraPermissionDeniedError, queryWebPermissionState } from '@/lib/ios-permission-guide';
 import { disposeModels, loadModels } from './loadModels';
 
 interface UseFaceCameraResult {
@@ -9,6 +10,7 @@ interface UseFaceCameraResult {
   recognitionReady: boolean;
   ready: boolean;
   error: string | null;
+  permissionDenied: boolean;
   capturePhoto: (maxWidth?: number) => string | null;
   facingMode: 'user' | 'environment';
   switchCamera: () => void;
@@ -135,6 +137,7 @@ export function useFaceCamera({
   const [cameraReady, setCameraReady] = useState(false);
   const [recognitionReady, setRecognitionReady] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [permissionDenied, setPermissionDenied] = useState(false);
   const [recognitionError, setRecognitionError] = useState<string | null>(null);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [attempt, setAttempt] = useState(0);
@@ -144,6 +147,7 @@ export function useFaceCamera({
     if (!enabled) {
       setCameraReady(false);
       setCameraError(null);
+      setPermissionDenied(false);
       return;
     }
     let cancelled = false;
@@ -154,6 +158,10 @@ export function useFaceCamera({
       try {
         setCameraReady(false);
         setCameraError(null);
+        const permState = await queryWebPermissionState('camera');
+        if (!cancelled && permState === 'denied') {
+          setPermissionDenied(true);
+        }
         try {
           localStream = await acquireStream(facingMode);
         } catch (firstError) {
@@ -188,12 +196,16 @@ export function useFaceCamera({
           releaseStream(localStream, video);
           return;
         }
+        setPermissionDenied(false);
         setCameraReady(true);
       } catch (caught) {
         cancelled = true;
         releaseStream(localStream, video);
         if (streamRef.current === localStream) streamRef.current = null;
         setCameraReady(false);
+        const deniedByError = isCameraPermissionDeniedError(caught);
+        const queriedState = deniedByError ? 'denied' : await queryWebPermissionState('camera');
+        setPermissionDenied(deniedByError || queriedState === 'denied');
         setCameraError(cameraErrorMessage(caught));
       }
     };
@@ -278,10 +290,14 @@ export function useFaceCamera({
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
         stopStream(stream);
+        setPermissionDenied(false);
         setCameraError(null);
         setAttempt((value) => value + 1);
         return true;
       } catch (caught) {
+        const deniedByError = isCameraPermissionDeniedError(caught);
+        const queriedState = deniedByError ? 'denied' : await queryWebPermissionState('camera');
+        setPermissionDenied(deniedByError || queriedState === 'denied');
         setCameraError(cameraErrorMessage(caught));
         return false;
       } finally {
@@ -298,6 +314,7 @@ export function useFaceCamera({
     recognitionReady,
     ready: cameraReady && recognitionReady,
     error: cameraError ?? recognitionError,
+    permissionDenied,
     capturePhoto,
     facingMode,
     switchCamera: () => setFacingMode((value) => (value === 'user' ? 'environment' : 'user')),

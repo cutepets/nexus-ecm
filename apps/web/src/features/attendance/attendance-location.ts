@@ -1,4 +1,4 @@
-import { getDeviceIntegrityPlugin } from '@/lib/mobile-app';
+import { getDeviceIntegrityPlugin, type NativeVerifiedLocationResult } from '@/lib/mobile-app';
 
 export interface AttendanceLocationFix {
   lat: number;
@@ -33,11 +33,132 @@ export interface PreferredAttendanceLocation {
   inRange: boolean;
 }
 
+export type AttendanceLocationErrorCode =
+  | 'PERMISSION_DENIED'
+  | 'LOCATION_SERVICES_DISABLED'
+  | 'LOCATION_SERVICES_DENIED'
+  | 'TIMEOUT'
+  | 'INACCURATE'
+  | 'UNAVAILABLE';
+
+export class AttendanceLocationError extends Error {
+  readonly code: AttendanceLocationErrorCode;
+  readonly geoCode?: number;
+
+  constructor(code: AttendanceLocationErrorCode, message: string, geoCode?: number) {
+    super(message);
+    this.name = 'AttendanceLocationError';
+    this.code = code;
+    this.geoCode = geoCode;
+  }
+}
+
+export interface AttendanceLocationOptions {
+  /**
+   * When running inside the native Android app and device Location Services (GPS) are OFF,
+   * show the Android system "Turn on device location" dialog (default `true`).
+   * Pass `false` for silent background prefetches (e.g. dashboard layout mount).
+   */
+  promptEnableLocation?: boolean;
+}
+
 export const ATTENDANCE_LOCATION_TTL_MS = 5 * 60 * 1000;
 
 const STORAGE_KEY = 'nexus-attendance-location';
 let pendingFix: Promise<AttendanceLocationFix> | null = null;
 let pendingFixIsFresh = false;
+let pendingFixPromptsLocation = false;
+
+export function classifyAttendanceLocationError(error: unknown): {
+  code: AttendanceLocationErrorCode;
+  message: string;
+} {
+  if (error instanceof AttendanceLocationError) {
+    return { code: error.code, message: error.message };
+  }
+
+  const rawCode =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? (error as { code?: unknown }).code
+      : undefined;
+  const rawMessage =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+        ? String((error as { message?: unknown }).message ?? '')
+        : '';
+
+  if (rawCode === 1 || rawCode === 'PERMISSION_DENIED') {
+    return {
+      code: 'PERMISSION_DENIED',
+      message:
+        rawMessage.trim() ||
+        'Quyền Vị trí đang bị từ chối. Hãy bật quyền Vị trí cho trình duyệt rồi thử lại.',
+    };
+  }
+
+  if (rawCode === 'LOCATION_SERVICES_DENIED') {
+    return {
+      code: 'LOCATION_SERVICES_DENIED',
+      message:
+        rawMessage.trim() ||
+        'Bạn đã từ chối bật Dịch vụ định vị (GPS). Hãy bật Vị trí trên điện thoại để chấm công.',
+    };
+  }
+
+  if (rawCode === 'LOCATION_SERVICES_DISABLED' || rawCode === 'GPS_DISABLED') {
+    return {
+      code: 'LOCATION_SERVICES_DISABLED',
+      message:
+        rawMessage.trim() ||
+        'Dịch vụ định vị (GPS) trên điện thoại đang tắt. Hãy bật Vị trí để chấm công.',
+    };
+  }
+
+  if (rawCode === 3 || rawCode === 'TIMEOUT') {
+    return {
+      code: 'TIMEOUT',
+      message: rawMessage.trim() || 'Hết thời gian định vị GPS. Hãy thử lại ở nơi thoáng hơn.',
+    };
+  }
+
+  if (/quyền\s*vị\s*trí|permission\s*denied/i.test(rawMessage)) {
+    return {
+      code: 'PERMISSION_DENIED',
+      message: rawMessage.trim(),
+    };
+  }
+
+  if (/từ\s*chối\s*bật\s*dịch\s*vụ\s*định\s*vị/i.test(rawMessage)) {
+    return {
+      code: 'LOCATION_SERVICES_DENIED',
+      message: rawMessage.trim(),
+    };
+  }
+
+  if (/dịch\s*vụ\s*định\s*vị.*tắt|bật\s*dịch\s*vụ\s*định\s*vị/i.test(rawMessage)) {
+    return {
+      code: 'LOCATION_SERVICES_DISABLED',
+      message: rawMessage.trim(),
+    };
+  }
+
+  return {
+    code: 'UNAVAILABLE',
+    message: rawMessage.trim() || 'Không lấy được vị trí GPS. Hãy bật Dịch vụ định vị và thử lại.',
+  };
+}
+
+export async function openNativeLocationSettings(): Promise<boolean> {
+  const plugin = getDeviceIntegrityPlugin();
+  if (!plugin?.openLocationSettings) return false;
+  try {
+    const result = await plugin.openLocationSettings();
+    return Boolean(result?.opened);
+  } catch {
+    return false;
+  }
+}
 
 export function readAttendanceLocation(): AttendanceLocationFix | null {
   try {
@@ -114,10 +235,42 @@ export function findPreferredAttendanceLocation(
 function getPosition(options: PositionOptions) {
   return new Promise<GeolocationPosition>((resolve, reject) => {
     if (!navigator.geolocation) {
-      reject(new Error('Trình duyệt không hỗ trợ định vị GPS.'));
+      reject(new AttendanceLocationError('UNAVAILABLE', 'Trình duyệt không hỗ trợ định vị GPS.'));
       return;
     }
-    navigator.geolocation.getCurrentPosition(resolve, reject, options);
+    navigator.geolocation.getCurrentPosition(
+      resolve,
+      (geoError) => {
+        if (geoError.code === geoError.PERMISSION_DENIED) {
+          reject(
+            new AttendanceLocationError(
+              'PERMISSION_DENIED',
+              'Quyền Vị trí đang bị từ chối. Hãy bật quyền Vị trí cho trình duyệt rồi thử lại.',
+              geoError.code,
+            ),
+          );
+          return;
+        }
+        if (geoError.code === geoError.TIMEOUT) {
+          reject(
+            new AttendanceLocationError(
+              'TIMEOUT',
+              'Hết thời gian định vị GPS. Hãy thử lại ở nơi thoáng hơn.',
+              geoError.code,
+            ),
+          );
+          return;
+        }
+        reject(
+          new AttendanceLocationError(
+            'UNAVAILABLE',
+            'Không lấy được vị trí GPS. Hãy bật Dịch vụ định vị và thử lại.',
+            geoError.code,
+          ),
+        );
+      },
+      options,
+    );
   });
 }
 
@@ -129,10 +282,13 @@ function cachePosition(position: GeolocationPosition): AttendanceLocationFix {
     timestamp: position.timestamp || Date.now(),
   };
   if (fix.accuracyMeters > 200) {
-    throw new Error('Vị trí GPS chưa đủ chính xác. Hãy thử lại ở nơi thoáng hơn.');
+    throw new AttendanceLocationError(
+      'INACCURATE',
+      'Vị trí GPS chưa đủ chính xác. Hãy thử lại ở nơi thoáng hơn.',
+    );
   }
   if (Date.now() - fix.timestamp > ATTENDANCE_LOCATION_TTL_MS) {
-    throw new Error('Vị trí GPS đã cũ. Hãy thử định vị lại.');
+    throw new AttendanceLocationError('UNAVAILABLE', 'Vị trí GPS đã cũ. Hãy thử định vị lại.');
   }
   try {
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(fix));
@@ -142,14 +298,28 @@ function cachePosition(position: GeolocationPosition): AttendanceLocationFix {
   return fix;
 }
 
-async function locateNativeAndroid(forceFresh: boolean): Promise<AttendanceLocationFix | null> {
+async function locateNativeAndroid(
+  forceFresh: boolean,
+  promptEnableLocation: boolean,
+): Promise<AttendanceLocationFix | null> {
   const plugin = getDeviceIntegrityPlugin();
   if (!plugin) return null;
 
-  const nativeFix = await plugin.getVerifiedLocation({
-    forceFresh,
-    timeoutMs: forceFresh ? 10_000 : 6_000,
-  });
+  let nativeFix: NativeVerifiedLocationResult;
+  try {
+    nativeFix = await plugin.getVerifiedLocation({
+      forceFresh,
+      timeoutMs: forceFresh ? 12_000 : 8_000,
+      promptEnableLocation,
+    });
+  } catch (caught) {
+    const classified = classifyAttendanceLocationError(caught);
+    throw new AttendanceLocationError(
+      classified.code,
+      classified.message,
+      classified.code === 'PERMISSION_DENIED' ? 1 : undefined,
+    );
+  }
 
   const fix: AttendanceLocationFix = {
     lat: nativeFix.lat,
@@ -174,10 +344,13 @@ async function locateNativeAndroid(forceFresh: boolean): Promise<AttendanceLocat
   }
 
   if (fix.accuracyMeters > 200) {
-    throw new Error('Vị trí GPS chưa đủ chính xác. Hãy thử lại ở nơi thoáng hơn.');
+    throw new AttendanceLocationError(
+      'INACCURATE',
+      'Vị trí GPS chưa đủ chính xác. Hãy thử lại ở nơi thoáng hơn.',
+    );
   }
   if (Date.now() - fix.timestamp > ATTENDANCE_LOCATION_TTL_MS) {
-    throw new Error('Vị trí GPS đã cũ. Hãy thử định vị lại.');
+    throw new AttendanceLocationError('UNAVAILABLE', 'Vị trí GPS đã cũ. Hãy thử định vị lại.');
   }
   try {
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(fix));
@@ -187,8 +360,11 @@ async function locateNativeAndroid(forceFresh: boolean): Promise<AttendanceLocat
   return fix;
 }
 
-async function locate(forceFresh: boolean): Promise<AttendanceLocationFix> {
-  const nativeFix = await locateNativeAndroid(forceFresh);
+async function locate(
+  forceFresh: boolean,
+  promptEnableLocation: boolean,
+): Promise<AttendanceLocationFix> {
+  const nativeFix = await locateNativeAndroid(forceFresh, promptEnableLocation);
   if (nativeFix) return nativeFix;
 
   if (forceFresh) {
@@ -208,7 +384,8 @@ async function locate(forceFresh: boolean): Promise<AttendanceLocationFix> {
     });
     if (recent.coords.accuracy <= 200) return cachePosition(recent);
   } catch (error) {
-    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 1) {
+    const classified = classifyAttendanceLocationError(error);
+    if (classified.code === 'PERMISSION_DENIED') {
       throw error;
     }
   }
@@ -221,23 +398,34 @@ async function locate(forceFresh: boolean): Promise<AttendanceLocationFix> {
   return cachePosition(precise);
 }
 
-export function getAttendanceLocation(forceFresh = false): Promise<AttendanceLocationFix> {
+export function getAttendanceLocation(
+  forceFresh = false,
+  options?: AttendanceLocationOptions,
+): Promise<AttendanceLocationFix> {
+  const promptEnableLocation = options?.promptEnableLocation ?? true;
+
   if (!forceFresh) {
     const cached = readAttendanceLocation();
     if (cached) return Promise.resolve(cached);
   }
   if (pendingFix) {
-    if (!forceFresh || pendingFixIsFresh) return pendingFix;
-    return pendingFix.catch(() => undefined).then(() => getAttendanceLocation(true));
+    const canReuse =
+      (!forceFresh || pendingFixIsFresh) && (!promptEnableLocation || pendingFixPromptsLocation);
+    if (canReuse) return pendingFix;
+    return pendingFix
+      .catch(() => undefined)
+      .then(() => getAttendanceLocation(forceFresh, { promptEnableLocation }));
   }
 
-  const request = locate(forceFresh);
+  const request = locate(forceFresh, promptEnableLocation);
   pendingFix = request;
   pendingFixIsFresh = forceFresh;
+  pendingFixPromptsLocation = promptEnableLocation;
   const clear = () => {
     if (pendingFix === request) {
       pendingFix = null;
       pendingFixIsFresh = false;
+      pendingFixPromptsLocation = false;
     }
   };
   void request.then(clear, clear);

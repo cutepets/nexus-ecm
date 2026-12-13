@@ -66,11 +66,37 @@ export interface NativeVerifiedLocationResult {
   rootSignals: string[];
 }
 
+export interface NativeLocationStatusResult {
+  permissionGranted: boolean;
+  locationEnabled: boolean;
+  ready: boolean;
+}
+
+export interface NativeEnsureLocationResult {
+  enabled: boolean;
+  prompted: boolean;
+  resolution:
+    | 'already_enabled'
+    | 'enabled_via_dialog'
+    | 'enabled_via_settings'
+    | 'user_denied'
+    | 'still_disabled'
+    | 'permission_denied'
+    | string;
+  message?: string;
+}
+
 export interface DeviceIntegrityPluginHandle {
   checkDeviceIntegrity: () => Promise<NativeDeviceIntegrityResult>;
+  checkLocationStatus?: () => Promise<NativeLocationStatusResult>;
+  ensureLocationEnabled?: (options?: {
+    requestPermission?: boolean;
+  }) => Promise<NativeEnsureLocationResult>;
+  openLocationSettings?: () => Promise<{ opened: boolean }>;
   getVerifiedLocation: (options?: {
     forceFresh?: boolean;
     timeoutMs?: number;
+    promptEnableLocation?: boolean;
   }) => Promise<NativeVerifiedLocationResult>;
 }
 

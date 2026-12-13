@@ -10,7 +10,9 @@ import {
   SwitchCamera,
   X,
 } from 'lucide-react';
+import { IosPermissionGuideCard } from '@/components/shared/ios-permission-guide-card';
 import { Button } from '@/components/ui/button';
+import { isIosWebEnvironment } from '@/lib/ios-permission-guide';
 
 export type EnrollmentViewPhase = 'idle' | 'capturing' | 'ask_glasses' | 'done' | 'error';
 
@@ -22,6 +24,7 @@ interface FaceEnrollmentCameraViewProps {
   targetFrames: number;
   ready: boolean;
   hasCameraError: boolean;
+  cameraPermissionDenied?: boolean;
   statusMessage: string;
   append?: boolean;
   onExit: () => void;
@@ -40,6 +43,7 @@ export function FaceEnrollmentCameraView({
   targetFrames,
   ready,
   hasCameraError,
+  cameraPermissionDenied = false,
   statusMessage,
   append = false,
   onExit,
@@ -51,6 +55,7 @@ export function FaceEnrollmentCameraView({
 }: FaceEnrollmentCameraViewProps) {
   const isDone = phase === 'done';
   const isAskGlasses = phase === 'ask_glasses';
+  const showIosCameraGuide = Boolean(cameraPermissionDenied && isIosWebEnvironment());
 
   return (
     <div className="relative h-full min-h-[min(88dvh,48rem)] w-full overflow-hidden bg-ink text-white md:rounded-2xl">
@@ -94,7 +99,14 @@ export function FaceEnrollmentCameraView({
       </div>
 
       <div className="absolute inset-x-0 bottom-0 space-y-3 bg-gradient-to-t from-black/90 via-black/70 to-transparent px-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] pt-16 text-center md:px-6 md:pb-5">
-        {phase === 'error' || hasCameraError ? (
+        {showIosCameraGuide ? (
+          <IosPermissionGuideCard
+            permission="camera"
+            variant="dark"
+            className="mx-auto max-w-xl"
+            onRetry={onRetry}
+          />
+        ) : phase === 'error' || hasCameraError ? (
           <div
             role="alert"
             className="mx-auto flex max-w-xl items-start gap-2.5 rounded-2xl border border-rose-400/60 bg-rose-950/90 px-4 py-3 text-left text-sm text-rose-50 shadow-lg"
@@ -147,9 +159,11 @@ export function FaceEnrollmentCameraView({
           ) : null}
           {phase === 'error' || hasCameraError ? (
             <>
-              <Button onClick={onRetry} variant="secondary">
-                <RefreshCw /> Thử lại
-              </Button>
+              {!showIosCameraGuide ? (
+                <Button onClick={onRetry} variant="secondary">
+                  <RefreshCw /> Thử lại
+                </Button>
+              ) : null}
               <Button onClick={onExit} variant="secondary">
                 Thoát
               </Button>

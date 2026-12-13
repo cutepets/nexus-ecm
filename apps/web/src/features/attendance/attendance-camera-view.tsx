@@ -1,9 +1,19 @@
 'use client';
 
 import type { RefObject } from 'react';
-import { AlertTriangle, FilePenLine, Loader2, RefreshCw, SwitchCamera, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  FilePenLine,
+  Loader2,
+  MapPin,
+  RefreshCw,
+  SwitchCamera,
+  X,
+} from 'lucide-react';
+import { IosPermissionGuideCard } from '@/components/shared/ios-permission-guide-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { isIosWebEnvironment } from '@/lib/ios-permission-guide';
 import type { LivenessChallenge } from './face/liveness';
 import { CHALLENGE_LABEL } from './face/liveness';
 import {
@@ -28,6 +38,8 @@ interface AttendanceCameraViewProps {
   statusMessage: string;
   countdown: number | null;
   cameraPermissionDenied: boolean;
+  locationPermissionDenied?: boolean;
+  locationServiceOff?: boolean;
   accuracyMeters?: number;
   branchName?: string;
   locationName?: string;
@@ -36,6 +48,7 @@ interface AttendanceCameraViewProps {
   onExit: () => void;
   onRetry: () => void;
   onRequestCameraPermission: () => void;
+  onOpenLocationSettings?: () => void;
   onOpenIncidentApproval?: (prefill: AttendanceIncidentPrefill) => void;
   onSwitchCamera: () => void;
   onDone: () => void;
@@ -55,6 +68,8 @@ export function AttendanceCameraView({
   statusMessage,
   countdown,
   cameraPermissionDenied,
+  locationPermissionDenied = false,
+  locationServiceOff = false,
   accuracyMeters,
   branchName,
   outsideRange,
@@ -62,6 +77,7 @@ export function AttendanceCameraView({
   onExit,
   onRetry,
   onRequestCameraPermission,
+  onOpenLocationSettings,
   onOpenIncidentApproval,
   onSwitchCamera,
   onDone,
@@ -76,6 +92,14 @@ export function AttendanceCameraView({
   const showAttemptProgress = Boolean(
     hasAnyError && activeIncident && activeIncident.failureCount > 0 && !showSuggestionCard,
   );
+  const isIosWeb = isIosWebEnvironment();
+  const iosGuidePermission: 'location' | 'camera' | null = isIosWeb
+    ? gpsRequired && locationPermissionDenied
+      ? 'location'
+      : cameraPermissionDenied
+        ? 'camera'
+        : null
+    : null;
 
   return (
     <div className="relative h-full min-h-0 w-full overflow-hidden bg-ink text-white md:rounded-2xl">
@@ -203,6 +227,14 @@ export function AttendanceCameraView({
               ) : null}
               <p className="text-base font-medium text-white md:text-lg">{statusMessage}</p>
             </div>
+            {iosGuidePermission ? (
+              <IosPermissionGuideCard
+                permission={iosGuidePermission}
+                variant="dark"
+                className="mx-auto max-w-lg"
+                onRetry={iosGuidePermission === 'camera' ? onRequestCameraPermission : onRetry}
+              />
+            ) : null}
             {countdown !== null && phase === 'liveness' ? (
               <div
                 className="mx-auto flex size-16 items-center justify-center rounded-full border-2 border-white/80 bg-black/45 text-3xl font-bold tabular-nums"
@@ -220,17 +252,32 @@ export function AttendanceCameraView({
             <div className="flex flex-wrap justify-center gap-3">
               {hasAnyError ? (
                 <>
-                  <Button
-                    type="button"
-                    onClick={
-                      cameraPermissionDenied && !(gpsRequired && locationError)
-                        ? onRequestCameraPermission
-                        : onRetry
-                    }
-                    variant="secondary"
-                  >
-                    <RefreshCw /> Thử lại
-                  </Button>
+                  {!iosGuidePermission ? (
+                    <Button
+                      type="button"
+                      onClick={
+                        cameraPermissionDenied && !(gpsRequired && locationError)
+                          ? onRequestCameraPermission
+                          : onRetry
+                      }
+                      variant="secondary"
+                    >
+                      {gpsRequired && locationServiceOff ? (
+                        <>
+                          <MapPin /> Bật định vị
+                        </>
+                      ) : (
+                        <>
+                          <RefreshCw /> Thử lại
+                        </>
+                      )}
+                    </Button>
+                  ) : null}
+                  {gpsRequired && locationServiceOff && onOpenLocationSettings ? (
+                    <Button type="button" onClick={onOpenLocationSettings} variant="secondary">
+                      Mở cài đặt
+                    </Button>
+                  ) : null}
                   <Button type="button" onClick={onExit} variant="secondary">
                     Thoát
                   </Button>

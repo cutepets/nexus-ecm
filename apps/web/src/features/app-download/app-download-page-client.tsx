@@ -63,6 +63,8 @@ interface AppDownloadPageClientProps {
 
 type QrTarget = 'page' | 'apk';
 
+export const ANDROID_APP_ICON_URL = '/icons/android-app-icon-512.png';
+
 export function AppDownloadPageClient({
   initialTab,
   initialOrigin,
@@ -136,10 +138,12 @@ export function AppDownloadPageClient({
     };
   }, [initialBranding, liveBranding]);
 
-  const candidateLogoUrl = brandingView.logoUrl ?? brandingView.pwaIconUrl;
+  const candidateLogoUrl = brandingView.logoUrl ?? brandingView.pwaIconUrl ?? ANDROID_APP_ICON_URL;
   const candidatePwaIconUrl = brandingView.pwaIconUrl ?? brandingView.logoUrl;
   const effectiveLogoUrl =
     candidateLogoUrl && candidateLogoUrl !== failedLogoUrl ? candidateLogoUrl : null;
+  const effectiveAndroidIconUrl =
+    ANDROID_APP_ICON_URL !== failedLogoUrl ? ANDROID_APP_ICON_URL : effectiveLogoUrl;
   const effectivePwaIconUrl =
     candidatePwaIconUrl && candidatePwaIconUrl !== failedLogoUrl ? candidatePwaIconUrl : null;
 
@@ -319,23 +323,35 @@ export function AppDownloadPageClient({
           >
             <div className="p-5 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-lg font-bold tracking-tight text-ink">{androidAppName}</h2>
-                    <span className="inline-flex items-center rounded-full bg-canvas px-2.5 py-0.5 text-[13px] font-medium tabular-nums text-ink-muted">
-                      v{downloadInfo.latestVersion}
-                    </span>
+                <div className="flex min-w-0 items-center gap-3.5">
+                  <MiniAppIcon
+                    iconUrl={effectiveAndroidIconUrl}
+                    monogram={brandingView.monogram}
+                    alt={androidAppName}
+                    sizeClass="size-12"
+                    pixelSize={48}
+                    fit="cover"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-lg font-bold tracking-tight text-ink">
+                        {androidAppName}
+                      </h2>
+                      <span className="inline-flex items-center rounded-full bg-canvas px-2.5 py-0.5 text-[13px] font-medium tabular-nums text-ink-muted">
+                        v{downloadInfo.latestVersion}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[13px] tabular-nums text-ink-muted">
+                      {[
+                        showCompanySubtitle ? brandingView.companyDisplayName : null,
+                        sizeLabel || null,
+                        'Android 8.0+',
+                        publishedLabel ? `Cập nhật ${publishedLabel}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
                   </div>
-                  <p className="mt-1 text-[13px] tabular-nums text-ink-muted">
-                    {[
-                      showCompanySubtitle ? brandingView.companyDisplayName : null,
-                      sizeLabel || null,
-                      'Android 8.0+',
-                      publishedLabel ? `Cập nhật ${publishedLabel}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
                 </div>
               </div>
 
@@ -485,14 +501,15 @@ export function AppDownloadPageClient({
                         Bỏ qua cảnh báo Google Play Protect
                       </p>
                       <p className="mt-0.5 text-[13px] leading-relaxed text-ink-muted">
-                        Nếu hiện hộp thoại chặn của Play Protect, bấm <strong>Chi tiết khác</strong>{' '}
-                        rồi chọn <strong>Vẫn cài đặt</strong>.
+                        Khi hiện bảng Play Protect, bấm chữ nhỏ{' '}
+                        <strong>Cài đặt mà không quét</strong>, không bấm{' '}
+                        <strong>Quét ứng dụng</strong>.
                       </p>
                       <AndroidPlayProtectVisual />
 
                       <details className="group mt-3 rounded-xl bg-canvas px-3.5 py-2.5 text-[13px]">
                         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-medium text-ink">
-                          <span>Không thấy nút Vẫn cài đặt? (Tắt tạm 20 giây)</span>
+                          <span>Không thấy dòng trên? (Tắt tạm 20 giây)</span>
                           <ChevronDown className="size-4 shrink-0 text-ink-muted transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none" />
                         </summary>
                         <p className="mt-2 leading-relaxed text-ink-muted">

@@ -8,15 +8,21 @@ import androidx.core.content.ContextCompat
 import com.getcapacitor.Bridge
 import com.getcapacitor.BridgeWebChromeClient
 import com.petshophanoi.hr.BuildConfig
+import com.petshophanoi.hr.integrity.LocationServiceResolution
+import com.petshophanoi.hr.integrity.LocationSettingsHelper
 
 /**
  * Custom BridgeWebChromeClient that automatically grants WebRTC camera/microphone and
  * Geolocation permissions to the trusted app origin (`https://<APP_ALLOWED_HOST>`)
  * once Android runtime permissions are granted — avoiding repeated WebView permission prompts.
+ * Also prompts the system Location Services dialog when GPS/Location is turned off on the device.
  */
 class NexusWebChromeClient(
     private val capBridge: Bridge,
-    private val requestRuntimePermissions: (Array<String>, (Boolean) -> Unit) -> Unit
+    private val requestRuntimePermissions: (Array<String>, (Boolean) -> Unit) -> Unit,
+    private val ensureLocationServiceEnabled: ((LocationServiceResolution) -> Unit) -> Unit = { cb ->
+        cb(LocationServiceResolution.ALREADY_ENABLED)
+    }
 ) : BridgeWebChromeClient(capBridge) {
 
     private fun isTrustedOrigin(rawOrigin: String?): Boolean {
@@ -90,7 +96,7 @@ class NexusWebChromeClient(
         ) == PackageManager.PERMISSION_GRANTED
 
         if (hasFine || hasCoarse) {
-            callback.invoke(origin, true, true)
+            completeGeolocationPromptAfterServiceCheck(origin, callback)
             return
         }
 
@@ -100,8 +106,33 @@ class NexusWebChromeClient(
                 Manifest.permission.ACCESS_COARSE_LOCATION
             )
         ) { granted ->
+            if (!granted) {
+                capBridge.activity.runOnUiThread {
+                    callback.invoke(origin, false, false)
+                }
+                return@requestRuntimePermissions
+            }
+            completeGeolocationPromptAfterServiceCheck(origin, callback)
+        }
+    }
+
+    private fun completeGeolocationPromptAfterServiceCheck(
+        origin: String,
+        callback: GeolocationPermissions.Callback
+    ) {
+        val ctx = capBridge.context
+        if (LocationSettingsHelper.isLocationServiceEnabled(ctx)) {
             capBridge.activity.runOnUiThread {
-                callback.invoke(origin, granted, granted)
+                callback.invoke(origin, true, true)
+            }
+            return
+        }
+
+        // System Location Service (GPS) is OFF: trigger Play Services / Settings prompt before
+        // returning WebView geolocation permission so navigator.geolocation does not fail silently.
+        ensureLocationServiceEnabled { _ ->
+            capBridge.activity.runOnUiThread {
+                callback.invoke(origin, true, true)
             }
         }
     }

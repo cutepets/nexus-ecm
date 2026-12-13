@@ -9,13 +9,20 @@ import {
   Crop,
   ImageUp,
   QrCode,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   ScanLine,
   Upload,
   X,
 } from 'lucide-react';
+import { IosPermissionGuideCard } from '@/components/shared/ios-permission-guide-card';
 import { Button } from '@/components/ui/button';
+import {
+  isCameraPermissionDeniedError,
+  isIosWebEnvironment,
+  queryWebPermissionState,
+} from '@/lib/ios-permission-guide';
 import { QrCropDialog } from './qr-crop-dialog';
 import {
   decodeQrFromCanvas,
@@ -281,6 +288,8 @@ function QrCamera({
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream>();
   const [error, setError] = useState('');
+  const [permissionDenied, setPermissionDenied] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -355,6 +364,7 @@ function QrCamera({
           stream.getTracks().forEach((track) => track.stop());
           return;
         }
+        setPermissionDenied(false);
         streamRef.current = stream;
         const video = videoRef.current;
         if (video) {
@@ -365,8 +375,18 @@ function QrCamera({
           void scanFrame();
         }, 300);
       })
-      .catch(() => {
-        if (active) setError('Không mở được camera. Vui lòng kiểm tra quyền truy cập camera.');
+      .catch(async (caught: unknown) => {
+        if (!active) return;
+        const deniedByError = isCameraPermissionDeniedError(caught);
+        const permState = deniedByError ? 'denied' : await queryWebPermissionState('camera');
+        const denied = deniedByError || permState === 'denied';
+        if (!active) return;
+        setPermissionDenied(denied);
+        setError(
+          denied
+            ? 'Quyền camera đang bị từ chối. Hãy bật quyền Camera rồi thử lại.'
+            : 'Không mở được camera. Vui lòng kiểm tra quyền truy cập camera.',
+        );
       });
 
     return () => {
@@ -374,7 +394,13 @@ function QrCamera({
       if (timer) clearTimeout(timer);
       stopTracks();
     };
-  }, [onClose, onResult]);
+  }, [attempt, onClose, onResult]);
+
+  const retryCamera = () => {
+    setError('');
+    setPermissionDenied(false);
+    setAttempt((value) => value + 1);
+  };
 
   return (
     <div
@@ -397,7 +423,18 @@ function QrCamera({
         </div>
 
         {error ? (
-          <p className="p-4 text-sm text-red-600">{error}</p>
+          <div className="space-y-3 p-4">
+            {permissionDenied && isIosWebEnvironment() ? (
+              <IosPermissionGuideCard permission="camera" variant="light" onRetry={retryCamera} />
+            ) : (
+              <>
+                <p className="text-sm text-red-600">{error}</p>
+                <Button type="button" size="sm" variant="secondary" onClick={retryCamera}>
+                  <RefreshCw className="size-3.5" /> Thử lại
+                </Button>
+              </>
+            )}
+          </div>
         ) : (
           <div className="relative aspect-square w-full overflow-hidden bg-black">
             <video

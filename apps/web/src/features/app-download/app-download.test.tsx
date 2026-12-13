@@ -107,10 +107,15 @@ describe('AppDownloadPageClient & QrMatrixSvg', () => {
     );
 
     expect(html).toContain('Cutepets HR');
+    expect(html).toContain('/icons/android-app-icon-512.png');
     expect(html).toContain('v1.0.0');
     expect(html).toContain('1.8 MB');
     expect(html).toContain('href="/downloads/cutepets-hr-v1.0.0.apk"');
     expect(html).toContain('Play Protect');
+    expect(html).toContain('/images/play-protect-install-no-scan.jpg');
+    expect(html).toContain('Cài đặt mà không quét');
+    expect(html).toContain('Quét ứng dụng');
+    expect(html).not.toContain('Đã chặn bởi Play Protect');
     expect(html).toContain('Cho phép từ nguồn này');
     expect(html).toContain('<svg');
     expect(html).toContain('href="/login"');

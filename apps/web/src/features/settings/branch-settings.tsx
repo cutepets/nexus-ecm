@@ -2,10 +2,12 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, LocateFixed, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
+import { IosPermissionGuideCard } from '@/components/shared/ios-permission-guide-card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { BRANCH_PERMISSIONS } from '@nexus/shared';
+import { isIosWebEnvironment, isLocationPermissionDeniedError } from '@/lib/ios-permission-guide';
 import { useAuthStore } from '@/stores/auth-store';
 import { hasScopeAll, isAdminUser } from './permissions';
 import {
@@ -40,19 +42,34 @@ const toForm = (branch: Branch): CreateBranch => ({
 function getCurrentLocation(
   setForm: (update: (form: CreateBranch) => CreateBranch) => void,
   setError: (message: string) => void,
+  setPermissionDenied?: (denied: boolean) => void,
 ) {
   if (!navigator.geolocation) {
+    setPermissionDenied?.(false);
     setError('Trình duyệt không hỗ trợ định vị.');
     return;
   }
+  setError('');
+  setPermissionDenied?.(false);
   navigator.geolocation.getCurrentPosition(
-    ({ coords }) =>
+    ({ coords }) => {
+      setPermissionDenied?.(false);
+      setError('');
       setForm((form) => ({
         ...form,
         latitude: Number(coords.latitude.toFixed(6)),
         longitude: Number(coords.longitude.toFixed(6)),
-      })),
-    () => setError('Không lấy được vị trí. Hãy cấp quyền Vị trí rồi thử lại.'),
+      }));
+    },
+    (geoError) => {
+      const denied = isLocationPermissionDeniedError(geoError);
+      setPermissionDenied?.(denied);
+      setError(
+        denied
+          ? 'Quyền Vị trí đang bị từ chối. Hãy cấp quyền Vị trí rồi thử lại.'
+          : 'Không lấy được vị trí. Hãy bật Dịch vụ định vị rồi thử lại.',
+      );
+    },
     { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 },
   );
 }
@@ -60,6 +77,7 @@ function getCurrentLocation(
 export function BranchSettings({ embedded = false }: { embedded?: boolean }) {
   const [form, setForm] = useState<CreateBranch>(emptyBranch);
   const [locationError, setLocationError] = useState('');
+  const [locationPermissionDenied, setLocationPermissionDenied] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const { data: branches, isLoading } = useBranches();
   const create = useCreateBranch();
@@ -139,7 +157,9 @@ export function BranchSettings({ embedded = false }: { embedded?: boolean }) {
               type="button"
               variant="secondary"
               className="sm:col-span-2"
-              onClick={() => getCurrentLocation(setForm, setLocationError)}
+              onClick={() =>
+                getCurrentLocation(setForm, setLocationError, setLocationPermissionDenied)
+              }
             >
               <LocateFixed /> Lấy tọa độ
             </Button>
@@ -154,7 +174,18 @@ export function BranchSettings({ embedded = false }: { embedded?: boolean }) {
                 onChange={(event) => setForm({ ...form, radiusMeters: Number(event.target.value) })}
               />
             </label>
-            {locationError && <p className="text-sm text-red-600 sm:col-span-2">{locationError}</p>}
+            {locationPermissionDenied && isIosWebEnvironment() ? (
+              <IosPermissionGuideCard
+                permission="location"
+                variant="light"
+                className="sm:col-span-2"
+                onRetry={() =>
+                  getCurrentLocation(setForm, setLocationError, setLocationPermissionDenied)
+                }
+              />
+            ) : locationError ? (
+              <p className="text-sm text-red-600 sm:col-span-2">{locationError}</p>
+            ) : null}
             <div className="flex justify-end gap-2 sm:col-span-2">
               <Button
                 type="button"
@@ -224,6 +255,7 @@ function BranchCard({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
   const [error, setError] = useState('');
+  const [locationPermissionDenied, setLocationPermissionDenied] = useState(false);
   const [form, setForm] = useState<CreateBranch>(() => toForm(branch));
   useEffect(() => {
     if (!editing) setForm(toForm(branch));
@@ -297,10 +329,20 @@ function BranchCard({
                   type="button"
                   variant="secondary"
                   className="sm:col-span-2"
-                  onClick={() => getCurrentLocation(setForm, setError)}
+                  onClick={() => getCurrentLocation(setForm, setError, setLocationPermissionDenied)}
                 >
                   <LocateFixed /> Lấy vị trí hiện tại
                 </Button>
+                {locationPermissionDenied && isIosWebEnvironment() ? (
+                  <IosPermissionGuideCard
+                    permission="location"
+                    variant="light"
+                    className="sm:col-span-2"
+                    onRetry={() =>
+                      getCurrentLocation(setForm, setError, setLocationPermissionDenied)
+                    }
+                  />
+                ) : null}
                 <label className="space-y-1">
                   <span className="text-xs text-ink-muted">Bán kính chấm công (m)</span>
                   <Input
