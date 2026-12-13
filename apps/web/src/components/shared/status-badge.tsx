@@ -27,6 +27,8 @@ const STATUS_TONE: Record<string, Tone> = {
   // attendance
   PRESENT: 'mint',
   LATE: 'amber',
+  WRONG_SHIFT: 'orange',
+  FORGOT_CHECKOUT: 'red',
   ABSENT: 'red',
   LEAVE: 'purple',
   PERMIT: 'cyan',
@@ -56,6 +58,8 @@ const STATUS_LABEL: Record<string, string> = {
   DRAFT: 'Bản nháp',
   PRESENT: 'Có mặt',
   LATE: 'Đi muộn',
+  WRONG_SHIFT: 'Sai ca',
+  FORGOT_CHECKOUT: 'Quên checkout',
   ABSENT: 'Vắng mặt',
   LEAVE: 'Nghỉ phép',
   PERMIT: 'Nghỉ có phép',

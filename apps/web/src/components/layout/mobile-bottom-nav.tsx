@@ -9,6 +9,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import {
   FIXED_CENTER_MOBILE_NAV_HREF,
   getCenterMobileNavItem,
+  getMobileNavShortLabel,
   getMoreSheetNavItems,
   isMobileNavRouteActive,
   resolveMobileBottomNavSlots,
@@ -55,6 +56,7 @@ export function MobileBottomNav() {
   const leftSlots = resolvedSlots.slice(0, 2);
   const rightSlots = resolvedSlots.slice(2, 4);
   const centerActive = isMobileNavRouteActive(pathname, FIXED_CENTER_MOBILE_NAV_HREF);
+  const centerShortLabel = getMobileNavShortLabel(centerItem.href, centerItem.label);
 
   const renderSideSlot = (option: MobileNavOption, index: number) => {
     const Icon = option.icon;
@@ -70,17 +72,25 @@ export function MobileBottomNav() {
           aria-expanded={moreOpen}
           onClick={() => setMoreOpen(true)}
           className={cn(
-            'relative flex min-h-[54px] w-full touch-manipulation items-center justify-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500/40',
+            'relative flex min-h-[56px] w-full min-w-0 touch-manipulation flex-col items-center justify-end gap-1 px-1 pb-1.5 pt-2 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500/40',
             moreOpen ? 'text-purple-700' : 'text-ink-muted hover:text-ink',
           )}
         >
           {moreOpen ? (
             <span
               aria-hidden="true"
-              className="absolute top-0 h-0.5 w-6 rounded-full bg-purple-700"
+              className="absolute top-0 h-0.5 w-7 rounded-full bg-purple-700"
             />
           ) : null}
-          <Icon aria-hidden="true" className="h-6 w-6 shrink-0" />
+          <Icon aria-hidden="true" className="h-[22px] w-[22px] shrink-0" />
+          <span
+            className={cn(
+              'max-w-full truncate whitespace-nowrap text-[11px] leading-tight',
+              moreOpen ? 'font-semibold' : 'font-medium',
+            )}
+          >
+            {option.shortLabel}
+          </span>
         </button>
       );
     }
@@ -94,17 +104,25 @@ export function MobileBottomNav() {
         title={option.label}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'relative flex min-h-[54px] w-full touch-manipulation items-center justify-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500/40',
+          'relative flex min-h-[56px] w-full min-w-0 touch-manipulation flex-col items-center justify-end gap-1 px-1 pb-1.5 pt-2 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500/40',
           active ? 'text-purple-700' : 'text-ink-muted hover:text-ink',
         )}
       >
         {active ? (
           <span
             aria-hidden="true"
-            className="absolute top-0 h-0.5 w-6 rounded-full bg-purple-700"
+            className="absolute top-0 h-0.5 w-7 rounded-full bg-purple-700"
           />
         ) : null}
-        <Icon aria-hidden="true" className="h-6 w-6 shrink-0" />
+        <Icon aria-hidden="true" className="h-[22px] w-[22px] shrink-0" />
+        <span
+          className={cn(
+            'max-w-full truncate whitespace-nowrap text-[11px] leading-tight',
+            active ? 'font-semibold' : 'font-medium',
+          )}
+        >
+          {option.shortLabel}
+        </span>
       </Link>
     );
   };
@@ -114,9 +132,9 @@ export function MobileBottomNav() {
       <nav
         data-mobile-bottom-nav
         aria-label="Điều hướng di động"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-[0_-1px_3px_rgba(0,0,0,0.04)] md:hidden print:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[max(0.75rem,calc(0.375rem+env(safe-area-inset-bottom)))] shadow-[0_-2px_10px_rgba(0,0,0,0.05)] backdrop-blur-md md:hidden print:hidden"
       >
-        <div className="grid grid-cols-5 items-center">
+        <div className="grid grid-cols-5 items-end">
           {leftSlots.map((slot, index) => renderSideSlot(slot, index))}
 
           <Link
@@ -124,15 +142,23 @@ export function MobileBottomNav() {
             aria-label={centerItem.label}
             title={centerItem.label}
             aria-current={centerActive ? 'page' : undefined}
-            className="flex min-h-[54px] w-full touch-manipulation items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500/40"
+            className="relative flex min-h-[56px] w-full min-w-0 touch-manipulation flex-col items-center justify-end gap-1 px-1 pb-1.5 pt-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500/40"
           >
             <span
               className={cn(
-                'flex h-11 w-12 items-center justify-center rounded-2xl bg-purple-700 text-white shadow-sm transition-transform duration-150 active:scale-95',
-                centerActive && 'ring-2 ring-purple-300 ring-offset-1',
+                '-mt-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-purple-700 text-white shadow-md shadow-purple-700/25 ring-4 ring-card transition-transform duration-150 active:scale-95',
+                centerActive && 'ring-purple-200',
               )}
             >
-              <CenterIcon aria-hidden="true" className="h-[25px] w-[25px] shrink-0" />
+              <CenterIcon aria-hidden="true" className="h-6 w-6 shrink-0" />
+            </span>
+            <span
+              className={cn(
+                'max-w-full truncate whitespace-nowrap text-[11px] leading-tight',
+                centerActive ? 'font-semibold text-purple-700' : 'font-medium text-ink-muted',
+              )}
+            >
+              {centerShortLabel}
             </span>
           </Link>
 

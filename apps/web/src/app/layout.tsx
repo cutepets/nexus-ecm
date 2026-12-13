@@ -3,57 +3,48 @@ import { Inter } from 'next/font/google';
 import './globals.css';
 import { Providers } from '@/lib/providers';
 import { BrandTitle } from '@/components/shared/brand-title';
+import { MobileZoomLock } from '@/components/layout/mobile-zoom-lock';
+import { buildPwaAssetUrls, PWA_DESCRIPTION, PWA_THEME_COLOR } from '@/lib/pwa-branding-shared';
+import { fetchCompanyBranding } from '@/lib/pwa-branding-server';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 
-const description = 'Phần mềm quản lý nhân sự và chấm công';
-
 export const viewport: Viewport = {
-  themeColor: '#1D1D1F',
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+  viewportFit: 'cover',
+  themeColor: PWA_THEME_COLOR,
 };
 
 export async function generateMetadata(): Promise<Metadata> {
-  const configuredApiUrl =
-    process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4100';
-  const apiBase = configuredApiUrl.replace(/\/api\/v1\/?$/, '');
-  let companyName = 'Nexus ECM';
-  let shareImageUrl: string | undefined;
-
-  try {
-    const response = await fetch(`${apiBase.replace(/\/$/, '')}/api/v1/settings/branding`, {
-      cache: 'no-store',
-    });
-    if (response.ok) {
-      const branding = (await response.json()) as {
-        companyName?: string;
-        shareImageUrl?: string | null;
-      };
-      companyName = branding.companyName?.trim() || companyName;
-      shareImageUrl = branding.shareImageUrl || undefined;
-    }
-  } catch {
-    // Keep metadata usable when the API is temporarily unavailable.
-  }
+  const branding = await fetchCompanyBranding();
+  const { companyName, shortName, shareImageUrl, version } = branding;
+  const pwaUrls = buildPwaAssetUrls(version);
 
   return {
     title: { default: companyName, template: `%s - ${companyName}` },
-    description,
-    manifest: '/manifest.webmanifest',
+    description: PWA_DESCRIPTION,
+    manifest: pwaUrls.manifestUrl,
     appleWebApp: {
       capable: true,
-      title: companyName,
+      title: shortName,
       statusBarStyle: 'default',
+    },
+    other: {
+      'apple-mobile-web-app-capable': 'yes',
     },
     icons: {
       icon: [
-        { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-        { url: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+        { url: pwaUrls.icon192Url, sizes: '192x192', type: 'image/png' },
+        { url: pwaUrls.icon512Url, sizes: '512x512', type: 'image/png' },
       ],
-      apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+      apple: [{ url: pwaUrls.appleTouchIconUrl, sizes: '180x180', type: 'image/png' }],
     },
     openGraph: {
       title: companyName,
-      description,
+      description: PWA_DESCRIPTION,
       type: 'website',
       ...(shareImageUrl
         ? {
@@ -71,7 +62,7 @@ export async function generateMetadata(): Promise<Metadata> {
     twitter: {
       card: 'summary_large_image',
       title: companyName,
-      description,
+      description: PWA_DESCRIPTION,
       ...(shareImageUrl ? { images: [shareImageUrl] } : {}),
     },
   };
@@ -82,6 +73,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="vi" className={inter.variable}>
       <body>
         <Providers>
+          <MobileZoomLock />
           <BrandTitle />
           {children}
         </Providers>

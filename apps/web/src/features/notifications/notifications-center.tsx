@@ -32,6 +32,7 @@ import {
   getNotificationVisual,
   resolveNotificationHref,
 } from '@/features/notifications/notification-utils';
+import { AndroidPushOnboardingCard } from '@/features/notifications/android-push-onboarding-card';
 import { WebPushSettingsCard } from '@/features/notifications/web-push-card';
 import { cn, formatDate } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth-store';
@@ -190,6 +191,7 @@ export function NotificationsCenter() {
         </div>
       </header>
 
+      <AndroidPushOnboardingCard />
       <WebPushSettingsCard />
 
       {/* Notification List */}

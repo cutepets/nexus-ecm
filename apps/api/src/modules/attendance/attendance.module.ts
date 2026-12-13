@@ -1,9 +1,16 @@
 import { Module } from '@nestjs/common';
 import { AttendanceController } from './attendance.controller';
+import { AttendanceCheckoutReminderService } from './attendance-checkout-reminder.service';
 import { AttendanceService } from './attendance.service';
 import { ArcFaceService } from './arcface.service';
+import {
+  CHECKOUT_REMINDER_EXTRA_CHANNELS,
+  CheckoutReminderDispatcher,
+  InAppCheckoutReminderChannel,
+} from './checkout-reminder-channel';
 import { FaceController } from './face.controller';
 import { FaceService } from './face.service';
+import { FcmCheckoutReminderChannel } from './fcm-checkout-reminder.channel';
 import { SchedulesService } from './schedules.service';
 import { ScheduleResolverService } from './schedule-resolver.service';
 import { WorkRosterService } from './work-roster.service';
@@ -22,6 +29,15 @@ import { LeaveModule } from '../leave/leave.module';
     ScheduleResolverService,
     WorkRosterService,
     WorkRosterAutomationService,
+    InAppCheckoutReminderChannel,
+    FcmCheckoutReminderChannel,
+    {
+      provide: CHECKOUT_REMINDER_EXTRA_CHANNELS,
+      useFactory: (fcmChannel: FcmCheckoutReminderChannel) => [fcmChannel],
+      inject: [FcmCheckoutReminderChannel],
+    },
+    CheckoutReminderDispatcher,
+    AttendanceCheckoutReminderService,
   ],
 })
 export class AttendanceModule {}

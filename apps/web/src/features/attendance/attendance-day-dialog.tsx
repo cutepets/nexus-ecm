@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ImageOff, Pencil, RotateCw, Trash2, X } from 'lucide-react';
+import { FilePenLine, ImageOff, Pencil, RotateCw, ShieldAlert, Trash2, X } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { StatusBadge } from '@/components/shared/status-badge';
+import { AttendanceStatusBadges } from '@/features/attendance/attendance-status-badges';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -494,13 +495,16 @@ export const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
   {
     accessorKey: 'status',
     header: 'Trạng thái',
-    size: 90,
-    cell: ({ row }) =>
-      row.original.status === 'NOT_ARRIVED' ? (
-        <Badge tone="neutral">Chưa đến</Badge>
-      ) : (
-        <StatusBadge status={row.original.status} />
-      ),
+    size: 130,
+    cell: ({ row }) => (
+      <AttendanceStatusBadges
+        status={row.original.status}
+        isWrongShift={row.original.isWrongShift}
+        isForgotCheckout={row.original.isForgotCheckout}
+        isRootedDevice={row.original.isRootedDevice}
+        statusFlags={row.original.statusFlags}
+      />
+    ),
   },
   {
     accessorKey: 'approvalDisplayStatus',
@@ -982,6 +986,7 @@ export function AttendanceDayDialog({
   manageMode = false,
   canManageAttendance = false,
   onUpdated,
+  onRequestCorrection,
 }: {
   record: AttendanceRecord | null;
   onOpenChange: (open: boolean) => void;
@@ -989,6 +994,7 @@ export function AttendanceDayDialog({
   manageMode?: boolean;
   canManageAttendance?: boolean;
   onUpdated?: () => void;
+  onRequestCorrection?: (record: AttendanceRecord) => void;
 }) {
   const [record, setRecord] = useState<AttendanceRecord | null>(incomingRecord);
   const currentEmployeeId = useAuthStore((state) => state.user?.employeeId);
@@ -1307,7 +1313,12 @@ export function AttendanceDayDialog({
                 <div>
                   <dt className="font-bold text-ink-muted">Trạng thái</dt>
                   <dd className="mt-1">
-                    <StatusBadge status={record.status} />
+                    <AttendanceStatusBadges
+                      status={record.status}
+                      isWrongShift={record.isWrongShift}
+                      isForgotCheckout={record.isForgotCheckout}
+                      statusFlags={record.statusFlags}
+                    />
                   </dd>
                 </div>
                 <div>
@@ -1971,7 +1982,13 @@ export function AttendanceDayDialog({
                 <div>
                   <dt className="font-bold text-ink-muted">Trạng thái</dt>
                   <dd className="mt-1">
-                    <StatusBadge status={record.status} />
+                    <AttendanceStatusBadges
+                      status={record.status}
+                      isWrongShift={record.isWrongShift}
+                      isForgotCheckout={record.isForgotCheckout}
+                      isRootedDevice={record.isRootedDevice}
+                      statusFlags={record.statusFlags}
+                    />
                   </dd>
                 </div>
                 <div>
@@ -1985,6 +2002,40 @@ export function AttendanceDayDialog({
                   <dd className="mt-1 font-medium">{duration(record.totalMinutes)}</dd>
                 </div>
               </dl>
+              {record.isRootedDevice ? (
+                <div
+                  role="status"
+                  data-rooted-device-warning
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+                >
+                  <span className="inline-flex items-center gap-2 font-medium">
+                    <ShieldAlert className="size-4 shrink-0 text-amber-700" aria-hidden="true" />
+                    <span>Cảnh báo: Thiết bị chấm công có dấu hiệu đã Root</span>
+                  </span>
+                  {record.rootSignals?.length ? (
+                    <span className="text-xs text-amber-800">
+                      Dấu hiệu: {record.rootSignals.join(', ')}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+              {record.isForgotCheckout && onRequestCorrection ? (
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
+                >
+                  <span className="font-medium">Quên checkout — thiếu giờ ra</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="bg-white text-red-700 hover:bg-red-100"
+                    onClick={() => onRequestCorrection(record)}
+                  >
+                    <FilePenLine className="size-4" /> Xin duyệt sửa giờ
+                  </Button>
+                </div>
+              ) : null}
               <section className="rounded-xl border border-border bg-canvas/40 p-4">
                 <div className="flex items-center justify-between gap-3">
                   <h3 className="font-bold text-ink">Chi tiết bản ghi chấm công</h3>

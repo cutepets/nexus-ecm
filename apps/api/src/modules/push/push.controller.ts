@@ -6,6 +6,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Post,
   Query,
   Req,
@@ -14,20 +15,42 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { CurrentUser, type RequestUser } from '../../common/decorators/current-user.decorator';
 // biome-ignore lint/style/useImportType: NestJS DI requires runtime class metadata
+import { FcmPushService } from '../../core/notification/fcm-push.service';
+// biome-ignore lint/style/useImportType: NestJS DI requires runtime class metadata
 import { WebPushService } from '../../core/notification/web-push.service';
 // biome-ignore lint/style/useImportType: NestJS ValidationPipe requires runtime DTO metadata
-import { SubscribePushDto, UnsubscribePushDto } from './dto/push.dto';
+import {
+  RegisterPushDeviceDto,
+  SubscribePushDto,
+  TestPushDto,
+  UnregisterPushDeviceDto,
+  UnsubscribePushDto,
+} from './dto/push.dto';
 
 @ApiTags('push')
 @ApiBearerAuth()
 @Controller('push')
 export class PushController {
-  constructor(private readonly webPush: WebPushService) {}
+  constructor(
+    private readonly webPush: WebPushService,
+    @Optional() private readonly fcmPush?: FcmPushService,
+  ) {}
 
   @Get('public-key')
   @ApiOperation({ summary: 'Get VAPID public key for browser Web Push subscription' })
   getPublicKey() {
     return this.webPush.getPublicKey();
+  }
+
+  @Get('status')
+  @ApiOperation({ summary: 'Get server Web Push & Android FCM push readiness status' })
+  getStatus() {
+    const webPushStatus = this.webPush.getPublicKey();
+    const fcmStatus = this.fcmPush?.getStatus() ?? { enabled: false, projectId: null };
+    return {
+      webPushEnabled: webPushStatus.enabled,
+      fcmEnabled: fcmStatus.enabled,
+    };
   }
 
   @Post('subscribe')
@@ -57,5 +80,66 @@ export class PushController {
       throw new BadRequestException('Thiếu endpoint cần hủy đăng ký.');
     }
     return this.webPush.unsubscribe(user.id, endpoint);
+  }
+
+  @Post('devices')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Register or refresh a native Android/iOS push token for current user' })
+  registerDevice(@CurrentUser() user: RequestUser, @Body() dto: RegisterPushDeviceDto) {
+    if (!this.fcmPush) {
+      throw new BadRequestException('Dịch vụ push thiết bị chưa được khởi tạo.');
+    }
+    return this.fcmPush.registerDevice(user.id, user.employeeId, dto);
+  }
+
+  @Delete('devices')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Unregister a native device push token (called on logout)' })
+  unregisterDevice(
+    @CurrentUser() user: RequestUser,
+    @Query('token') queryToken?: string,
+    @Body() dto?: UnregisterPushDeviceDto,
+  ) {
+    if (!this.fcmPush) {
+      return { unregistered: true, deletedCount: 0 };
+    }
+    const token = (queryToken ?? dto?.token ?? '').trim();
+    if (!token) {
+      throw new BadRequestException('Thiếu token thiết bị cần hủy đăng ký.');
+    }
+    return this.fcmPush.unregisterDevice(user.id, token);
+  }
+
+  @Post('test')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Send a test push notification to current user devices (FCM & Web Push)',
+  })
+  async sendTest(@CurrentUser() user: RequestUser, @Body() dto?: TestPushDto) {
+    const fcmResult = this.fcmPush
+      ? await this.fcmPush.sendTestToUser(user.id, {
+          token: dto?.token,
+          title: dto?.title,
+          body: dto?.body,
+        })
+      : { fcmEnabled: false, sent: 0, removed: 0, failed: 0, message: 'FCM chưa bật.' };
+
+    const webPushResult = this.webPush.isConfigured()
+      ? await this.webPush.sendToUsersNow([user.id], {
+          type: 'PUSH_TEST',
+          title: dto?.title?.trim() || 'Kiểm tra thông báo Cutepets HR',
+          body: dto?.body?.trim() || 'Thiết bị đã sẵn sàng nhận thông báo chấm công và phê duyệt.',
+          data: { actionUrl: '/dashboard/thong-bao' },
+        })
+      : { sent: 0, removed: 0, failed: 0 };
+
+    return {
+      fcm: fcmResult,
+      webPush: {
+        enabled: this.webPush.isConfigured(),
+        ...webPushResult,
+      },
+      sentTotal: fcmResult.sent + webPushResult.sent,
+    };
   }
 }

@@ -10,6 +10,8 @@ import {
 } from './notification-channels.service';
 import { renderNotificationTemplate } from './notification-template.util';
 // biome-ignore lint/style/useImportType: NestJS DI requires runtime class metadata
+import { FcmPushService } from './fcm-push.service';
+// biome-ignore lint/style/useImportType: NestJS DI requires runtime class metadata
 import { WebPushService } from './web-push.service';
 
 export interface NotifyInput {
@@ -25,6 +27,11 @@ export interface NotifyInput {
    * administrator customizes it.
    */
   preserveCallerWhenDefault?: boolean;
+  /**
+   * When true, skip automatic FCM fan-out (used when a dedicated Channel Adapter
+   * such as `FcmCheckoutReminderChannel` owns FCM delivery with its own idempotency).
+   */
+  skipFcm?: boolean;
 }
 
 export interface NotifyTemplatedInput {
@@ -35,6 +42,7 @@ export interface NotifyTemplatedInput {
   fallbackBody?: string;
   data?: Record<string, unknown>;
   preserveCallerWhenDefault?: boolean;
+  skipFcm?: boolean;
 }
 
 const SAFE_DEFAULT_CHANNELS: RuntimeChannelSettings = {
@@ -63,6 +71,7 @@ export class NotificationService {
     private readonly prisma: PrismaService,
     @Optional() private readonly channels?: NotificationChannelsService,
     @Optional() private readonly webPush?: WebPushService,
+    @Optional() private readonly fcmPush?: FcmPushService,
   ) {}
 
   private async resolveChannelSettings(): Promise<RuntimeChannelSettings> {
@@ -202,6 +211,15 @@ export class NotificationService {
           body: resolvedBody,
           data: input.data,
         });
+        if (!input.skipFcm && input.type !== 'ATTENDANCE_CHECKOUT_REMINDER') {
+          this.fcmPush?.enqueueSendToUsers([userId], {
+            type: input.type,
+            eventKey: input.eventKey,
+            title: resolvedTitle,
+            body: resolvedBody,
+            data: input.data,
+          });
+        }
       }
 
       if (allowEmail) {

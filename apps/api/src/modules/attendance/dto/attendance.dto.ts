@@ -1546,4 +1546,11 @@ export class AttendanceQueryDto {
   @IsOptional()
   @IsIn(['APPROVED', 'PENDING', 'REJECTED'])
   approvalStatus?: 'APPROVED' | 'PENDING' | 'REJECTED';
+
+  @ApiPropertyOptional({
+    description: 'Set true/1 to filter attendance records flagged with a rooted device',
+  })
+  @IsOptional()
+  @IsIn(['true', 'false', '1', '0'])
+  rootedOnly?: 'true' | 'false' | '1' | '0';
 }

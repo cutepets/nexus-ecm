@@ -92,6 +92,9 @@ services:
       MINIO_PORT: 9000
       SMTP_HOST: mailhog
       SMTP_PORT: 1025
+      FIREBASE_SECRETS_DIR: /run/secrets/firebase
+    volumes:
+      - ${FIREBASE_SECRETS_HOST_DIR:-C:/Dev2/_secrets/firebase}:/run/secrets/firebase:ro
     ports:
       - "${API_PORT:-4100}:4000"
     depends_on:

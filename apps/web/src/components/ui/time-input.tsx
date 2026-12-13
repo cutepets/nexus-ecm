@@ -277,7 +277,7 @@ export function TimeInput({
       aria-label={ariaLabel}
       onMouseDown={handleContainerMouseDown}
       className={cn(
-        'inline-flex h-9 w-full min-w-0 items-center rounded-xl border border-border bg-card px-2.5 text-sm text-ink transition focus-within:border-accent-purple focus-within:ring-2 focus-within:ring-accent-purple/20',
+        'inline-flex h-9 w-full min-w-0 items-center rounded-xl border border-border bg-card px-2.5 text-base text-ink transition focus-within:border-accent-purple focus-within:ring-2 focus-within:ring-accent-purple/20 md:text-sm',
         disabled && 'cursor-not-allowed opacity-50',
         className,
       )}

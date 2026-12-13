@@ -35,6 +35,7 @@ import {
   useRecordAttendanceIncident,
 } from './api';
 import { api } from '@/lib/api-client';
+import { getDeviceIntegrityPlugin } from '@/lib/mobile-app';
 import { formatCurrency } from '@/lib/utils';
 import { formatVnDate, formatVnDateTime } from '@/lib/vn-time';
 import { AttendanceCameraView } from './attendance-camera-view';
@@ -180,6 +181,48 @@ export function CheckScanner({
   const attendancePhotoRef = useRef<string | undefined>();
   const livenessTokenRef = useRef<string | undefined>();
   const stabilityTrackerRef = useRef<FaceStabilityTracker | null>(null);
+  const nativeIntegrityRef = useRef<{
+    isMock: boolean;
+    isRooted: boolean;
+    isEmulator: boolean;
+    rootSignals: string[];
+    locationProvider?: string;
+    nativeVerified: boolean;
+  } | null>(
+    initialLocation?.nativeVerified
+      ? {
+          isMock: Boolean(initialLocation.isMock),
+          isRooted: Boolean(initialLocation.isRooted),
+          isEmulator: Boolean(initialLocation.isEmulator),
+          rootSignals: initialLocation.rootSignals ?? [],
+          locationProvider: initialLocation.provider,
+          nativeVerified: true,
+        }
+      : null,
+  );
+
+  useEffect(() => {
+    const plugin = getDeviceIntegrityPlugin();
+    if (!plugin) return;
+    let active = true;
+    void plugin
+      .checkDeviceIntegrity()
+      .then((integrity) => {
+        if (!active) return;
+        nativeIntegrityRef.current = {
+          isMock: nativeIntegrityRef.current?.isMock ?? false,
+          isRooted: Boolean(integrity.isRooted),
+          isEmulator: Boolean(integrity.isEmulator),
+          rootSignals: Array.isArray(integrity.signals) ? integrity.signals : [],
+          locationProvider: nativeIntegrityRef.current?.locationProvider,
+          nativeVerified: true,
+        };
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const autoLocationRequestedForRef = useRef<string>();
   const stopLoop = useCallback(() => {
@@ -359,9 +402,20 @@ export function CheckScanner({
       const cached = forceFresh ? null : readAttendanceLocation();
       if (
         cached &&
+        !cached.isMock &&
         eligibleLocations?.length &&
         isNearAttendanceLocation(cached, eligibleLocations)
       ) {
+        if (cached.nativeVerified) {
+          nativeIntegrityRef.current = {
+            isMock: false,
+            isRooted: Boolean(cached.isRooted),
+            isEmulator: Boolean(cached.isEmulator),
+            rootSignals: cached.rootSignals ?? [],
+            locationProvider: cached.provider,
+            nativeVerified: true,
+          };
+        }
         setCoords({
           lat: cached.lat,
           lng: cached.lng,
@@ -381,6 +435,25 @@ export function CheckScanner({
       setHint('Đang xác định vị trí…');
       void getAttendanceLocation(forceFresh || Boolean(cached))
         .then((fix) => {
+          if (fix.nativeVerified) {
+            nativeIntegrityRef.current = {
+              isMock: Boolean(fix.isMock),
+              isRooted: Boolean(fix.isRooted),
+              isEmulator: Boolean(fix.isEmulator),
+              rootSignals: fix.rootSignals ?? [],
+              locationProvider: fix.provider,
+              nativeVerified: true,
+            };
+          }
+          if (fix.isMock) {
+            setCoords(null);
+            setGpsExceptionType('GPS_UNAVAILABLE');
+            setLocationError(
+              'Phát hiện vị trí giả lập (Fake GPS). Vui lòng tắt ứng dụng giả lập vị trí và định vị lại.',
+            );
+            setLocationLoading(false);
+            return;
+          }
           const isNearBranch = Boolean(
             eligibleLocations?.length && isNearAttendanceLocation(fix, eligibleLocations),
           );
@@ -526,6 +599,16 @@ export function CheckScanner({
             userAgent: navigator.userAgent,
             camera: facingMode,
             liveness: trackerRef.current?.audit(),
+            ...(nativeIntegrityRef.current
+              ? {
+                  isMock: nativeIntegrityRef.current.isMock,
+                  isRooted: nativeIntegrityRef.current.isRooted,
+                  isEmulator: nativeIntegrityRef.current.isEmulator,
+                  rootSignals: nativeIntegrityRef.current.rootSignals,
+                  locationProvider: nativeIntegrityRef.current.locationProvider,
+                  nativeVerified: true,
+                }
+              : {}),
           },
         },
         {

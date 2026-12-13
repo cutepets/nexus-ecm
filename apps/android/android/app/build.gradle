@@ -1,0 +1,274 @@
+import groovy.json.JsonSlurper
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.Properties
+
+apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+
+def externalPropsPath = project.findProperty('keystoreProperties')?.toString()
+        ?: System.getenv('ANDROID_KEYSTORE_PROPS')
+def externalKeystoreProps = new Properties()
+if (externalPropsPath != null && !externalPropsPath.trim().isEmpty()) {
+    def propsFile = file(externalPropsPath.trim())
+    if (propsFile.exists()) {
+        propsFile.withInputStream { externalKeystoreProps.load(it) }
+    }
+}
+
+def resolveSigningProp = { String propKey, String envKey ->
+    def fromFile = externalKeystoreProps.getProperty(propKey)
+    if (fromFile != null && !fromFile.trim().isEmpty()) {
+        return fromFile.trim()
+    }
+    def fromEnv = System.getenv(envKey)
+    if (fromEnv != null && !fromEnv.trim().isEmpty()) {
+        return fromEnv.trim()
+    }
+    return null
+}
+
+def resolveGoogleServicesFile = { List<String> candidates, String expectedPackage ->
+    for (String candidate : candidates) {
+        if (candidate == null || candidate.trim().isEmpty()) continue
+        def f = file(candidate.trim())
+        if (!f.exists() || !f.isFile() || f.length() == 0L) continue
+        try {
+            def parsed = new JsonSlurper().parse(f)
+            def clients = parsed?.client
+            if (clients instanceof Collection) {
+                boolean matches = clients.any { c ->
+                    c?.client_info?.android_client_info?.package_name == expectedPackage
+                }
+                if (matches) {
+                    return f
+                }
+            }
+        } catch (Exception ignored) {
+            // Skip invalid JSON candidate.
+        }
+    }
+    return null
+}
+
+def nexusHrGoogleServicesSource = resolveGoogleServicesFile([
+        project.findProperty('nexusHrGoogleServicesJson')?.toString(),
+        project.findProperty('googleServicesJson')?.toString(),
+        System.getenv('NEXUS_HR_GOOGLE_SERVICES_JSON'),
+        System.getenv('GOOGLE_SERVICES_JSON'),
+        'C:\\Dev2\\_secrets\\firebase\\google-services.json',
+        file('src/nexusHr/google-services.json').absolutePath,
+        file('google-services.json').absolutePath
+], 'com.petshophanoi.hr')
+
+def cutepetsPosGoogleServicesSource = resolveGoogleServicesFile([
+        project.findProperty('cutepetsPosGoogleServicesJson')?.toString(),
+        System.getenv('CUTEPETS_POS_GOOGLE_SERVICES_JSON'),
+        'C:\\Dev2\\_secrets\\firebase\\cutepets-pos-google-services.json',
+        file('src/cutepetsPos/google-services.json').absolutePath
+], 'com.petshophanoi.pos')
+
+def hasNexusHrGoogleServices = nexusHrGoogleServicesSource != null
+def hasCutepetsPosGoogleServices = cutepetsPosGoogleServicesSource != null
+def nexusHrGoogleServicesTarget = file('src/nexusHr/google-services.json')
+def cutepetsPosGoogleServicesTarget = file('src/cutepetsPos/google-services.json')
+
+def releaseStorePath = resolveSigningProp('storeFile', 'ANDROID_KEYSTORE_PATH')
+def releaseStorePassword = resolveSigningProp('storePassword', 'ANDROID_KEYSTORE_PASSWORD')
+def releaseKeyAlias = resolveSigningProp('keyAlias', 'ANDROID_KEY_ALIAS')
+def releaseKeyPassword = resolveSigningProp('keyPassword', 'ANDROID_KEY_PASSWORD')
+def hasReleaseSigning = releaseStorePath != null && releaseStorePassword != null && releaseKeyAlias != null && releaseKeyPassword != null
+
+android {
+    namespace "com.petshophanoi.hr"
+    compileSdk rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        applicationId "com.petshophanoi.hr"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode (project.findProperty('appVersionCode')?.toInteger() ?: 1)
+        versionName (project.findProperty('appVersionName')?.toString() ?: "1.0.0")
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    flavorDimensions "brand"
+    productFlavors {
+        nexusHr {
+            dimension "brand"
+            applicationId "com.petshophanoi.hr"
+            buildConfigField "String", "APP_SERVER_URL", "\"https://hr.petshophanoi.com\""
+            buildConfigField "String", "APP_ALLOWED_HOST", "\"hr.petshophanoi.com\""
+            buildConfigField "String", "APP_UA_PRODUCT", "\"NexusECMApp\""
+            buildConfigField "String", "APP_CANONICAL_ID", "\"nexus-ecm\""
+            buildConfigField "String", "APP_VERSION_API_PATH", "\"/api/v1/app/version\""
+            buildConfigField "boolean", "FCM_CONFIGURED", hasNexusHrGoogleServices ? "true" : "false"
+            manifestPlaceholders = [appHost: "hr.petshophanoi.com"]
+        }
+        cutepetsPos {
+            dimension "brand"
+            applicationId "com.petshophanoi.pos"
+            buildConfigField "String", "APP_SERVER_URL", "\"https://app.petshophanoi.com\""
+            buildConfigField "String", "APP_ALLOWED_HOST", "\"app.petshophanoi.com\""
+            buildConfigField "String", "APP_UA_PRODUCT", "\"CutepetsPosApp\""
+            buildConfigField "String", "APP_CANONICAL_ID", "\"cutepets-sapo\""
+            buildConfigField "String", "APP_VERSION_API_PATH", "\"/api/app/version\""
+            buildConfigField "boolean", "FCM_CONFIGURED", hasCutepetsPosGoogleServices ? "true" : "false"
+            manifestPlaceholders = [appHost: "app.petshophanoi.com"]
+        }
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile file(releaseStorePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+            enableV1Signing true
+            enableV2Signing true
+            enableV3Signing true
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+}
+
+repositories {
+    flatDir {
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.core:core:1.13.1"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation platform("com.google.firebase:firebase-bom:33.7.0")
+    implementation "com.google.firebase:firebase-messaging-ktx"
+    implementation project(':capacitor-android')
+    implementation project(':capacitor-cordova-android-plugins')
+
+    testImplementation "junit:junit:$junitVersion"
+    testImplementation "org.json:json:20240303"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+}
+
+apply from: 'capacitor.build.gradle'
+
+if (hasNexusHrGoogleServices || hasCutepetsPosGoogleServices) {
+    def syncNexusHrGoogleServices = tasks.register('syncNexusHrGoogleServices') {
+        onlyIf {
+            hasNexusHrGoogleServices &&
+                    nexusHrGoogleServicesSource.canonicalFile != nexusHrGoogleServicesTarget.canonicalFile
+        }
+        if (hasNexusHrGoogleServices) {
+            inputs.file(nexusHrGoogleServicesSource)
+            outputs.file(nexusHrGoogleServicesTarget)
+        }
+        doLast {
+            if (hasNexusHrGoogleServices &&
+                    nexusHrGoogleServicesSource.canonicalFile != nexusHrGoogleServicesTarget.canonicalFile) {
+                nexusHrGoogleServicesTarget.parentFile.mkdirs()
+                Files.copy(
+                        nexusHrGoogleServicesSource.toPath(),
+                        nexusHrGoogleServicesTarget.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING
+                )
+            }
+        }
+    }
+
+    def syncCutepetsPosGoogleServices = tasks.register('syncCutepetsPosGoogleServices') {
+        onlyIf {
+            hasCutepetsPosGoogleServices &&
+                    cutepetsPosGoogleServicesSource.canonicalFile != cutepetsPosGoogleServicesTarget.canonicalFile
+        }
+        if (hasCutepetsPosGoogleServices) {
+            inputs.file(cutepetsPosGoogleServicesSource)
+            outputs.file(cutepetsPosGoogleServicesTarget)
+        }
+        doLast {
+            if (hasCutepetsPosGoogleServices &&
+                    cutepetsPosGoogleServicesSource.canonicalFile != cutepetsPosGoogleServicesTarget.canonicalFile) {
+                cutepetsPosGoogleServicesTarget.parentFile.mkdirs()
+                Files.copy(
+                        cutepetsPosGoogleServicesSource.toPath(),
+                        cutepetsPosGoogleServicesTarget.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING
+                )
+            }
+        }
+    }
+
+    apply plugin: 'com.google.gms.google-services'
+
+    tasks.matching { it.name.startsWith('processNexusHr') && it.name.endsWith('GoogleServices') }.configureEach {
+        if (hasNexusHrGoogleServices) {
+            dependsOn(syncNexusHrGoogleServices)
+        } else {
+            enabled = false
+        }
+    }
+
+    tasks.matching { it.name.startsWith('processCutepetsPos') && it.name.endsWith('GoogleServices') }.configureEach {
+        if (hasCutepetsPosGoogleServices) {
+            dependsOn(syncCutepetsPosGoogleServices)
+        } else {
+            enabled = false
+        }
+    }
+
+    tasks.named('clean').configure {
+        doLast {
+            if (hasNexusHrGoogleServices &&
+                    nexusHrGoogleServicesSource.canonicalFile != nexusHrGoogleServicesTarget.canonicalFile &&
+                    nexusHrGoogleServicesTarget.exists()) {
+                nexusHrGoogleServicesTarget.delete()
+            }
+            if (hasCutepetsPosGoogleServices &&
+                    cutepetsPosGoogleServicesSource.canonicalFile != cutepetsPosGoogleServicesTarget.canonicalFile &&
+                    cutepetsPosGoogleServicesTarget.exists()) {
+                cutepetsPosGoogleServicesTarget.delete()
+            }
+        }
+    }
+} else {
+    logger.lifecycle("google-services.json not found for any flavor; google-services plugin skipped (safe no-op FCM mode).")
+}

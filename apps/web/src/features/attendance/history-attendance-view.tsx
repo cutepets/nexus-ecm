@@ -2,10 +2,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Filter, Lock, X } from 'lucide-react';
+import { Filter, Lock, ShieldAlert, X } from 'lucide-react';
 import { PageHeader } from '@/components/shared/page-header';
 import { DataTable } from '@/components/shared/data-table';
-import { StatusBadge } from '@/components/shared/status-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -20,6 +19,10 @@ import {
   type AttendanceRecord,
 } from '@/features/attendance/api';
 import { AttendanceExportDialog } from '@/features/attendance/attendance-export-dialog';
+import {
+  ATTENDANCE_STATUS_FILTER_OPTIONS,
+  AttendanceStatusBadges,
+} from '@/features/attendance/attendance-status-badges';
 import {
   ApprovalStatus,
   AttendanceDayDialog,
@@ -62,12 +65,14 @@ export function HistoryAttendanceView({
     from: '',
     to: '',
     status: '',
+    rootedOnly: false,
   });
   const activeFilterCount =
     (filters.employeeIds.length > 0 ? 1 : 0) +
     (filters.from ? 1 : 0) +
     (filters.to ? 1 : 0) +
-    (filters.status ? 1 : 0);
+    (filters.status ? 1 : 0) +
+    (filters.rootedOnly ? 1 : 0);
   const hasActiveFilters = activeFilterCount > 0;
   const [employeeSearch, setEmployeeSearch] = useState('');
   const [employeeFilterOpen, setEmployeeFilterOpen] = useState(false);
@@ -88,9 +93,10 @@ export function HistoryAttendanceView({
   const query = useMemo(
     () => ({
       ...(filters.employeeIds.length ? { employeeId: filters.employeeIds.join(',') } : {}),
-      ...Object.fromEntries(
-        Object.entries(filters).filter(([key, value]) => key !== 'employeeIds' && Boolean(value)),
-      ),
+      ...(filters.from ? { from: filters.from } : {}),
+      ...(filters.to ? { to: filters.to } : {}),
+      ...(filters.status ? { status: filters.status } : {}),
+      ...(filters.rootedOnly ? { rootedOnly: 'true' as const } : {}),
     }),
     [filters],
   );
@@ -129,6 +135,7 @@ export function HistoryAttendanceView({
       from: '',
       to: '',
       status: '',
+      rootedOnly: false,
     });
     setEmployeeSearch('');
     setEmployeeFilterOpen(false);
@@ -232,11 +239,13 @@ export function HistoryAttendanceView({
                               {record.employee.fullName}
                             </p>
                             <div className="flex flex-wrap items-center gap-1.5">
-                              {record.status === 'NOT_ARRIVED' ? (
-                                <Badge tone="neutral">Chưa đến</Badge>
-                              ) : (
-                                <StatusBadge status={record.status} />
-                              )}
+                              <AttendanceStatusBadges
+                                status={record.status}
+                                isWrongShift={record.isWrongShift}
+                                isForgotCheckout={record.isForgotCheckout}
+                                isRootedDevice={record.isRootedDevice}
+                                statusFlags={record.statusFlags}
+                              />
                               <ApprovalStatus status={record.approvalDisplayStatus} />
                             </div>
                           </div>
@@ -378,13 +387,27 @@ export function HistoryAttendanceView({
                       onChange={(event) => setFilters({ ...filters, status: event.target.value })}
                     >
                       <option value="">Tất cả trạng thái</option>
-                      <option value="PRESENT">Có mặt</option>
-                      <option value="LATE">Đi muộn</option>
-                      <option value="NOT_ARRIVED">Chưa đến</option>
-                      <option value="ABSENT">Vắng mặt</option>
-                      <option value="LEAVE">Nghỉ phép</option>
-                      <option value="PERMIT">Nghỉ có phép</option>
+                      {ATTENDANCE_STATUS_FILTER_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
                     </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Button
+                      type="button"
+                      variant={filters.rootedOnly ? 'primary' : 'secondary'}
+                      aria-pressed={filters.rootedOnly}
+                      data-attendance-rooted-filter
+                      className="h-11 gap-1.5"
+                      onClick={() =>
+                        setFilters((current) => ({ ...current, rootedOnly: !current.rootedOnly }))
+                      }
+                    >
+                      <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
+                      <span>Thiết bị root</span>
+                    </Button>
                   </div>
                   {hasActiveFilters && (
                     <Button
@@ -568,13 +591,24 @@ export function HistoryAttendanceView({
                 onChange={(event) => setFilters({ ...filters, status: event.target.value })}
               >
                 <option value="">Tất cả trạng thái</option>
-                <option value="PRESENT">Có mặt</option>
-                <option value="LATE">Đi muộn</option>
-                <option value="NOT_ARRIVED">Chưa đến</option>
-                <option value="ABSENT">Vắng mặt</option>
-                <option value="LEAVE">Nghỉ phép</option>
-                <option value="PERMIT">Nghỉ có phép</option>
+                {ATTENDANCE_STATUS_FILTER_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
               </Select>
+            </label>
+            <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-canvas/50 px-3 py-2 text-sm text-ink">
+              <span className="inline-flex items-center gap-2 font-medium">
+                <ShieldAlert className="size-4 text-amber-600" aria-hidden="true" />
+                <span>Chỉ hiện thiết bị root</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={filters.rootedOnly}
+                onChange={(event) => setFilters({ ...filters, rootedOnly: event.target.checked })}
+                className="size-4 accent-ink"
+              />
             </label>
             <div className="flex items-center justify-end gap-2 pt-2">
               {hasActiveFilters ? (

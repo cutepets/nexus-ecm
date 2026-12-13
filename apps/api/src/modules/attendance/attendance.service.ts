@@ -20,6 +20,11 @@ import { WorkRosterService } from './work-roster.service';
 import { NotificationService } from '../../core/notification/notification.service';
 import { PayslipSyncService } from '../payroll/payslips/payslip-sync.service';
 import {
+  assertNotMockLocation,
+  extractDeviceSecurity,
+  mergeAttendanceDeviceInfo,
+} from './attendance-device-security.util';
+import {
   applyPerShiftGrace,
   computePenaltyAmount,
   defaultEmploymentTypePolicy,
@@ -71,6 +76,13 @@ import {
   type WorkApprovalSourceDtoValue,
 } from './dto/attendance.dto';
 import { distanceToConfidence, minDistance } from './embedding.util';
+import {
+  type AttendanceStatusFlag,
+  evaluateAttendanceStatusFlags,
+  matchSessionsToShiftSegments,
+  resolveShiftSegmentsForWorkDate,
+  type ShiftScheduleInput,
+} from './attendance-status.util';
 import { haversineMeters } from './geofence';
 import {
   isoDateInTimeZone,
@@ -419,6 +431,7 @@ export class AttendanceService {
   ) {}
 
   async checkIn(dto: CheckDto, ctx: AuditContext) {
+    assertNotMockLocation(dto.deviceInfo);
     const recognitionEnabled = await this.faceRecognitionEnabled();
     if (!recognitionEnabled && !dto.photo)
       throw new BadRequestException('Cần ảnh chấm công để quản lý kiểm tra thủ công');
@@ -450,6 +463,8 @@ export class AttendanceService {
     if (existing && existing._count.sessions >= 2)
       throw new BadRequestException('Mỗi ngày chỉ hỗ trợ tối đa 2 ca chấm công');
 
+    const mergedDeviceInfo = mergeAttendanceDeviceInfo(existing?.deviceInfo, dto.deviceInfo, now);
+    const deviceSecurity = extractDeviceSecurity(mergedDeviceInfo);
     const checkInData = {
       checkInAt: now,
       checkInLat: dto.lat,
@@ -467,7 +482,7 @@ export class AttendanceService {
             workDate,
             ...checkInData,
             geofenceReason: geofence.reason,
-            deviceInfo: dto.deviceInfo as Prisma.InputJsonValue,
+            deviceInfo: mergedDeviceInfo as Prisma.InputJsonValue | undefined,
             matchScore,
             livenessPassed: recognitionEnabled && dto.livenessPassed,
             livenessChallenge: recognitionEnabled ? dto.livenessChallenge : undefined,
@@ -494,11 +509,11 @@ export class AttendanceService {
       return tx.attendance.update({
         where: { id: existing.id },
         data: existing.checkInAt
-          ? { deviceInfo: dto.deviceInfo as Prisma.InputJsonValue }
+          ? { deviceInfo: mergedDeviceInfo as Prisma.InputJsonValue | undefined }
           : {
               ...checkInData,
               geofenceReason: geofence.reason,
-              deviceInfo: dto.deviceInfo as Prisma.InputJsonValue,
+              deviceInfo: mergedDeviceInfo as Prisma.InputJsonValue | undefined,
               matchScore,
               livenessPassed: recognitionEnabled && dto.livenessPassed,
               livenessChallenge: recognitionEnabled ? dto.livenessChallenge : undefined,
@@ -531,8 +546,34 @@ export class AttendanceService {
     });
     await this.safeEnsurePayslipDraft(employee.id, workDate, 'attendance:check-in', timezone);
     void this.purgeExpiredAuditPhotos();
+    const [checkInSchedule, checkInHasLeave] = await Promise.all([
+      this.resolveEffectiveScheduleForRecord(employee.id, workDate, record),
+      this.hasApprovedLeaveOnDate(employee.id, workDate),
+    ]);
+    const checkInFlags = evaluateAttendanceStatusFlags({
+      workDate,
+      status: record.status,
+      hasApprovedLeave: checkInHasLeave,
+      schedule: checkInSchedule,
+      sessions: [
+        {
+          sequence: existing ? (existing.sessions[0]?.sequence ?? 0) + 1 : 1,
+          checkInAt: now,
+          checkOutAt: null,
+        },
+      ],
+      timezone,
+      now,
+    });
     return {
       ...this.withoutAuditPhotoKeys(record),
+      isRootedDevice: deviceSecurity.isRooted,
+      isEmulatorDevice: deviceSecurity.isEmulator,
+      rootSignals: deviceSecurity.rootSignals,
+      isWrongShift: checkInFlags.isWrongShift,
+      isForgotCheckout: checkInFlags.isForgotCheckout,
+      wrongShiftMinutes: checkInFlags.wrongShiftMinutes,
+      statusFlags: checkInFlags.statusFlags,
       employee: { id: employee.id, fullName: employee.fullName },
       matchScore,
       overtime: await this.overtimeEligibility(employee.id, workDate, now),
@@ -540,6 +581,7 @@ export class AttendanceService {
   }
 
   async checkOut(dto: CheckDto, ctx: AuditContext) {
+    assertNotMockLocation(dto.deviceInfo);
     const recognitionEnabled = await this.faceRecognitionEnabled();
     if (!recognitionEnabled && !dto.photo)
       throw new BadRequestException('Cần ảnh chấm công để quản lý kiểm tra thủ công');
@@ -571,6 +613,8 @@ export class AttendanceService {
       ? await this.storage.putBase64Image(`attendance/${employee.id}/out`, dto.photo)
       : undefined;
 
+    const mergedDeviceInfo = mergeAttendanceDeviceInfo(existing.deviceInfo, dto.deviceInfo, now);
+    const deviceSecurity = extractDeviceSecurity(mergedDeviceInfo);
     const checkOutData = {
       checkOutAt: now,
       checkOutLat: dto.lat,
@@ -592,6 +636,9 @@ export class AttendanceService {
         where: { id: existing.id },
         data: {
           ...checkOutData,
+          ...(mergedDeviceInfo !== undefined
+            ? { deviceInfo: mergedDeviceInfo as Prisma.InputJsonValue }
+            : {}),
           ...(!recognitionEnabled
             ? {
                 approvalStatus: 'APPROVED',
@@ -637,8 +684,34 @@ export class AttendanceService {
       timezone,
     );
     void this.purgeExpiredAuditPhotos();
+    const [checkInSchedule, checkInHasLeave] = await Promise.all([
+      this.resolveEffectiveScheduleForRecord(employee.id, workDate, record),
+      this.hasApprovedLeaveOnDate(employee.id, workDate),
+    ]);
+    const checkInFlags = evaluateAttendanceStatusFlags({
+      workDate,
+      status: record.status,
+      hasApprovedLeave: checkInHasLeave,
+      schedule: checkInSchedule,
+      sessions: [
+        {
+          sequence: existing ? (existing.sessions[0]?.sequence ?? 0) + 1 : 1,
+          checkInAt: now,
+          checkOutAt: null,
+        },
+      ],
+      timezone,
+      now,
+    });
     return {
       ...this.withoutAuditPhotoKeys(record),
+      isRootedDevice: deviceSecurity.isRooted,
+      isEmulatorDevice: deviceSecurity.isEmulator,
+      rootSignals: deviceSecurity.rootSignals,
+      isWrongShift: checkInFlags.isWrongShift,
+      isForgotCheckout: checkInFlags.isForgotCheckout,
+      wrongShiftMinutes: checkInFlags.wrongShiftMinutes,
+      statusFlags: checkInFlags.statusFlags,
       employee: { id: employee.id, fullName: employee.fullName },
       matchScore,
       overtime: await this.overtimeEligibility(employee.id, workDate, now),
@@ -7638,10 +7711,33 @@ export class AttendanceService {
         where.id = '__no_attendance_location__';
       }
     }
+    const rootedOnlyFilter = query.rootedOnly === 'true' || query.rootedOnly === '1';
+    const isStatusVirtualFilter =
+      query.status === 'WRONG_SHIFT' || query.status === 'FORGOT_CHECKOUT';
+    const isVirtualFlagFilter = isStatusVirtualFilter || rootedOnlyFilter;
+    if (query.status === 'WRONG_SHIFT') {
+      andFilters.push({
+        checkInAt: { not: null },
+        status: { notIn: ['LEAVE', 'PERMIT', 'ABSENT'] },
+      });
+    } else if (query.status === 'FORGOT_CHECKOUT') {
+      andFilters.push({
+        status: { notIn: ['LEAVE', 'PERMIT', 'ABSENT'] },
+        OR: [
+          { checkInAt: { not: null }, checkOutAt: null },
+          { sessions: { some: { checkOutAt: null } } },
+        ],
+      });
+    }
     if (andFilters.length) {
       where.AND = andFilters;
     }
-    if (query.status && query.status !== 'NOT_ARRIVED' && query.status !== 'ABSENT')
+    if (
+      query.status &&
+      !isStatusVirtualFilter &&
+      query.status !== 'NOT_ARRIVED' &&
+      query.status !== 'ABSENT'
+    )
       where.status = query.status as Prisma.AttendanceWhereInput['status'];
     if (query.approvalStatus) where.approvalStatus = query.approvalStatus;
     if (query.date) {
@@ -7680,7 +7776,7 @@ export class AttendanceService {
         },
       },
       orderBy: [{ workDate: 'desc' }, { checkInAt: 'desc' }],
-      ...(take === null ? {} : { take }),
+      ...(take === null || isVirtualFlagFilter ? {} : { take }),
     });
     const locationIds = records
       .flatMap((record) =>
@@ -7737,19 +7833,90 @@ export class AttendanceService {
       },
       include: { workSchedule: true },
     });
-    const [setting, policyMap] = await Promise.all([
-      this.prisma.companySetting.findUnique({
-        where: { id: 'default' },
-        select: {
-          timezone: true,
-          latePenaltyPerMinute: true,
-          missingPunchPenalty: true,
-          overtimeTriggerMinutes: true,
-          workUnitMode: true,
-        },
-      }),
-      this.loadEmploymentTypePolicies(),
-    ]);
+    const recordEmployeeIds = [...new Set(records.map((record) => record.employeeId))];
+    const manualWorkScheduleIds = [
+      ...new Set(
+        records
+          .map((record) => record.manualWorkScheduleId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const recordMonthStarts = [
+      ...new Map(
+        records.map((record) => {
+          const monthStart = new Date(
+            Date.UTC(record.workDate.getUTCFullYear(), record.workDate.getUTCMonth(), 1),
+          );
+          return [monthStart.getTime(), monthStart] as const;
+        }),
+      ).values(),
+    ];
+    const workDateTimes = records.map((record) => record.workDate.getTime());
+    const minRecordWorkDate = workDateTimes.length ? new Date(Math.min(...workDateTimes)) : null;
+    const maxRecordWorkDate = workDateTimes.length ? new Date(Math.max(...workDateTimes)) : null;
+    const [setting, policyMap, approvedLeaves, manualWorkSchedules, generatedRosterMonths] =
+      await Promise.all([
+        this.prisma.companySetting.findUnique({
+          where: { id: 'default' },
+          select: {
+            timezone: true,
+            latePenaltyPerMinute: true,
+            missingPunchPenalty: true,
+            overtimeTriggerMinutes: true,
+            workUnitMode: true,
+          },
+        }),
+        this.loadEmploymentTypePolicies(),
+        recordEmployeeIds.length &&
+        minRecordWorkDate &&
+        maxRecordWorkDate &&
+        typeof this.prisma.leaveRequest?.findMany === 'function'
+          ? this.prisma.leaveRequest.findMany({
+              where: {
+                employeeId: { in: recordEmployeeIds },
+                status: 'APPROVED',
+                startDate: { lte: maxRecordWorkDate },
+                endDate: { gte: minRecordWorkDate },
+              },
+              select: { employeeId: true, startDate: true, endDate: true },
+            })
+          : Promise.resolve([]),
+        manualWorkScheduleIds.length && typeof this.prisma.workSchedule?.findMany === 'function'
+          ? this.prisma.workSchedule.findMany({
+              where: { id: { in: manualWorkScheduleIds } },
+              select: {
+                id: true,
+                name: true,
+                startTime: true,
+                endTime: true,
+                secondStartTime: true,
+                secondEndTime: true,
+              },
+            })
+          : Promise.resolve(
+              [] as Array<{
+                id: string;
+                name: string;
+                startTime: string;
+                endTime: string;
+                secondStartTime: string | null;
+                secondEndTime: string | null;
+              }>,
+            ),
+        recordMonthStarts.length && typeof this.prisma.workRosterMonth?.findMany === 'function'
+          ? this.prisma.workRosterMonth.findMany({
+              where: { monthStart: { in: recordMonthStarts } },
+              select: { monthStart: true },
+            })
+          : Promise.resolve([]),
+      ]);
+    const manualWorkScheduleById = new Map(
+      manualWorkSchedules.map((schedule) => [schedule.id, schedule]),
+    );
+    const generatedRosterMonthTimes = new Set(
+      generatedRosterMonths.map((item) => item.monthStart.getTime()),
+    );
+    const now = new Date();
     const timezone = resolveSafeTimezone(setting?.timezone);
     const attendanceRows = await Promise.all(
       records.map(async (record) => {
@@ -7790,18 +7957,47 @@ export class AttendanceService {
                 secondEndTime: approvalUpdate.manualScheduleTimes.secondEndTime ?? null,
               }
             : null;
+        const manualWorkSchedule = record.manualWorkScheduleId
+          ? (manualWorkScheduleById.get(record.manualWorkScheduleId) ?? null)
+          : null;
+        const recordMonthStartTime = Date.UTC(
+          record.workDate.getUTCFullYear(),
+          record.workDate.getUTCMonth(),
+          1,
+        );
+        const hasGeneratedRosterMonth = generatedRosterMonthTimes.has(recordMonthStartTime);
         const schedule = manualSchedule
           ? manualSchedule
-          : daily
-            ? {
-                ...daily.workSchedule,
-                name: daily.scheduleName,
-                startTime: daily.segments[0]?.startTime ?? daily.workSchedule.startTime,
-                endTime: daily.segments[0]?.endTime ?? daily.workSchedule.endTime,
-                secondStartTime: daily.segments[1]?.startTime ?? null,
-                secondEndTime: daily.segments[1]?.endTime ?? null,
-              }
-            : (override?.workSchedule ?? assignment?.workSchedule);
+          : manualWorkSchedule
+            ? manualWorkSchedule
+            : daily
+              ? {
+                  ...daily.workSchedule,
+                  name: daily.scheduleName,
+                  startTime: daily.segments[0]?.startTime ?? daily.workSchedule.startTime,
+                  endTime: daily.segments[0]?.endTime ?? daily.workSchedule.endTime,
+                  secondStartTime: daily.segments[1]?.startTime ?? null,
+                  secondEndTime: daily.segments[1]?.endTime ?? null,
+                }
+              : (override?.workSchedule ??
+                (hasGeneratedRosterMonth ? undefined : assignment?.workSchedule));
+        const hasApprovedLeave = approvedLeaves.some(
+          (leave) =>
+            leave.employeeId === record.employeeId &&
+            leave.startDate <= record.workDate &&
+            leave.endDate >= record.workDate,
+        );
+        const evaluatedFlags = evaluateAttendanceStatusFlags({
+          workDate: record.workDate,
+          status: record.status,
+          hasApprovedLeave,
+          schedule,
+          sessions: record.sessions,
+          fallbackCheckInAt: record.checkInAt,
+          fallbackCheckOutAt: record.checkOutAt,
+          timezone,
+          now,
+        });
         const segments = schedule
           ? [
               { start: schedule.startTime, end: schedule.endTime },
@@ -7894,8 +8090,12 @@ export class AttendanceService {
               .filter((name): name is string => Boolean(name)),
           ),
         ].join(', ');
+        const deviceSecurity = extractDeviceSecurity(record.deviceInfo);
         return {
           ...this.withoutAuditPhotoKeys(record),
+          isRootedDevice: deviceSecurity.isRooted,
+          isEmulatorDevice: deviceSecurity.isEmulator,
+          rootSignals: deviceSecurity.rootSignals,
           approvalReasons,
           approvalItems:
             approvalUpdate.items ??
@@ -7959,10 +8159,22 @@ export class AttendanceService {
                     includeAuditPhotos && effectiveOutKey
                       ? await this.storage.presignedDownload(effectiveOutKey)
                       : null,
+                  matchedShiftSequence: evaluatedFlags.sessions[idx]?.matchedShiftSequence ?? null,
+                  matchedShiftStartTime:
+                    evaluatedFlags.sessions[idx]?.matchedShiftStartTime ?? null,
+                  matchedShiftEndTime: evaluatedFlags.sessions[idx]?.matchedShiftEndTime ?? null,
+                  isWrongShift: evaluatedFlags.sessions[idx]?.isWrongShift ?? false,
+                  wrongShiftDeviationMinutes:
+                    evaluatedFlags.sessions[idx]?.wrongShiftDeviationMinutes ?? null,
+                  isForgotCheckout: evaluatedFlags.sessions[idx]?.isForgotCheckout ?? false,
                 };
               },
             ),
           ),
+          isWrongShift: evaluatedFlags.isWrongShift,
+          isForgotCheckout: evaluatedFlags.isForgotCheckout,
+          wrongShiftMinutes: evaluatedFlags.wrongShiftMinutes,
+          statusFlags: evaluatedFlags.statusFlags,
           attendanceBranchName: attendanceBranchName ?? null,
           totalMinutes,
           lateMinutes: schedule ? calculatedLateMinutes : null,
@@ -8034,9 +8246,13 @@ export class AttendanceService {
       workScheduleName: string;
       workScheduleTimes: string[];
       attendanceBranchName: string;
+      isWrongShift: false;
+      isForgotCheckout: false;
+      wrongShiftMinutes: null;
+      statusFlags: AttendanceStatusFlag[];
       isScheduledPlaceholder: true;
     }> = [];
-    if (rangeStart <= rangeEnd && !query.approvalStatus) {
+    if (rangeStart <= rangeEnd && !query.approvalStatus && !isVirtualFlagFilter) {
       const rosterMonths = new Set<string>();
       for (
         let cursor = new Date(rangeStart);
@@ -8100,16 +8316,28 @@ export class AttendanceService {
               (segment) => `${segment.startTime}–${segment.endTime}`,
             ),
             attendanceBranchName: entry.segments.map((segment) => segment.branch.name).join(', '),
+            isWrongShift: false,
+            isForgotCheckout: false,
+            wrongShiftMinutes: null,
+            statusFlags: [],
             isScheduledPlaceholder: true,
           });
         }
       }
     }
 
-    const filteredAttendanceRows = query.status
-      ? attendanceRows.filter((record) => record.status === query.status)
-      : attendanceRows;
-    return [...filteredAttendanceRows, ...scheduledRows].sort((a, b) => {
+    const statusFilteredRows =
+      query.status === 'WRONG_SHIFT'
+        ? attendanceRows.filter((record) => record.isWrongShift)
+        : query.status === 'FORGOT_CHECKOUT'
+          ? attendanceRows.filter((record) => record.isForgotCheckout)
+          : query.status
+            ? attendanceRows.filter((record) => record.status === query.status)
+            : attendanceRows;
+    const filteredAttendanceRows = rootedOnlyFilter
+      ? statusFilteredRows.filter((record) => record.isRootedDevice)
+      : statusFilteredRows;
+    const sortedRows = [...filteredAttendanceRows, ...scheduledRows].sort((a, b) => {
       const dateOrder = new Date(b.workDate).getTime() - new Date(a.workDate).getTime();
       if (dateOrder) return dateOrder;
       return (
@@ -8117,6 +8345,7 @@ export class AttendanceService {
         (a.checkInAt ? new Date(a.checkInAt).getTime() : 0)
       );
     });
+    return isVirtualFlagFilter && take !== null ? sortedRows.slice(0, take) : sortedRows;
   }
 
   async exportExcel(
@@ -8168,7 +8397,14 @@ export class AttendanceService {
           ABSENT: 'Vắng mặt',
           LEAVE: 'Nghỉ phép',
           PERMIT: 'Nghỉ có phép',
+          WRONG_SHIFT: 'Sai ca',
+          FORGOT_CHECKOUT: 'Quên checkout',
         };
+        const statusParts = [statusLabels[record.status] ?? record.status];
+        for (const flag of record.statusFlags ?? []) {
+          const flagLabel = statusLabels[flag] ?? flag;
+          if (!statusParts.includes(flagLabel)) statusParts.push(flagLabel);
+        }
         const approvalLabels: Record<string, string> = {
           PENDING: 'Chờ duyệt',
           NEEDS_MORE_INFO: 'Cần bổ sung',
@@ -8193,7 +8429,7 @@ export class AttendanceService {
             (detail?.earlyLeavePenalty ?? 0) +
             (detail?.missingPunchPenalty ?? 0),
           reward: detail?.manualReward ?? 0,
-          status: statusLabels[record.status] ?? record.status,
+          status: statusParts.join(' · '),
           approval: (() => {
             const approvalStatus = detail?.approvalDisplayStatus ?? detail?.approvalStatus;
             return approvalStatus ? (approvalLabels[approvalStatus] ?? approvalStatus) : '';
@@ -8284,6 +8520,22 @@ export class AttendanceService {
       select: { id: true, branch: { select: { name: true } } },
     });
     const locationById = new Map(locations.map((location) => [location.id, location.branch.name]));
+    const [detailTimezone, detailSchedule, detailHasApprovedLeave] = await Promise.all([
+      this.companyTimezone(),
+      this.resolveEffectiveScheduleForRecord(record.employeeId, record.workDate, record),
+      this.hasApprovedLeaveOnDate(record.employeeId, record.workDate),
+    ]);
+    const evaluatedFlags = evaluateAttendanceStatusFlags({
+      workDate: record.workDate,
+      status: record.status,
+      hasApprovedLeave: detailHasApprovedLeave,
+      schedule: detailSchedule,
+      sessions: record.sessions,
+      fallbackCheckInAt: record.checkInAt,
+      fallbackCheckOutAt: record.checkOutAt,
+      timezone: detailTimezone,
+      now: new Date(),
+    });
     const sessions = await Promise.all(
       record.sessions.map(
         async (
@@ -8321,6 +8573,13 @@ export class AttendanceService {
               includeAuditPhotos && effectiveOutKey
                 ? await this.storage.presignedDownload(effectiveOutKey)
                 : null,
+            matchedShiftSequence: evaluatedFlags.sessions[idx]?.matchedShiftSequence ?? null,
+            matchedShiftStartTime: evaluatedFlags.sessions[idx]?.matchedShiftStartTime ?? null,
+            matchedShiftEndTime: evaluatedFlags.sessions[idx]?.matchedShiftEndTime ?? null,
+            isWrongShift: evaluatedFlags.sessions[idx]?.isWrongShift ?? false,
+            wrongShiftDeviationMinutes:
+              evaluatedFlags.sessions[idx]?.wrongShiftDeviationMinutes ?? null,
+            isForgotCheckout: evaluatedFlags.sessions[idx]?.isForgotCheckout ?? false,
           };
         },
       ),
@@ -8360,8 +8619,12 @@ export class AttendanceService {
           .filter((name): name is string => Boolean(name)),
       ),
     ].join(', ');
+    const detailDeviceSecurity = extractDeviceSecurity(record.deviceInfo);
     return {
       ...safe,
+      isRootedDevice: detailDeviceSecurity.isRooted,
+      isEmulatorDevice: detailDeviceSecurity.isEmulator,
+      rootSignals: detailDeviceSecurity.rootSignals,
       checkInPhoto: topLevelCheckInPhoto,
       checkOutPhoto: topLevelCheckOutPhoto,
       attendanceBranchName: attendanceBranchName || null,
@@ -8384,6 +8647,10 @@ export class AttendanceService {
       approvalEvidencePhotos: await Promise.all(
         record.approvalEvidencePhotoUrls.map((key) => this.storage.presignedDownload(key)),
       ),
+      isWrongShift: evaluatedFlags.isWrongShift,
+      isForgotCheckout: evaluatedFlags.isForgotCheckout,
+      wrongShiftMinutes: evaluatedFlags.wrongShiftMinutes,
+      statusFlags: evaluatedFlags.statusFlags,
       sessions,
       approvalDisplayStatus:
         latestCorrection?.status ??
@@ -8444,11 +8711,14 @@ export class AttendanceService {
       where: { employeeId_workDate: { employeeId, workDate } },
       select: {
         id: true,
+        workDate: true,
         checkInAt: true,
         checkOutAt: true,
         status: true,
         approvalStatus: true,
         approvalRequestNote: true,
+        approvalUpdate: true,
+        manualWorkScheduleId: true,
         sessions: {
           select: {
             sequence: true,
@@ -8469,11 +8739,43 @@ export class AttendanceService {
           orderBy: { updatedAt: 'desc' },
         })
       : null;
+    const todayFlags = today
+      ? evaluateAttendanceStatusFlags({
+          workDate: today.workDate ?? workDate,
+          status: today.status,
+          hasApprovedLeave: await this.hasApprovedLeaveOnDate(employeeId, workDate),
+          schedule: await this.resolveEffectiveScheduleForRecord(employeeId, workDate, today),
+          sessions: today.sessions,
+          fallbackCheckInAt: today.checkInAt,
+          fallbackCheckOutAt: today.checkOutAt,
+          timezone,
+          now,
+        })
+      : null;
     return {
       counts,
       today: today
         ? {
-            ...today,
+            id: today.id,
+            checkInAt: today.checkInAt,
+            checkOutAt: today.checkOutAt,
+            status: today.status,
+            approvalStatus: today.approvalStatus,
+            approvalRequestNote: today.approvalRequestNote,
+            isWrongShift: todayFlags?.isWrongShift ?? false,
+            isForgotCheckout: todayFlags?.isForgotCheckout ?? false,
+            wrongShiftMinutes: todayFlags?.wrongShiftMinutes ?? null,
+            statusFlags: todayFlags?.statusFlags ?? [],
+            sessions: today.sessions.map((session, idx) => ({
+              ...session,
+              matchedShiftSequence: todayFlags?.sessions[idx]?.matchedShiftSequence ?? null,
+              matchedShiftStartTime: todayFlags?.sessions[idx]?.matchedShiftStartTime ?? null,
+              matchedShiftEndTime: todayFlags?.sessions[idx]?.matchedShiftEndTime ?? null,
+              isWrongShift: todayFlags?.sessions[idx]?.isWrongShift ?? false,
+              wrongShiftDeviationMinutes:
+                todayFlags?.sessions[idx]?.wrongShiftDeviationMinutes ?? null,
+              isForgotCheckout: todayFlags?.sessions[idx]?.isForgotCheckout ?? false,
+            })),
             approvalDisplayStatus:
               latestCorrection?.status ?? (today.approvalRequestNote ? today.approvalStatus : null),
           }
@@ -8663,6 +8965,68 @@ export class AttendanceService {
     return setting?.faceRecognitionEnabled ?? true;
   }
 
+  private async hasApprovedLeaveOnDate(employeeId: string, workDate: Date): Promise<boolean> {
+    if (typeof this.prisma.leaveRequest?.findFirst !== 'function') {
+      return false;
+    }
+    const approved = await this.prisma.leaveRequest.findFirst({
+      where: {
+        employeeId,
+        status: 'APPROVED',
+        startDate: { lte: workDate },
+        endDate: { gte: workDate },
+      },
+      select: { id: true },
+    });
+    return Boolean(approved);
+  }
+
+  private async resolveEffectiveScheduleForRecord(
+    employeeId: string,
+    workDate: Date,
+    record?: {
+      approvalStatus?: string | null;
+      approvalUpdate?: unknown;
+      manualWorkScheduleId?: string | null;
+    } | null,
+  ): Promise<ShiftScheduleInput | null> {
+    const approvalUpdate = (record?.approvalUpdate ?? {}) as unknown as AttendanceApprovalUpdate;
+    if (
+      record?.approvalStatus === 'APPROVED' &&
+      approvalUpdate.manualScheduleTimes?.startTime &&
+      approvalUpdate.manualScheduleTimes?.endTime
+    ) {
+      return {
+        startTime: approvalUpdate.manualScheduleTimes.startTime,
+        endTime: approvalUpdate.manualScheduleTimes.endTime,
+        secondStartTime: approvalUpdate.manualScheduleTimes.secondStartTime ?? null,
+        secondEndTime: approvalUpdate.manualScheduleTimes.secondEndTime ?? null,
+      };
+    }
+    if (
+      record?.manualWorkScheduleId &&
+      typeof this.prisma.workSchedule?.findUnique === 'function'
+    ) {
+      const manualSchedule = await this.prisma.workSchedule.findUnique({
+        where: { id: record.manualWorkScheduleId },
+        select: {
+          startTime: true,
+          endTime: true,
+          secondStartTime: true,
+          secondEndTime: true,
+        },
+      });
+      if (manualSchedule) return manualSchedule;
+    }
+    if (typeof this.scheduleResolver?.resolve !== 'function') {
+      return null;
+    }
+    const resolved = await this.scheduleResolver.resolve(employeeId, workDate, {
+      respectGeneratedRosterMonth: true,
+    });
+    return resolved?.workSchedule ?? null;
+  }
+
   private async deriveStatus(
     employeeId: string,
     workDate: Date,
@@ -8675,8 +9039,21 @@ export class AttendanceService {
     ]);
     if (!resolved) return 'PRESENT';
 
-    const [h, m] = resolved.workSchedule.startTime.split(':').map(Number);
     const perShiftGrace = policy.graceMode === 'PER_SHIFT' ? policy.lateGraceMinutesPerShift : 0;
+    const segments = resolveShiftSegmentsForWorkDate(workDate, resolved.workSchedule, timezone);
+    if (segments.length > 0) {
+      const matched = matchSessionsToShiftSegments(
+        [{ sequence: 1, checkInAt: at, checkOutAt: null }],
+        segments,
+      )[0];
+      if (matched?.segment) {
+        return at.getTime() <= matched.segment.startAt.getTime() + perShiftGrace * 60_000
+          ? 'PRESENT'
+          : 'LATE';
+      }
+    }
+
+    const [h, m] = resolved.workSchedule.startTime.split(':').map(Number);
     const deadline = h * 60 + m + perShiftGrace;
     const arrived = minutesInTimeZone(at, timezone);
     return arrived <= deadline ? 'PRESENT' : 'LATE';

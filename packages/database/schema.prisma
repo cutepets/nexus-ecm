@@ -97,6 +97,7 @@ model User {
   notificationChannelSettingsUpdated NotificationChannelSettings[] @relation("NotificationChannelSettingsUpdatedBy")
   notificationTemplatesUpdated       NotificationTemplate[]        @relation("NotificationTemplateUpdatedBy")
   pushSubscriptions                  PushSubscription[]
+  devicePushTokens                   DevicePushToken[]
 
   @@index([email])
   @@map("users")
@@ -350,6 +351,32 @@ model PushSubscription {
 
   @@index([userId, disabledAt])
   @@map("push_subscriptions")
+}
+
+enum DevicePushPlatform {
+  ANDROID_FCM
+  IOS_APNS
+}
+
+model DevicePushToken {
+  id           String             @id @default(cuid())
+  userId       String
+  employeeId   String?
+  platform     DevicePushPlatform @default(ANDROID_FCM)
+  token        String             @unique @db.Text
+  appId        String             @default("nexus-ecm") @db.VarChar(64)
+  appVersion   String?            @db.VarChar(32)
+  deviceModel  String?            @db.VarChar(120)
+  manufacturer String?            @db.VarChar(80)
+  osVersion    String?            @db.VarChar(40)
+  createdAt    DateTime           @default(now())
+  lastSeenAt   DateTime           @default(now())
+  disabledAt   DateTime?
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, disabledAt])
+  @@index([employeeId, disabledAt])
+  @@map("device_push_tokens")
 }
 
 /// Singleton notification channel & SMTP settings (Settings Phase 3 Stage 3).
@@ -1085,11 +1112,40 @@ model AttendanceSession {
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
 
-  attendance Attendance @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+  attendance               Attendance                           @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+  checkoutReminderDispatches AttendanceCheckoutReminderDispatch[]
 
   @@unique([attendanceId, sequence])
   @@index([attendanceId, checkInAt])
   @@map("attendance_sessions")
+}
+
+enum CheckoutReminderStage {
+  SHIFT_END
+  OVERDUE_15M
+}
+
+/// Durable idempotency ledger ensuring each open attendance session receives
+/// at most one checkout reminder per stage (SHIFT_END, OVERDUE_15M) and channel.
+model AttendanceCheckoutReminderDispatch {
+  id                  String                @id @default(cuid())
+  attendanceSessionId String
+  attendanceId        String
+  employeeId          String
+  workDate            DateTime              @db.Date
+  shiftSequence       Int
+  stage               CheckoutReminderStage
+  channel             String                @default("in-app") @db.VarChar(32)
+  shiftEndAt          DateTime
+  sentAt              DateTime              @default(now())
+  metadata            Json?
+
+  attendanceSession AttendanceSession @relation(fields: [attendanceSessionId], references: [id], onDelete: Cascade)
+
+  @@unique([attendanceSessionId, stage, channel])
+  @@index([employeeId, workDate])
+  @@index([sentAt])
+  @@map("attendance_checkout_reminder_dispatches")
 }
 
 model AttendanceIncidentCounter {

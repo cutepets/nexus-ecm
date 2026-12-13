@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_pos_home"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_attendance"
+        android:shortcutShortLabel="@string/shortcut_pos_short"
+        android:shortcutLongLabel="@string/shortcut_pos_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.petshophanoi.pos"
+            android:targetClass="com.petshophanoi.hr.MainActivity">
+            <extra android:name="extra_target_path" android:value="/" />
+        </intent>
+    </shortcut>
+</shortcuts>

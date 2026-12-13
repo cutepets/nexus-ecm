@@ -24,10 +24,33 @@ export const DEFAULT_MOBILE_NAV_SLOTS: MobileBottomNavSlots = [
 export interface MobileNavOption {
   id: MobileBottomNavSlotId;
   label: string;
+  shortLabel: string;
   href: string | null;
   icon: LucideIcon;
   isMore?: boolean;
   navItem?: NavItem;
+}
+
+const MOBILE_NAV_SHORT_LABELS: Readonly<Record<string, string>> = {
+  '/dashboard': 'Tổng quan',
+  '/dashboard/cham-cong': 'Chấm công',
+  '/dashboard/lich': 'Lịch',
+  '/dashboard/bang-cong': 'Công',
+  '/dashboard/bang-luong': 'Lương',
+  '/dashboard/thuong-phat': 'Thưởng',
+  '/dashboard/phe-duyet': 'Duyệt',
+  '/dashboard/nhan-vien': 'Nhân viên',
+  '/dashboard/ung-vien': 'Ứng viên',
+  '/dashboard/du-an': 'Dự án',
+  '/dashboard/cong-viec': 'Việc',
+  '/dashboard/tai-lieu': 'Tài liệu',
+  '/dashboard/thong-bao': 'Thông báo',
+  '/dashboard/cai-dat': 'Cài đặt',
+  [MOBILE_NAV_MORE_ID]: 'Thêm',
+};
+
+export function getMobileNavShortLabel(id: string, fallbackLabel: string): string {
+  return MOBILE_NAV_SHORT_LABELS[id] ?? fallbackLabel;
 }
 
 const SETTINGS_MOBILE_NAV_ITEM: NavItem = {
@@ -40,6 +63,7 @@ const SETTINGS_MOBILE_NAV_ITEM: NavItem = {
 export const MORE_MOBILE_NAV_OPTION: MobileNavOption = {
   id: MOBILE_NAV_MORE_ID,
   label: 'Thêm',
+  shortLabel: 'Thêm',
   href: null,
   icon: LayoutGrid,
   isMore: true,
@@ -57,6 +81,7 @@ export const MOBILE_NAV_CATALOG: readonly MobileNavOption[] = [
   ...ALL_NAV_ITEMS.filter((item) => item.href !== FIXED_CENTER_MOBILE_NAV_HREF).map((item) => ({
     id: item.href,
     label: item.label,
+    shortLabel: getMobileNavShortLabel(item.href, item.label),
     href: item.href,
     icon: item.icon,
     navItem: item,

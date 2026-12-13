@@ -12,6 +12,7 @@ import {
   DEFAULT_MOBILE_NAV_SLOTS,
   getAvailableMobileNavOptions,
   getCenterMobileNavItem,
+  getMobileNavShortLabel,
   resolveMobileBottomNavSlots,
   updateMobileBottomNavSlot,
   type MobileBottomNavSlots,
@@ -123,11 +124,11 @@ export function MobileBottomNavSettings({
         </div>
       ) : null}
 
-      {/* Visual 5-slot icon-only preview */}
-      <div className="rounded-2xl bg-canvas p-3">
+      {/* Visual 5-slot preview with short labels */}
+      <div className="rounded-2xl bg-canvas p-3 pt-5">
         <fieldset
           aria-label="Xem trước thanh điều hướng 5 ô"
-          className="grid grid-cols-5 items-center rounded-xl border border-border bg-card px-1 py-1.5"
+          className="grid grid-cols-5 items-end rounded-xl border border-border bg-card px-1 pb-2 pt-1.5"
         >
           {leftPreview.map((option) => {
             const Icon = option.icon;
@@ -135,19 +136,25 @@ export function MobileBottomNavSettings({
               <div
                 key={`preview-left-${option.id}`}
                 title={option.label}
-                className="flex min-h-[44px] items-center justify-center text-ink-muted"
+                className="flex min-h-[48px] min-w-0 flex-col items-center justify-end gap-1 px-0.5 text-ink-muted"
               >
-                <Icon className="h-6 w-6 shrink-0" aria-hidden="true" />
+                <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <span className="max-w-full truncate text-[10px] font-medium leading-tight">
+                  {option.shortLabel}
+                </span>
               </div>
             );
           })}
 
           <div
             title={`${centerItem.label} (cố định)`}
-            className="flex min-h-[44px] items-center justify-center"
+            className="flex min-h-[48px] min-w-0 flex-col items-center justify-end gap-1 px-0.5"
           >
-            <span className="flex h-10 w-11 items-center justify-center rounded-2xl bg-purple-700 text-white shadow-sm">
-              <CenterIcon className="h-[25px] w-[25px] shrink-0" aria-hidden="true" />
+            <span className="-mt-4 flex h-11 w-11 items-center justify-center rounded-2xl bg-purple-700 text-white shadow-sm ring-4 ring-card">
+              <CenterIcon className="h-[22px] w-[22px] shrink-0" aria-hidden="true" />
+            </span>
+            <span className="max-w-full truncate text-[10px] font-semibold leading-tight text-purple-700">
+              {getMobileNavShortLabel(centerItem.href, centerItem.label)}
             </span>
           </div>
 
@@ -157,9 +164,12 @@ export function MobileBottomNavSettings({
               <div
                 key={`preview-right-${option.id}`}
                 title={option.label}
-                className="flex min-h-[44px] items-center justify-center text-ink-muted"
+                className="flex min-h-[48px] min-w-0 flex-col items-center justify-end gap-1 px-0.5 text-ink-muted"
               >
-                <Icon className="h-6 w-6 shrink-0" aria-hidden="true" />
+                <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <span className="max-w-full truncate text-[10px] font-medium leading-tight">
+                  {option.shortLabel}
+                </span>
               </div>
             );
           })}

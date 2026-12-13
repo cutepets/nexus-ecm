@@ -315,10 +315,34 @@ export function CompanySettingsSection({
     }
     const reader = new FileReader();
     reader.onload = () => {
-      const logo = String(reader.result);
-      setLogoPreview(logo);
-      setForm((prev) => ({ ...prev, logo, removeLogo: false }));
-      setLogoError('');
+      const rawDataUrl = String(reader.result);
+      const applyLogo = (logo: string) => {
+        setLogoPreview(logo);
+        setForm((prev) => ({ ...prev, logo, removeLogo: false }));
+        setLogoError('');
+      };
+
+      // Normalize WebP uploads to PNG so server-side PWA icon rendering works uniformly.
+      if (file.type === 'image/webp') {
+        const image = new window.Image();
+        image.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, image.naturalWidth);
+          canvas.height = Math.max(1, image.naturalHeight);
+          const context = canvas.getContext('2d');
+          if (!context) {
+            applyLogo(rawDataUrl);
+            return;
+          }
+          context.drawImage(image, 0, 0, canvas.width, canvas.height);
+          applyLogo(canvas.toDataURL('image/png'));
+        };
+        image.onerror = () => applyLogo(rawDataUrl);
+        image.src = rawDataUrl;
+        return;
+      }
+
+      applyLogo(rawDataUrl);
     };
     reader.onerror = () => setLogoError('Không thể đọc tệp logo. Vui lòng thử lại.');
     reader.readAsDataURL(file);

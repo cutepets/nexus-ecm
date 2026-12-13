@@ -68,7 +68,10 @@ export class ScheduleResolverService {
         overrideId: override.id,
       };
 
-    if (options?.respectGeneratedRosterMonth) {
+    if (
+      options?.respectGeneratedRosterMonth &&
+      typeof this.prisma.workRosterMonth?.findUnique === 'function'
+    ) {
       const monthStart = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), 1));
       const rosterMonth = await this.prisma.workRosterMonth.findUnique({
         where: { monthStart },

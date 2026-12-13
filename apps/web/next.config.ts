@@ -8,6 +8,9 @@ const apiUrl = new URL(
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   transpilePackages: ['@nexus/shared'],
+  // Render generateMetadata() synchronously inside <head> for all clients
+  // (including iOS Safari Add to Home Screen) instead of streaming into <body>.
+  htmlLimitedBots: /.*/,
   images: {
     remotePatterns: [
       {
@@ -146,12 +149,49 @@ const nextConfig: NextConfig = {
     ];
   },
   async rewrites() {
-    return [
-      {
-        source: '/backend/:path*',
-        destination: `${process.env.API_URL ?? 'http://localhost:4100'}/api/v1/:path*`,
-      },
-    ];
+    return {
+      beforeFiles: [
+        {
+          source: '/manifest.webmanifest',
+          destination: '/api/pwa/manifest',
+        },
+        {
+          source: '/apple-touch-icon.png',
+          destination: '/api/pwa/icon/180',
+        },
+        {
+          source: '/apple-touch-icon-precomposed.png',
+          destination: '/api/pwa/icon/180',
+        },
+        {
+          source: '/icons/icon-180.png',
+          destination: '/api/pwa/icon/180',
+        },
+        {
+          source: '/icons/icon-192.png',
+          destination: '/api/pwa/icon/192',
+        },
+        {
+          source: '/icons/icon-512.png',
+          destination: '/api/pwa/icon/512',
+        },
+        {
+          source: '/icons/icon-maskable-192.png',
+          destination: '/api/pwa/icon/maskable-192',
+        },
+        {
+          source: '/icons/icon-maskable-512.png',
+          destination: '/api/pwa/icon/maskable-512',
+        },
+      ],
+      afterFiles: [
+        {
+          source: '/backend/:path*',
+          destination: `${process.env.API_URL ?? 'http://localhost:4100'}/api/v1/:path*`,
+        },
+      ],
+      fallback: [],
+    };
   },
   async headers() {
     return [
@@ -190,7 +230,7 @@ const nextConfig: NextConfig = {
           },
           {
             key: 'Cache-Control',
-            value: 'public, max-age=3600',
+            value: 'no-cache, no-store, must-revalidate',
           },
         ],
       },

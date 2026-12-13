@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Cutepets HR</string>
+    <string name="title_activity_main">Cutepets HR</string>
+    <string name="package_name">com.petshophanoi.hr</string>
+    <string name="custom_url_scheme">com.petshophanoi.hr</string>
+    <string name="shortcut_attendance_short">Chấm công</string>
+    <string name="shortcut_attendance_long">Mở chấm công</string>
+    <string name="shortcut_leave_short">Đơn nghỉ phép</string>
+    <string name="shortcut_leave_long">Xem đơn nghỉ phép</string>
+    <string name="shortcut_notifications_short">Thông báo</string>
+    <string name="shortcut_notifications_long">Xem thông báo</string>
+</resources>

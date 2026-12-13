@@ -1,8 +1,16 @@
+import { getDeviceIntegrityPlugin } from '@/lib/mobile-app';
+
 export interface AttendanceLocationFix {
   lat: number;
   lng: number;
   accuracyMeters: number;
   timestamp: number;
+  isMock?: boolean;
+  isRooted?: boolean;
+  isEmulator?: boolean;
+  rootSignals?: string[];
+  provider?: string;
+  nativeVerified?: boolean;
 }
 
 export interface AttendanceLocationTarget {
@@ -134,7 +142,55 @@ function cachePosition(position: GeolocationPosition): AttendanceLocationFix {
   return fix;
 }
 
+async function locateNativeAndroid(forceFresh: boolean): Promise<AttendanceLocationFix | null> {
+  const plugin = getDeviceIntegrityPlugin();
+  if (!plugin) return null;
+
+  const nativeFix = await plugin.getVerifiedLocation({
+    forceFresh,
+    timeoutMs: forceFresh ? 10_000 : 6_000,
+  });
+
+  const fix: AttendanceLocationFix = {
+    lat: nativeFix.lat,
+    lng: nativeFix.lng,
+    accuracyMeters: nativeFix.accuracyMeters,
+    timestamp: nativeFix.timestamp || Date.now(),
+    isMock: Boolean(nativeFix.isMock),
+    isRooted: Boolean(nativeFix.isRooted),
+    isEmulator: Boolean(nativeFix.isEmulator),
+    rootSignals: Array.isArray(nativeFix.rootSignals) ? nativeFix.rootSignals : [],
+    provider: nativeFix.provider,
+    nativeVerified: true,
+  };
+
+  if (fix.isMock) {
+    try {
+      window.sessionStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
+    return fix;
+  }
+
+  if (fix.accuracyMeters > 200) {
+    throw new Error('Vị trí GPS chưa đủ chính xác. Hãy thử lại ở nơi thoáng hơn.');
+  }
+  if (Date.now() - fix.timestamp > ATTENDANCE_LOCATION_TTL_MS) {
+    throw new Error('Vị trí GPS đã cũ. Hãy thử định vị lại.');
+  }
+  try {
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(fix));
+  } catch {
+    // Keep in-memory fix usable if session storage is unavailable.
+  }
+  return fix;
+}
+
 async function locate(forceFresh: boolean): Promise<AttendanceLocationFix> {
+  const nativeFix = await locateNativeAndroid(forceFresh);
+  if (nativeFix) return nativeFix;
+
   if (forceFresh) {
     const precise = await getPosition({
       enableHighAccuracy: true,

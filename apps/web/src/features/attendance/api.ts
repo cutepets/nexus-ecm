@@ -62,6 +62,13 @@ export interface AttendanceRecord {
   checkInAt?: string | null;
   checkOutAt?: string | null;
   status: string;
+  isWrongShift?: boolean;
+  isForgotCheckout?: boolean;
+  wrongShiftMinutes?: number | null;
+  statusFlags?: Array<'WRONG_SHIFT' | 'FORGOT_CHECKOUT'>;
+  isRootedDevice?: boolean;
+  isEmulatorDevice?: boolean;
+  rootSignals?: string[];
   matchScore?: number | null;
   livenessPassed: boolean;
   approvalStatus: 'APPROVED' | 'PENDING' | 'REJECTED';
@@ -135,6 +142,12 @@ export interface AttendanceRecord {
     attendanceBranchName?: string | null;
     checkInPhoto?: string | null;
     checkOutPhoto?: string | null;
+    matchedShiftSequence?: number | null;
+    matchedShiftStartTime?: string | null;
+    matchedShiftEndTime?: string | null;
+    isWrongShift?: boolean;
+    wrongShiftDeviationMinutes?: number | null;
+    isForgotCheckout?: boolean;
   }[];
   employee: { id: string; fullName: string; employeeNo: string };
 }
@@ -302,6 +315,12 @@ export interface AttendanceDetail extends AttendanceRecord {
     checkOutLocation?: string | null;
     checkInPhoto?: string | null;
     checkOutPhoto?: string | null;
+    matchedShiftSequence?: number | null;
+    matchedShiftStartTime?: string | null;
+    matchedShiftEndTime?: string | null;
+    isWrongShift?: boolean;
+    wrongShiftDeviationMinutes?: number | null;
+    isForgotCheckout?: boolean;
   }[];
 }
 
@@ -400,6 +419,7 @@ export interface AttendanceHistoryFilters {
   to?: string;
   status?: string;
   approvalStatus?: 'APPROVED' | 'PENDING' | 'REJECTED';
+  rootedOnly?: 'true' | 'false' | '1' | '0';
 }
 
 export async function downloadAttendanceExcel(filters: AttendanceHistoryFilters) {
@@ -429,6 +449,10 @@ export interface MyAttendanceSummary {
     checkInAt?: string | null;
     checkOutAt?: string | null;
     status: string;
+    isWrongShift?: boolean;
+    isForgotCheckout?: boolean;
+    wrongShiftMinutes?: number | null;
+    statusFlags?: Array<'WRONG_SHIFT' | 'FORGOT_CHECKOUT'>;
     approvalStatus: AttendanceRecord['approvalStatus'];
     approvalDisplayStatus?: AttendanceRecord['approvalDisplayStatus'];
     sessions: {
@@ -436,6 +460,12 @@ export interface MyAttendanceSummary {
       checkInAt: string;
       checkOutAt?: string | null;
       checkOutUpdateCount: number;
+      matchedShiftSequence?: number | null;
+      matchedShiftStartTime?: string | null;
+      matchedShiftEndTime?: string | null;
+      isWrongShift?: boolean;
+      wrongShiftDeviationMinutes?: number | null;
+      isForgotCheckout?: boolean;
     }[];
   } | null;
   enrolled: boolean;

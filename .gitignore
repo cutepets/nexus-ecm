@@ -41,3 +41,18 @@ uploads/
 
 # GitNexus regenerates Claude skills on analyze; repo uses ~/.agents/skills
 .claude/
+
+# Android / Capacitor secrets & build outputs
+*.jks
+*.keystore
+keystore.properties
+**/keystore/
+google-services.json
+**/google-services.json
+firebase-service-account*.json
+*firebase-adminsdk*.json
+*adminsdk*.json
+apps/android/**/local.properties
+apps/android/**/.gradle/
+apps/android/**/build/
+apps/android/dist-apk/

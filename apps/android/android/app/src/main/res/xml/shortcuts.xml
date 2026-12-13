@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_attendance"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_attendance"
+        android:shortcutShortLabel="@string/shortcut_attendance_short"
+        android:shortcutLongLabel="@string/shortcut_attendance_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.petshophanoi.hr"
+            android:targetClass="com.petshophanoi.hr.MainActivity">
+            <extra android:name="extra_target_path" android:value="/dashboard/cham-cong" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_leave"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_leave"
+        android:shortcutShortLabel="@string/shortcut_leave_short"
+        android:shortcutLongLabel="@string/shortcut_leave_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.petshophanoi.hr"
+            android:targetClass="com.petshophanoi.hr.MainActivity">
+            <extra android:name="extra_target_path" android:value="/dashboard/nghi-phep" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_notifications"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_notifications"
+        android:shortcutShortLabel="@string/shortcut_notifications_short"
+        android:shortcutLongLabel="@string/shortcut_notifications_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.petshophanoi.hr"
+            android:targetClass="com.petshophanoi.hr.MainActivity">
+            <extra android:name="extra_target_path" android:value="/dashboard/thong-bao" />
+        </intent>
+    </shortcut>
+</shortcuts>

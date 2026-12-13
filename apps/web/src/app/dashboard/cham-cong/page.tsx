@@ -16,7 +16,6 @@ import {
 import type { ColumnDef } from '@tanstack/react-table';
 import { PageHeader } from '@/components/shared/page-header';
 import { DataTable } from '@/components/shared/data-table';
-import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -50,6 +49,10 @@ import {
 } from '@/features/attendance/incident-suggestion';
 import { AttendanceExportDialog } from '@/features/attendance/attendance-export-dialog';
 import {
+  ATTENDANCE_STATUS_FILTER_OPTIONS,
+  AttendanceStatusBadges,
+} from '@/features/attendance/attendance-status-badges';
+import {
   ApprovalStatus,
   AttendanceDayDialog,
   dateOf,
@@ -57,15 +60,9 @@ import {
   timeOf,
 } from '@/features/attendance/attendance-day-dialog';
 
-const ScannerLoading = () => (
-  <div
-    className="flex min-h-44 items-center justify-center text-sm text-ink-muted"
-    role="status"
-    aria-live="polite"
-  >
-    Đang tải bộ quét camera…
-  </div>
-);
+import { AttendancePageSkeleton, ScannerPanelSkeleton } from '@/components/shared/page-skeletons';
+
+const ScannerLoading = () => <ScannerPanelSkeleton />;
 const ManualAttendanceLoading = () => (
   <Dialog open>
     <DialogContent>
@@ -277,6 +274,8 @@ function LegacyHistoryRedirect() {
 
 // ---- Self-service employee view ----
 function PersonalView() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const { data: me } = useMyAttendanceSummary();
   const { data: branches } = useBranches();
   const employeeId = useAuthStore((state) => state.user?.employeeId);
@@ -314,6 +313,7 @@ function PersonalView() {
   const personalColumns = useMemo<ColumnDef<AttendanceRecord>[]>(() => RECORD_COLUMNS, []);
   const [punchOpen, setPunchOpen] = useState(false);
   const [workApprovalOpen, setWorkApprovalOpen] = useState(false);
+  const [workApprovalDate, setWorkApprovalDate] = useState<string | undefined>(undefined);
   const [incidentPrefill, setIncidentPrefill] = useState<AttendanceIncidentPrefill | null>(null);
   const [incidentSuggestions, setIncidentSuggestions] = useState<AttendanceIncidentCounterResult[]>(
     [],
@@ -350,9 +350,27 @@ function PersonalView() {
 
   const openIncidentApproval = useCallback((prefill: AttendanceIncidentPrefill) => {
     setPunchOpen(false);
+    setWorkApprovalDate(undefined);
     setIncidentPrefill(prefill);
     setWorkApprovalOpen(true);
   }, []);
+
+  const openCorrectionApproval = useCallback((targetWorkDate?: string) => {
+    setDetailRecord(null);
+    setPunchOpen(false);
+    setIncidentPrefill(null);
+    setWorkApprovalDate(targetWorkDate);
+    setWorkApprovalOpen(true);
+  }, []);
+
+  useEffect(() => {
+    if (searchParams.get('requestCorrection') !== '1' || !canCreateAttendance || !employeeId) {
+      return;
+    }
+    const requestedDate = searchParams.get('workDate')?.slice(0, 10) || undefined;
+    openCorrectionApproval(requestedDate);
+    router.replace('/dashboard/cham-cong', { scroll: false });
+  }, [canCreateAttendance, employeeId, openCorrectionApproval, router, searchParams]);
 
   const refreshHeroLocation = useCallback(
     (forceFresh = false) => {
@@ -388,6 +406,9 @@ function PersonalView() {
   const todayRecord = todayRecords?.[0];
   const today = me?.today;
   const attendanceStatus = todayRecord?.status ?? today?.status;
+  const todayIsWrongShift = Boolean(todayRecord?.isWrongShift ?? today?.isWrongShift);
+  const todayIsForgotCheckout = Boolean(todayRecord?.isForgotCheckout ?? today?.isForgotCheckout);
+  const todayStatusFlags = todayRecord?.statusFlags ?? today?.statusFlags;
   const todaySessions = todayRecord?.sessions ?? today?.sessions ?? [];
   const sessionCount = todaySessions.length;
   const latestSession = todaySessions.at(-1);
@@ -465,11 +486,12 @@ function PersonalView() {
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               {attendanceStatus ? (
                 <>
-                  {attendanceStatus === 'NOT_ARRIVED' ? (
-                    <Badge tone="neutral">Chưa đến</Badge>
-                  ) : (
-                    <StatusBadge status={attendanceStatus} />
-                  )}
+                  <AttendanceStatusBadges
+                    status={attendanceStatus}
+                    isWrongShift={todayIsWrongShift}
+                    isForgotCheckout={todayIsForgotCheckout}
+                    statusFlags={todayStatusFlags}
+                  />
                   <ApprovalStatus status={today?.approvalDisplayStatus} />
                 </>
               ) : (
@@ -481,6 +503,23 @@ function PersonalView() {
                 </span>
               ) : null}
             </div>
+            {todayIsForgotCheckout && canCreateAttendance && employeeId ? (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800"
+              >
+                <span className="font-medium">Quên checkout</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="h-8 bg-white text-red-700 hover:bg-red-100"
+                  onClick={() => openCorrectionApproval(todayKey)}
+                >
+                  <FilePenLine className="size-3.5" /> Xin duyệt sửa giờ
+                </Button>
+              </div>
+            ) : null}
 
             <div className="grid grid-cols-2 gap-2">
               <div className="rounded-xl bg-canvas/70 px-3 py-2">
@@ -513,6 +552,7 @@ function PersonalView() {
                 variant="secondary"
                 className="min-h-11 w-full sm:w-auto"
                 onClick={() => {
+                  setWorkApprovalDate(undefined);
                   setIncidentPrefill(null);
                   setWorkApprovalOpen(true);
                 }}
@@ -538,9 +578,13 @@ function PersonalView() {
         open={workApprovalOpen}
         onOpenChange={(nextOpen) => {
           setWorkApprovalOpen(nextOpen);
-          if (!nextOpen) setIncidentPrefill(null);
+          if (!nextOpen) {
+            setIncidentPrefill(null);
+            setWorkApprovalDate(undefined);
+          }
         }}
         defaultType={canCreateAttendance ? 'MISSED_PUNCH' : 'LEAVE'}
+        defaultDate={workApprovalDate}
         employeeId={employeeId ?? undefined}
         incidentPrefill={incidentPrefill}
         onSuccess={() => {
@@ -670,11 +714,12 @@ function PersonalView() {
                         <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-ink">
                           {dateOf(record.workDate)}
                         </span>
-                        {record.status === 'NOT_ARRIVED' ? (
-                          <Badge tone="neutral">Chưa đến</Badge>
-                        ) : (
-                          <StatusBadge status={record.status} />
-                        )}
+                        <AttendanceStatusBadges
+                          status={record.status}
+                          isWrongShift={record.isWrongShift}
+                          isForgotCheckout={record.isForgotCheckout}
+                          statusFlags={record.statusFlags}
+                        />
                         <ApprovalStatus status={record.approvalDisplayStatus} />
                       </div>
                       <p className="truncate text-xs text-ink-muted">
@@ -743,12 +788,11 @@ function PersonalView() {
                       onChange={(event) => setFilters({ ...filters, status: event.target.value })}
                     >
                       <option value="">Tất cả trạng thái</option>
-                      <option value="PRESENT">Có mặt</option>
-                      <option value="LATE">Đi muộn</option>
-                      <option value="NOT_ARRIVED">Chưa đến</option>
-                      <option value="ABSENT">Vắng mặt</option>
-                      <option value="LEAVE">Nghỉ phép</option>
-                      <option value="PERMIT">Nghỉ có phép</option>
+                      {ATTENDANCE_STATUS_FILTER_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
                     </Select>
                   </div>
                   <div className="space-y-1">
@@ -858,12 +902,11 @@ function PersonalView() {
                 onChange={(event) => setFilters({ ...filters, status: event.target.value })}
               >
                 <option value="">Tất cả trạng thái</option>
-                <option value="PRESENT">Có mặt</option>
-                <option value="LATE">Đi muộn</option>
-                <option value="NOT_ARRIVED">Chưa đến</option>
-                <option value="ABSENT">Vắng mặt</option>
-                <option value="LEAVE">Nghỉ phép</option>
-                <option value="PERMIT">Nghỉ có phép</option>
+                {ATTENDANCE_STATUS_FILTER_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
               </Select>
             </label>
             <label className="block space-y-1 text-xs font-medium text-ink-muted">
@@ -925,6 +968,11 @@ function PersonalView() {
         record={detailRecord}
         onOpenChange={(open) => !open && setDetailRecord(null)}
         canManageAttendance={false}
+        onRequestCorrection={
+          canCreateAttendance && employeeId
+            ? (record) => openCorrectionApproval(record.workDate.slice(0, 10))
+            : undefined
+        }
       />
     </div>
   );
@@ -937,13 +985,7 @@ function AbsensiPageContent() {
 
 export default function AbsensiPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-48 items-center justify-center text-sm text-ink-muted">
-          Đang tải chấm công…
-        </div>
-      }
-    >
+    <Suspense fallback={<AttendancePageSkeleton />}>
       <AbsensiPageContent />
     </Suspense>
   );

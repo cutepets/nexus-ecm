@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Smartphone } from 'lucide-react';
 import { useLogin } from '@/features/auth/api';
 import { useCompanyBranding } from '@/features/settings/api';
+import { isUnsupportedEmbeddedBrowser, markOtaCheckPendingAfterLogin } from '@/lib/mobile-app';
 
 function parseRetryAfterSeconds(error: unknown): number | null {
   const err = error as {
@@ -125,9 +127,7 @@ export default function LoginPage() {
     : null;
 
   useEffect(() => {
-    setIsEmbeddedBrowser(
-      /Zalo|FBAN|FBAV|Instagram|Messenger|Line\/|TikTok|;\s?wv\)/i.test(navigator.userAgent),
-    );
+    setIsEmbeddedBrowser(isUnsupportedEmbeddedBrowser(navigator.userAgent));
   }, []);
 
   useEffect(() => {
@@ -155,7 +155,12 @@ export default function LoginPage() {
     e.preventDefault();
     login.mutate(
       { identifier: identifier.trim(), password, rememberMe },
-      { onSuccess: () => router.replace('/dashboard/cham-cong') },
+      {
+        onSuccess: () => {
+          markOtaCheckPendingAfterLogin();
+          router.replace('/dashboard/cham-cong');
+        },
+      },
     );
   };
 
@@ -260,6 +265,16 @@ export default function LoginPage() {
             {login.isPending ? 'Đang đăng nhập…' : 'Đăng nhập'}
           </button>
         </form>
+
+        <div className="mt-5 border-t border-border pt-4 text-center">
+          <Link
+            href="/tai-ung-dung"
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl px-3 text-sm font-medium text-ink-muted transition-colors duration-150 hover:bg-canvas hover:text-ink motion-reduce:transition-none"
+          >
+            <Smartphone className="size-4 shrink-0" />
+            <span>Tải ứng dụng</span>
+          </Link>
+        </div>
       </div>
     </main>
   );

@@ -9,6 +9,18 @@
   html,
   body {
     @apply bg-canvas text-ink antialiased;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    touch-action: manipulation;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="button"] {
+    touch-action: manipulation;
   }
 }
 
@@ -20,7 +32,15 @@
     @apply hover:shadow-card-hover;
   }
   .input {
-    @apply h-10 w-full rounded-xl border border-border bg-canvas px-3 text-sm outline-none transition focus:border-purple-500 focus:ring-2 focus:ring-purple-500/15 disabled:cursor-not-allowed;
+    @apply h-10 w-full rounded-xl border border-border bg-canvas px-3 text-base outline-none transition focus:border-purple-500 focus:ring-2 focus:ring-purple-500/15 disabled:cursor-not-allowed md:text-sm;
+  }
+}
+
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]),
+  select,
+  textarea {
+    font-size: 16px;
   }
 }
 

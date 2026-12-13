@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { Button } from '@/components/ui/button';
 import { useAuthStore } from '@/stores/auth-store';
 import { UnifiedApprovalsView } from '@/features/approvals/unified-approvals-view';
+import { ApprovalsPageSkeleton } from '@/components/shared/page-skeletons';
 
 function ApprovalCenterPageContent() {
   const [createOpen, setCreateOpen] = useState(false);
@@ -62,13 +63,7 @@ function ApprovalCenterPageContent() {
 
 export default function ApprovalCenterPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-48 items-center justify-center text-sm text-ink-muted">
-          Đang tải phiếu duyệt…
-        </div>
-      }
-    >
+    <Suspense fallback={<ApprovalsPageSkeleton />}>
       <ApprovalCenterPageContent />
     </Suspense>
   );

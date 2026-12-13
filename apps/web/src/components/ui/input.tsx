@@ -19,7 +19,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             ref={ref}
             type={revealed ? 'text' : 'password'}
             className={cn(
-              'h-9 w-full rounded-xl border border-border bg-card pl-3 pr-10 text-sm text-ink outline-none transition placeholder:text-ink-subtle focus:border-accent-purple focus:ring-2 focus:ring-accent-purple/20 disabled:opacity-50',
+              'h-9 w-full rounded-xl border border-border bg-card pl-3 pr-10 text-base text-ink outline-none transition placeholder:text-ink-subtle focus:border-accent-purple focus:ring-2 focus:ring-accent-purple/20 disabled:opacity-50 md:text-sm',
               className,
             )}
             {...props}
@@ -44,7 +44,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
         ref={ref}
         type={type}
         className={cn(
-          'h-9 w-full rounded-xl border border-border bg-card px-3 text-sm text-ink outline-none transition placeholder:text-ink-subtle focus:border-accent-purple focus:ring-2 focus:ring-accent-purple/20 disabled:opacity-50',
+          'h-9 w-full rounded-xl border border-border bg-card px-3 text-base text-ink outline-none transition placeholder:text-ink-subtle focus:border-accent-purple focus:ring-2 focus:ring-accent-purple/20 disabled:opacity-50 md:text-sm',
           className,
         )}
         {...props}

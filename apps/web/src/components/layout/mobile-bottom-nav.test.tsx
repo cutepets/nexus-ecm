@@ -90,7 +90,7 @@ describe('MobileBottomNav & MobileBottomNavSettings UI', () => {
     });
   });
 
-  it('render 5 ô strictly icon-only (0 chữ dưới icon) với Chấm công 25px nổi bật ở giữa', () => {
+  it('render 5 ô kèm nhãn ngắn dưới icon, đệm safe-area và nút Chấm công giữa nổi bật (>= 44px)', () => {
     mockPathname = '/dashboard/cham-cong';
     const html = renderToStaticMarkup(React.createElement(MobileBottomNav));
 
@@ -98,17 +98,22 @@ describe('MobileBottomNav & MobileBottomNavSettings UI', () => {
     assert.match(html, /grid-cols-5/);
     assert.match(html, /md:hidden/);
     assert.match(html, /print:hidden/);
+    assert.match(html, /env\(safe-area-inset-bottom\)/);
+    assert.match(html, /min-h-\[56px\]/);
+    assert.match(html, /touch-manipulation/);
     assert.match(html, /href="\/dashboard\/cham-cong"/);
     assert.match(html, /aria-label="Chấm công"/);
-    assert.match(html, /h-\[25px\] w-\[25px\]/);
+    assert.match(html, /-mt-4/);
     assert.match(html, /bg-purple-700/);
 
-    // Kiểm tra strictly icon-only: loại toàn bộ thẻ HTML/SVG trong <nav> phải còn 0 ký tự chữ
+    // Kiểm tra 5 nhãn chữ ngắn hiển thị dưới icon của 5 ô mặc định
     const navMatch = html.match(/<nav[^>]*data-mobile-bottom-nav[^>]*>([\s\S]*?)<\/nav>/);
     assert.ok(navMatch);
-    const navInnerWithoutSvg = navMatch[1].replace(/<svg[\s\S]*?<\/svg>/g, '');
-    const visibleText = navInnerWithoutSvg.replace(/<[^>]+>/g, '').trim();
-    assert.equal(visibleText, '');
+    assert.match(navMatch[1], />Tổng quan</);
+    assert.match(navMatch[1], />Lịch</);
+    assert.match(navMatch[1], />Chấm công</);
+    assert.match(navMatch[1], />Công</);
+    assert.match(navMatch[1], />Thêm</);
   });
 
   it('SSR pre-hydration luôn render mặc định; sau hydration render 4 ô tùy chỉnh theo user.id', () => {
@@ -137,6 +142,9 @@ describe('MobileBottomNav & MobileBottomNavSettings UI', () => {
     assert.match(hydratedHtml, /href="\/dashboard\/bang-luong"/);
     assert.match(hydratedHtml, /href="\/dashboard\/nhan-vien"/);
     assert.match(hydratedHtml, /href="\/dashboard\/cham-cong"/);
+    assert.match(hydratedHtml, />Duyệt</);
+    assert.match(hydratedHtml, />Lương</);
+    assert.match(hydratedHtml, />Nhân viên</);
   });
 
   it('nhân viên thiếu quyền Bảng công tự động fallback sang mục hợp lệ', () => {

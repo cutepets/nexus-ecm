@@ -5,11 +5,13 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Bell,
+  Download,
   Eye,
   LogOut,
   Search,
   Settings,
   SlidersHorizontal,
+  Smartphone,
   Store,
   User,
   Volume2,
@@ -51,10 +53,12 @@ import {
 } from '@/features/notifications/sound';
 import { NotificationSoundDialog } from '@/features/notifications/notification-sound-dialog';
 import { syncAppBadge, unsubscribeCurrentDevice } from '@/features/notifications/web-push';
+import { unregisterAndroidFcmToken } from '@/features/notifications/android-push-bridge';
 import { MobileBottomNavSettingsDialog } from '@/components/layout/mobile-bottom-nav-settings';
 import { RolePreviewSwitcher } from '@/components/layout/role-preview-switcher';
 import { getRolePreviewLabel, isRealAdminUser } from '@/stores/role-preview';
 import { useNotificationPreferences } from '@/stores/notification-preferences';
+import { isRunningInNativeAndroidApp, requestManualAppUpdateCheck } from '@/lib/mobile-app';
 
 /** Build initials from a full name, e.g. "Budi Santoso" → "BS". */
 function initials(name?: string) {
@@ -107,6 +111,7 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [soundDialogOpen, setSoundDialogOpen] = useState(false);
   const [mobileNavDialogOpen, setMobileNavDialogOpen] = useState(false);
+  const [isNativeAndroidApp, setIsNativeAndroidApp] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -140,6 +145,10 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
       syncAppBadge(unread.count);
     }
   }, [canReadNotifications, unread]);
+
+  useEffect(() => {
+    setIsNativeAndroidApp(isRunningInNativeAndroidApp());
+  }, []);
 
   useEffect(() => {
     if ('Notification' in window) setBrowserPermission(window.Notification.permission);
@@ -378,7 +387,7 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
             onKeyDown={handleSearchKeyDown}
             placeholder="Tìm kiếm..."
             aria-label="Tìm kiếm chức năng và dữ liệu"
-            className="h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-subtle"
+            className="h-full min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-ink-subtle md:text-sm"
           />
           <kbd className="hidden rounded-md border border-border bg-canvas px-1.5 py-0.5 text-[10px] font-medium text-ink-subtle sm:inline">
             ⌘K
@@ -601,15 +610,24 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
             <DropdownMenuItem onSelect={() => setMobileNavDialogOpen(true)}>
               <SlidersHorizontal /> Thanh điều hướng
             </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => router.push('/tai-ung-dung')}>
+              <Smartphone /> Tải ứng dụng
+            </DropdownMenuItem>
+            {isNativeAndroidApp ? (
+              <DropdownMenuItem onSelect={() => requestManualAppUpdateCheck()}>
+                <Download /> Kiểm tra cập nhật
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuSeparator />
             <DropdownMenuItem
               className="text-red-600 focus:text-red-700"
               onSelect={() => {
-                void unsubscribeCurrentDevice()
-                  .catch(() => undefined)
-                  .finally(() => {
-                    logout.mutate(undefined, { onSuccess: () => router.replace('/login') });
-                  });
+                void Promise.allSettled([
+                  unsubscribeCurrentDevice(),
+                  unregisterAndroidFcmToken(),
+                ]).finally(() => {
+                  logout.mutate(undefined, { onSuccess: () => router.replace('/login') });
+                });
               }}
             >
               <LogOut /> Đăng xuất

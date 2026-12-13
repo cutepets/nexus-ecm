@@ -4,17 +4,27 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { WifiOff } from 'lucide-react';
 import { useAuthStore } from '@/stores/auth-store';
 import { Sidebar } from '@/components/shell/sidebar';
 import { Topbar } from '@/components/shell/topbar';
 import { MobileBottomNav } from '@/components/layout/mobile-bottom-nav';
-import { Button } from '@/components/ui/button';
+import { DashboardShellSkeleton } from '@/components/shared/page-skeletons';
+import { AppUpdateDialog } from '@/features/app-update/app-update-dialog';
+import { AndroidPushBridgeSync } from '@/features/notifications/android-push-onboarding-card';
 import { api } from '@/lib/api-client';
 import { PasswordExpiredBanner } from '@/features/auth/password-expired-banner';
 import { PasswordOnboardingDialog } from '@/features/auth/password-onboarding-dialog';
 import { getAttendanceLocation } from '@/features/attendance/attendance-location';
 import { canAccessNavItem, findNavItemForPath } from '@/lib/nav';
 import type { AuthUser } from '@nexus/shared';
+
+const HOT_DASHBOARD_ROUTES = [
+  '/dashboard/cham-cong',
+  '/dashboard/thong-bao',
+  '/dashboard/phe-duyet',
+  '/dashboard/bang-luong',
+] as const;
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -25,6 +35,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const setAuth = useAuthStore((s) => s.setAuth);
   const [hydrated, setHydrated] = useState(() => useAuthStore.persist.hasHydrated());
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine,
+  );
   const routeItem = findNavItemForPath(pathname);
   const canViewRoute = !routeItem || canAccessNavItem(routeItem, hasPermission, user);
   const database = useQuery({
@@ -43,7 +56,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     queryFn: async () => (await api.get<AuthUser>('/auth/me')).data,
     enabled: hydrated && Boolean(accessToken),
     retry: false,
-    staleTime: 0,
+    staleTime: 60_000,
     refetchInterval: 60_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
@@ -120,12 +133,29 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     void getAttendanceLocation().catch(() => undefined);
   }, [accessToken, hydrated]);
 
+  useEffect(() => {
+    if (!hydrated || !accessToken) return;
+    for (const route of HOT_DASHBOARD_ROUTES) {
+      router.prefetch(route);
+    }
+  }, [accessToken, hydrated, router]);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      void database.refetch();
+    };
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [database]);
+
   if (!hydrated) {
-    return (
-      <main className="flex min-h-screen items-center justify-center p-6" aria-live="polite">
-        <p className="text-sm text-ink-muted">Đang kiểm tra phiên đăng nhập…</p>
-      </main>
-    );
+    return <DashboardShellSkeleton />;
   }
 
   if (!accessToken) {
@@ -146,41 +176,42 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   if (!canViewRoute) return null;
 
-  if (database.isLoading && !database.data) {
-    return (
-      <main className="flex min-h-screen items-center justify-center p-6">
-        <p className="text-sm text-ink-muted">Đang kiểm tra kết nối cơ sở dữ liệu…</p>
-      </main>
-    );
-  }
-
-  if (!database.data || database.isError || database.data.db !== 'up') {
-    return (
-      <main className="flex min-h-screen items-center justify-center p-6">
-        <section
-          role="alert"
-          className="w-full max-w-md rounded-2xl border border-red-200 bg-card p-6 text-center shadow-card"
-        >
-          <h1 className="text-lg font-semibold text-ink">Không kết nối được cơ sở dữ liệu</h1>
-          <p className="mt-2 text-sm text-ink-muted">
-            Để tránh hiển thị dữ liệu cũ, nội dung hệ thống đang được ẩn. Kiểm tra kết nối rồi thử
-            lại.
-          </p>
-          <Button className="mt-4" onClick={() => void database.refetch()}>
-            Thử lại
-          </Button>
-        </section>
-      </main>
-    );
-  }
+  const isConnectionDegraded =
+    !isOnline || database.isError || (database.data !== undefined && database.data.db !== 'up');
 
   return (
     <div className="flex h-dvh min-h-0 overflow-hidden print:block print:h-auto print:overflow-visible">
       <Sidebar open={mobileNavOpen} onClose={() => setMobileNavOpen(false)} />
       <PasswordOnboardingDialog />
+      <AppUpdateDialog />
+      <AndroidPushBridgeSync />
       <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden md:ml-60 print:ml-0 print:block print:h-auto print:overflow-visible">
         <Topbar onMenuClick={() => setMobileNavOpen(true)} />
-        <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4 pb-[calc(68px+env(safe-area-inset-bottom))] sm:p-6 sm:pb-[calc(68px+env(safe-area-inset-bottom))] md:pb-6 print:overflow-visible print:p-0">
+        {isConnectionDegraded ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-950 sm:px-6 print:hidden"
+          >
+            <span className="flex min-w-0 items-center gap-1.5 truncate">
+              <WifiOff className="size-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+              <span className="truncate">
+                {!isOnline
+                  ? 'Đang ngoại tuyến — hiển thị dữ liệu gần nhất'
+                  : 'Mất kết nối máy chủ — đang hiển thị dữ liệu gần nhất'}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => void database.refetch()}
+              disabled={database.isFetching}
+              className="shrink-0 rounded-md border border-amber-300 bg-white px-2 py-0.5 text-xs font-medium text-amber-900 transition hover:bg-amber-100 disabled:opacity-60"
+            >
+              {database.isFetching ? 'Đang thử…' : 'Thử lại'}
+            </button>
+          </div>
+        ) : null}
+        <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4 pb-[calc(92px+env(safe-area-inset-bottom))] sm:p-6 sm:pb-[calc(92px+env(safe-area-inset-bottom))] md:pb-6 print:overflow-visible print:p-0">
           <PasswordExpiredBanner />
           {children}
         </main>
