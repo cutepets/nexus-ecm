@@ -17,6 +17,12 @@ import {
   normalizeLoginIdentifier,
   normalizeVietnamesePhone,
 } from '../../common/utils/login-identifier';
+import {
+  isActiveWorkStatus,
+  isDueEffectiveDateVn,
+  reconcileAllDueScheduledExits,
+  reconcileDueScheduledExitForEmployee,
+} from '../../common/utils/scheduled-exit.util';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { AuditContext, AuditService } from '../../core/audit/audit.service';
 import { CryptoService } from '../../core/crypto/crypto.service';
@@ -73,6 +79,7 @@ interface CredentialCandidateEmployee {
   email: string | null;
   phone: string | null;
   workStatus: string;
+  exitDate?: Date | null;
   deletedAt: Date | null;
 }
 
@@ -106,6 +113,7 @@ const CREDENTIAL_USER_SELECT = {
       email: true,
       phone: true,
       workStatus: true,
+      exitDate: true,
       deletedAt: true,
     },
   },
@@ -678,6 +686,22 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     }
 
     const { user, employee } = candidate;
+    if (
+      employee &&
+      employee.deletedAt === null &&
+      isActiveWorkStatus(employee.workStatus) &&
+      employee.exitDate &&
+      isDueEffectiveDateVn(employee.exitDate)
+    ) {
+      const outcome = await reconcileDueScheduledExitForEmployee(this.prisma, employee.id, {
+        emitWebhook: (eventType, payload, tx) => this.emitWebhookEvent(eventType, payload, tx),
+        onWarn: (message) => this.logger.warn(message),
+      });
+      if (outcome.activated) {
+        employee.workStatus = outcome.targetStatus ?? 'INACTIVE';
+        user.isActive = false;
+      }
+    }
     if (!user.isActive || user.deletedAt !== null) {
       throw new ForbiddenException({
         statusCode: 403,
@@ -747,6 +771,10 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     options?: IntegrationEmployeesQueryOptions,
   ) {
     const key = await this.authenticate(rawKey, 'employees:read');
+    await reconcileAllDueScheduledExits(this.prisma, {
+      emitWebhook: (eventType, payload, tx) => this.emitWebhookEvent(eventType, payload, tx),
+      onWarn: (message) => this.logger.warn(message),
+    });
     const includeInactive = this.parseIncludeInactive(options?.includeInactive);
     const updatedSince = this.parseUpdatedSince(options?.updatedSince);
     const take = this.pageSize(limit);
@@ -1338,6 +1366,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
           email: true,
           phone: true,
           workStatus: true,
+          exitDate: true,
           deletedAt: true,
           user: {
             select: {
@@ -1364,6 +1393,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
           email: employee.email,
           phone: employee.phone,
           workStatus: employee.workStatus,
+          exitDate: employee.exitDate,
           deletedAt: employee.deletedAt,
         },
       };
@@ -1427,6 +1457,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
           email: true,
           phone: true,
           workStatus: true,
+          exitDate: true,
           deletedAt: true,
           user: {
             select: {
@@ -1452,6 +1483,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
             email: employeeByNo.email,
             phone: employeeByNo.phone,
             workStatus: employeeByNo.workStatus,
+            exitDate: employeeByNo.exitDate,
             deletedAt: employeeByNo.deletedAt,
           },
         };

@@ -18,39 +18,31 @@ import {
 } from '@/components/ui/dialog';
 import { useBranches, useWorkSchedules } from '@/features/settings/api';
 import { getPermissionScope, isAdminUser } from '@/features/settings/permissions';
+import { formatVnDate, vnTodayIso } from '@/lib/vn-time';
 import {
   uploadEmploymentHistoryDocuments,
   useDepartments,
   usePositions,
+  useReturnToWorkEmployee,
   useTerminateEmployee,
   useUpdateEmployee,
 } from './api';
+import { canReturnToWork, hasUpcomingExit } from './employee-date-marker';
 import { useAuthStore } from '@/stores/auth-store';
 
-type ChangeType = 'PROMOTION' | 'SCHEDULE' | 'EMPLOYMENT_TYPE' | 'WORK_STATUS' | 'TERMINATION';
+export type EmploymentChangeType =
+  | 'PROMOTION'
+  | 'SCHEDULE'
+  | 'EMPLOYMENT_TYPE'
+  | 'WORK_STATUS'
+  | 'RETURN_TO_WORK'
+  | 'TERMINATION';
 
-const vietnamToday = () =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
-
-const FULL_CHOICES: { value: ChangeType; label: string }[] = [
-  { value: 'PROMOTION', label: 'Bổ nhiệm / điều chỉnh chức vụ, chi nhánh' },
-  { value: 'SCHEDULE', label: 'Đổi ca làm mặc định' },
-  { value: 'EMPLOYMENT_TYPE', label: 'Đổi loại hình làm việc' },
-  { value: 'WORK_STATUS', label: 'Tạm nghỉ / quay lại làm việc' },
-  { value: 'TERMINATION', label: 'Cho thôi việc' },
-];
-
-const MANAGER_CHOICES: { value: ChangeType; label: string }[] = [
-  { value: 'SCHEDULE', label: 'Đổi ca làm mặc định' },
-  { value: 'EMPLOYMENT_TYPE', label: 'Đổi loại hình làm việc' },
-  { value: 'WORK_STATUS', label: 'Tạm nghỉ' },
-  { value: 'TERMINATION', label: 'Cho thôi việc' },
-];
-
-const MANAGER_ALLOWED_TYPES: ReadonlySet<ChangeType> = new Set([
+const MANAGER_ALLOWED_TYPES: ReadonlySet<EmploymentChangeType> = new Set([
   'SCHEDULE',
   'EMPLOYMENT_TYPE',
   'WORK_STATUS',
+  'RETURN_TO_WORK',
   'TERMINATION',
 ]);
 
@@ -63,9 +55,42 @@ export function canFullEmploymentHistoryUpdate(user: AuthUser | null | undefined
   return isHrOnly && getPermissionScope(user, 'employee:manage:update') === 'ALL';
 }
 
+export function getEmploymentUpdateChoices(params: {
+  canFullEmployment: boolean;
+  currentStatus: string;
+  currentExitDate?: string | null;
+  now?: Date;
+}): { value: EmploymentChangeType; label: string }[] {
+  const showReturnToWork = canReturnToWork(
+    params.currentStatus,
+    params.currentExitDate,
+    params.now,
+  );
+  if (params.canFullEmployment) {
+    return [
+      { value: 'PROMOTION', label: 'Bổ nhiệm / điều chỉnh chức vụ, chi nhánh' },
+      { value: 'SCHEDULE', label: 'Đổi ca làm mặc định' },
+      { value: 'EMPLOYMENT_TYPE', label: 'Đổi loại hình làm việc' },
+      { value: 'WORK_STATUS', label: 'Đổi trạng thái làm việc' },
+      ...(showReturnToWork
+        ? [{ value: 'RETURN_TO_WORK' as const, label: 'Quay lại làm việc' }]
+        : []),
+      { value: 'TERMINATION', label: 'Cho thôi việc' },
+    ];
+  }
+  return [
+    { value: 'SCHEDULE', label: 'Đổi ca làm mặc định' },
+    { value: 'EMPLOYMENT_TYPE', label: 'Đổi loại hình làm việc' },
+    { value: 'WORK_STATUS', label: 'Tạm nghỉ' },
+    ...(showReturnToWork ? [{ value: 'RETURN_TO_WORK' as const, label: 'Quay lại làm việc' }] : []),
+    { value: 'TERMINATION', label: 'Cho thôi việc' },
+  ];
+}
+
 export function EmploymentUpdateDialog({
   employeeId,
   currentStatus,
+  currentExitDate,
   currentEmploymentType,
   probationDays,
   onOpen,
@@ -74,6 +99,7 @@ export function EmploymentUpdateDialog({
 }: {
   employeeId: string;
   currentStatus: string;
+  currentExitDate?: string | null;
   currentEmploymentType?: 'FULL_TIME' | 'PART_TIME';
   probationDays: number;
   onOpen: boolean;
@@ -89,28 +115,44 @@ export function EmploymentUpdateDialog({
       state.hasPermission('attendance-policy:update'),
   );
   const availableChoices = useMemo(
-    () => (canFullEmployment ? FULL_CHOICES : MANAGER_CHOICES),
-    [canFullEmployment],
+    () =>
+      getEmploymentUpdateChoices({
+        canFullEmployment,
+        currentStatus,
+        currentExitDate,
+      }),
+    [canFullEmployment, currentStatus, currentExitDate],
   );
-  const defaultChangeType: ChangeType = canFullEmployment ? 'PROMOTION' : 'SCHEDULE';
-  const [changeType, setChangeType] = useState<ChangeType>(defaultChangeType);
+  const defaultChangeType: EmploymentChangeType = canFullEmployment ? 'PROMOTION' : 'SCHEDULE';
+  const [changeType, setChangeType] = useState<EmploymentChangeType>(defaultChangeType);
+  const [effectiveDateValue, setEffectiveDateValue] = useState(() => vnTodayIso());
+  const [selectedWorkStatus, setSelectedWorkStatus] = useState<string>(
+    canFullEmployment ? (currentStatus === 'ON_LEAVE' ? 'PERMANENT' : currentStatus) : 'ON_LEAVE',
+  );
   const [departmentId, setDepartmentId] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   useEffect(() => {
     if (!onOpen) return;
+    setEffectiveDateValue(vnTodayIso());
+    setSelectedWorkStatus(
+      canFullEmployment ? (currentStatus === 'ON_LEAVE' ? 'PERMANENT' : currentStatus) : 'ON_LEAVE',
+    );
     setChangeType((prev) =>
       availableChoices.some((choice) => choice.value === prev) ? prev : defaultChangeType,
     );
-  }, [availableChoices, defaultChangeType, onOpen]);
+  }, [availableChoices, canFullEmployment, currentStatus, defaultChangeType, onOpen]);
   const update = useUpdateEmployee(employeeId);
   const terminate = useTerminateEmployee();
+  const returnToWork = useReturnToWorkEmployee();
   const { data: branches } = useBranches(onOpen && canFullEmployment && canManageBranchAssignments);
   const { data: schedules } = useWorkSchedules(onOpen);
   const { data: departments } = useDepartments();
   const { data: positions } = usePositions(
     canFullEmployment && departmentId ? departmentId : undefined,
   );
-  const busy = update.isPending || terminate.isPending;
+  const busy = update.isPending || terminate.isPending || returnToWork.isPending;
+  const isFutureDate = Boolean(effectiveDateValue) && effectiveDateValue > vnTodayIso();
+  const isUpcomingExit = hasUpcomingExit(currentStatus, currentExitDate);
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -124,7 +166,7 @@ export function EmploymentUpdateDialog({
     }
     if (!canFullEmployment && !MANAGER_ALLOWED_TYPES.has(changeType)) {
       toast.error(
-        'Quản lý chỉ được đổi ca làm mặc định, đổi loại hình làm việc, tạm nghỉ hoặc cho thôi việc.',
+        'Quản lý chỉ được đổi ca làm mặc định, đổi loại hình làm việc, tạm nghỉ, quay lại làm việc hoặc cho thôi việc.',
       );
       return;
     }
@@ -140,13 +182,15 @@ export function EmploymentUpdateDialog({
       const fallbackReason =
         changeType === 'TERMINATION'
           ? 'Cho thôi việc'
-          : changeType === 'SCHEDULE'
-            ? 'Đổi ca làm mặc định'
-            : changeType === 'EMPLOYMENT_TYPE'
-              ? 'Đổi loại hình làm việc'
-              : !canFullEmployment
-                ? 'Tạm nghỉ'
-                : 'Cập nhật thông tin nhân sự';
+          : changeType === 'RETURN_TO_WORK'
+            ? 'Quay lại làm việc'
+            : changeType === 'SCHEDULE'
+              ? 'Đổi ca làm mặc định'
+              : changeType === 'EMPLOYMENT_TYPE'
+                ? 'Đổi loại hình làm việc'
+                : !canFullEmployment
+                  ? 'Tạm nghỉ'
+                  : 'Cập nhật thông tin nhân sự';
       const metadata = {
         effectiveDate,
         changeReason: details || fallbackReason,
@@ -159,6 +203,25 @@ export function EmploymentUpdateDialog({
             id: employeeId,
             terminationDate: effectiveDate,
             terminationReason: metadata.changeReason,
+            decisionNumber,
+            historyDocuments,
+          },
+          {
+            onSuccess: () => {
+              onClose();
+              onSaved();
+            },
+          },
+        );
+        return;
+      }
+
+      if (changeType === 'RETURN_TO_WORK') {
+        returnToWork.mutate(
+          {
+            id: employeeId,
+            effectiveDate,
+            reason: metadata.changeReason,
             decisionNumber,
             historyDocuments,
           },
@@ -233,7 +296,7 @@ export function EmploymentUpdateDialog({
               <Label>Loại cập nhật</Label>
               <Select
                 value={changeType}
-                onChange={(event) => setChangeType(event.target.value as ChangeType)}
+                onChange={(event) => setChangeType(event.target.value as EmploymentChangeType)}
               >
                 {availableChoices.map((choice) => (
                   <option key={choice.value} value={choice.value}>
@@ -247,7 +310,13 @@ export function EmploymentUpdateDialog({
                 <CalendarDays size={15} />
                 Ngày hiệu lực
               </Label>
-              <Input name="effectiveDate" type="date" defaultValue={vietnamToday()} required />
+              <Input
+                name="effectiveDate"
+                type="date"
+                value={effectiveDateValue}
+                onChange={(event) => setEffectiveDateValue(event.target.value)}
+                required
+              />
             </div>
             {canFullEmployment && changeType === 'PROMOTION' && (
               <>
@@ -348,7 +417,8 @@ export function EmploymentUpdateDialog({
                   <Label>Trạng thái làm việc</Label>
                   <Select
                     name="workStatus"
-                    defaultValue={currentStatus === 'ON_LEAVE' ? 'PERMANENT' : currentStatus}
+                    value={selectedWorkStatus}
+                    onChange={(event) => setSelectedWorkStatus(event.target.value)}
                   >
                     <option value="PROBATION">Thử việc</option>
                     <option value="PERMANENT">Chính thức</option>
@@ -359,15 +429,37 @@ export function EmploymentUpdateDialog({
               ) : (
                 <div className="sm:col-span-2">
                   <Label>Trạng thái làm việc</Label>
-                  <Select name="workStatus" defaultValue="ON_LEAVE">
+                  <Select name="workStatus" value="ON_LEAVE" onChange={() => undefined}>
                     <option value="ON_LEAVE">Tạm nghỉ</option>
                   </Select>
                 </div>
               ))}
+            {changeType === 'WORK_STATUS' &&
+              (selectedWorkStatus === 'ON_LEAVE' || !canFullEmployment) &&
+              isFutureDate && (
+                <p className="sm:col-span-2 rounded-xl bg-orange-50 p-3 text-sm text-orange-800">
+                  Lịch tạm nghỉ sẽ tự động có hiệu lực vào ngày {formatVnDate(effectiveDateValue)}.
+                  Trước ngày này, nhân viên vẫn hoạt động và đăng nhập bình thường.
+                </p>
+              )}
+            {changeType === 'RETURN_TO_WORK' && (
+              <p className="sm:col-span-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">
+                {isUpcomingExit && currentExitDate
+                  ? `Hủy lịch sắp nghỉ ngày ${formatVnDate(currentExitDate)}, giữ nguyên trạng thái làm việc và tài khoản đang hoạt động.`
+                  : 'Khôi phục trạng thái làm việc, mở khóa tài khoản đăng nhập và xóa lịch nghỉ việc.'}
+              </p>
+            )}
             {changeType === 'TERMINATION' && (
-              <p className="sm:col-span-2 rounded-xl bg-red-50 p-3 text-sm text-red-700">
-                Tài khoản nhân viên sẽ bị khóa và các phiên đăng nhập sẽ bị thu hồi kể từ ngày hiệu
-                lực.
+              <p
+                className={
+                  isFutureDate
+                    ? 'sm:col-span-2 rounded-xl bg-orange-50 p-3 text-sm text-orange-800'
+                    : 'sm:col-span-2 rounded-xl bg-red-50 p-3 text-sm text-red-700'
+                }
+              >
+                {isFutureDate
+                  ? `Lịch thôi việc sẽ tự động có hiệu lực vào ngày ${formatVnDate(effectiveDateValue)}. Trước ngày này, nhân viên vẫn hoạt động và đăng nhập bình thường.`
+                  : 'Tài khoản nhân viên sẽ bị khóa và các phiên đăng nhập sẽ bị thu hồi ngay.'}
               </p>
             )}
             <div className="sm:col-span-2">
@@ -401,7 +493,11 @@ export function EmploymentUpdateDialog({
               </Button>
             </DialogClose>
             <Button type="submit" disabled={busy}>
-              {busy ? 'Đang lưu…' : changeType === 'TERMINATION' ? 'Xác nhận' : 'Lưu'}
+              {busy
+                ? 'Đang lưu…'
+                : changeType === 'TERMINATION' || changeType === 'RETURN_TO_WORK'
+                  ? 'Xác nhận'
+                  : 'Lưu'}
             </Button>
           </div>
         </form>

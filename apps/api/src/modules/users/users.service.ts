@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import * as argon2 from 'argon2';
-import { Prisma } from '@nexus/database';
-import { AuditContext, AuditService } from '../../core/audit/audit.service';
+import type { Prisma } from '@nexus/database';
+import { type AuditContext, AuditService } from '../../core/audit/audit.service';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { StorageCleanupService } from '../../core/storage/storage-cleanup.service';
@@ -9,14 +9,19 @@ import {
   normalizeLoginIdentifier,
   normalizeVietnamesePhone,
 } from '../../common/utils/login-identifier';
+import {
+  isActiveWorkStatus,
+  isDueEffectiveDateVn,
+  reconcileDueScheduledExitForEmployee,
+} from '../../common/utils/scheduled-exit.util';
 import { SecurityPolicyService } from '../security/security-policy.service';
 import { IpSecurityService } from '../security/ip-security.service';
 import {
   assertValidPassword,
   DEFAULT_PASSWORD_POLICY,
-  PasswordPolicyConfig,
+  type PasswordPolicyConfig,
 } from '../security/password-policy.validator';
-import {
+import type {
   CreateUserAccountDto,
   UpdateUserAccountDto,
   UserAccountQueryDto,
@@ -29,6 +34,9 @@ const userWithRoles = {
       id: true,
       employeeNo: true,
       primaryBranchId: true,
+      workStatus: true,
+      exitDate: true,
+      deletedAt: true,
       branchAssignments: { select: { branchId: true, effectiveFrom: true, effectiveTo: true } },
     },
   },
@@ -60,6 +68,8 @@ export interface ResolvedUser {
   branchAssignments: { branchId: string; effectiveFrom: Date; effectiveTo: Date | null }[];
   primaryBranchId?: string | null;
   employeeId: string | null;
+  employeeWorkStatus?: string | null;
+  employeeExitDate?: Date | null;
   isSuperAdmin: boolean;
 }
 
@@ -600,6 +610,22 @@ export class UsersService {
 
   /** Flattens nested role/permission relations into string arrays. */
   private async resolve(user: UserWithRoles): Promise<ResolvedUser> {
+    let effectiveIsActive = user.isActive;
+    let effectiveWorkStatus: string | null = user.employee?.workStatus ?? null;
+    if (
+      effectiveIsActive &&
+      user.employee &&
+      user.employee.deletedAt === null &&
+      isActiveWorkStatus(user.employee.workStatus) &&
+      user.employee.exitDate &&
+      isDueEffectiveDateVn(user.employee.exitDate)
+    ) {
+      const outcome = await reconcileDueScheduledExitForEmployee(this.prisma, user.employee.id);
+      if (outcome.activated) {
+        effectiveIsActive = false;
+        effectiveWorkStatus = outcome.targetStatus ?? effectiveWorkStatus;
+      }
+    }
     const roles = user.roles.map((ur) => ur.role.code);
     const scopeRank = { SELF: 1, BRANCH: 2, ALL: 3 } as const;
     const scopeMap = user.roles
@@ -624,7 +650,7 @@ export class UsersService {
       avatarPortraitUrl: user.avatarPortraitUrl,
       avatarCropUrl: user.avatarCropUrl,
       passwordHash: user.passwordHash,
-      isActive: user.isActive,
+      isActive: effectiveIsActive,
       mustChangePassword: user.mustChangePassword,
       passwordChangedAt: user.passwordChangedAt ?? null,
       roles,
@@ -633,6 +659,8 @@ export class UsersService {
       branchAssignments: user.employee?.branchAssignments ?? [],
       primaryBranchId: user.employee?.primaryBranchId ?? null,
       employeeId: user.employee?.id ?? null,
+      employeeWorkStatus: effectiveWorkStatus,
+      employeeExitDate: user.employee?.exitDate ?? null,
       isSuperAdmin,
     };
   }

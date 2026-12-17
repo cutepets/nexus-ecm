@@ -14,7 +14,7 @@ const STATUS_TONE: Record<string, Tone> = {
   PROBATION: 'amber',
   PERMANENT: 'mint',
   ON_LEAVE: 'cyan',
-  UPCOMING_EXIT: 'red',
+  UPCOMING_EXIT: 'orange',
   ABANDONED: 'purple',
   PENDING: 'amber',
   APPROVED: 'mint',

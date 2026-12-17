@@ -5,8 +5,8 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  OnModuleDestroy,
-  OnModuleInit,
+  type OnModuleDestroy,
+  type OnModuleInit,
   Optional,
 } from '@nestjs/common';
 import * as argon2 from 'argon2';
@@ -14,13 +14,24 @@ import { Prisma } from '@nexus/database';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { StorageCleanupService } from '../../core/storage/storage-cleanup.service';
-import { AuditService, AuditContext } from '../../core/audit/audit.service';
+import { AuditService, type AuditContext } from '../../core/audit/audit.service';
 import {
   CreateEmployeeDto,
   UpdateEmployeeDto,
   EmployeeQueryDto,
+  ReturnToWorkDto,
   TerminateEmployeeDto,
 } from './dto/employee.dto';
+import {
+  ACTIVE_WORK_STATUSES,
+  formatVnDateFromUtcDate,
+  isActiveWorkStatus,
+  isDueEffectiveDateVn,
+  isFutureEffectiveDateVn,
+  reconcileAllDueScheduledExits,
+  reconcileDueScheduledExitForEmployee,
+  vietnamTodayUtcDate,
+} from '../../common/utils/scheduled-exit.util';
 import { CreateJobHistoryDto, CreateSalaryHistoryDto } from './dto/history.dto';
 import {
   CreateDocumentDto,
@@ -37,7 +48,7 @@ import { IpSecurityService } from '../security/ip-security.service';
 import {
   assertValidPassword,
   DEFAULT_PASSWORD_POLICY,
-  PasswordPolicyConfig,
+  type PasswordPolicyConfig,
 } from '../security/password-policy.validator';
 import { IntegrationsService } from '../integrations/integrations.service';
 import type { IntegrationWebhookEvent } from '../integrations/dto/integration.dto';
@@ -114,6 +125,8 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(EmployeesService.name);
   private probationTimer?: NodeJS.Timeout;
   private probationPromotionRunning = false;
+  private scheduledExitTimer?: NodeJS.Timeout;
+  private scheduledExitRunning = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -223,14 +236,77 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     void this.promoteCompletedProbation();
+    void this.reconcileDueScheduledExits();
     this.probationTimer = setInterval(
       () => void this.promoteCompletedProbation(),
       24 * 60 * 60_000,
+    );
+    this.scheduledExitTimer = setInterval(
+      () => void this.reconcileDueScheduledExits(),
+      15 * 60_000,
     );
   }
 
   onModuleDestroy() {
     if (this.probationTimer) clearInterval(this.probationTimer);
+    if (this.scheduledExitTimer) clearInterval(this.scheduledExitTimer);
+  }
+
+  private async enqueuePurgedFaceKeys(keys: string[], reason: string): Promise<void> {
+    if (!keys.length) return;
+    if (this.storageCleanup) {
+      await this.storageCleanup.enqueueMany(keys, reason);
+    } else if (typeof this.storage?.remove === 'function') {
+      await Promise.all(keys.map((key) => this.storage.remove(key)));
+    }
+  }
+
+  async reconcileDueScheduledExits(now?: Date) {
+    if (this.scheduledExitRunning) return [];
+    this.scheduledExitRunning = true;
+    try {
+      const results = await reconcileAllDueScheduledExits(this.prisma, {
+        now,
+        emitWebhook: (eventType, payload, tx) => this.emitEmployeeWebhook(eventType, payload, tx),
+        onPurgedFaceKeys: (keys) =>
+          this.enqueuePurgedFaceKeys(keys, 'EMPLOYEE_TERMINATED_FACE_PURGE'),
+        onWarn: (message) => this.logger.warn(message),
+      });
+      if (results.length) {
+        await this.safeMarkPayslipDraftsForEmployees(
+          results.map((item) => item.employeeId),
+          'employees:reconcile-scheduled-exits',
+        );
+        this.logger.log(
+          `Automatically applied ${results.length} due scheduled exit/leave records.`,
+        );
+      }
+      return results;
+    } catch (error) {
+      this.logger.error(
+        `Scheduled exit automation failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return [];
+    } finally {
+      this.scheduledExitRunning = false;
+    }
+  }
+
+  private async reconcileDueScheduledExitForOne(employeeId: string, now?: Date) {
+    const result = await reconcileDueScheduledExitForEmployee(this.prisma, employeeId, {
+      now,
+      emitWebhook: (eventType, payload, tx) => this.emitEmployeeWebhook(eventType, payload, tx),
+      onPurgedFaceKeys: (keys) =>
+        this.enqueuePurgedFaceKeys(keys, 'EMPLOYEE_TERMINATED_FACE_PURGE'),
+      onWarn: (message) => this.logger.warn(message),
+    });
+    if (result.activated) {
+      await this.safeMarkPayslipDraftsForEmployees(
+        [result.employeeId],
+        'employees:reconcile-scheduled-exit',
+      );
+    }
+    return result;
   }
 
   private async promoteCompletedProbation() {
@@ -373,15 +449,12 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
   }
 
   async list(query: EmployeeQueryDto, includeCompensation = false, access?: EmployeeReadScope) {
+    await this.reconcileDueScheduledExits();
     const page = Math.max(1, query.page ?? 1);
     const pageSize = Math.min(100, Math.max(1, query.pageSize ?? 10));
     const sortBy = SORTABLE.has(query.sortBy ?? '') ? query.sortBy! : 'createdAt';
     const sortOrder = query.sortOrder === 'asc' ? 'asc' : 'desc';
-    const today = query.upcomingExit
-      ? new Date(
-          `${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date())}T00:00:00.000Z`,
-        )
-      : undefined;
+    const today = query.upcomingExit ? vietnamTodayUtcDate() : undefined;
     const select: Prisma.EmployeeSelect = includeCompensation
       ? {
           ...LIST_SELECT,
@@ -416,7 +489,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       filters.push({
         OR: [
           ...(query.workStatus?.length ? [{ workStatus: { in: query.workStatus } }] : []),
-          { exitDate: { gte: today } },
+          { workStatus: { in: [...ACTIVE_WORK_STATUSES] }, exitDate: { gt: today } },
         ],
       });
     if (query.branchId)
@@ -474,62 +547,82 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async getById(id: string, includeCompensation = false, access?: EmployeeReadScope) {
+  async getById(
+    id: string,
+    includeCompensation = false,
+    access?: EmployeeReadScope,
+    options?: { skipScheduledExitCheck?: boolean },
+  ) {
     const scopeWhere = this.employeeReadScopeWhere(access);
-    const employee = await this.prisma.employee.findFirst({
-      where: { AND: [{ id, deletedAt: null }, ...(scopeWhere ? [scopeWhere] : [])] },
-      include: {
-        department: { select: { id: true, name: true, code: true } },
-        position: { select: { id: true, title: true } },
-        primaryBranch: { select: { id: true, code: true, name: true, address: true } },
-        jobHistory: {
-          include: {
-            position: { select: { id: true, title: true } },
-            department: { select: { id: true, name: true } },
+    const findDetail = () =>
+      this.prisma.employee.findFirst({
+        where: { AND: [{ id, deletedAt: null }, ...(scopeWhere ? [scopeWhere] : [])] },
+        include: {
+          department: { select: { id: true, name: true, code: true } },
+          position: { select: { id: true, title: true } },
+          primaryBranch: { select: { id: true, code: true, name: true, address: true } },
+          jobHistory: {
+            include: {
+              position: { select: { id: true, title: true } },
+              department: { select: { id: true, name: true } },
+            },
+            orderBy: { startDate: 'desc' },
           },
-          orderBy: { startDate: 'desc' },
-        },
-        salaryHistory: { orderBy: { effectiveDate: 'desc' } },
-        employmentHistory: {
-          orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }],
-          include: { documents: { orderBy: { uploadedAt: 'desc' } } },
-        },
-        documents: { orderBy: { uploadedAt: 'desc' } },
-        branchAssignments: {
-          where: { effectiveTo: null },
-          include: { branch: { select: { id: true, code: true, name: true, address: true } } },
-          orderBy: { effectiveFrom: 'desc' },
-        },
-        workScheduleAssignments: {
-          where: { effectiveTo: null },
-          include: {
-            workSchedule: { select: { id: true, name: true, startTime: true, endTime: true } },
+          salaryHistory: { orderBy: { effectiveDate: 'desc' } },
+          employmentHistory: {
+            orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }],
+            include: { documents: { orderBy: { uploadedAt: 'desc' } } },
           },
-          orderBy: [{ priority: 'desc' }, { effectiveFrom: 'desc' }],
-        },
-        user: {
-          select: {
-            id: true,
-            username: true,
-            email: true,
-            phone: true,
-            isActive: true,
-            lastLoginAt: true,
-            avatarCropUrl: true,
-            avatarPortraitUrl: true,
-            avatarUrl: true,
-            roles: { select: { role: { select: { id: true, code: true, name: true } } } },
+          documents: { orderBy: { uploadedAt: 'desc' } },
+          branchAssignments: {
+            where: { effectiveTo: null },
+            include: { branch: { select: { id: true, code: true, name: true, address: true } } },
+            orderBy: { effectiveFrom: 'desc' },
+          },
+          workScheduleAssignments: {
+            where: { effectiveTo: null },
+            include: {
+              workSchedule: { select: { id: true, name: true, startTime: true, endTime: true } },
+            },
+            orderBy: [{ priority: 'desc' }, { effectiveFrom: 'desc' }],
+          },
+          user: {
+            select: {
+              id: true,
+              username: true,
+              email: true,
+              phone: true,
+              isActive: true,
+              lastLoginAt: true,
+              avatarCropUrl: true,
+              avatarPortraitUrl: true,
+              avatarUrl: true,
+              roles: { select: { role: { select: { id: true, code: true, name: true } } } },
+            },
+          },
+          faceProfiles: {
+            where: { sampleImageUrl: { not: null } },
+            orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+            take: 1,
+            select: { sampleImageUrl: true },
           },
         },
-        faceProfiles: {
-          where: { sampleImageUrl: { not: null } },
-          orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
-          take: 1,
-          select: { sampleImageUrl: true },
-        },
-      },
-    });
+      });
+    let employee = await findDetail();
     if (!employee) throw new NotFoundException('Không tìm thấy nhân viên');
+
+    if (
+      !options?.skipScheduledExitCheck &&
+      isActiveWorkStatus(employee.workStatus) &&
+      employee.exitDate &&
+      isDueEffectiveDateVn(employee.exitDate)
+    ) {
+      const outcome = await this.reconcileDueScheduledExitForOne(employee.id);
+      if (outcome.activated) {
+        const refreshed = await findDetail();
+        if (refreshed) employee = refreshed;
+      }
+    }
 
     const historyCreatorIds = [
       ...new Set(
@@ -894,6 +987,23 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     canManageAssignments = false,
     canManageScheduleAssignment = canManageAssignments,
   ) {
+    if (dto.changeType === 'RETURN_TO_WORK') {
+      return this.returnToWork(
+        id,
+        {
+          effectiveDate: dto.effectiveDate ?? vietnamTodayUtcDate().toISOString().slice(0, 10),
+          reason: dto.changeReason,
+          decisionNumber: dto.decisionNumber,
+          workStatus:
+            dto.workStatus === 'PROBATION' || dto.workStatus === 'PERMANENT'
+              ? dto.workStatus
+              : undefined,
+          historyDocuments: dto.historyDocuments,
+        },
+        ctx,
+      );
+    }
+
     this.ensureMayManageCompensation(dto, canManageCompensation);
     this.ensureMayManageAssignments(dto, canManageAssignments, canManageScheduleAssignment);
     const before = await this.prisma.employee.findFirst({ where: { id, deletedAt: null } });
@@ -907,6 +1017,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     }
 
     const {
+      changeType: _changeType,
       password,
       username,
       branchIds,
@@ -921,14 +1032,37 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       ...employeeData
     } = dto;
     const changeDate = this.dateOnly(effectiveDate ? new Date(effectiveDate) : new Date());
+    const scheduledFutureStatus: 'ON_LEAVE' | 'INACTIVE' | null =
+      (employeeData.workStatus === 'ON_LEAVE' || employeeData.workStatus === 'INACTIVE') &&
+      isActiveWorkStatus(before.workStatus) &&
+      effectiveDate &&
+      isFutureEffectiveDateVn(changeDate)
+        ? employeeData.workStatus
+        : null;
+    if (scheduledFutureStatus && !changeReason?.trim()) {
+      throw new BadRequestException('Nhập lý do thay đổi để lưu vào quá trình làm việc');
+    }
+    const effectiveEmployeeData: typeof employeeData = scheduledFutureStatus
+      ? (({ workStatus: _omitWorkStatus, ...rest }) => rest)(employeeData)
+      : employeeData;
+    const returningFromInactiveStatus =
+      !scheduledFutureStatus &&
+      isActiveWorkStatus(effectiveEmployeeData.workStatus) &&
+      !isActiveWorkStatus(before.workStatus);
+    const immediateDeactivatingStatus =
+      !scheduledFutureStatus &&
+      (effectiveEmployeeData.workStatus === 'ON_LEAVE' ||
+        effectiveEmployeeData.workStatus === 'INACTIVE' ||
+        effectiveEmployeeData.workStatus === 'ABANDONED') &&
+      before.workStatus !== effectiveEmployeeData.workStatus;
     const resolvedOfficialDate =
       officialDateInput !== undefined
         ? officialDateInput
           ? this.parseDateOnlyInput(officialDateInput, 'officialDate')
           : null
-        : before.workStatus === 'PROBATION' && dto.workStatus === 'PERMANENT'
+        : before.workStatus === 'PROBATION' && effectiveEmployeeData.workStatus === 'PERMANENT'
           ? changeDate
-          : dto.workStatus === 'PROBATION' && before.workStatus !== 'PROBATION'
+          : effectiveEmployeeData.workStatus === 'PROBATION' && before.workStatus !== 'PROBATION'
             ? null
             : undefined;
     let purgedFaceSampleKeys: string[] = [];
@@ -991,32 +1125,77 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           data: { revokedAt: new Date() },
         });
       }
+      const employeeUpdateData: Prisma.EmployeeUncheckedUpdateInput = {
+        ...effectiveEmployeeData,
+        dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : undefined,
+        joinDate: dto.joinDate ? new Date(dto.joinDate) : undefined,
+        ...(resolvedOfficialDate !== undefined ? { officialDate: resolvedOfficialDate } : {}),
+        ...(scheduledFutureStatus
+          ? {
+              exitDate: changeDate,
+              terminatedAt: null,
+              terminationReason:
+                scheduledFutureStatus === 'INACTIVE' ? (changeReason?.trim() ?? null) : null,
+            }
+          : returningFromInactiveStatus ||
+              (effectiveEmployeeData.workStatus === 'ON_LEAVE' && dto.exitDate === undefined)
+            ? {
+                exitDate: null,
+                terminatedAt: null,
+                terminationReason: null,
+              }
+            : {
+                exitDate: dto.exitDate ? new Date(dto.exitDate) : undefined,
+              }),
+      };
       const employee = await tx.employee.update({
         where: { id },
-        data: {
-          ...employeeData,
-          dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : undefined,
-          joinDate: dto.joinDate ? new Date(dto.joinDate) : undefined,
-          ...(resolvedOfficialDate !== undefined ? { officialDate: resolvedOfficialDate } : {}),
-          exitDate: dto.exitDate ? new Date(dto.exitDate) : undefined,
-        },
+        data: employeeUpdateData,
         select: {
           ...LIST_SELECT,
           updatedAt: true,
           deletedAt: true,
         },
       });
+      if (immediateDeactivatingStatus && before.userId && typeof tx.user?.update === 'function') {
+        await this.ensureNotLastActiveSuperAdmin(tx, before.userId);
+        await tx.user.update({ where: { id: before.userId }, data: { isActive: false } });
+        if (typeof tx.refreshToken?.updateMany === 'function') {
+          await tx.refreshToken.updateMany({
+            where: { userId: before.userId, revokedAt: null },
+            data: { revokedAt: new Date() },
+          });
+        }
+      } else if (
+        returningFromInactiveStatus &&
+        before.userId &&
+        typeof tx.user?.update === 'function'
+      ) {
+        const unlockedUser = await tx.user.update({
+          where: { id: before.userId },
+          data: { isActive: true },
+          select: { id: true, username: true, email: true, phone: true },
+        });
+        this.ipSecurity?.unlockAccount({
+          userId: unlockedUser.id,
+          username: unlockedUser.username,
+          email: unlockedUser.email,
+          phone: unlockedUser.phone,
+        });
+      }
       await this.assertPrimaryBranch(tx, dto.primaryBranchId);
       await this.reconcileAssignments(tx, id, branchIds, workScheduleId, changeDate);
       if (before.userId) {
         await this.roleAssignments.syncEmployee(tx, {
           userId: before.userId,
           departmentId:
-            employeeData.departmentId !== undefined
-              ? employeeData.departmentId
+            effectiveEmployeeData.departmentId !== undefined
+              ? effectiveEmployeeData.departmentId
               : before.departmentId,
           positionId:
-            employeeData.positionId !== undefined ? employeeData.positionId : before.positionId,
+            effectiveEmployeeData.positionId !== undefined
+              ? effectiveEmployeeData.positionId
+              : before.positionId,
         });
       }
 
@@ -1024,10 +1203,10 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         basicSalary: {
           before: before.basicSalary === null ? null : Number(before.basicSalary).toFixed(2),
           after:
-            employeeData.basicSalary !== undefined
-              ? employeeData.basicSalary === null
+            effectiveEmployeeData.basicSalary !== undefined
+              ? effectiveEmployeeData.basicSalary === null
                 ? null
-                : Number(employeeData.basicSalary).toFixed(2)
+                : Number(effectiveEmployeeData.basicSalary).toFixed(2)
               : before.basicSalary === null
                 ? null
                 : Number(before.basicSalary).toFixed(2),
@@ -1036,38 +1215,41 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           before:
             before.spaBonusPercent === null ? null : Number(before.spaBonusPercent).toFixed(2),
           after:
-            employeeData.spaBonusPercent !== undefined
-              ? employeeData.spaBonusPercent === null
+            effectiveEmployeeData.spaBonusPercent !== undefined
+              ? effectiveEmployeeData.spaBonusPercent === null
                 ? null
-                : Number(employeeData.spaBonusPercent).toFixed(2)
+                : Number(effectiveEmployeeData.spaBonusPercent).toFixed(2)
               : before.spaBonusPercent === null
                 ? null
                 : Number(before.spaBonusPercent).toFixed(2),
         },
         employmentType: {
           before: before.employmentType,
-          after: employeeData.employmentType ?? before.employmentType,
+          after: effectiveEmployeeData.employmentType ?? before.employmentType,
         },
         probationDays: {
           before: before.probationDays,
-          after: employeeData.probationDays ?? before.probationDays,
+          after: effectiveEmployeeData.probationDays ?? before.probationDays,
         },
-        jobTitle: { before: before.jobTitle, after: employeeData.jobTitle ?? before.jobTitle },
+        jobTitle: {
+          before: before.jobTitle,
+          after: effectiveEmployeeData.jobTitle ?? before.jobTitle,
+        },
         positionId: {
           before: before.positionId,
-          after: employeeData.positionId ?? before.positionId,
+          after: effectiveEmployeeData.positionId ?? before.positionId,
         },
         departmentId: {
           before: before.departmentId,
-          after: employeeData.departmentId ?? before.departmentId,
+          after: effectiveEmployeeData.departmentId ?? before.departmentId,
         },
         primaryBranchId: {
           before: before.primaryBranchId,
-          after: employeeData.primaryBranchId ?? before.primaryBranchId,
+          after: effectiveEmployeeData.primaryBranchId ?? before.primaryBranchId,
         },
         workStatus: {
           before: before.workStatus,
-          after: employeeData.workStatus ?? before.workStatus,
+          after: effectiveEmployeeData.workStatus ?? before.workStatus,
         },
         branchIds: {
           before: previousBranches.map((item) => item.branchId).sort(),
@@ -1092,7 +1274,44 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
             after: await this.employmentValue(tx, field, value.after),
           })),
       );
-      if (changes.length) {
+      if (scheduledFutureStatus) {
+        const scheduledChanges = [
+          {
+            field: 'scheduledWorkStatus',
+            before: await this.employmentValue(tx, 'workStatus', before.workStatus),
+            after: await this.employmentValue(tx, 'workStatus', scheduledFutureStatus),
+          },
+          {
+            field: 'exitDate',
+            before: before.exitDate ? formatVnDateFromUtcDate(before.exitDate) : null,
+            after: formatVnDateFromUtcDate(changeDate),
+          },
+          ...changes,
+        ];
+        const history = await tx.employmentHistory.create({
+          data: {
+            employeeId: id,
+            effectiveDate: changeDate,
+            changeType:
+              scheduledFutureStatus === 'ON_LEAVE' ? 'SCHEDULED_LEAVE' : 'SCHEDULED_TERMINATION',
+            reason: changeReason!.trim(),
+            decisionNumber: decisionNumber?.trim() || null,
+            changes: scheduledChanges as Prisma.InputJsonValue,
+            createdById: ctx.actorId,
+          },
+        });
+        if (historyDocuments?.length) {
+          await tx.employeeDocument.createMany({
+            data: historyDocuments.map((document) => ({
+              employeeId: id,
+              historyId: history.id,
+              docType: 'OTHER' as const,
+              fileUrl: document.fileUrl,
+              fileName: document.fileName,
+            })),
+          });
+        }
+      } else if (changes.length) {
         if (!changeReason?.trim())
           throw new BadRequestException('Nhập lý do thay đổi để lưu vào quá trình làm việc');
         const history = await tx.employmentHistory.create({
@@ -1132,10 +1351,12 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
             data: {
               employeeId: id,
               positionId:
-                employeeData.positionId !== undefined ? employeeData.positionId : before.positionId,
+                effectiveEmployeeData.positionId !== undefined
+                  ? effectiveEmployeeData.positionId
+                  : before.positionId,
               departmentId:
-                employeeData.departmentId !== undefined
-                  ? employeeData.departmentId
+                effectiveEmployeeData.departmentId !== undefined
+                  ? effectiveEmployeeData.departmentId
                   : before.departmentId,
               startDate: changeDate,
               note: changeReason.trim(),
@@ -1157,8 +1378,9 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           });
         }
       }
-      const nextStatus = employeeData.workStatus ?? before.workStatus;
+      const nextStatus = effectiveEmployeeData.workStatus ?? before.workStatus;
       if (
+        !scheduledFutureStatus &&
         (nextStatus === 'INACTIVE' || nextStatus === 'ABANDONED') &&
         before.workStatus !== nextStatus &&
         typeof tx.faceProfile?.findMany === 'function' &&
@@ -1603,6 +1825,96 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     if (before.workStatus === 'INACTIVE') throw new BadRequestException('Nhân viên đã thôi việc');
 
     const terminationDate = this.dateOnly(new Date(dto.terminationDate));
+    const isFutureTermination =
+      isFutureEffectiveDateVn(terminationDate) && isActiveWorkStatus(before.workStatus);
+
+    if (isFutureTermination) {
+      await this.prisma.$transaction(async (tx) => {
+        const updated = await tx.employee.update({
+          where: { id },
+          data: {
+            exitDate: terminationDate,
+            terminatedAt: null,
+            terminationReason: dto.terminationReason.trim(),
+          },
+          select: {
+            id: true,
+            employeeNo: true,
+            fullName: true,
+            workStatus: true,
+            updatedAt: true,
+            deletedAt: true,
+            primaryBranch: { select: { code: true } },
+          },
+        });
+        const history = await tx.employmentHistory.create({
+          data: {
+            employeeId: id,
+            effectiveDate: terminationDate,
+            changeType: 'SCHEDULED_TERMINATION',
+            reason: dto.terminationReason.trim(),
+            decisionNumber: dto.decisionNumber?.trim() || null,
+            changes: [
+              {
+                field: 'scheduledWorkStatus',
+                before: await this.employmentValue(tx, 'workStatus', before.workStatus),
+                after: 'Thôi việc',
+              },
+              {
+                field: 'exitDate',
+                before: before.exitDate ? formatVnDateFromUtcDate(before.exitDate) : null,
+                after: formatVnDateFromUtcDate(terminationDate),
+              },
+            ],
+            createdById: ctx.actorId,
+          },
+        });
+        if (dto.historyDocuments?.length) {
+          await tx.employeeDocument.createMany({
+            data: dto.historyDocuments.map((document) => ({
+              employeeId: id,
+              historyId: history.id,
+              docType: 'OTHER' as const,
+              fileUrl: document.fileUrl,
+              fileName: document.fileName,
+            })),
+          });
+        }
+        await this.emitEmployeeWebhook(
+          'employee.updated',
+          {
+            employeeId: updated?.id ?? before.id,
+            employeeNo: updated?.employeeNo ?? before.employeeNo,
+            fullName: updated?.fullName ?? before.fullName,
+            workStatus: updated?.workStatus ?? before.workStatus,
+            previousWorkStatus: before.workStatus,
+            primaryBranchCode: updated?.primaryBranch?.code ?? null,
+            updatedAt: this.toIsoTimestamp(updated?.updatedAt) ?? new Date().toISOString(),
+            deletedAt: this.toIsoTimestamp(updated?.deletedAt),
+          },
+          tx,
+        );
+      });
+      await this.audit.record({
+        action: 'UPDATE',
+        entity: 'Employee',
+        entityId: id,
+        before,
+        after: {
+          scheduledTermination: true,
+          terminationDate: dto.terminationDate,
+          terminationReason: dto.terminationReason.trim(),
+        },
+        ctx,
+      });
+      await this.safeMarkPayslipDraftsForEmployees([id], 'employees:schedule-terminate');
+      return {
+        success: true,
+        scheduled: true,
+        effectiveDate: terminationDate.toISOString().slice(0, 10),
+      };
+    }
+
     const lastActiveDate = new Date(terminationDate);
     lastActiveDate.setUTCDate(lastActiveDate.getUTCDate() - 1);
     let purgedFaceSampleKeys: string[] = [];
@@ -1722,14 +2034,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       );
     });
     if (purgedFaceSampleKeys.length) {
-      if (this.storageCleanup) {
-        await this.storageCleanup.enqueueMany(
-          purgedFaceSampleKeys,
-          'EMPLOYEE_TERMINATED_FACE_PURGE',
-        );
-      } else if (typeof this.storage?.remove === 'function') {
-        await Promise.all(purgedFaceSampleKeys.map((key) => this.storage.remove(key)));
-      }
+      await this.enqueuePurgedFaceKeys(purgedFaceSampleKeys, 'EMPLOYEE_TERMINATED_FACE_PURGE');
     }
     await this.audit.record({
       action: 'UPDATE',
@@ -1743,7 +2048,205 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       },
       ctx,
     });
+    await this.safeMarkPayslipDraftsForEmployees([id], 'employees:terminate');
     return { success: true };
+  }
+
+  private resolveReturnWorkStatus(
+    before: {
+      workStatus: string;
+      officialDate?: Date | null;
+      joinDate?: Date | null;
+      probationDays?: number | null;
+    },
+    effectiveDate: Date,
+    requested?: 'PROBATION' | 'PERMANENT',
+  ): 'PROBATION' | 'PERMANENT' {
+    if (requested === 'PROBATION' || requested === 'PERMANENT') {
+      return requested;
+    }
+    if (isActiveWorkStatus(before.workStatus)) {
+      return before.workStatus;
+    }
+    if (before.officialDate) {
+      return 'PERMANENT';
+    }
+    if (before.joinDate) {
+      const joinDate = this.dateOnly(before.joinDate);
+      const probationEnd = new Date(joinDate);
+      probationEnd.setUTCDate(probationEnd.getUTCDate() + Math.max(0, before.probationDays ?? 0));
+      if (effectiveDate.getTime() < probationEnd.getTime()) {
+        return 'PROBATION';
+      }
+    }
+    return 'PERMANENT';
+  }
+
+  async returnToWork(id: string, dto: ReturnToWorkDto, ctx: AuditContext) {
+    const before = await this.prisma.employee.findFirst({
+      where: { id, deletedAt: null },
+      include: {
+        user: { select: { id: true, username: true, email: true, phone: true, isActive: true } },
+      },
+    });
+    if (!before) throw new NotFoundException('Không tìm thấy nhân viên');
+
+    const hasScheduledExit = Boolean(before.exitDate);
+    const userLocked = Boolean(before.user && !before.user.isActive);
+    if (isActiveWorkStatus(before.workStatus) && !hasScheduledExit && !userLocked) {
+      throw new BadRequestException(
+        'Nhân viên hiện đang làm việc bình thường và không có lịch sắp nghỉ',
+      );
+    }
+
+    const effectiveDate = this.parseDateOnlyInput(dto.effectiveDate, 'effectiveDate');
+    const targetWorkStatus = this.resolveReturnWorkStatus(before, effectiveDate, dto.workStatus);
+    const reason = dto.reason?.trim() || 'Quay lại làm việc';
+
+    const employee = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.employee.update({
+        where: { id },
+        data: {
+          workStatus: targetWorkStatus,
+          exitDate: null,
+          terminatedAt: null,
+          terminationReason: null,
+        },
+        select: {
+          ...LIST_SELECT,
+          updatedAt: true,
+          deletedAt: true,
+        },
+      });
+
+      if (before.userId && typeof tx.user?.update === 'function') {
+        const unlockedUser = await tx.user.update({
+          where: { id: before.userId },
+          data: { isActive: true },
+          select: { id: true, username: true, email: true, phone: true },
+        });
+        this.ipSecurity?.unlockAccount({
+          userId: unlockedUser.id,
+          username: unlockedUser.username,
+          email: unlockedUser.email,
+          phone: unlockedUser.phone,
+        });
+      }
+
+      if (
+        before.primaryBranchId &&
+        typeof tx.employeeBranchAssignment?.findFirst === 'function' &&
+        typeof tx.employeeBranchAssignment?.create === 'function'
+      ) {
+        const activeBranch = await tx.employeeBranchAssignment.findFirst({
+          where: { employeeId: id, branchId: before.primaryBranchId, effectiveTo: null },
+          select: { id: true },
+        });
+        if (!activeBranch) {
+          const sameDayBranch = await tx.employeeBranchAssignment.findFirst({
+            where: {
+              employeeId: id,
+              branchId: before.primaryBranchId,
+              effectiveFrom: effectiveDate,
+            },
+            select: { id: true },
+          });
+          if (sameDayBranch && typeof tx.employeeBranchAssignment.update === 'function') {
+            await tx.employeeBranchAssignment.update({
+              where: { id: sameDayBranch.id },
+              data: { effectiveTo: null },
+            });
+          } else {
+            await tx.employeeBranchAssignment.create({
+              data: {
+                employeeId: id,
+                branchId: before.primaryBranchId,
+                effectiveFrom: effectiveDate,
+              },
+            });
+          }
+        }
+      }
+
+      const changes: Array<{ field: string; before: unknown; after: unknown }> = [];
+      if (before.workStatus !== targetWorkStatus) {
+        changes.push({
+          field: 'workStatus',
+          before: await this.employmentValue(tx, 'workStatus', before.workStatus),
+          after: await this.employmentValue(tx, 'workStatus', targetWorkStatus),
+        });
+      }
+      if (before.exitDate) {
+        changes.push({
+          field: 'exitDate',
+          before: formatVnDateFromUtcDate(before.exitDate),
+          after: null,
+        });
+      }
+      if (!changes.length) {
+        changes.push({
+          field: 'workStatus',
+          before: await this.employmentValue(tx, 'workStatus', before.workStatus),
+          after: await this.employmentValue(tx, 'workStatus', targetWorkStatus),
+        });
+      }
+
+      const history = await tx.employmentHistory.create({
+        data: {
+          employeeId: id,
+          effectiveDate,
+          changeType: 'RETURN_TO_WORK',
+          reason,
+          decisionNumber: dto.decisionNumber?.trim() || null,
+          changes: changes as Prisma.InputJsonValue,
+          createdById: ctx.actorId,
+        },
+      });
+      if (dto.historyDocuments?.length) {
+        await tx.employeeDocument.createMany({
+          data: dto.historyDocuments.map((document) => ({
+            employeeId: id,
+            historyId: history.id,
+            docType: 'OTHER' as const,
+            fileUrl: document.fileUrl,
+            fileName: document.fileName,
+          })),
+        });
+      }
+
+      const webhookPayload = {
+        employeeId: updated.id,
+        employeeNo: updated.employeeNo,
+        fullName: updated.fullName,
+        workStatus: updated.workStatus,
+        previousWorkStatus: before.workStatus,
+        primaryBranchCode: updated.primaryBranch?.code ?? null,
+        updatedAt: this.toIsoTimestamp(updated.updatedAt) ?? new Date().toISOString(),
+        deletedAt: this.toIsoTimestamp(updated.deletedAt),
+      };
+      await this.emitEmployeeWebhook('employee.updated', webhookPayload, tx);
+      if (updated.workStatus !== before.workStatus) {
+        await this.emitEmployeeWebhook('employee.status_changed', webhookPayload, tx);
+      }
+
+      return updated;
+    });
+
+    await this.audit.record({
+      action: 'UPDATE',
+      entity: 'Employee',
+      entityId: id,
+      before: this.auditSnapshot(before),
+      after: {
+        returnedToWork: true,
+        workStatus: targetWorkStatus,
+        effectiveDate: dto.effectiveDate,
+        reason,
+      },
+      ctx,
+    });
+    await this.safeMarkPayslipDraftsForEmployees([id], 'employees:return-to-work');
+    return employee;
   }
 
   async restore(id: string, ctx: AuditContext) {

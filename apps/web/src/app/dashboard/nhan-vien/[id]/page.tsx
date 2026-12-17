@@ -66,6 +66,10 @@ const EnrollScanner = dynamic(
   { ssr: false },
 );
 import { EmploymentUpdateDialog } from '@/features/employees/employment-update-dialog';
+import {
+  formatUpcomingExitBadgeLabel,
+  hasUpcomingExit,
+} from '@/features/employees/employee-date-marker';
 import { SelfProfileActions } from '@/features/users/self-profile-actions';
 import { useMyProfile } from '@/features/users/self-profile';
 import { EmployeeCompensationTab } from '@/features/payroll/employee-compensation-tab';
@@ -102,6 +106,9 @@ function historyTypeLabel(type: string) {
         BRANCH: 'Điều chuyển chi nhánh',
         SCHEDULE: 'Thay đổi ca làm nền',
         WORK_STATUS: 'Thay đổi trạng thái làm việc',
+        SCHEDULED_TERMINATION: 'Lịch thôi việc',
+        SCHEDULED_LEAVE: 'Lịch tạm nghỉ',
+        RETURN_TO_WORK: 'Quay lại làm việc',
         EMPLOYMENT_TERMS: 'Thay đổi điều kiện làm việc',
       } as Record<string, string>
     )[type] ?? 'Thay đổi thông tin nhân sự'
@@ -122,6 +129,8 @@ function historyFieldLabel(field: string) {
         branchIds: 'Các chi nhánh',
         workScheduleIds: 'Ca làm nền',
         workStatus: 'Trạng thái làm việc',
+        scheduledWorkStatus: 'Trạng thái dự kiến',
+        exitDate: 'Ngày nghỉ dự kiến',
         officialDate: 'Ngày chuyển chính thức',
       } as Record<string, string>
     )[field] ?? field
@@ -188,7 +197,7 @@ function formatLoginDateTime(value: string) {
   return `${part('hour')}:${part('minute')}:${part('second')} ${part('day')}/${part('month')}/${part('year')}`;
 }
 
-type WorkTimelineTone = 'mint' | 'purple' | 'cyan' | 'neutral' | 'pink';
+type WorkTimelineTone = 'mint' | 'purple' | 'cyan' | 'neutral' | 'pink' | 'orange';
 
 interface WorkTimelineRow {
   id: string;
@@ -383,11 +392,13 @@ function EmployeeDetailPageContent() {
       badgeTone:
         entry.changeType === 'INITIAL_HIRE'
           ? 'cyan'
-          : entry.changeType === 'COMPENSATION'
+          : entry.changeType === 'COMPENSATION' || entry.changeType === 'RETURN_TO_WORK'
             ? 'mint'
-            : entry.changeType === 'POSITION' || entry.changeType === 'BRANCH'
-              ? 'purple'
-              : 'neutral',
+            : entry.changeType === 'SCHEDULED_TERMINATION' || entry.changeType === 'SCHEDULED_LEAVE'
+              ? 'orange'
+              : entry.changeType === 'POSITION' || entry.changeType === 'BRANCH'
+                ? 'purple'
+                : 'neutral',
       summary: changeSummary || entry.reason || historyTypeLabel(entry.changeType),
       extraMeta:
         [
@@ -488,7 +499,7 @@ function EmployeeDetailPageContent() {
   const isProbation = data.workStatus?.toUpperCase() === 'PROBATION';
   const hasOfficialPromotionHistory = employmentHistory.some((entry) =>
     entry.changes.some((change) => {
-      if (change.field === 'officialDate' && Boolean(change.after)) return true;
+      if (change.field === 'officialDate' && change.after) return true;
       if (entry.changeType !== 'INITIAL_HIRE' && change.field === 'workStatus') {
         const after = String(change.after ?? '')
           .trim()
@@ -517,11 +528,15 @@ function EmployeeDetailPageContent() {
     !employmentHistory.some(
       (entry) =>
         entry.effectiveDate.slice(0, 10) === data.exitDate?.slice(0, 10) &&
-        entry.changes.some(
-          (change) =>
-            change.field === 'workStatus' &&
-            ['INACTIVE', 'ABANDONED'].includes(String(change.after).toUpperCase()),
-        ),
+        (entry.changeType === 'SCHEDULED_TERMINATION' ||
+          entry.changeType === 'SCHEDULED_LEAVE' ||
+          entry.changes.some(
+            (change) =>
+              change.field === 'workStatus' &&
+              ['INACTIVE', 'ABANDONED', 'THÔI VIỆC', 'BỎ VIỆC'].includes(
+                String(change.after).toUpperCase(),
+              ),
+          )),
     )
   ) {
     workTimelineRows.push({
@@ -739,6 +754,12 @@ function EmployeeDetailPageContent() {
                   <StatusBadge
                     status={data.user.isActive ? 'ACTIVE' : 'INACTIVE'}
                     label={data.user.isActive ? 'Đang hoạt động' : 'Đã khóa'}
+                  />
+                )}
+                {hasUpcomingExit(data.workStatus, data.exitDate) && data.exitDate && (
+                  <StatusBadge
+                    status="UPCOMING_EXIT"
+                    label={formatUpcomingExitBadgeLabel(data.exitDate)}
                   />
                 )}
                 {data.user?.roles.map(({ role }) => (
@@ -1518,6 +1539,7 @@ function EmployeeDetailPageContent() {
       <EmploymentUpdateDialog
         employeeId={id}
         currentStatus={data.workStatus}
+        currentExitDate={data.exitDate}
         currentEmploymentType={data.employmentType}
         probationDays={data.probationDays ?? 20}
         onOpen={employmentUpdateOpen}
@@ -1623,7 +1645,9 @@ function tenure(joinDate: string, exitDate?: string | null, activePaidMonths?: n
     return new Date(Date.UTC(year, month - 1, day));
   };
   const start = toCalendarDate(joinDate);
-  const end = toCalendarDate(exitDate ?? new Date().toISOString());
+  const today = toCalendarDate(vnTodayIso());
+  const parsedExit = exitDate ? toCalendarDate(exitDate) : null;
+  const end = parsedExit && today && parsedExit.getTime() < today.getTime() ? parsedExit : today;
   if (!start || !end) return '';
 
   let months =

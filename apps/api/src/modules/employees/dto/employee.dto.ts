@@ -313,6 +313,11 @@ class EmploymentHistoryDocumentDto {
 }
 
 export class UpdateEmployeeDto extends PartialType(CreateEmployeeDto) {
+  @ApiProperty({ required: false, enum: ['RETURN_TO_WORK'] })
+  @IsOptional()
+  @IsEnum(['RETURN_TO_WORK'])
+  changeType?: 'RETURN_TO_WORK';
+
   @ApiProperty({ required: false, example: '2026-11-25' })
   @IsOptional()
   @IsDateString()
@@ -327,6 +332,34 @@ export class UpdateEmployeeDto extends PartialType(CreateEmployeeDto) {
   @IsOptional()
   @IsString()
   decisionNumber?: string;
+
+  @ApiProperty({ required: false, type: [EmploymentHistoryDocumentDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => EmploymentHistoryDocumentDto)
+  historyDocuments?: EmploymentHistoryDocumentDto[];
+}
+
+export class ReturnToWorkDto {
+  @ApiProperty({ example: '2026-12-18' })
+  @IsDateString()
+  effectiveDate!: string;
+
+  @ApiProperty({ required: false, example: 'Quay lại làm việc' })
+  @IsOptional()
+  @IsString()
+  reason?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  decisionNumber?: string;
+
+  @ApiProperty({ required: false, enum: ['PROBATION', 'PERMANENT'] })
+  @IsOptional()
+  @IsEnum(['PROBATION', 'PERMANENT'])
+  workStatus?: 'PROBATION' | 'PERMANENT';
 
   @ApiProperty({ required: false, type: [EmploymentHistoryDocumentDto] })
   @IsOptional()

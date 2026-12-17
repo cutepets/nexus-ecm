@@ -332,9 +332,49 @@ export function useTerminateEmployee() {
       historyDocuments?: { fileUrl: string; fileName: string }[];
     }) =>
       (
-        await api.post(`/employees/${id}/terminate`, {
-          terminationDate,
-          terminationReason,
+        await api.post<{ success: boolean; scheduled?: boolean; effectiveDate?: string }>(
+          `/employees/${id}/terminate`,
+          {
+            terminationDate,
+            terminationReason,
+            decisionNumber,
+            historyDocuments,
+          },
+        )
+      ).data,
+    onSuccess: (data, variables) => {
+      qc.invalidateQueries({ queryKey: keys.all });
+      qc.invalidateQueries({ queryKey: keys.detail(variables.id) });
+      if (data?.scheduled) {
+        toast.success('Đã lên lịch thôi việc. Tài khoản sẽ tự động khóa vào ngày hiệu lực');
+      } else {
+        toast.success('Đã cho thôi việc, khóa tài khoản và thu hồi phiên');
+      }
+    },
+    onError: (e) => toast.error(errMsg(e, 'Không thể cho thôi việc')),
+  });
+}
+
+export function useReturnToWorkEmployee() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      id,
+      effectiveDate,
+      reason,
+      decisionNumber,
+      historyDocuments,
+    }: {
+      id: string;
+      effectiveDate: string;
+      reason?: string;
+      decisionNumber?: string;
+      historyDocuments?: { fileUrl: string; fileName: string }[];
+    }) =>
+      (
+        await api.post<EmployeeListItem>(`/employees/${id}/return-to-work`, {
+          effectiveDate,
+          reason,
           decisionNumber,
           historyDocuments,
         })
@@ -342,9 +382,9 @@ export function useTerminateEmployee() {
     onSuccess: (_, variables) => {
       qc.invalidateQueries({ queryKey: keys.all });
       qc.invalidateQueries({ queryKey: keys.detail(variables.id) });
-      toast.success('Đã cho thôi việc, khóa tài khoản và thu hồi phiên');
+      toast.success('Đã cập nhật quay lại làm việc và mở khóa tài khoản');
     },
-    onError: (e) => toast.error(errMsg(e, 'Không thể cho thôi việc')),
+    onError: (e) => toast.error(errMsg(e, 'Không thể cập nhật quay lại làm việc')),
   });
 }
 

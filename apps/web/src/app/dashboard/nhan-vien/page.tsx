@@ -28,7 +28,11 @@ import { useAuthStore } from '@/stores/auth-store';
 import type { EmployeeListItem } from '@nexus/shared';
 import { EmployeeExcelActions } from '@/features/employees/employee-excel-actions';
 import { useFaceStatus, usePurgeFace } from '@/features/attendance/api';
-import { employeeDateMarker } from '@/features/employees/employee-date-marker';
+import {
+  employeeDateMarker,
+  formatUpcomingExitBadgeLabel,
+  hasUpcomingExit,
+} from '@/features/employees/employee-date-marker';
 import { formatVnd, getPayrollPermissionScope, useCompensations } from '@/features/payroll/api';
 import { vnTodayIso } from '@/lib/vn-time';
 
@@ -56,11 +60,14 @@ function formatTenure(joinDate: string, exitDate?: string | null) {
     const [year, month, day] = value.slice(0, 10).split('-').map(Number);
     return year && month && day ? new Date(Date.UTC(year, month - 1, day)) : null;
   };
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(
-    new Date(),
-  );
+  const today = vnTodayIso();
   const start = toCalendarDate(joinDate);
-  const end = toCalendarDate(exitDate ?? today);
+  const todayDate = toCalendarDate(today);
+  const exitCalendar = exitDate ? toCalendarDate(exitDate) : null;
+  const end =
+    exitCalendar && todayDate && exitCalendar.getTime() < todayDate.getTime()
+      ? exitCalendar
+      : todayDate;
   if (!start || !end) return '';
   if (end.getTime() < start.getTime()) return '';
   let months =
@@ -78,21 +85,6 @@ function formatTenure(joinDate: string, exitDate?: string | null) {
 function tenureDaysUnderOneMonth(employee: EmployeeListItem) {
   const tenure = formatTenure(employee.joinDate, employee.exitDate);
   return tenure.endsWith(' ngày') ? Number(tenure.split(' ')[0]) : null;
-}
-
-function daysUntilExit(exitDate?: string | null) {
-  if (!exitDate) return null;
-  const toCalendarDate = (value: string) => {
-    const [year, month, day] = value.slice(0, 10).split('-').map(Number);
-    return year && month && day ? new Date(Date.UTC(year, month - 1, day)) : null;
-  };
-  const todayText = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(
-    new Date(),
-  );
-  const today = toCalendarDate(todayText);
-  const end = toCalendarDate(exitDate);
-  if (!today || !end || end.getTime() <= today.getTime()) return null;
-  return Math.floor((end.getTime() - today.getTime()) / 86_400_000);
 }
 
 function formatDateTime(value?: string | null) {
@@ -279,18 +271,20 @@ export default function KaryawanPage() {
         accessorKey: 'workStatus',
         header: 'Trạng thái',
         cell: ({ row }) => {
-          const upcoming = daysUntilExit(row.original.exitDate) !== null;
+          const upcoming = hasUpcomingExit(row.original.workStatus, row.original.exitDate);
           return (
-            <StatusBadge
-              status={upcoming ? 'UPCOMING_EXIT' : row.original.workStatus}
-              label={
-                upcoming
-                  ? 'Sắp nghỉ'
-                  : row.original.workStatus === 'INACTIVE'
-                    ? 'Đã nghỉ'
-                    : undefined
-              }
-            />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <StatusBadge
+                status={row.original.workStatus}
+                label={row.original.workStatus === 'INACTIVE' ? 'Đã nghỉ' : undefined}
+              />
+              {upcoming && row.original.exitDate ? (
+                <StatusBadge
+                  status="UPCOMING_EXIT"
+                  label={formatUpcomingExitBadgeLabel(row.original.exitDate)}
+                />
+              ) : null}
+            </div>
           );
         },
       },
@@ -712,7 +706,7 @@ export default function KaryawanPage() {
           <div className="space-y-2.5">
             {filteredEmployees.map((emp) => {
               const marker = employeeDateMarker(emp.joinDate, emp.exitDate);
-              const upcoming = daysUntilExit(emp.exitDate) !== null;
+              const upcoming = hasUpcomingExit(emp.workStatus, emp.exitDate);
               const enrolled = (emp._count?.faceProfiles ?? 0) > 0;
               const tenureText = formatTenure(emp.joinDate, emp.exitDate);
               const isNewTenure = tenureDaysUnderOneMonth(emp) !== null;
@@ -766,17 +760,17 @@ export default function KaryawanPage() {
                         </p>
                       </div>
                     </div>
-                    <div className="shrink-0">
+                    <div className="flex shrink-0 flex-wrap justify-end gap-1">
                       <StatusBadge
-                        status={upcoming ? 'UPCOMING_EXIT' : emp.workStatus}
-                        label={
-                          upcoming
-                            ? 'Sắp nghỉ'
-                            : emp.workStatus === 'INACTIVE'
-                              ? 'Đã nghỉ'
-                              : undefined
-                        }
+                        status={emp.workStatus}
+                        label={emp.workStatus === 'INACTIVE' ? 'Đã nghỉ' : undefined}
                       />
+                      {upcoming && emp.exitDate ? (
+                        <StatusBadge
+                          status="UPCOMING_EXIT"
+                          label={formatUpcomingExitBadgeLabel(emp.exitDate)}
+                        />
+                      ) : null}
                     </div>
                   </div>
 

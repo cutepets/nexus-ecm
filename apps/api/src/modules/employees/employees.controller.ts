@@ -22,6 +22,7 @@ import {
   UpdateEmployeeDto,
   EmployeeQueryDto,
   PermanentDeleteEmployeeDto,
+  ReturnToWorkDto,
   TerminateEmployeeDto,
 } from './dto/employee.dto';
 import { CreateJobHistoryDto, CreateSalaryHistoryDto } from './dto/history.dto';
@@ -36,7 +37,7 @@ import {
   branchIdsForPeriod,
   CurrentUser,
   permissionScope,
-  RequestUser,
+  type RequestUser,
 } from '../../common/decorators/current-user.decorator';
 import { EmployeesExcelService } from './employees-excel.service';
 
@@ -135,11 +136,12 @@ export class EmployeesController {
       }
       const hasAllowedManagerHistoryChange =
         dto.workStatus === 'ON_LEAVE' ||
+        dto.changeType === 'RETURN_TO_WORK' ||
         dto.workScheduleId !== undefined ||
         dto.employmentType !== undefined;
       if (!hasAllowedManagerHistoryChange) {
         throw new ForbiddenException(
-          'Quản lý chỉ được đổi ca làm mặc định, đổi loại hình làm việc, tạm nghỉ hoặc cho thôi việc',
+          'Quản lý chỉ được đổi ca làm mặc định, đổi loại hình làm việc, tạm nghỉ, quay lại làm việc hoặc cho thôi việc',
         );
       }
     }
@@ -399,6 +401,37 @@ export class EmployeesController {
       });
     }
     return this.employees.terminate(id, dto, { actorId: user.id });
+  }
+
+  @Post(':id/return-to-work')
+  @ApiOperation({
+    summary: 'Return an offboarded, on-leave, or scheduled-exit employee to active work',
+  })
+  async returnToWork(
+    @Param('id') id: string,
+    @Body() dto: ReturnToWorkDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    const scope = this.effectiveScope(user, ['employee:manage:update', 'employee-history:update']);
+    if (scope === 'NONE' || scope === 'SELF') {
+      throw new ForbiddenException('Không có quyền cập nhật quay lại làm việc cho nhân viên');
+    }
+    if (scope === 'BRANCH') {
+      const { from, to } = this.currentMonth();
+      await this.employees.getById(
+        id,
+        false,
+        {
+          scope: 'BRANCH',
+          employeeId: user.employeeId,
+          branchIds: this.resolveUserBranchIds(user, from, to),
+          from,
+          to,
+        },
+        { skipScheduledExitCheck: true },
+      );
+    }
+    return this.employees.returnToWork(id, dto, { actorId: user.id });
   }
 
   @Post(':id/restore')

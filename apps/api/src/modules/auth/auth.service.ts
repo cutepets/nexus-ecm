@@ -2,18 +2,24 @@ import { ForbiddenException, Injectable, Optional, UnauthorizedException } from 
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomUUID } from 'node:crypto';
 import { PrismaService } from '../../core/prisma/prisma.service';
-import { UsersService, ResolvedUser } from '../users/users.service';
+import { UsersService, type ResolvedUser } from '../users/users.service';
 import { PasswordService } from './password.service';
-import { AccessTokenPayload } from './strategies/jwt.strategy';
+import type { AccessTokenPayload } from './strategies/jwt.strategy';
 import { IpSecurityService } from '../security/ip-security.service';
 import { SecurityPolicyService } from '../security/security-policy.service';
 import {
   DEFAULT_PASSWORD_POLICY,
   DEFAULT_SESSION_POLICY,
   isPasswordExpired,
-  PasswordRequirementsResponse,
-  SessionPolicyConfig,
+  type PasswordRequirementsResponse,
+  type SessionPolicyConfig,
 } from '../security/password-policy.validator';
+import {
+  isActiveWorkStatus,
+  isDueEffectiveDateVn,
+  reconcileDueScheduledExitForEmployee,
+  reconcileDueScheduledExitForUser,
+} from '../../common/utils/scheduled-exit.util';
 
 interface RefreshPayload {
   sub: string;
@@ -77,6 +83,20 @@ export class AuthService {
         });
       }
       throw new UnauthorizedException('Invalid credentials');
+    }
+    if (user.isActive) {
+      if (
+        user.employeeId &&
+        user.employeeExitDate &&
+        isActiveWorkStatus(user.employeeWorkStatus) &&
+        isDueEffectiveDateVn(user.employeeExitDate)
+      ) {
+        const outcome = await reconcileDueScheduledExitForEmployee(this.prisma, user.employeeId);
+        if (outcome.activated) throw new ForbiddenException('ACCOUNT_DISABLED');
+      } else if (user.employeeExitDate === undefined) {
+        const outcome = await reconcileDueScheduledExitForUser(this.prisma, user.id);
+        if (outcome?.activated) throw new ForbiddenException('ACCOUNT_DISABLED');
+      }
     }
     if (!user.isActive) throw new ForbiddenException('ACCOUNT_DISABLED');
 
@@ -165,6 +185,18 @@ export class AuthService {
 
     const user = await this.users.findById(stored.userId);
     if (!user || !user.isActive) throw new UnauthorizedException();
+    if (
+      user.employeeId &&
+      user.employeeExitDate &&
+      isActiveWorkStatus(user.employeeWorkStatus) &&
+      isDueEffectiveDateVn(user.employeeExitDate)
+    ) {
+      const outcome = await reconcileDueScheduledExitForEmployee(this.prisma, user.employeeId);
+      if (outcome.activated) throw new UnauthorizedException();
+    } else if (user.employeeExitDate === undefined) {
+      const outcome = await reconcileDueScheduledExitForUser(this.prisma, user.id);
+      if (outcome?.activated) throw new UnauthorizedException();
+    }
 
     return this.issueTokens(user, ctx, sessionPolicy);
   }
