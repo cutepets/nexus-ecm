@@ -45,7 +45,8 @@ export function isRealAdminUser(user: AuthUser | null | undefined): boolean {
 }
 
 /**
- * Simulated branch-manager permission set (all BRANCH scope, zero ALL-level system/RBAC grants).
+ * Simulated branch-manager permission set when filtered to a single branch
+ * (all BRANCH scope, zero system/RBAC grants).
  */
 export const MANAGER_PREVIEW_SCOPES: Readonly<Record<string, 'ALL' | 'BRANCH' | 'SELF'>> = {
   'dashboard:read': 'BRANCH',
@@ -92,6 +93,18 @@ export const MANAGER_PREVIEW_SCOPES: Readonly<Record<string, 'ALL' | 'BRANCH' | 
 export const MANAGER_PREVIEW_PERMISSIONS: readonly string[] = Object.keys(MANAGER_PREVIEW_SCOPES);
 
 /**
+ * Default manager preview permission set across all active branches
+ * (all operational manager permissions at ALL scope, zero Admin system/RBAC grants).
+ */
+export const MANAGER_PREVIEW_ALL_SCOPES: Readonly<Record<string, 'ALL' | 'BRANCH' | 'SELF'>> =
+  Object.freeze(
+    Object.fromEntries(MANAGER_PREVIEW_PERMISSIONS.map((key) => [key, 'ALL' as const])) as Record<
+      string,
+      'ALL' | 'BRANCH' | 'SELF'
+    >,
+  );
+
+/**
  * Simulated employee self-service permission set (strictly SELF scope, zero admin/manager mutations).
  */
 export const STAFF_PREVIEW_SCOPES: Readonly<Record<string, 'ALL' | 'BRANCH' | 'SELF'>> = {
@@ -130,13 +143,16 @@ export function buildEffectiveAuthUser(
   const normalizedBranchId = normalizeNullableString(viewAsBranchId);
 
   if (viewAsRole === 'MANAGER') {
+    const scopes = normalizedBranchId
+      ? { ...MANAGER_PREVIEW_SCOPES }
+      : { ...MANAGER_PREVIEW_ALL_SCOPES };
     return {
       ...realUser,
       isSuperAdmin: false,
       branchId: normalizedBranchId,
       roles: ['manager'],
       permissions: [...MANAGER_PREVIEW_PERMISSIONS],
-      permissionScopes: { ...MANAGER_PREVIEW_SCOPES },
+      permissionScopes: scopes,
     };
   }
 

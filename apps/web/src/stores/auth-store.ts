@@ -208,7 +208,9 @@ export const useAuthStore = create<AuthState>()(
         const resolvedBranch =
           branch !== undefined
             ? normalizeBranch(branch)
-            : { id: current.viewAsBranchId, name: current.viewAsBranchName };
+            : role === 'MANAGER'
+              ? { id: null, name: null }
+              : { id: current.viewAsBranchId, name: current.viewAsBranchName };
 
         writeStoredRolePreview(baseRealUser?.id, role, resolvedBranch);
         set({

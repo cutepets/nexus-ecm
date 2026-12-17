@@ -98,7 +98,9 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   const previewRoleLabel = getRolePreviewLabel(viewAsRole);
   const previewBadgeLabel = viewAsBranchName
     ? `${previewRoleLabel} · ${viewAsBranchName}`
-    : previewRoleLabel;
+    : viewAsRole === 'MANAGER'
+      ? `${previewRoleLabel} · Tất cả chi nhánh`
+      : previewRoleLabel;
   const canReadNotifications = hasPermission('notification:read');
   const settingsRoute = findNavItemForPath('/dashboard/cai-dat');
   const canOpenSettings = Boolean(

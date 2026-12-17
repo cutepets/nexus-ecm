@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 import type { RequestUser } from '../../common/decorators/current-user.decorator';
 import type { PrismaService } from '../../core/prisma/prisma.service';
 import {
+  MANAGER_PREVIEW_ALL_SCOPES,
   MANAGER_PREVIEW_SCOPES,
   RolePreviewGuard,
   STAFF_PREVIEW_SCOPES,
@@ -23,6 +24,7 @@ function createPrismaMock() {
   return {
     branch: {
       findFirst: vi.fn(),
+      findMany: vi.fn(),
     },
     employee: {
       findMany: vi.fn(),
@@ -78,6 +80,96 @@ describe('RolePreviewGuard', () => {
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
     expect(req.user?.isSuperAdmin).toBe(true);
     expect(req.user?.permissions).toContain('rbac:update');
+  });
+
+  it('downgrades Admin to MANAGER across ALL active branches by default when X-View-As-Branch-Id is absent or ALL', async () => {
+    const prisma = createPrismaMock();
+    prisma.branch.findMany.mockResolvedValue([
+      { id: 'branch-ct' },
+      { id: 'branch-kt' },
+      { id: 'branch-nk' },
+      { id: 'branch-th' },
+    ]);
+    prisma.employee.findMany.mockResolvedValue([
+      {
+        id: 'employee_admin',
+        employeeNo: 'ADMIN-001',
+        jobTitle: 'Giám đốc',
+        primaryBranchId: 'branch-ct',
+        position: { title: 'Giám Đốc' },
+        user: {
+          id: 'user-admin',
+          isActive: true,
+          roles: [{ role: { code: 'admin', name: 'Quản trị viên' } }],
+        },
+      },
+      {
+        id: 'emp-mgr-all',
+        employeeNo: 'QL001',
+        jobTitle: 'Quản lý',
+        primaryBranchId: 'branch-kt',
+        position: { title: 'Quản lý' },
+        user: {
+          id: 'user-mgr-1',
+          isActive: true,
+          roles: [{ role: { code: 'manager', name: 'Quản lý' } }],
+        },
+      },
+    ]);
+
+    const guard = new RolePreviewGuard(prisma as unknown as PrismaService);
+    const adminUser: RequestUser = {
+      id: 'user-admin',
+      email: 'admin@nexus.local',
+      roles: ['admin'],
+      permissions: ['rbac:update', 'settings:update', 'security:update', 'audit:read'],
+      permissionScopes: {
+        'rbac:update': 'ALL',
+        'settings:update': 'ALL',
+        'security:update': 'ALL',
+        'audit:read': 'ALL',
+      },
+      primaryBranchId: 'branch-ct',
+      employeeId: 'employee_admin',
+      isSuperAdmin: true,
+    };
+
+    const headerCases: Array<Record<string, string>> = [
+      { 'x-view-as-role': 'MANAGER' },
+      { 'x-view-as-role': 'MANAGER', 'x-view-as-branch-id': '' },
+      { 'x-view-as-role': 'MANAGER', 'x-view-as-branch-id': 'ALL' },
+    ];
+
+    for (const headers of headerCases) {
+      const { ctx, req } = createHttpContext(adminUser, headers);
+      await expect(guard.canActivate(ctx)).resolves.toBe(true);
+      expect(req.user?.isSuperAdmin).toBe(false);
+      expect(req.user?.branchId).toBeNull();
+      expect(req.user?.primaryBranchId).toBeNull();
+      expect(req.user?.branchAssignments?.map((item) => item.branchId)).toEqual([
+        'branch-ct',
+        'branch-kt',
+        'branch-nk',
+        'branch-th',
+      ]);
+      expect(req.user?.employeeId).toBe('emp-mgr-all');
+      expect(req.user?.roles).toEqual(['manager']);
+      expect(req.user?.permissionScopes).toEqual(MANAGER_PREVIEW_ALL_SCOPES);
+      expect(
+        Object.values(req.user?.permissionScopes ?? {}).every((scope) => scope === 'ALL'),
+      ).toBe(true);
+      expect(req.user?.permissions).not.toContain('rbac:read');
+      expect(req.user?.permissions).not.toContain('settings:read');
+      expect(req.user?.permissions).not.toContain('security:read');
+      expect(req.user?.permissions).not.toContain('audit:read');
+    }
+
+    expect(prisma.branch.findFirst).not.toHaveBeenCalled();
+    expect(prisma.branch.findMany).toHaveBeenCalledWith({
+      where: { isActive: true },
+      orderBy: [{ displayOrder: 'asc' }, { code: 'asc' }],
+      select: { id: true },
+    });
   });
 
   it('downgrades Admin to MANAGER scoped to selected branch with non-director manager employee context', async () => {

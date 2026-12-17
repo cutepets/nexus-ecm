@@ -10,8 +10,9 @@ export const ROLE_PREVIEW_BRANCH_HEADER = 'x-view-as-branch-id';
 
 /**
  * Downgraded permission set when an Admin previews the application as a
- * branch manager (`MANAGER`). Every grant is scoped to `BRANCH` with zero
- * `ALL`-level `rbac`, `settings`, `security`, `audit`, or system permissions.
+ * branch manager (`MANAGER`) filtered to a single branch. Every grant is
+ * scoped to `BRANCH` with zero `rbac`, `settings`, `security`, `audit`, or
+ * system permissions.
  */
 export const MANAGER_PREVIEW_SCOPES: Readonly<Record<string, 'ALL' | 'BRANCH' | 'SELF'>> = {
   'dashboard:read': 'BRANCH',
@@ -61,6 +62,18 @@ export const MANAGER_PREVIEW_SCOPES: Readonly<Record<string, 'ALL' | 'BRANCH' | 
   'document:create': 'BRANCH',
   'document:update': 'BRANCH',
 };
+
+/**
+ * Default manager preview permission set (`MANAGER` across all active branches).
+ * Grants `ALL` scope on operational manager permissions while still withholding
+ * all Admin-only `rbac`, `settings`, `security`, `audit`, and system grants.
+ */
+export const MANAGER_PREVIEW_ALL_SCOPES: Readonly<Record<string, 'ALL' | 'BRANCH' | 'SELF'>> =
+  Object.freeze(
+    Object.fromEntries(
+      Object.keys(MANAGER_PREVIEW_SCOPES).map((key) => [key, 'ALL' as const]),
+    ) as Record<string, 'ALL' | 'BRANCH' | 'SELF'>,
+  );
 
 /**
  * Downgraded permission set when an Admin previews the application as a
@@ -131,8 +144,41 @@ export class RolePreviewGuard implements CanActivate {
       return true;
     }
 
-    const requestedBranchId = this.readHeader(req.headers?.[ROLE_PREVIEW_BRANCH_HEADER]);
-    const resolvedBranchId = await this.resolveBranchId(requestedBranchId, user.primaryBranchId);
+    const rawRequestedBranchId = this.readHeader(req.headers?.[ROLE_PREVIEW_BRANCH_HEADER]);
+    const isAllBranchesRequested =
+      !rawRequestedBranchId || rawRequestedBranchId.toUpperCase() === 'ALL';
+
+    if (previewRole === 'MANAGER' && isAllBranchesRequested) {
+      const [activeBranchIds, resolvedEmployeeId] = await Promise.all([
+        this.listActiveBranchIds(),
+        this.resolvePreviewEmployeeId(null, previewRole, user),
+      ]);
+      const scopes = { ...MANAGER_PREVIEW_ALL_SCOPES };
+
+      req.user = {
+        ...user,
+        isSuperAdmin: false,
+        branchId: null,
+        primaryBranchId: null,
+        branchAssignments: activeBranchIds.map((branchId) => ({
+          branchId,
+          effectiveFrom: new Date(0),
+          effectiveTo: null,
+        })),
+        employeeId: resolvedEmployeeId,
+        roles: ['manager'],
+        permissions: Object.keys(scopes),
+        permissionScopes: scopes,
+      };
+
+      return true;
+    }
+
+    const specificRequestedBranchId = isAllBranchesRequested ? null : rawRequestedBranchId;
+    const resolvedBranchId = await this.resolveBranchId(
+      specificRequestedBranchId,
+      user.primaryBranchId,
+    );
     const resolvedEmployeeId = resolvedBranchId
       ? await this.resolvePreviewEmployeeId(resolvedBranchId, previewRole, user)
       : (user.employeeId ?? null);
@@ -175,6 +221,18 @@ export class RolePreviewGuard implements CanActivate {
     return null;
   }
 
+  private async listActiveBranchIds(): Promise<string[]> {
+    if (this.prisma.branch?.findMany) {
+      const branches = await this.prisma.branch.findMany({
+        where: { isActive: true },
+        orderBy: [{ displayOrder: 'asc' }, { code: 'asc' }],
+        select: { id: true },
+      });
+      return branches.map((branch) => branch.id);
+    }
+    return [];
+  }
+
   private async resolveBranchId(
     requestedBranchId: string | null,
     fallbackBranchId?: string | null,
@@ -200,11 +258,12 @@ export class RolePreviewGuard implements CanActivate {
   }
 
   private async resolvePreviewEmployeeId(
-    branchId: string,
+    branchId: string | null,
     previewRole: RolePreviewTarget,
     realUser: RequestUser,
   ): Promise<string | null> {
     if (!this.prisma.employee?.findMany) {
+      if (branchId === null) return realUser.employeeId ?? null;
       return realUser.primaryBranchId === branchId ? (realUser.employeeId ?? null) : null;
     }
 
@@ -213,18 +272,22 @@ export class RolePreviewGuard implements CanActivate {
       where: {
         deletedAt: null,
         workStatus: { notIn: ['INACTIVE', 'ABANDONED'] },
-        OR: [
-          { primaryBranchId: branchId },
-          {
-            branchAssignments: {
-              some: {
-                branchId,
-                effectiveFrom: { lte: now },
-                OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
-              },
-            },
-          },
-        ],
+        ...(branchId
+          ? {
+              OR: [
+                { primaryBranchId: branchId },
+                {
+                  branchAssignments: {
+                    some: {
+                      branchId,
+                      effectiveFrom: { lte: now },
+                      OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
+                    },
+                  },
+                },
+              ],
+            }
+          : {}),
       },
       select: {
         id: true,
@@ -249,6 +312,7 @@ export class RolePreviewGuard implements CanActivate {
 
     const nonDirectors = candidates.filter((emp) => !isDirectorEmployee(emp));
     if (nonDirectors.length === 0) {
+      if (branchId === null) return realUser.employeeId ?? null;
       return realUser.primaryBranchId === branchId ? (realUser.employeeId ?? null) : null;
     }
 

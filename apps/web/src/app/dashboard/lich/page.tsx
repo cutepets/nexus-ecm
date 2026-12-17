@@ -27,7 +27,7 @@ import {
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { MANUAL_SCHEDULE_OPTION_VALUE } from '@/features/approvals/correction-request-display';
 import { useAuthStore } from '@/stores/auth-store';
-import { useEmployees } from '@/features/employees/api';
+import { useEmployeeBranches, useEmployees } from '@/features/employees/api';
 import { useBranches, useWorkSchedules } from '@/features/settings/api';
 import {
   useApplyWorkScheduleRange,
@@ -79,9 +79,20 @@ export default function KalenderPage() {
   const { data: roster, isLoading } = useWorkRoster(month, true, true);
   const currentUser = useAuthStore((state) => state.user);
   const canManage = useAuthStore((state) => state.hasPermission('attendance-policy:update'));
+  const canReadBranches = useAuthStore((state) => state.hasPermission('branch:read'));
+  const canReadEmployees = useAuthStore((state) => state.hasPermission('employee:read'));
+  const employeeReadScope = currentUser?.isSuperAdmin
+    ? 'ALL'
+    : (currentUser?.permissionScopes?.['employee:read'] ?? (canReadEmployees ? 'ALL' : 'NONE'));
   const generate = useGenerateWorkRoster(month);
-  const { data: employees } = useEmployees({ pageSize: 100, sortBy: 'fullName', sortOrder: 'asc' });
-  const { data: branchOptions } = useBranches(canManage);
+  const { data: employees } = useEmployees(
+    { pageSize: 100, sortBy: 'fullName', sortOrder: 'asc' },
+    canReadEmployees,
+  );
+  const { data: employeeBranchOptions } = useEmployeeBranches(canReadEmployees);
+  const { data: branchOptions } = useBranches(
+    (canManage || canReadBranches) && employeeReadScope !== 'BRANCH',
+  );
   const { data: schedules } = useWorkSchedules(canManage);
   const updateDay = useUpdateDailySchedule(month);
   const applyRange = useApplyWorkScheduleRange();
@@ -102,7 +113,19 @@ export default function KalenderPage() {
   useEffect(() => {
     if (!mobileSelectedDate.startsWith(month)) setMobileSelectedDate(`${month}-01`);
   }, [mobileSelectedDate, month]);
-  const branches = branchOptions?.filter((branch) => branch.isActive) ?? roster?.branches ?? [];
+  const branches = useMemo(() => {
+    if (employeeReadScope === 'BRANCH' && employeeBranchOptions?.length) {
+      return employeeBranchOptions;
+    }
+    const activeSettingsBranches = branchOptions?.filter((branch) => branch.isActive);
+    if (activeSettingsBranches?.length) {
+      return activeSettingsBranches;
+    }
+    if (employeeBranchOptions?.length) {
+      return employeeBranchOptions;
+    }
+    return roster?.branches ?? [];
+  }, [branchOptions, employeeBranchOptions, employeeReadScope, roster?.branches]);
   const policy = roster?.generationPolicy;
   const isRosterAdmin =
     policy?.isAdmin ?? Boolean(currentUser?.roles?.some((role) => role.toLowerCase() === 'admin'));

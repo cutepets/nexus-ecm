@@ -113,6 +113,8 @@ import { canAccessNavItem, findNavItemForPath } from '@/lib/nav';
 import { canAccessSettings } from '@/features/settings/permissions';
 import { getVisibleSettingsItems } from '@/features/settings/config';
 import {
+  MANAGER_PREVIEW_ALL_SCOPES,
+  MANAGER_PREVIEW_SCOPES,
   ROLE_PREVIEW_HEADERS,
   ROLE_PREVIEW_STORAGE_KEY,
   readStoredRolePreview,
@@ -261,7 +263,19 @@ describe('RolePreviewSwitcher & RBAC role preview', () => {
     assert.match(adminHtml, /Nhân viên/);
     assert.doesNotMatch(adminHtml, /data-role-preview-branch-picker/);
 
-    // Chuyển sang Quản lý — nút gạt vẫn hiển thị và mở ô chọn Chi nhánh
+    // Chuyển sang Quản lý mặc định — giữ Tất cả chi nhánh (viewAsBranchId = null) và có option Tất cả chi nhánh ở đầu danh sách
+    useAuthStore.getState().setViewAsRole('MANAGER');
+    const managerAllHtml = renderToStaticMarkup(React.createElement(RolePreviewSwitcher));
+    assert.match(managerAllHtml, /data-role-preview-switcher/);
+    assert.match(managerAllHtml, /data-active-role="MANAGER"/);
+    assert.doesNotMatch(managerAllHtml, /data-active-branch-id=/);
+    assert.match(managerAllHtml, /aria-pressed="true" data-role-preview-option="MANAGER"/);
+    assert.match(managerAllHtml, /data-role-preview-branch-picker/);
+    assert.match(managerAllHtml, /<option value="" selected="">Tất cả chi nhánh<\/option>/);
+    assert.match(managerAllHtml, /CN Hà Nội/);
+    assert.match(managerAllHtml, /CN Hồ Chí Minh/);
+
+    // Chuyển sang Quản lý lọc 1 chi nhánh cụ thể
     useAuthStore.getState().setViewAsRole('MANAGER', { id: 'br-hn', name: 'CN Hà Nội' });
     const managerHtml = renderToStaticMarkup(React.createElement(RolePreviewSwitcher));
     assert.match(managerHtml, /data-role-preview-switcher/);
@@ -269,10 +283,11 @@ describe('RolePreviewSwitcher & RBAC role preview', () => {
     assert.match(managerHtml, /data-active-branch-id="br-hn"/);
     assert.match(managerHtml, /aria-pressed="true" data-role-preview-option="MANAGER"/);
     assert.match(managerHtml, /data-role-preview-branch-picker/);
+    assert.match(managerHtml, /<option value="">Tất cả chi nhánh<\/option>/);
     assert.match(managerHtml, /CN Hà Nội/);
     assert.match(managerHtml, /CN Hồ Chí Minh/);
 
-    // Chuyển sang Nhân viên — nút gạt vẫn hiển thị cùng ô chọn Chi nhánh để Admin chuyển qua lại
+    // Chuyển sang Nhân viên — nút gạt vẫn hiển thị cùng ô chọn Chi nhánh (không có option Tất cả chi nhánh)
     useAuthStore.getState().setViewAsRole('STAFF', { id: 'br-hcm', name: 'CN Hồ Chí Minh' });
     const staffHtml = renderToStaticMarkup(React.createElement(RolePreviewSwitcher));
     assert.match(staffHtml, /data-role-preview-switcher/);
@@ -280,6 +295,7 @@ describe('RolePreviewSwitcher & RBAC role preview', () => {
     assert.match(staffHtml, /data-active-branch-id="br-hcm"/);
     assert.match(staffHtml, /aria-pressed="true" data-role-preview-option="STAFF"/);
     assert.match(staffHtml, /data-role-preview-branch-picker/);
+    assert.doesNotMatch(staffHtml, /Tất cả chi nhánh/);
   });
 
   it('ẩn hoàn toàn với tài khoản thường và chặn tuyệt đối nâng quyền', () => {
@@ -311,16 +327,37 @@ describe('RolePreviewSwitcher & RBAC role preview', () => {
 
     const prevHasPermission = useAuthStore.getState().hasPermission;
 
-    // 1. Gạt sang Quản lý kèm chi nhánh
+    // 0. Gạt sang Quản lý mặc định (Tất cả chi nhánh): viewAsBranchId = null, scope ALL, vẫn ẩn quyền Admin
+    useAuthStore.getState().setViewAsRole('MANAGER');
+    const managerAllState = useAuthStore.getState();
+    assert.notEqual(managerAllState.hasPermission, prevHasPermission);
+    assert.equal(managerAllState.realUser?.isSuperAdmin, true);
+    assert.equal(managerAllState.user?.isSuperAdmin, false);
+    assert.equal(managerAllState.user?.branchId, null);
+    assert.equal(managerAllState.viewAsBranchId, null);
+    assert.equal(managerAllState.viewAsBranchName, null);
+    assert.deepEqual(managerAllState.user?.roles, ['manager']);
+    assert.deepEqual(managerAllState.user?.permissionScopes, MANAGER_PREVIEW_ALL_SCOPES);
+    assert.equal(managerAllState.user?.permissionScopes?.['employee:read'], 'ALL');
+    assert.equal(managerAllState.user?.permissionScopes?.['payslip:read'], 'ALL');
+    assert.equal(managerAllState.hasPermission('rbac:read'), false);
+    assert.equal(managerAllState.hasPermission('company:read'), false);
+    assert.deepEqual(readStoredRolePreviewState(admin.id), {
+      role: 'MANAGER',
+      branchId: null,
+      branchName: null,
+    });
+
+    // 1. Gạt sang Quản lý kèm 1 chi nhánh cụ thể: scope chuyển về BRANCH
     useAuthStore.getState().setViewAsRole('MANAGER', { id: 'br-hn', name: 'CN Hà Nội' });
     const managerState = useAuthStore.getState();
-    assert.notEqual(managerState.hasPermission, prevHasPermission);
     assert.equal(managerState.realUser?.isSuperAdmin, true);
     assert.equal(managerState.user?.isSuperAdmin, false);
     assert.equal(managerState.user?.branchId, 'br-hn');
     assert.equal(managerState.viewAsBranchId, 'br-hn');
     assert.equal(managerState.viewAsBranchName, 'CN Hà Nội');
     assert.deepEqual(managerState.user?.roles, ['manager']);
+    assert.deepEqual(managerState.user?.permissionScopes, MANAGER_PREVIEW_SCOPES);
     assert.equal(managerState.user?.permissionScopes?.['employee:read'], 'BRANCH');
     assert.equal(managerState.user?.permissionScopes?.['payslip:read'], 'BRANCH');
     assert.equal(managerState.hasPermission('attendance:review'), true);
@@ -353,9 +390,16 @@ describe('RolePreviewSwitcher & RBAC role preview', () => {
     });
     assert.ok(window.sessionStorage.getItem(ROLE_PREVIEW_STORAGE_KEY));
 
-    // Đổi chi nhánh trong lúc xem quyền Quản lý
+    // Đổi chi nhánh về Tất cả chi nhánh -> scope trở lại ALL, branchId = null
+    useAuthStore.getState().setViewAsBranch(null);
+    assert.equal(useAuthStore.getState().user?.branchId, null);
+    assert.equal(useAuthStore.getState().viewAsBranchId, null);
+    assert.equal(useAuthStore.getState().user?.permissionScopes?.['employee:read'], 'ALL');
+
+    // Chọn lại chi nhánh cụ thể trong lúc xem quyền Quản lý
     useAuthStore.getState().setViewAsBranch({ id: 'br-hcm', name: 'CN Hồ Chí Minh' });
     assert.equal(useAuthStore.getState().user?.branchId, 'br-hcm');
+    assert.equal(useAuthStore.getState().user?.permissionScopes?.['employee:read'], 'BRANCH');
     assert.equal(useAuthStore.getState().viewAsBranchName, 'CN Hồ Chí Minh');
     assert.deepEqual(readStoredRolePreviewState(admin.id), {
       role: 'MANAGER',
@@ -507,6 +551,14 @@ describe('RolePreviewSwitcher & RBAC role preview', () => {
     assert.match(staffTopbarHtml, /Nhân viên · CN Hà Nội/);
     assert.doesNotMatch(staffTopbarHtml, /aria-label="Cài đặt"/);
 
+    // Gạt sang Quản lý mặc định (Tất cả chi nhánh): Topbar hiện badge Quản lý · Tất cả chi nhánh
+    useAuthStore.getState().setViewAsRole('MANAGER');
+    const managerAllTopbarHtml = renderToStaticMarkup(React.createElement(Topbar));
+    assert.match(managerAllTopbarHtml, /data-topbar-role-preview-badge/);
+    assert.match(managerAllTopbarHtml, /data-preview-role="MANAGER"/);
+    assert.doesNotMatch(managerAllTopbarHtml, /data-preview-branch-id=/);
+    assert.match(managerAllTopbarHtml, /aria-label="Đang xem quyền Quản lý · Tất cả chi nhánh"/);
+
     // Gạt sang Quản lý kèm chi nhánh: Topbar hiện badge Quản lý · CN Hồ Chí Minh
     useAuthStore.getState().setViewAsRole('MANAGER', { id: 'br-hcm', name: 'CN Hồ Chí Minh' });
     const managerTopbarHtml = renderToStaticMarkup(React.createElement(Topbar));
@@ -554,6 +606,12 @@ describe('RolePreviewSwitcher & RBAC role preview', () => {
     const adminReq = applyRequestAuthHeaders(makeConfig('/employees'));
     assert.equal(adminReq.headers[ROLE_PREVIEW_HEADERS.ROLE], undefined);
     assert.equal(adminReq.headers[ROLE_PREVIEW_HEADERS.BRANCH_ID], undefined);
+
+    // Gạt sang MANAGER mặc định (Tất cả chi nhánh): chỉ gắn X-View-As-Role, không gắn X-View-As-Branch-Id
+    useAuthStore.getState().setViewAsRole('MANAGER');
+    const managerAllReq = applyRequestAuthHeaders(makeConfig('/employees'));
+    assert.equal(managerAllReq.headers[ROLE_PREVIEW_HEADERS.ROLE], 'MANAGER');
+    assert.equal(managerAllReq.headers[ROLE_PREVIEW_HEADERS.BRANCH_ID], undefined);
 
     // Gạt sang MANAGER + CN Hà Nội: tự động gắn cả 2 header
     useAuthStore.getState().setViewAsRole('MANAGER', { id: 'br-hn', name: 'CN Hà Nội' });

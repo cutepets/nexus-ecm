@@ -183,7 +183,7 @@ async function main() {
     code: 'employee' | 'manager';
     name: string;
     description: string;
-    scopedGrant: { scope: 'SELF' | 'BRANCH'; keys: string[] };
+    scopedGrant: { scope: 'SELF' | 'BRANCH' | 'ALL'; keys: string[] };
     allKeys: string[];
   }> = [
     {
@@ -215,9 +215,9 @@ async function main() {
     {
       code: 'manager',
       name: 'Quản lý',
-      description: 'Vai trò mẫu cho quản lý chi nhánh',
+      description: 'Vai trò mẫu cho quản lý toàn chi nhánh',
       scopedGrant: {
-        scope: 'BRANCH',
+        scope: 'ALL',
         keys: [
           'attendance:read',
           'attendance:review',

@@ -56,6 +56,20 @@ export function RolePreviewSwitcher({
   useEffect(() => {
     if (!canPreview || viewAsRole === 'ADMIN' || availableBranches.length === 0) return;
 
+    if (viewAsRole === 'MANAGER') {
+      if (!viewAsBranchId) return;
+      const matched = availableBranches.find((branch) => branch.id === viewAsBranchId);
+      if (!matched) {
+        setViewAsBranch(null);
+        invalidatePreviewScopedQueries(queryClient);
+        return;
+      }
+      if (matched.name && matched.name !== viewAsBranchName) {
+        setViewAsBranch({ id: matched.id, name: matched.name });
+      }
+      return;
+    }
+
     const matched = viewAsBranchId
       ? availableBranches.find((branch) => branch.id === viewAsBranchId)
       : undefined;
@@ -84,13 +98,24 @@ export function RolePreviewSwitcher({
 
   const isBranchPreviewActive = viewAsRole === 'MANAGER' || viewAsRole === 'STAFF';
   const effectiveSelectedBranchId =
-    viewAsBranchId && availableBranches.some((b) => b.id === viewAsBranchId)
-      ? viewAsBranchId
-      : (availableBranches[0]?.id ?? '');
+    viewAsRole === 'MANAGER'
+      ? viewAsBranchId && availableBranches.some((b) => b.id === viewAsBranchId)
+        ? viewAsBranchId
+        : ''
+      : viewAsBranchId && availableBranches.some((b) => b.id === viewAsBranchId)
+        ? viewAsBranchId
+        : (availableBranches[0]?.id ?? '');
 
   const handleSelectRole = (role: RolePreviewMode) => {
     if (role === 'ADMIN') {
       setViewAsRole('ADMIN');
+      invalidatePreviewScopedQueries(queryClient);
+      onSelectRole?.(role);
+      return;
+    }
+
+    if (role === 'MANAGER') {
+      setViewAsRole('MANAGER', null);
       invalidatePreviewScopedQueries(queryClient);
       onSelectRole?.(role);
       return;
@@ -114,6 +139,12 @@ export function RolePreviewSwitcher({
   };
 
   const handleSelectBranch = (nextBranchId: string) => {
+    if (!nextBranchId && viewAsRole === 'MANAGER') {
+      setViewAsBranch(null);
+      invalidatePreviewScopedQueries(queryClient);
+      onSelectBranch?.('');
+      return;
+    }
     const matched = availableBranches.find((branch) => branch.id === nextBranchId);
     if (!matched) return;
     setViewAsBranch({ id: matched.id, name: matched.name });
@@ -177,11 +208,14 @@ export function RolePreviewSwitcher({
             {availableBranches.length === 0 ? (
               <option value="">{isLoadingBranches ? 'Đang tải…' : 'Chưa có chi nhánh'}</option>
             ) : (
-              availableBranches.map((branch) => (
-                <option key={branch.id} value={branch.id}>
-                  {branch.name}
-                </option>
-              ))
+              <>
+                {viewAsRole === 'MANAGER' ? <option value="">Tất cả chi nhánh</option> : null}
+                {availableBranches.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name}
+                  </option>
+                ))}
+              </>
             )}
           </Select>
         </div>
