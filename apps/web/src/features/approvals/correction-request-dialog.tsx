@@ -284,12 +284,25 @@ export function CorrectionRequestDialog({
     }
     return null;
   }, [dayHistoryRow, isDifferentPunchDate, linkedAttendanceDetailQuery.data]);
+  const actualLayer = !isDifferentPunchDate
+    ? (detailed?.actual ?? matchedActualRecord?.actual ?? dayHistoryRow?.actual ?? null)
+    : (matchedActualRecord?.actual ?? dayHistoryRow?.actual ?? null);
+  const effectiveLayer = !isDifferentPunchDate
+    ? (detailed?.effective ?? matchedActualRecord?.effective ?? dayHistoryRow?.effective ?? null)
+    : (matchedActualRecord?.effective ?? dayHistoryRow?.effective ?? null);
+  const appliedSources = !isDifferentPunchDate
+    ? (detailed?.appliedSources ??
+      matchedActualRecord?.appliedSources ??
+      dayHistoryRow?.appliedSources ??
+      [])
+    : (matchedActualRecord?.appliedSources ?? dayHistoryRow?.appliedSources ?? []);
   const actualTimes = useMemo(
-    () => extractActualPunchTimes(matchedActualRecord),
-    [matchedActualRecord],
+    () => extractActualPunchTimes(actualLayer ?? matchedActualRecord),
+    [actualLayer, matchedActualRecord],
   );
   const isLoadingCurrentAttendance = Boolean(
     canReadAttendance &&
+      !actualLayer &&
       !matchedActualRecord &&
       !dayHistoryRow &&
       (linkedAttendanceDetailQuery.isLoading || dayAttendanceQuery.isLoading),
@@ -856,6 +869,8 @@ export function CorrectionRequestDialog({
             });
             setReviewNote('');
             void detailQuery.refetch();
+            void linkedAttendanceDetailQuery.refetch();
+            void dayAttendanceQuery.refetch();
             return;
           }
           onOpenChange(false);
@@ -887,6 +902,9 @@ export function CorrectionRequestDialog({
     actualRecord: matchedActualRecord,
     dayHistoryRow,
     actualTimes,
+    actualLayer,
+    effectiveLayer,
+    appliedSources,
   });
   const proposedShiftsDisplay = resolveProposedShiftsDisplay({
     requestType,
@@ -1315,12 +1333,12 @@ export function CorrectionRequestDialog({
             </div>
 
             <div>
-              <Label htmlFor="cr-mgr-edit-note">Ghi chú chỉnh sửa (tùy chọn)</Label>
+              <Label htmlFor="cr-mgr-edit-note">Ghi chú chỉnh sửa (Tùy chọn)</Label>
               <Input
                 id="cr-mgr-edit-note"
                 className="mt-1"
                 maxLength={300}
-                placeholder="Ví dụ: Điều chỉnh lại giờ chấm theo camera chi nhánh"
+                placeholder="Nhập ghi chú chỉnh sửa"
                 value={editNote}
                 onChange={(event) => setEditNote(event.target.value)}
               />
@@ -1624,6 +1642,11 @@ export function CorrectionRequestDialog({
                 }
                 onProcessingChange={setCompressingPhotos}
               />
+              {totalEditPhotoCount < 1 ? (
+                <p role="alert" className="text-xs text-rose-600">
+                  Bắt buộc đính kèm ít nhất 1 ảnh minh chứng.
+                </p>
+              ) : null}
 
               <EvidencePhotoGrid
                 columnsClassName="grid-cols-3 gap-2 sm:grid-cols-5"
@@ -2117,6 +2140,11 @@ export function CreateCorrectionDialog({
               }
               onProcessingChange={setCompressingPhotos}
             />
+            {evidencePhotos.length < 1 ? (
+              <p role="alert" className="text-xs text-rose-600">
+                Bắt buộc đính kèm ít nhất 1 ảnh minh chứng.
+              </p>
+            ) : null}
           </div>
           <EvidencePhotoGrid
             photos={evidencePhotos}

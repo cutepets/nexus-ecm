@@ -195,10 +195,17 @@ export function ApprovalCurrentAttendanceCard({
   isLoading: boolean;
   display: CurrentAttendanceDisplay;
 }) {
+  const effective = display.effectiveOverlay;
   return (
-    <section className="space-y-3 rounded-xl border border-border bg-canvas/50 p-4">
+    <section
+      data-testid="approval-actual-attendance-card"
+      className="space-y-3 rounded-xl border border-border bg-canvas/50 p-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-ink">Chấm công hiện tại</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-semibold text-ink">Chấm công thực tế</h3>
+          {display.hasAdminEdit ? <Badge tone="purple">Quản lý sửa</Badge> : null}
+        </div>
         {isLoading ? (
           <span className="text-xs text-ink-muted">Đang tải…</span>
         ) : canReadAttendance ? (
@@ -214,7 +221,7 @@ export function ApprovalCurrentAttendanceCard({
         <>
           <div className="grid gap-3 text-sm sm:grid-cols-2">
             <div>
-              <p className="text-xs text-ink-muted">Ca hiện tại</p>
+              <p className="text-xs text-ink-muted">Ca thực tế</p>
               <p className="mt-0.5 font-medium">{display.scheduleSummary}</p>
             </div>
             <div>
@@ -224,16 +231,22 @@ export function ApprovalCurrentAttendanceCard({
           </div>
 
           <div
+            data-testid="approval-actual-punches"
             className={
               display.showShift2
                 ? 'grid gap-3 border-t border-border/80 pt-3 text-sm sm:grid-cols-2'
                 : 'border-t border-border/80 pt-3 text-sm'
             }
           >
-            <div className="rounded-lg border border-border/80 bg-card px-3 py-2.5">
-              <p className="text-xs font-medium text-ink-muted">
-                {display.showShift2 ? 'Ca 1 hiện tại' : 'Giờ đã chấm'}
-              </p>
+            <div className="rounded-lg bg-card px-3 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <p className="text-xs font-medium text-ink-muted">
+                  {display.showShift2 ? 'Ca 1 thực tế' : 'Giờ thực tế'}
+                </p>
+                {display.session1Source === 'ADMIN_EDIT' ? (
+                  <span className="text-[11px] font-medium text-purple-700">Quản lý sửa</span>
+                ) : null}
+              </div>
               <p className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-medium tabular-nums">
                 <span>
                   <span className="text-ink-muted">In:</span> {display.in1 || '—'}
@@ -245,8 +258,13 @@ export function ApprovalCurrentAttendanceCard({
               </p>
             </div>
             {display.showShift2 ? (
-              <div className="rounded-lg border border-border/80 bg-card px-3 py-2.5">
-                <p className="text-xs font-medium text-ink-muted">Ca 2 hiện tại</p>
+              <div className="rounded-lg bg-card px-3 py-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <p className="text-xs font-medium text-ink-muted">Ca 2 thực tế</p>
+                  {display.session2Source === 'ADMIN_EDIT' ? (
+                    <span className="text-[11px] font-medium text-purple-700">Quản lý sửa</span>
+                  ) : null}
+                </div>
                 <p className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-medium tabular-nums">
                   <span>
                     <span className="text-ink-muted">In:</span> {display.in2 || '—'}
@@ -259,6 +277,95 @@ export function ApprovalCurrentAttendanceCard({
               </div>
             ) : null}
           </div>
+
+          {effective ? (
+            <div
+              data-testid="approval-effective-overlay"
+              className="space-y-2.5 border-t border-emerald-200/80 pt-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-emerald-900">Hiệu lực tính công</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {effective.appliedSources.map((src) => (
+                    <Badge key={`${src.source}-${src.requestId}-${src.domain}`} tone="mint">
+                      {src.label}
+                    </Badge>
+                  ))}
+                  {effective.statusFlags.includes('WRONG_SHIFT') ? (
+                    <StatusBadge status="WRONG_SHIFT" />
+                  ) : null}
+                  {effective.statusFlags.includes('FORGOT_CHECKOUT') ? (
+                    <StatusBadge status="FORGOT_CHECKOUT" />
+                  ) : null}
+                </div>
+              </div>
+
+              {effective.scheduleSummary !== display.scheduleSummary ||
+              effective.branchSummary !== display.branchSummary ? (
+                <div className="grid gap-2 text-xs sm:grid-cols-2">
+                  <div>
+                    <span className="text-ink-muted">Ca hiệu lực: </span>
+                    <span className="font-medium text-ink">{effective.scheduleSummary}</span>
+                  </div>
+                  <div>
+                    <span className="text-ink-muted">Chi nhánh: </span>
+                    <span className="font-medium text-ink">{effective.branchSummary}</span>
+                  </div>
+                </div>
+              ) : null}
+
+              <div
+                className={effective.showShift2 ? 'grid gap-2 text-sm sm:grid-cols-2' : 'text-sm'}
+              >
+                <div className="rounded-lg bg-emerald-50/70 px-3 py-2">
+                  <p className="text-xs font-medium text-emerald-900">
+                    {effective.showShift2 ? 'Ca 1 hiệu lực' : 'Giờ tính công'}
+                  </p>
+                  <p className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-medium tabular-nums text-emerald-950">
+                    <span>
+                      <span className="text-emerald-800/80">In:</span> {effective.in1 || '—'}
+                    </span>
+                    <span className="text-emerald-700/50">·</span>
+                    <span>
+                      <span className="text-emerald-800/80">Out:</span> {effective.out1 || '—'}
+                    </span>
+                  </p>
+                </div>
+                {effective.showShift2 ? (
+                  <div className="rounded-lg bg-emerald-50/70 px-3 py-2">
+                    <p className="text-xs font-medium text-emerald-900">Ca 2 hiệu lực</p>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-medium tabular-nums text-emerald-950">
+                      <span>
+                        <span className="text-emerald-800/80">In:</span> {effective.in2 || '—'}
+                      </span>
+                      <span className="text-emerald-700/50">·</span>
+                      <span>
+                        <span className="text-emerald-800/80">Out:</span> {effective.out2 || '—'}
+                      </span>
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+
+              {effective.latePenaltyWaived ||
+              effective.earlyLeavePenaltyWaived ||
+              effective.overtimeApprovedMinutes > 0 ||
+              effective.hasApprovedLeave ? (
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  {effective.hasApprovedLeave ? (
+                    <Badge tone="purple">{effective.leaveTypeName || 'Nghỉ phép'}</Badge>
+                  ) : null}
+                  {effective.latePenaltyWaived ? <Badge tone="mint">Miễn phạt muộn</Badge> : null}
+                  {effective.earlyLeavePenaltyWaived ? (
+                    <Badge tone="mint">Miễn phạt về sớm</Badge>
+                  ) : null}
+                  {effective.overtimeApprovedMinutes > 0 ? (
+                    <Badge tone="cyan">OT duyệt {effective.overtimeApprovedMinutes}p</Badge>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </>
       )}
     </section>

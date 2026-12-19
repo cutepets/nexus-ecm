@@ -42,6 +42,17 @@ export interface LeaveManagerUpdateInput {
   editNote?: string | null;
 }
 
+function isValidEvidenceImageValue(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (/^https?:\/\/\S+$/i.test(trimmed)) return true;
+  const dataUriMatch = /^data:image\/[a-zA-Z0-9.+-]+;base64,([A-Za-z0-9+/=\s]+)$/.exec(trimmed);
+  if (dataUriMatch) {
+    return dataUriMatch[1].replace(/\s+/g, '').length >= 1;
+  }
+  return false;
+}
+
 function formatIsoToVnDate(isoDate: string): string {
   const [y, m, d] = isoDate.slice(0, 10).split('-');
   return y && m && d ? `${d}/${m}/${y}` : isoDate;
@@ -238,7 +249,7 @@ export class LeaveService {
   async create(
     dto: CreateLeaveRequestDto,
     ctx: AuditContext,
-    options?: { bypassRetroactiveLimit?: boolean; now?: Date },
+    options?: { bypassRetroactiveLimit?: boolean; requireEvidencePhoto?: boolean; now?: Date },
   ) {
     if (!dto.employeeId) throw new BadRequestException('employeeId is required');
     const employee = await this.prisma.employee.findFirst({
@@ -260,15 +271,25 @@ export class LeaveService {
     await this.assertRetroactiveLeaveWindow(start, options);
     await this.assertNoDuplicateLeaveType(employee.id, leaveType.id, start, end);
 
-    if (leaveType.requiresDoc && !dto.documentUrl && !dto.evidencePhotos?.length) {
-      throw new BadRequestException(`${leaveType.name} requires a supporting document`);
+    const incomingPhotos = (dto.evidencePhotos ?? []).map((p) => p.trim()).filter(Boolean);
+    if (incomingPhotos.some((photo) => !isValidEvidenceImageValue(photo))) {
+      throw new BadRequestException('Ảnh minh chứng không hợp lệ (cần ảnh base64 hoặc URL hợp lệ)');
+    }
+    const hasDocument = Boolean(dto.documentUrl?.trim());
+    const requireEvidencePhoto = options?.requireEvidencePhoto ?? true;
+    if (requireEvidencePhoto && !hasDocument && incomingPhotos.length < 1) {
+      throw new BadRequestException(
+        'Bắt buộc đính kèm ít nhất 1 ảnh minh chứng hoặc tài liệu cho đơn xin nghỉ phép',
+      );
     }
 
     await this.assertAvailableQuota(employee.id, leaveType.id, leaveType.defaultQuota, start, end);
 
     const evidencePhotoUrls = await Promise.all(
-      (dto.evidencePhotos ?? []).map((photo) =>
-        this.storage.putBase64Image(`leave/${employee.id}/evidence`, photo),
+      incomingPhotos.map((photo) =>
+        /^https?:\/\//i.test(photo)
+          ? Promise.resolve(photo)
+          : this.storage.putBase64Image(`leave/${employee.id}/evidence`, photo),
       ),
     );
 
@@ -372,17 +393,25 @@ export class LeaveService {
     await this.assertLeaveRangeEditable(employeeId, request.startDate, request.endDate);
     await this.assertLeaveRangeEditable(employeeId, start, end);
     await this.assertNoDuplicateLeaveType(employeeId, leaveType.id, start, end, id);
+    const incomingPhotos = (dto.evidencePhotos ?? []).map((p) => p.trim()).filter(Boolean);
+    if (incomingPhotos.some((photo) => !isValidEvidenceImageValue(photo))) {
+      throw new BadRequestException('Ảnh minh chứng không hợp lệ (cần ảnh base64 hoặc URL hợp lệ)');
+    }
     const addedPhotos = await Promise.all(
-      (dto.evidencePhotos ?? []).map((photo) =>
-        this.storage.putBase64Image(`leave/${employeeId}/evidence`, photo),
+      incomingPhotos.map((photo) =>
+        /^https?:\/\//i.test(photo)
+          ? Promise.resolve(photo)
+          : this.storage.putBase64Image(`leave/${employeeId}/evidence`, photo),
       ),
     );
     const evidencePhotoUrls = [...request.evidencePhotoUrls, ...addedPhotos];
     if (evidencePhotoUrls.length > 5)
       throw new BadRequestException('A maximum of 5 evidence photos is allowed');
     const documentUrl = dto.documentUrl ?? request.documentUrl;
-    if (leaveType.requiresDoc && !documentUrl && !evidencePhotoUrls.length) {
-      throw new BadRequestException(`${leaveType.name} requires a supporting document`);
+    if (!documentUrl?.trim() && evidencePhotoUrls.length < 1) {
+      throw new BadRequestException(
+        'Bắt buộc giữ lại hoặc đính kèm ít nhất 1 ảnh minh chứng hoặc tài liệu cho đơn xin nghỉ phép',
+      );
     }
     await this.assertAvailableQuota(employeeId, leaveType.id, leaveType.defaultQuota, start, end);
 

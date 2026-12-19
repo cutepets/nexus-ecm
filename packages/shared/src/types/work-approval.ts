@@ -177,6 +177,127 @@ export interface UnifiedAttendanceApprovalDetailItem {
   fromCorrectionId?: string | null;
 }
 
+export const ATTENDANCE_SESSION_SOURCES = ['ACTUAL_PUNCH', 'ADMIN_EDIT', 'LEGACY'] as const;
+
+export type AttendanceSessionSourceType = (typeof ATTENDANCE_SESSION_SOURCES)[number];
+
+export type EffectiveAttendanceSessionSourceType = AttendanceSessionSourceType | 'APPROVED_OVERLAY';
+
+export type EffectiveAppliedDomain =
+  | 'LEAVE'
+  | 'SCHEDULE_BRANCH'
+  | 'PUNCH_TIME'
+  | 'PENALTY_OVERTIME';
+
+export type EffectiveAppliedSourceKind =
+  | 'CORRECTION'
+  | 'EXCEPTION'
+  | 'LEAVE'
+  | 'LEGACY_ATTENDANCE_APPROVAL';
+
+export interface EffectiveAppliedSource {
+  source: EffectiveAppliedSourceKind;
+  domain: EffectiveAppliedDomain;
+  requestId: string;
+  requestType: string;
+  reviewedAt: string | null;
+  label: string;
+}
+
+export interface ResolvedAttendanceSessionLayer {
+  id: string | null;
+  sequence: number;
+  checkInAt: string | null;
+  checkOutAt: string | null;
+  checkInLocationId: string | null;
+  checkOutLocationId: string | null;
+  checkInBranchId: string | null;
+  checkInBranchCode: string | null;
+  checkInBranchName: string | null;
+  checkOutBranchId: string | null;
+  checkOutBranchCode: string | null;
+  checkOutBranchName: string | null;
+  attendanceBranchName: string | null;
+  source: EffectiveAttendanceSessionSourceType;
+  editedById?: string | null;
+  editedAt?: string | null;
+  checkInOverriddenByRequestId?: string | null;
+  checkOutOverriddenByRequestId?: string | null;
+}
+
+export interface ResolvedScheduleLayer {
+  id: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  secondStartTime: string | null;
+  secondEndTime: string | null;
+  source:
+    | 'APPROVED_REQUEST'
+    | 'MANUAL_TIMES'
+    | 'MANUAL_SCHEDULE'
+    | 'ROSTER'
+    | 'OVERRIDE'
+    | 'ASSIGNMENT';
+  branchIds?: string[];
+  branchNames?: string[];
+}
+
+export type AttendancePunchCompleteness = 'NONE' | 'PARTIAL' | 'COMPLETE';
+
+export interface ResolvedAttendanceActualLayer {
+  attendanceId: string | null;
+  checkInAt: string | null;
+  checkOutAt: string | null;
+  checkInLocationId: string | null;
+  checkOutLocationId: string | null;
+  branchId: string | null;
+  branchCode: string | null;
+  branchName: string | null;
+  attendanceBranchName: string | null;
+  schedule: ResolvedScheduleLayer | null;
+  status: string | null;
+  hasAdminEdit: boolean;
+  punchCompleteness: AttendancePunchCompleteness;
+  sessions: ResolvedAttendanceSessionLayer[];
+}
+
+export interface ResolvedAttendanceEffectiveLayer {
+  checkInAt: string | null;
+  checkOutAt: string | null;
+  checkInLocationId: string | null;
+  checkOutLocationId: string | null;
+  branchId: string | null;
+  branchCode: string | null;
+  branchName: string | null;
+  attendanceBranchName: string | null;
+  schedule: ResolvedScheduleLayer | null;
+  status: string | null;
+  punchCompleteness: AttendancePunchCompleteness;
+  sessions: ResolvedAttendanceSessionLayer[];
+  hasApprovedOverlay: boolean;
+  hasApprovedLeave: boolean;
+  leaveRequestId: string | null;
+  leaveTypeName: string | null;
+  leaveIsPaid: boolean | null;
+  latePenaltyWaived: boolean;
+  earlyLeavePenaltyWaived: boolean;
+  overtimeApprovedMinutes: number;
+  missingPunchPenaltyOverride: number | null;
+  manualLatePenaltyOverride: number | null;
+  manualRewardOverride: number | null;
+  isWrongShift: boolean;
+  isForgotCheckout: boolean;
+  wrongShiftMinutes: number | null;
+  statusFlags: Array<'WRONG_SHIFT' | 'FORGOT_CHECKOUT'>;
+}
+
+export interface ResolvedAttendanceLayers {
+  actual: ResolvedAttendanceActualLayer;
+  effective: ResolvedAttendanceEffectiveLayer;
+  appliedSources: EffectiveAppliedSource[];
+}
+
 export interface UnifiedAttendanceApprovalMeta {
   exceptionType: string | null;
   approvalStatus: 'APPROVED' | 'PENDING' | 'REJECTED';
@@ -203,7 +324,13 @@ export interface UnifiedAttendanceApprovalMeta {
     checkInLocationId: string | null;
     checkOutLocationId: string | null;
     attendanceBranchName: string | null;
+    source?: AttendanceSessionSourceType;
+    editedById?: string | null;
+    editedAt?: string | null;
   }>;
+  actual?: ResolvedAttendanceActualLayer | null;
+  effective?: ResolvedAttendanceEffectiveLayer | null;
+  appliedSources?: EffectiveAppliedSource[];
 }
 
 export interface WorkApprovalCountsByStatus {
@@ -321,6 +448,9 @@ export interface UnifiedWorkApprovalItem {
   checkInAt?: string | null;
   checkOutAt?: string | null;
   attendanceApproval?: UnifiedAttendanceApprovalMeta | null;
+  actual?: ResolvedAttendanceActualLayer | null;
+  effective?: ResolvedAttendanceEffectiveLayer | null;
+  appliedSources?: EffectiveAppliedSource[];
   createdAt: string;
   updatedAt: string;
 }

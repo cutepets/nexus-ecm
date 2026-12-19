@@ -24,7 +24,6 @@ import { Select } from '@/components/ui/select';
 import { useAuthStore } from '@/stores/auth-store';
 import { vnTodayIso } from '@/lib/vn-time';
 import { WorkApprovalRequestDialog } from '@/features/approvals/work-approval-request-dialog';
-import { useBranches } from '@/features/settings/api';
 import { IosPermissionGuideCard } from '@/components/shared/ios-permission-guide-card';
 import { isIosWebEnvironment, queryWebPermissionState } from '@/lib/ios-permission-guide';
 import { getDeviceIntegrityPlugin } from '@/lib/mobile-app';
@@ -38,6 +37,7 @@ import {
   type PreferredAttendanceLocation,
 } from '@/features/attendance/attendance-location';
 import {
+  useAttendanceBranchOptions,
   useAttendanceHistory,
   type AttendanceHistoryFilters,
   useAttendanceIncidentStatus,
@@ -284,8 +284,8 @@ function PersonalView() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { data: me } = useMyAttendanceSummary();
-  const { data: branches } = useBranches();
   const employeeId = useAuthStore((state) => state.user?.employeeId);
+  const { data: branches } = useAttendanceBranchOptions(Boolean(employeeId));
   const { data: eligibleLocations } = useEligibleLocations(employeeId ?? '');
   const [heroCoords, setHeroCoords] = useState<AttendanceLocationFix | null>(null);
   const [heroGpsLoading, setHeroGpsLoading] = useState(false);
@@ -778,6 +778,10 @@ function PersonalView() {
             <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
               {myHistory.slice(0, 30).map((record) => {
                 const interactive = !record.isScheduledPlaceholder;
+                const actualIn = record.actual?.checkInAt ?? record.checkInAt;
+                const actualOut = record.actual?.checkOutAt ?? record.checkOutAt;
+                const effective = record.effective;
+                const sources = record.appliedSources ?? [];
                 return (
                   <button
                     key={record.id}
@@ -792,15 +796,27 @@ function PersonalView() {
                           {dateOf(record.workDate)}
                         </span>
                         <AttendanceStatusBadges
-                          status={record.status}
-                          isWrongShift={record.isWrongShift}
-                          isForgotCheckout={record.isForgotCheckout}
-                          statusFlags={record.statusFlags}
+                          status={effective?.status ?? record.status}
+                          isWrongShift={effective?.isWrongShift ?? record.isWrongShift}
+                          isForgotCheckout={effective?.isForgotCheckout ?? record.isForgotCheckout}
+                          statusFlags={effective?.statusFlags ?? record.statusFlags}
                         />
                         <ApprovalStatus status={record.approvalDisplayStatus} />
+                        {effective?.hasApprovedOverlay
+                          ? sources.map((src) => (
+                              <Badge
+                                key={`${src.source}-${src.requestId}-${src.domain}`}
+                                tone="mint"
+                              >
+                                {src.label}
+                              </Badge>
+                            ))
+                          : null}
                       </div>
                       <p className="truncate text-xs text-ink-muted">
-                        {record.attendanceBranchName ||
+                        {record.actual?.attendanceBranchName ||
+                          record.attendanceBranchName ||
+                          record.actual?.schedule?.name ||
                           record.manualWorkScheduleName ||
                           record.workScheduleName ||
                           'Chấm công'}
@@ -808,11 +824,17 @@ function PersonalView() {
                     </div>
                     <div className="shrink-0 text-right text-xs tabular-nums">
                       <div className="whitespace-nowrap font-medium text-ink">
-                        Vào {timeOf(record.checkInAt) || '—'}
+                        Vào {timeOf(actualIn) || '—'}
                       </div>
                       <div className="mt-0.5 whitespace-nowrap text-ink-muted">
-                        Ra {timeOf(record.checkOutAt) || '—'}
+                        Ra {timeOf(actualOut) || '—'}
                       </div>
+                      {effective?.hasApprovedOverlay ? (
+                        <div className="mt-0.5 whitespace-nowrap font-medium text-emerald-700">
+                          Hiệu lực {timeOf(effective.checkInAt) || '—'}–
+                          {timeOf(effective.checkOutAt) || '—'}
+                        </div>
+                      ) : null}
                     </div>
                   </button>
                 );
@@ -896,13 +918,11 @@ function PersonalView() {
                       onChange={(event) => setFilters({ ...filters, branchId: event.target.value })}
                     >
                       <option value="">T&#7845;t c&#7843; chi nh&#225;nh</option>
-                      {branches
-                        ?.filter((branch) => branch.isActive)
-                        .map((branch) => (
-                          <option key={branch.id} value={branch.id}>
-                            {branch.name}
-                          </option>
-                        ))}
+                      {branches?.map((branch) => (
+                        <option key={branch.id} value={branch.id}>
+                          {branch.name}
+                        </option>
+                      ))}
                     </Select>
                   </div>
                   {hasActiveFilters && (
@@ -1014,13 +1034,11 @@ function PersonalView() {
                 onChange={(event) => setFilters({ ...filters, branchId: event.target.value })}
               >
                 <option value="">Tất cả chi nhánh</option>
-                {branches
-                  ?.filter((branch) => branch.isActive)
-                  .map((branch) => (
-                    <option key={branch.id} value={branch.id}>
-                      {branch.name}
-                    </option>
-                  ))}
+                {branches?.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name}
+                  </option>
+                ))}
               </Select>
             </label>
             <div className="flex items-center justify-end gap-2 pt-2">

@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Loader2, Send, X } from 'lucide-react';
+import { Camera, ImagePlus, Loader2, Send, X } from 'lucide-react';
+import { toast } from 'sonner';
 import { IosPermissionGuideCard } from '@/components/shared/ios-permission-guide-card';
 import { useAuthStore } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
@@ -17,7 +18,6 @@ import {
   useManualAttendanceSuggestions,
   useManualAttendanceWorkSchedules,
 } from './api';
-import { createCameraUnavailableAttendancePhoto } from './attendance-photo';
 
 type Coordinates = {
   lat: number;
@@ -67,6 +67,13 @@ export function ManualAttendanceDialog({
   const { data: suggestions } = useManualAttendanceSuggestions(employeeId, open);
   const [branchLocationId, setBranchLocationId] = useState('');
   const currentUser = useAuthStore((state) => state.user);
+  const hasPermission = useAuthStore((state) => state.hasPermission);
+  const isManagerOnBehalf = Boolean(
+    employeeId &&
+      employeeId !== currentUser?.employeeId &&
+      (hasPermission('attendance:update') || hasPermission('attendance:review')),
+  );
+  const requiresEvidence = !isManagerOnBehalf;
 
   useEffect(() => {
     if (!open) {
@@ -79,7 +86,7 @@ export function ManualAttendanceDialog({
     setBranchLocationId('');
     setReason(
       exceptionType === 'CAMERA_PERMISSION_DENIED'
-        ? 'Không cấp được quyền camera sau 3 lần thử. Ảnh minh chứng không có hình do camera bị từ chối.'
+        ? 'Không cấp được quyền camera.'
         : exceptionType !== 'FACE_UNRECOGNIZED'
           ? exceptionType === 'GPS_PERMISSION_DENIED'
             ? 'Chưa cấp quyền vị trí GPS.'
@@ -199,19 +206,19 @@ export function ManualAttendanceDialog({
       setError('Chọn điểm chấm công để quản lý đối chiếu vị trí.');
       return;
     }
-    const evidencePhoto =
-      exceptionType === 'CAMERA_PERMISSION_DENIED'
-        ? createCameraUnavailableAttendancePhoto({
-            employeeName: currentUser?.fullName ?? 'Nhân viên',
-            branchName:
-              eligibleLocations?.find((location) => location.id === branchLocationId)?.branchName ??
-              'Chưa định vị',
-            kind,
-            capturedAt: new Date(),
-          })
-        : photo;
-    if (!evidencePhoto || !scheduleId || reason.trim().length < 5) {
-      setError('Hãy có ảnh minh chứng, chọn ca làm và nhập lý do tối thiểu 5 ký tự.');
+    if (requiresEvidence && !photo) {
+      const msg =
+        exceptionType === 'CAMERA_PERMISSION_DENIED'
+          ? 'Vui lòng chọn ảnh từ thư viện hoặc ảnh chụp màn hình lỗi.'
+          : 'Bắt buộc đính kèm ít nhất 1 ảnh minh chứng.';
+      setError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (!scheduleId || reason.trim().length < 5) {
+      const msg = 'Vui lòng chọn ca làm và nhập lý do tối thiểu 5 ký tự.';
+      setError(msg);
+      toast.error(msg);
       return;
     }
     submittingRef.current = true;
@@ -223,7 +230,7 @@ export function ManualAttendanceDialog({
         branchLocationId,
         exceptionType,
         reason: reason.trim(),
-        photo: evidencePhoto,
+        photo,
         lat: coords?.lat,
         lng: coords?.lng,
         accuracyMeters: coords?.accuracyMeters,
@@ -264,31 +271,34 @@ export function ManualAttendanceDialog({
         </div>
 
         <div className="mt-4 space-y-4">
-          <div className="overflow-hidden rounded-xl border border-border bg-ink/5">
-            {exceptionType === 'CAMERA_PERMISSION_DENIED' ? (
-              <div className="flex aspect-[4/3] items-center justify-center bg-black px-6 text-center text-sm font-medium text-white">
-                Không có quyền camera
-              </div>
-            ) : cameraActive ? (
-              <video
-                ref={videoRef}
-                autoPlay
-                muted
-                playsInline
-                className="aspect-[4/3] w-full -scale-x-100 object-cover"
-              />
-            ) : photo ? (
-              // eslint-disable-next-line @next/next/no-img-element -- temporary camera evidence is a browser data URL.
-              <img
-                src={photo}
-                alt="Ảnh minh chứng chấm công"
-                className="aspect-[4/3] w-full object-cover"
-              />
-            ) : (
-              <div className="flex aspect-[4/3] items-center justify-center text-sm text-ink-muted">
-                Chưa có ảnh minh chứng
-              </div>
-            )}
+          <div className="space-y-1.5">
+            <span className="block text-sm font-medium text-ink">
+              {isManagerOnBehalf ? 'Ảnh minh chứng (Tùy chọn)' : 'Ảnh minh chứng *'}
+            </span>
+            <div className="overflow-hidden rounded-xl border border-border bg-ink/5">
+              {cameraActive && exceptionType !== 'CAMERA_PERMISSION_DENIED' ? (
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  className="aspect-[4/3] w-full -scale-x-100 object-cover"
+                />
+              ) : photo ? (
+                // eslint-disable-next-line @next/next/no-img-element -- temporary evidence photo is a browser data URL.
+                <img
+                  src={photo}
+                  alt="Ảnh minh chứng chấm công"
+                  className="aspect-[4/3] w-full object-cover"
+                />
+              ) : (
+                <div className="flex aspect-[4/3] items-center justify-center px-6 text-center text-sm text-ink-muted">
+                  {exceptionType === 'CAMERA_PERMISSION_DENIED'
+                    ? 'Chọn ảnh từ thư viện hoặc ảnh chụp màn hình lỗi'
+                    : 'Chưa có ảnh minh chứng'}
+                </div>
+              )}
+            </div>
           </div>
 
           {cameraPermissionDenied && isIosWebEnvironment() ? (
@@ -303,7 +313,25 @@ export function ManualAttendanceDialog({
             />
           ) : null}
 
-          {exceptionType === 'CAMERA_PERMISSION_DENIED' ? null : cameraActive ? (
+          {exceptionType === 'CAMERA_PERMISSION_DENIED' ? (
+            <label
+              data-testid="manual-camera-denied-gallery-picker"
+              className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-medium text-ink hover:bg-canvas"
+            >
+              <ImagePlus className="size-4" aria-hidden="true" />
+              <span>{photo ? 'Đổi ảnh từ thư viện' : 'Chọn ảnh từ thư viện'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.currentTarget.value = '';
+                  loadPhoto(file);
+                }}
+              />
+            </label>
+          ) : cameraActive ? (
             <Button type="button" className="w-full" onClick={capturePhoto} disabled={!cameraReady}>
               <Camera /> Chụp ảnh minh chứng
             </Button>
@@ -324,9 +352,12 @@ export function ManualAttendanceDialog({
                 <input
                   type="file"
                   accept="image/*"
-                  capture="user"
                   className="sr-only"
-                  onChange={(event) => loadPhoto(event.target.files?.[0])}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.currentTarget.value = '';
+                    loadPhoto(file);
+                  }}
                 />
               </label>
             </div>
@@ -391,10 +422,10 @@ export function ManualAttendanceDialog({
               maxLength={1000}
               placeholder={
                 exceptionType === 'CAMERA_PERMISSION_DENIED'
-                  ? 'Ảnh sẽ là nền đen có thông tin chấm công vì không có quyền camera.'
+                  ? 'Mô tả lỗi không cấp quyền camera'
                   : exceptionType === 'FACE_UNRECOGNIZED'
-                    ? 'Ví dụ: Camera không nhận diện được khuôn mặt.'
-                    : 'Mô tả tình trạng GPS hoặc điểm chấm.'
+                    ? 'Mô tả lỗi nhận diện khuôn mặt'
+                    : 'Mô tả tình trạng GPS hoặc điểm chấm'
               }
               className="mt-1 min-h-28 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm"
             />
@@ -410,6 +441,7 @@ export function ManualAttendanceDialog({
             onClick={sendManualAttendance}
             disabled={
               manualAttendance.isPending ||
+              (requiresEvidence && !photo) ||
               (['GPS_UNAVAILABLE', 'GPS_PERMISSION_DENIED', 'OUTSIDE_GEOFENCE'].includes(
                 exceptionType,
               ) &&

@@ -2,7 +2,9 @@
 
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { EvidencePhotoAddButton, EvidencePhotoGrid } from '@/components/shared/evidence-photo-grid';
+import { useAuthStore } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -21,7 +23,13 @@ import {
 } from '@/features/attendance/api';
 import type { RosterEntry } from '@/features/attendance/work-roster-api';
 
-type RequestKind = 'MISSED_PUNCH' | 'WRONG_SCHEDULE' | 'OVERTIME' | 'LEAVE' | 'LATE_ARRIVAL';
+type RequestKind =
+  | 'MISSED_PUNCH'
+  | 'WRONG_SCHEDULE'
+  | 'OVERTIME'
+  | 'LEAVE'
+  | 'LATE_ARRIVAL'
+  | 'EARLY_LEAVE';
 
 function todayInVietnam() {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -90,6 +98,7 @@ export function WorkPermissionDialog({
   const [checkIn, setCheckIn] = useState('');
   const [checkOut, setCheckOut] = useState('');
   const [lateArrivalTime, setLateArrivalTime] = useState('');
+  const [earlyLeaveTime, setEarlyLeaveTime] = useState('');
   const [manualShowShift2, setManualShowShift2] = useState(false);
   const [manualStart1, setManualStart1] = useState('');
   const [manualEnd1, setManualEnd1] = useState('');
@@ -101,8 +110,19 @@ export function WorkPermissionDialog({
 
   const manualScheduleRef = useRef(false);
   const manualBranchRef = useRef(false);
-  const manualPunchesRef = useRef({ in1: false, out1: false, late: false });
+  const manualPunchesRef = useRef({ in1: false, out1: false, late: false, early: false });
   const punchSyncKeyRef = useRef('');
+
+  const ownEmployeeId = useAuthStore((state) => state.user?.employeeId ?? '');
+  const hasPermission = useAuthStore((state) => state.hasPermission);
+  const isManagerOnBehalf = Boolean(
+    employeeId &&
+      employeeId !== ownEmployeeId &&
+      (kind === 'LEAVE'
+        ? hasPermission('leave:approve')
+        : hasPermission('attendance:update') || hasPermission('attendance:review')),
+  );
+  const requiresEvidence = !isManagerOnBehalf;
 
   const today = todayInVietnam();
   const isHistorical = workDate <= today;
@@ -133,7 +153,6 @@ export function WorkPermissionDialog({
     kind === 'WRONG_SCHEDULE' && workScheduleId === MANUAL_SCHEDULE_OPTION_VALUE;
   const usesManualTimes = kind === 'OVERTIME' || isManualWrongSchedule;
   const selectedSchedule = schedules.data?.find((item) => item.id === workScheduleId);
-  const selectedLeaveType = leaveTypes.data?.find((item) => item.id === leaveTypeId);
   const segmentCount = usesManualTimes
     ? manualShowShift2
       ? 2
@@ -181,7 +200,7 @@ export function WorkPermissionDialog({
     submittingRef.current = false;
     manualScheduleRef.current = false;
     manualBranchRef.current = false;
-    manualPunchesRef.current = { in1: false, out1: false, late: false };
+    manualPunchesRef.current = { in1: false, out1: false, late: false, early: false };
     punchSyncKeyRef.current = '';
     setKind(isHistorical ? 'MISSED_PUNCH' : canRequestLeave ? 'LEAVE' : 'WRONG_SCHEDULE');
     setTargetWorkDate(workDate);
@@ -192,6 +211,7 @@ export function WorkPermissionDialog({
     setCheckIn('');
     setCheckOut('');
     setLateArrivalTime('');
+    setEarlyLeaveTime('');
     setManualStart1(entry?.segments[0]?.startTime ?? '');
     setManualEnd1(entry?.segments[0]?.endTime ?? '');
     setManualStart2(entry?.segments[1]?.startTime ?? '');
@@ -209,12 +229,13 @@ export function WorkPermissionDialog({
     if (punchSyncKeyRef.current === syncKey) return;
     const prevPrefix = `${employeeId}:${effectiveAttendanceDate}:`;
     if (!punchSyncKeyRef.current.startsWith(prevPrefix)) {
-      manualPunchesRef.current = { in1: false, out1: false, late: false };
+      manualPunchesRef.current = { in1: false, out1: false, late: false, early: false };
     }
     punchSyncKeyRef.current = syncKey;
     if (!manualPunchesRef.current.in1) setCheckIn(actualPunches.in1);
     if (!manualPunchesRef.current.out1) setCheckOut(actualPunches.out1);
     if (!manualPunchesRef.current.late) setLateArrivalTime(actualPunches.in1);
+    if (!manualPunchesRef.current.early) setEarlyLeaveTime(actualPunches.out1);
     if (actualPunches.in1) setManualStart1(actualPunches.in1);
     if (actualPunches.out1) setManualEnd1(actualPunches.out1);
     if (actualPunches.hasShift2) {
@@ -317,26 +338,45 @@ export function WorkPermissionDialog({
 
   const submit = async () => {
     if (submittingRef.current || pending || !noteValid) return;
+    if (requiresEvidence && evidencePhotos.length < 1) {
+      toast.error('Bắt buộc đính kèm ít nhất 1 ảnh minh chứng.');
+      return;
+    }
     if (isRangeKind && !dates.length) return;
     if (kind === 'OVERTIME' && manualTimesError) return;
     submittingRef.current = true;
     try {
       if (kind === 'LEAVE') {
         await createLeave.mutateAsync({
+          ...(employeeId && employeeId !== ownEmployeeId ? { employeeId } : {}),
           leaveTypeId,
           startDate: fromDate,
           endDate: toDate,
           reason: note.trim(),
-          evidencePhotos,
+          ...(evidencePhotos.length ? { evidencePhotos } : {}),
         });
       } else if (kind === 'MISSED_PUNCH') {
         await createCorrection.mutateAsync({
+          requestType: 'MISSED_PUNCH',
+          ...(employeeId && employeeId !== ownEmployeeId ? { employeeId } : {}),
           ...(record ? { attendanceId: record.id } : {}),
           workDate: effectiveAttendanceDate,
           workScheduleId,
           branchId: branchIds[0],
           proposedCheckIn: isoTime(effectiveAttendanceDate, checkIn),
           proposedCheckOut: isoTime(effectiveAttendanceDate, checkOut),
+          reason: note.trim(),
+          ...(evidencePhotos[0] ? { evidencePhoto: evidencePhotos[0], evidencePhotos } : {}),
+        });
+      } else if (kind === 'EARLY_LEAVE') {
+        await createCorrection.mutateAsync({
+          requestType: 'EARLY_LEAVE',
+          ...(employeeId && employeeId !== ownEmployeeId ? { employeeId } : {}),
+          ...(record ? { attendanceId: record.id } : {}),
+          workDate: effectiveAttendanceDate,
+          workScheduleId,
+          branchId: branchIds[0],
+          proposedCheckOut: isoTime(effectiveAttendanceDate, earlyLeaveTime),
           reason: note.trim(),
           ...(evidencePhotos[0] ? { evidencePhoto: evidencePhotos[0], evidencePhotos } : {}),
         });
@@ -402,13 +442,11 @@ export function WorkPermissionDialog({
     }
   };
 
-  const requiresAttendanceEvidence = kind !== 'LEAVE';
-
   const invalid =
     pending ||
     !noteValid ||
     (isRangeKind && !dates.length) ||
-    (requiresAttendanceEvidence && evidencePhotos.length < 1) ||
+    (requiresEvidence && evidencePhotos.length < 1) ||
     (kind === 'MISSED_PUNCH' &&
       (!effectiveAttendanceDate ||
         effectiveAttendanceDate > today ||
@@ -428,8 +466,12 @@ export function WorkPermissionDialog({
         branchIds.slice(0, segmentCount).some((id) => !id))) ||
     (kind === 'LATE_ARRIVAL' &&
       (!workScheduleId || !branchIds[0] || !isComplete24hTime(lateArrivalTime))) ||
-    (kind === 'LEAVE' &&
-      (!leaveTypeId || (selectedLeaveType?.requiresDoc && !evidencePhotos.length)));
+    (kind === 'EARLY_LEAVE' &&
+      (!effectiveAttendanceDate ||
+        !workScheduleId ||
+        !branchIds[0] ||
+        !isComplete24hTime(earlyLeaveTime))) ||
+    (kind === 'LEAVE' && !leaveTypeId);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -455,6 +497,7 @@ export function WorkPermissionDialog({
                       {canRequestLateArrival ? (
                         <option value="LATE_ARRIVAL">Xin đi muộn</option>
                       ) : null}
+                      <option value="EARLY_LEAVE">Xin về sớm</option>
                       <option value="OVERTIME">Xin làm thêm</option>
                     </>
                   ) : null}
@@ -466,6 +509,7 @@ export function WorkPermissionDialog({
                     <>
                       <option value="WRONG_SCHEDULE">Đổi/Bổ sung ca</option>
                       <option value="LATE_ARRIVAL">Xin đi muộn</option>
+                      <option value="EARLY_LEAVE">Xin về sớm</option>
                     </>
                   ) : null}
                 </>
@@ -718,6 +762,22 @@ export function WorkPermissionDialog({
             </label>
           ) : null}
 
+          {kind === 'EARLY_LEAVE' ? (
+            <label className="block text-sm">
+              Giờ dự kiến về *
+              <TimeInput
+                aria-label="Giờ dự kiến về"
+                showSeconds={false}
+                className="mt-1 h-10"
+                value={earlyLeaveTime}
+                onChange={(val) => {
+                  manualPunchesRef.current.early = true;
+                  setEarlyLeaveTime(val);
+                }}
+              />
+            </label>
+          ) : null}
+
           <label className="block text-sm font-medium">
             Nội dung *
             <textarea
@@ -730,9 +790,9 @@ export function WorkPermissionDialog({
           </label>
           <div className="space-y-2">
             <span className="block text-sm font-medium">
-              {requiresAttendanceEvidence || selectedLeaveType?.requiresDoc
-                ? `Ảnh minh chứng * (${evidencePhotos.length}/5 ảnh)`
-                : `Ảnh minh chứng (${evidencePhotos.length}/5 ảnh)`}
+              {isManagerOnBehalf
+                ? `Ảnh minh chứng (Tùy chọn) · ${evidencePhotos.length}/5`
+                : `Ảnh minh chứng * (${evidencePhotos.length}/5)`}
             </span>
             <EvidencePhotoAddButton
               remainingSlots={Math.max(0, 5 - evidencePhotos.length)}
@@ -740,6 +800,11 @@ export function WorkPermissionDialog({
                 setEvidencePhotos((current) => [...current, ...photos].slice(0, 5))
               }
             />
+            {requiresEvidence && evidencePhotos.length < 1 ? (
+              <p role="alert" className="text-xs text-rose-600">
+                Bắt buộc đính kèm ít nhất 1 ảnh minh chứng.
+              </p>
+            ) : null}
             <EvidencePhotoGrid
               photos={evidencePhotos}
               altPrefix="Ảnh chứng minh"

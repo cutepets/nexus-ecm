@@ -1,4 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import type {
+  AttendanceSessionSourceType,
+  EffectiveAppliedSource,
+  ResolvedAttendanceActualLayer,
+  ResolvedAttendanceEffectiveLayer,
+} from '../effective-attendance.resolver';
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
@@ -278,9 +284,11 @@ export class CreateManualAttendanceRequestDto {
   @MaxLength(1000)
   reason!: string;
 
+  @IsOptional()
   @IsString()
+  @MinLength(1)
   @MaxLength(8_000_000)
-  photo!: string;
+  photo?: string;
 
   @IsOptional()
   @IsNumber()
@@ -688,7 +696,13 @@ export interface UnifiedAttendanceApprovalMeta {
     checkInLocationId: string | null;
     checkOutLocationId: string | null;
     attendanceBranchName: string | null;
+    source?: AttendanceSessionSourceType;
+    editedById?: string | null;
+    editedAt?: string | null;
   }>;
+  actual?: ResolvedAttendanceActualLayer | null;
+  effective?: ResolvedAttendanceEffectiveLayer | null;
+  appliedSources?: EffectiveAppliedSource[];
 }
 
 export interface WorkApprovalCountsByStatus {
@@ -811,6 +825,9 @@ export interface UnifiedWorkApprovalItem {
   checkInAt?: string | null;
   checkOutAt?: string | null;
   attendanceApproval?: UnifiedAttendanceApprovalMeta | null;
+  actual?: ResolvedAttendanceActualLayer | null;
+  effective?: ResolvedAttendanceEffectiveLayer | null;
+  appliedSources?: EffectiveAppliedSource[];
   createdAt: string;
   updatedAt: string;
 }

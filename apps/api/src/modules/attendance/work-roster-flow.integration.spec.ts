@@ -194,14 +194,15 @@ describe('work roster integration flow', () => {
     };
     const tx = {
       attendance: {
-        update: vi.fn().mockResolvedValue({
+        update: vi.fn().mockImplementation(async ({ data }) => ({
           ...before,
+          ...data,
           employee: {
             id: 'employee-1',
             fullName: 'Nhân viên A',
             employeeNo: 'A-001',
           },
-        }),
+        })),
       },
       workSchedule: {
         findUnique: vi.fn().mockResolvedValue({ id: 'split', name: 'Ca gãy' }),
@@ -212,7 +213,12 @@ describe('work roster integration flow', () => {
     };
     const prisma = {
       timesheetPeriod: { findMany: vi.fn().mockResolvedValue([]) },
-      attendance: { findUniqueOrThrow: vi.fn().mockResolvedValue(before) },
+      attendance: {
+        findUniqueOrThrow: vi.fn().mockResolvedValue(before),
+        update: tx.attendance.update,
+      },
+      workSchedule: tx.workSchedule,
+      employee: tx.employee,
       $transaction: vi.fn((callback) => callback(tx)),
     };
     const roster = {
@@ -228,21 +234,15 @@ describe('work roster integration flow', () => {
       { notifyPermission: vi.fn() } as never,
     );
 
-    await service.reviewApproval(
+    const reviewed = await service.reviewApproval(
       'attendance-1',
       { decision: 'APPROVED' },
       { actorId: 'manager-1' },
     );
 
-    expect(roster.upsertDay).toHaveBeenCalledWith(
-      tx,
-      'employee-1',
-      before.workDate,
-      'split',
-      ['hn', 'hcm'],
-      expect.any(String),
-      'SHIFT_CHANGE_APPROVED',
-      'manager-1',
-    );
+    // Item 946 Hard Invariant 1: Approving a shift-change request MUST NOT mutate EmployeeDailySchedule directly;
+    // EffectiveAttendanceResolver overlays the approved schedule on the effective layer instead.
+    expect(roster.upsertDay).not.toHaveBeenCalled();
+    expect(reviewed.approvalStatus).toBe('APPROVED');
   });
 });

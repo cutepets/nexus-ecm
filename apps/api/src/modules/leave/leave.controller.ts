@@ -191,16 +191,25 @@ export class LeaveController {
     if (!isPrivileged(user, 'leave:approve')) {
       if (!user.employeeId)
         throw new ForbiddenException('Tài khoản chưa được liên kết với hồ sơ nhân viên');
-      return this.leave.create({ ...dto, employeeId: user.employeeId }, { actorId: user.id });
+      return this.leave.create(
+        { ...dto, employeeId: user.employeeId },
+        { actorId: user.id },
+        { requireEvidencePhoto: true },
+      );
     }
+    const targetEmployeeId = dto.employeeId || user.employeeId || '';
+    const isManagerOnBehalf = Boolean(targetEmployeeId && targetEmployeeId !== user.employeeId);
     const bypassRetroactiveLimit = Boolean(
-      dto.employeeId &&
-        dto.employeeId !== user.employeeId &&
+      isManagerOnBehalf &&
         (user.isSuperAdmin ||
           user.roles.some((role) => role.toLowerCase() === 'admin') ||
           permissionScope(user, 'leave:approve') === 'ALL'),
     );
-    return this.leave.create(dto, { actorId: user.id }, { bypassRetroactiveLimit });
+    return this.leave.create(
+      { ...dto, employeeId: targetEmployeeId || dto.employeeId },
+      { actorId: user.id },
+      { bypassRetroactiveLimit, requireEvidencePhoto: !isManagerOnBehalf },
+    );
   }
 
   @Patch('requests/:id')

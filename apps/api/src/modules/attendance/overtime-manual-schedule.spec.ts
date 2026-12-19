@@ -114,8 +114,34 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
       ),
     ).rejects.toThrow('Bắt buộc đính kèm ít nhất 1 ảnh minh chứng');
 
-    // 1. Employee submits pre-shift OT (check-out 22:01 on 17:00-22:00 shift -> previously failed 400!)
-    await service.createApprovalRequest(
+    // 1. Employee submits pre-shift OT (check-out 22:01 on 17:00-22:00 shift)
+    // Item 946: stored decoupled in AttendanceExceptionRequest — NEVER mutates Attendance.approvalStatus!
+    const createdExc: Record<string, unknown> = {};
+    (prisma as unknown as Record<string, unknown>).attendanceExceptionRequest = {
+      findFirst: vi.fn(async () => null),
+      findUnique: vi.fn(async () => ({
+        ...createdExc,
+        employee: { id: 'emp-1', fullName: 'NV 1', employeeNo: 'NV001' },
+      })),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        Object.assign(createdExc, {
+          id: 'exc-ot-1',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          ...data,
+        });
+        return createdExc;
+      }),
+      update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        Object.assign(createdExc, data);
+        return createdExc;
+      }),
+      findMany: vi.fn(async ({ where }: { where?: { status?: string } }) =>
+        where?.status === 'APPROVED' && createdExc.status === 'APPROVED' ? [createdExc] : [],
+      ),
+    };
+
+    const created = await service.createApprovalRequest(
       {
         employeeId: 'emp-1',
         attendanceId: 'att-1',
@@ -129,36 +155,20 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
       { actorId: 'user-emp-1' },
     );
 
-    expect(storedAttendance.approvalStatus).toBe('PENDING');
-    expect(storedAttendance.approvalUpdate).toMatchObject({
-      items: [
-        {
-          type: 'OVERTIME',
-          decision: 'PENDING',
-          manualScheduleTimes: { startTime: '15:20', endTime: '22:00' },
-        },
-      ],
-    });
+    expect(storedAttendance.approvalStatus).toBe('APPROVED');
+    expect(created.approvalStatus).toBe('PENDING');
+    expect(createdExc.status).toBe('PENDING');
+    expect(createdExc.manualScheduleTimes).toEqual({ startTime: '15:20', endTime: '22:00' });
 
     // 2. Manager approves directly without needing overtimeApprovedMinutes
     await service.reviewApproval(
-      'att-1',
+      created.id,
       { decision: 'APPROVED', note: 'Đồng ý ca 15:20-22:00' },
       { actorId: 'user-admin' },
     );
 
-    expect(storedAttendance.approvalStatus).toBe('APPROVED');
-    expect(storedAttendance.manualWorkScheduleName).toBe('Thủ công');
-    expect(storedAttendance.approvalUpdate).toMatchObject({
-      manualScheduleTimes: { startTime: '15:20', endTime: '22:00' },
-      items: [
-        expect.objectContaining({
-          type: 'OVERTIME',
-          decision: 'APPROVED',
-          manualScheduleTimes: { startTime: '15:20', endTime: '22:00' },
-        }),
-      ],
-    });
+    expect(createdExc.status).toBe('APPROVED');
+    expect(createdExc.manualScheduleTimes).toEqual({ startTime: '15:20', endTime: '22:00' });
 
     // 3. DailyAttendanceCalculator records full 400 mins (15:20 -> 22:00) instead of 300 mins (17:00 -> 22:00)
     const calculator = new DailyAttendanceCalculator({} as never);
@@ -400,7 +410,29 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
     ).rejects.toThrow('Chỉ đơn quên chấm, bù công hoặc lỗi ứng dụng mới được đề xuất giờ In/Out');
 
     // 2. WRONG_SCHEDULE supports manualScheduleTimes (special custom shift) without workScheduleId or In/Out punches
-    await service.createApprovalRequest(
+    const createdWsExc: Record<string, unknown> = {};
+    (prisma as unknown as Record<string, unknown>).attendanceExceptionRequest = {
+      findFirst: vi.fn(async () => null),
+      findUnique: vi.fn(async () => ({
+        ...createdWsExc,
+        employee: { id: 'emp-1', fullName: 'NV 1', employeeNo: 'NV001' },
+      })),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        Object.assign(createdWsExc, {
+          id: 'exc-ws-1',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          ...data,
+        });
+        return createdWsExc;
+      }),
+      update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        Object.assign(createdWsExc, data);
+        return createdWsExc;
+      }),
+    };
+
+    const createdWs = await service.createApprovalRequest(
       {
         employeeId: 'emp-1',
         attendanceId: 'att-missing',
@@ -417,26 +449,15 @@ describe('Overtime manual schedule flow (pre-shift OT & 4-punch split shift)', (
     );
 
     await service.reviewApproval(
-      'att-missing',
+      createdWs.id,
       { decision: 'APPROVED', note: 'Duyệt ca đặc biệt 06:30-14:30' },
       { actorId: 'user-admin' },
     );
 
-    expect(upsertDay).toHaveBeenCalledWith(
-      expect.anything(),
-      'emp-1',
-      workDate,
-      null,
-      ['b-1'],
-      'Đổi sang ca thủ công đã được duyệt',
-      'SHIFT_CHANGE_APPROVED',
-      'user-admin',
-      {
-        manualScheduleTimes: { startTime: '06:30', endTime: '14:30' },
-        scheduleName: 'Ca thủ công',
-      },
-    );
-    expect(storedAttendance.manualWorkScheduleName).toBe('Thủ công');
+    // Item 946 Hard Invariant 1: Never overwrite EmployeeDailySchedule or Attendance on request approval.
+    expect(upsertDay).not.toHaveBeenCalled();
+    expect(createdWsExc.status).toBe('APPROVED');
+    expect(createdWsExc.manualScheduleTimes).toEqual({ startTime: '06:30', endTime: '14:30' });
     // Actual punch session was NOT fabricated or overwritten
     expect(storedSession?.checkOutAt).toBeNull();
   });

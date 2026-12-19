@@ -48,6 +48,7 @@ export type WorkApprovalAttendanceType =
   | 'MISSED_PUNCH'
   | 'WRONG_SCHEDULE'
   | 'LATE_ARRIVAL'
+  | 'EARLY_LEAVE'
   | 'OVERTIME';
 
 export type WorkApprovalLegacyExceptionType =
@@ -79,6 +80,7 @@ const MANUAL_ATTENDANCE_TYPES = new Set<WorkApprovalAttendanceType>([
   'MISSED_PUNCH',
   'WRONG_SCHEDULE',
   'LATE_ARRIVAL',
+  'EARLY_LEAVE',
   'OVERTIME',
 ]);
 
@@ -146,8 +148,9 @@ export function WorkApprovalRequestDialog({
   const [checkIn2, setCheckIn2] = useState<string>('');
   const [checkOut2, setCheckOut2] = useState<string>('');
 
-  // Đi muộn / Làm thêm giờ / Đổi sang ca thủ công
+  // Đi muộn / Về sớm / Làm thêm giờ / Đổi sang ca thủ công
   const [lateArrivalTime, setLateArrivalTime] = useState<string>('');
+  const [earlyLeaveTime, setEarlyLeaveTime] = useState<string>('');
   const [otShowShift2, setOtShowShift2] = useState<boolean>(false);
   const [otStart1, setOtStart1] = useState<string>('');
   const [otEnd1, setOtEnd1] = useState<string>('');
@@ -174,6 +177,7 @@ export function WorkApprovalRequestDialog({
   const manualOtShift2Ref = useRef(false);
   const manualIncidentLocationRef = useRef(false);
   const manualLateArrivalRef = useRef(false);
+  const manualEarlyLeaveRef = useRef(false);
   const manualOtTimesKeyRef = useRef<string>('');
   const manualPunchTimesKeyRef = useRef<string>('');
   const manualEditedPunchesRef = useRef({
@@ -204,7 +208,7 @@ export function WorkApprovalRequestDialog({
       canReadEmployees &&
       (isLeaveMode
         ? canApproveLeave
-        : attendanceType === 'MISSED_PUNCH'
+        : attendanceType === 'MISSED_PUNCH' || attendanceType === 'EARLY_LEAVE'
           ? canUpdateAttendance || canReviewAttendance
           : canUpdateAttendance),
   );
@@ -216,6 +220,13 @@ export function WorkApprovalRequestDialog({
       : canPickEmployee
         ? pickedEmployeeId || ownEmployeeId
         : ownEmployeeId;
+
+  const isManagerOnBehalf = Boolean(
+    !isIncidentMode && canPickEmployee && targetEmployeeId && targetEmployeeId !== ownEmployeeId,
+  );
+  const requiresEvidence = !isManagerOnBehalf;
+  const hasLeaveProof = Boolean(docKey || evidencePhotos.length > 0);
+  const hasRequiredEvidence = isLeaveMode ? hasLeaveProof : evidencePhotos.length > 0;
 
   // Queries
   const { data: leaveTypes } = useLeaveTypes(
@@ -350,6 +361,7 @@ export function WorkApprovalRequestDialog({
     manualOtShift2Ref.current = false;
     manualIncidentLocationRef.current = false;
     manualLateArrivalRef.current = false;
+    manualEarlyLeaveRef.current = false;
     manualOtTimesKeyRef.current = '';
     manualPunchTimesKeyRef.current = '';
     manualEditedPunchesRef.current = {
@@ -394,6 +406,7 @@ export function WorkApprovalRequestDialog({
       setCheckIn2('');
       setCheckOut2('');
       setLateArrivalTime('');
+      setEarlyLeaveTime('');
       setOtStart1('');
       setOtEnd1('');
       setOtStart2('');
@@ -419,6 +432,7 @@ export function WorkApprovalRequestDialog({
     setCheckIn2('');
     setCheckOut2('');
     setLateArrivalTime('');
+    setEarlyLeaveTime('');
     setOtStart1('');
     setOtEnd1('');
     setOtStart2('');
@@ -478,6 +492,7 @@ export function WorkApprovalRequestDialog({
     manualOtShift2Ref.current = false;
     manualIncidentLocationRef.current = false;
     manualLateArrivalRef.current = false;
+    manualEarlyLeaveRef.current = false;
     manualOtTimesKeyRef.current = '';
     manualPunchTimesKeyRef.current = '';
     manualEditedPunchesRef.current = {
@@ -502,6 +517,7 @@ export function WorkApprovalRequestDialog({
         out2: false,
       };
       manualLateArrivalRef.current = false;
+      manualEarlyLeaveRef.current = false;
     }
     manualPunchTimesKeyRef.current = dateKey;
     if (!manualEditedPunchesRef.current.in1) setCheckIn1(actualPunches.in1);
@@ -509,6 +525,7 @@ export function WorkApprovalRequestDialog({
     if (!manualEditedPunchesRef.current.in2) setCheckIn2(actualPunches.in2);
     if (!manualEditedPunchesRef.current.out2) setCheckOut2(actualPunches.out2);
     if (!manualLateArrivalRef.current) setLateArrivalTime(actualPunches.in1);
+    if (!manualEarlyLeaveRef.current) setEarlyLeaveTime(actualPunches.out1);
   }, [
     actualPunches.in1,
     actualPunches.in2,
@@ -793,6 +810,19 @@ export function WorkApprovalRequestDialog({
     return diff > 0 ? diff : null;
   }, [attendanceType, lateArrivalTime, suggestions?.startTime]);
 
+  const earlyDiffMinutes = useMemo(() => {
+    if (
+      attendanceType !== 'EARLY_LEAVE' ||
+      !suggestions?.endTime ||
+      !isCompleteTime(earlyLeaveTime) ||
+      !isCompleteTime(suggestions.endTime)
+    ) {
+      return null;
+    }
+    const diff = timeToMinutes(suggestions.endTime) - timeToMinutes(earlyLeaveTime);
+    return diff > 0 ? diff : null;
+  }, [attendanceType, earlyLeaveTime, suggestions?.endTime]);
+
   const pending =
     createLeave.isPending ||
     createCorrection.isPending ||
@@ -811,6 +841,7 @@ export function WorkApprovalRequestDialog({
       if (isGpsAttendanceIncident(incidentPrefill.exceptionType) && !incidentBranchLocationId) {
         return true;
       }
+      if (requiresEvidence && evidencePhotos.length < 1) return true;
       return false;
     }
 
@@ -819,14 +850,14 @@ export function WorkApprovalRequestDialog({
       if (!endDate || endDate < workDate || leaveDays < 1) return true;
       if (trimmedReason.length < 3 || trimmedReason.length > 1000) return true;
       if (leaveExceedsQuota) return true;
-      if (selectedLeaveType.requiresDoc && !docKey && !evidencePhotos.length) {
+      if (requiresEvidence && !docKey && evidencePhotos.length < 1) {
         return true;
       }
       return false;
     }
 
     if (trimmedReason.length < 5 || trimmedReason.length > 1000) return true;
-    if (evidencePhotos.length < 1) return true;
+    if (requiresEvidence && evidencePhotos.length < 1) return true;
 
     if (attendanceType === 'MISSED_PUNCH') {
       if (workDate > today) return true;
@@ -852,6 +883,14 @@ export function WorkApprovalRequestDialog({
       return false;
     }
 
+    if (attendanceType === 'EARLY_LEAVE') {
+      if (!workScheduleId || workScheduleId === MANUAL_SCHEDULE_OPTION_VALUE || !branchId) {
+        return true;
+      }
+      if (!isCompleteTime(earlyLeaveTime)) return true;
+      return false;
+    }
+
     if (attendanceType === 'OVERTIME') {
       if (!branchId) return true;
       if (overtimeHasTwoShifts && !secondBranchId) return true;
@@ -863,6 +902,7 @@ export function WorkApprovalRequestDialog({
     attendanceType,
     branchId,
     docKey,
+    earlyLeaveTime,
     endDate,
     evidencePhotos.length,
     hasMissedPunchTime,
@@ -880,6 +920,7 @@ export function WorkApprovalRequestDialog({
     overtimeTimeError,
     pending,
     reason,
+    requiresEvidence,
     scheduleIsSplit,
     secondBranchId,
     selectedLeaveType,
@@ -892,7 +933,14 @@ export function WorkApprovalRequestDialog({
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (submittingRef.current || isInvalid) return;
+    if (submittingRef.current) return;
+    if (requiresEvidence && !hasRequiredEvidence) {
+      const msg = 'Bắt buộc đính kèm ít nhất 1 ảnh minh chứng.';
+      setSubmitError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (isInvalid) return;
     submittingRef.current = true;
     setSubmitError('');
     const trimmedReason = reason.trim();
@@ -1013,6 +1061,21 @@ export function WorkApprovalRequestDialog({
           note: trimmedReason,
           evidencePhotos,
         });
+      } else if (attendanceType === 'EARLY_LEAVE') {
+        await createCorrection.mutateAsync({
+          requestType: 'EARLY_LEAVE',
+          ...(targetEmployeeId && targetEmployeeId !== ownEmployeeId
+            ? { employeeId: targetEmployeeId }
+            : {}),
+          ...(dayRecord ? { attendanceId: dayRecord.id } : {}),
+          workDate,
+          workScheduleId,
+          branchId,
+          ...(scheduleIsSplit && secondBranchId ? { secondBranchId } : {}),
+          proposedCheckOut: vnIsoFromWorkDateAndTime(workDate, earlyLeaveTime),
+          reason: trimmedReason,
+          ...(evidencePhotos.length ? { evidencePhotos } : {}),
+        });
       } else if (attendanceType === 'OVERTIME') {
         await createApproval.mutateAsync({
           employeeId: targetEmployeeId,
@@ -1070,10 +1133,12 @@ export function WorkApprovalRequestDialog({
         : attendanceType === 'WRONG_SCHEDULE'
           ? 'Nhập lý do đổi ca'
           : attendanceType === 'LATE_ARRIVAL'
-            ? 'Nhập lý do đi muộn / về sớm'
-            : attendanceType === 'OVERTIME'
-              ? 'Mô tả công việc làm thêm'
-              : 'Nhập nội dung cần xem xét';
+            ? 'Nhập lý do đi muộn'
+            : attendanceType === 'EARLY_LEAVE'
+              ? 'Nhập lý do về sớm'
+              : attendanceType === 'OVERTIME'
+                ? 'Mô tả công việc làm thêm'
+                : 'Nhập nội dung cần xem xét';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -1295,6 +1360,7 @@ export function WorkApprovalRequestDialog({
                     <option value="MISSED_PUNCH">Bù công (Quên chấm công)</option>
                     <option value="WRONG_SCHEDULE">Đổi / bổ sung ca</option>
                     <option value="LATE_ARRIVAL">Xin đi muộn</option>
+                    <option value="EARLY_LEAVE">Xin về sớm</option>
                     <option value="OVERTIME">Làm thêm giờ</option>
                   </optgroup>
                 ) : null}
@@ -1904,6 +1970,91 @@ export function WorkApprovalRequestDialog({
             </div>
           ) : null}
 
+          {/* 2.3b XIN VỀ SỚM (EARLY_LEAVE) */}
+          {attendanceType === 'EARLY_LEAVE' ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="wa-early-date">Ngày làm *</Label>
+                  <Input
+                    id="wa-early-date"
+                    className="mt-1 min-h-11"
+                    type="date"
+                    required
+                    value={workDate}
+                    onChange={(event) => setWorkDate(event.target.value)}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="wa-early-time">Giờ dự kiến về *</Label>
+                  <TimeInput
+                    id="wa-early-time"
+                    aria-label="Giờ dự kiến về"
+                    showSeconds={false}
+                    required
+                    className="mt-1 h-11"
+                    value={earlyLeaveTime}
+                    onChange={(val) => {
+                      manualEarlyLeaveRef.current = true;
+                      setEarlyLeaveTime(val);
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="wa-early-schedule">Ca làm *</Label>
+                  <Select
+                    id="wa-early-schedule"
+                    className="mt-1 min-h-11"
+                    value={workScheduleId}
+                    onChange={(event) => {
+                      manualScheduleRef.current = true;
+                      setWorkScheduleId(event.target.value);
+                    }}
+                  >
+                    <option value="">— Chọn ca làm —</option>
+                    {(schedules ?? []).map((schedule) => (
+                      <option key={schedule.id} value={schedule.id}>
+                        {schedule.name} · {schedule.startTime}–{schedule.endTime}
+                        {schedule.secondStartTime && schedule.secondEndTime
+                          ? ` · ${schedule.secondStartTime}–${schedule.secondEndTime}`
+                          : ''}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="wa-early-branch">Chi nhánh *</Label>
+                  <Select
+                    id="wa-early-branch"
+                    className="mt-1 min-h-11"
+                    value={branchId}
+                    onChange={(event) => {
+                      manualBranchRef.current = true;
+                      setBranchId(event.target.value);
+                    }}
+                  >
+                    <option value="">— Chọn chi nhánh —</option>
+                    {(branches ?? []).map((branch) => (
+                      <option key={branch.id} value={branch.id}>
+                        {branch.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              </div>
+
+              {suggestions?.workScheduleName && suggestions.endTime ? (
+                <p className="rounded-xl border border-border bg-canvas/70 px-3 py-2 text-xs text-ink-muted">
+                  Ca của bạn: {suggestions.workScheduleName} · Kết thúc {suggestions.endTime}
+                  {earlyDiffMinutes !== null ? ` (về sớm dự kiến ~${earlyDiffMinutes} phút)` : ''}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
           {/* 2.4 LÀM THÊM GIỜ (OVERTIME — ĐIỀN CA THỦ CÔNG) */}
           {attendanceType === 'OVERTIME' ? (
             <div className="space-y-3">
@@ -2159,12 +2310,12 @@ export function WorkApprovalRequestDialog({
           {/* ẢNH / TỆP MINH CHỨNG */}
           <div className="space-y-2">
             <Label>
-              {isLeaveMode
-                ? selectedLeaveType?.requiresDoc
-                  ? `Giấy tờ / Ảnh chứng minh * (${evidencePhotos.length}/5)`
-                  : `Ảnh minh chứng (${evidencePhotos.length}/5)`
-                : isIncidentMode
-                  ? `Ảnh minh chứng (${evidencePhotos.length}/5)`
+              {isManagerOnBehalf
+                ? isLeaveMode && selectedLeaveType?.requiresDoc
+                  ? `Giấy tờ / Ảnh minh chứng (Tùy chọn) · ${evidencePhotos.length}/5`
+                  : `Ảnh minh chứng (Tùy chọn) · ${evidencePhotos.length}/5`
+                : isLeaveMode && selectedLeaveType?.requiresDoc
+                  ? `Giấy tờ / Ảnh minh chứng * (${evidencePhotos.length}/5)`
                   : `Ảnh minh chứng * (${evidencePhotos.length}/5)`}
             </Label>
             <div className="flex flex-wrap items-start gap-2">
@@ -2194,6 +2345,11 @@ export function WorkApprovalRequestDialog({
                 </Button>
               ) : null}
             </div>
+            {requiresEvidence && !hasRequiredEvidence ? (
+              <p role="alert" className="text-xs text-rose-600">
+                Bắt buộc đính kèm ít nhất 1 ảnh minh chứng.
+              </p>
+            ) : null}
 
             {docKey ? (
               <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">

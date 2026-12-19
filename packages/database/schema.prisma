@@ -89,6 +89,7 @@ model User {
   payrollPeriodsLocked             PayrollPeriod[]           @relation("PayrollPeriodLockedBy")
   payrollPeriodsUnlocked           PayrollPeriod[]           @relation("PayrollPeriodUnlockedBy")
   correctionRequestsReviewed       AttendanceCorrectionRequest[] @relation("CorrectionReviewedBy")
+  exceptionRequestsReviewed        AttendanceExceptionRequest[]  @relation("ExceptionReviewedBy")
   ipAllowlistEntriesCreated        IpAllowlistEntry[]            @relation("IpAllowlistCreatedBy")
   companyHolidaysCreated           CompanyHoliday[]              @relation("CompanyHolidayCreatedBy")
   companyHolidaysUpdated           CompanyHoliday[]              @relation("CompanyHolidayUpdatedBy")
@@ -756,6 +757,7 @@ model BranchLocation {
   checkOuts                Attendance[]                  @relation("CheckOutLocation")
   correctionRequests       AttendanceCorrectionRequest[] @relation("CorrectionPrimaryBranchLocation")
   secondCorrectionRequests AttendanceCorrectionRequest[] @relation("CorrectionSecondBranchLocation")
+  exceptionRequests        AttendanceExceptionRequest[]  @relation("ExceptionBranchLocation")
 
   @@index([branchId, isActive])
   @@map("branch_locations")
@@ -859,6 +861,7 @@ model Employee {
   dailySchedules               EmployeeDailySchedule[]
   timesheetEntries             TimesheetEntry[]
   attendanceCorrectionRequests AttendanceCorrectionRequest[]
+  attendanceExceptionRequests  AttendanceExceptionRequest[]
   attendanceIncidentCounters   AttendanceIncidentCounter[]
   compensations                EmployeeCompensation[]
   rewardPenaltyLines           RewardPenaltyLine[]
@@ -1080,6 +1083,7 @@ model Attendance {
   createdAt                 DateTime                    @default(now())
   employee                  Employee                    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   sessions                  AttendanceSession[]
+  exceptionRequests         AttendanceExceptionRequest[]
   checkInLocation           BranchLocation?             @relation("CheckInLocation", fields: [checkInLocationId], references: [id], onDelete: SetNull)
   checkOutLocation          BranchLocation?             @relation("CheckOutLocation", fields: [checkOutLocationId], references: [id], onDelete: SetNull)
 
@@ -1090,8 +1094,14 @@ model Attendance {
   @@map("attendances")
 }
 
+enum AttendanceSessionSource {
+  ACTUAL_PUNCH
+  ADMIN_EDIT
+  LEGACY
+}
+
 model AttendanceSession {
-  id                     String    @id @default(cuid())
+  id                     String                  @id @default(cuid())
   attendanceId           String
   sequence               Int
   checkInAt              DateTime
@@ -1108,16 +1118,73 @@ model AttendanceSession {
   checkOutAccuracyMeters Float?
   checkInDistanceMeters  Float?
   checkOutDistanceMeters Float?
-  checkOutUpdateCount    Int       @default(0)
-  createdAt              DateTime  @default(now())
-  updatedAt              DateTime  @updatedAt
+  checkOutUpdateCount    Int                     @default(0)
+  source                 AttendanceSessionSource @default(ACTUAL_PUNCH)
+  editedById             String?
+  editedAt               DateTime?
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
 
   attendance               Attendance                           @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
   checkoutReminderDispatches AttendanceCheckoutReminderDispatch[]
 
   @@unique([attendanceId, sequence])
   @@index([attendanceId, checkInAt])
+  @@index([source])
   @@map("attendance_sessions")
+}
+
+/// Decoupled attendance exception / manual attendance approval request.
+/// Keeps `Attendance` and `AttendanceSession` strictly as actual punch + admin edit data.
+model AttendanceExceptionRequest {
+  id                      String                     @id @default(cuid())
+  employeeId              String
+  attendanceId            String?
+  workDate                DateTime                   @db.Date
+  action                  String                     @default("REVIEW")
+  exceptionType           String
+  isManualAttendance      Boolean                    @default(false)
+  appliesTo               String?
+  status                  AttendanceCorrectionStatus @default(PENDING)
+  note                    String
+  reviewNote              String?
+  reviewedById            String?
+  reviewedAt              DateTime?
+  proposedCheckIn         DateTime?
+  proposedCheckOut        DateTime?
+  proposedCheckIn2        DateTime?
+  proposedCheckOut2       DateTime?
+  workScheduleId          String?
+  workScheduleName        String?
+  workScheduleBranchIds   String[]                   @default([])
+  manualScheduleTimes     Json?
+  branchLocationId        String?
+  targetEmployeeId        String?
+  overtimeMinutes         Int?
+  overtimeApprovedMinutes Int?
+  missingPunchPenalty     Float?
+  evidencePhotoUrls       String[]                   @default([])
+  photoUrl                String?
+  lat                     Float?
+  lng                     Float?
+  accuracyMeters          Float?
+  deviceInfo              Json?
+  payload                 Json?
+  createdAt               DateTime                   @default(now())
+  updatedAt               DateTime                   @updatedAt
+
+  employee       Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  attendance     Attendance?     @relation(fields: [attendanceId], references: [id], onDelete: SetNull)
+  workSchedule   WorkSchedule?   @relation(fields: [workScheduleId], references: [id], onDelete: SetNull)
+  branchLocation BranchLocation? @relation("ExceptionBranchLocation", fields: [branchLocationId], references: [id], onDelete: SetNull)
+  reviewedBy     User?           @relation("ExceptionReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, workDate, status])
+  @@index([targetEmployeeId, workDate, status])
+  @@index([attendanceId])
+  @@index([status, createdAt])
+  @@index([workDate])
+  @@map("attendance_exception_requests")
 }
 
 enum CheckoutReminderStage {
@@ -1184,6 +1251,7 @@ model WorkSchedule {
   overrides          EmployeeScheduleOverride[]
   dailySchedules     EmployeeDailySchedule[]
   correctionRequests AttendanceCorrectionRequest[]
+  exceptionRequests  AttendanceExceptionRequest[]
 
   @@index([displayOrder])
   @@map("work_schedules")

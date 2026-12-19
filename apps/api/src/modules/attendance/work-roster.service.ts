@@ -11,6 +11,7 @@ import { AuditService, type AuditContext } from '../../core/audit/audit.service'
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { PayslipSyncService } from '../payroll/payslips/payslip-sync.service';
+import { EffectiveAttendanceResolver } from './effective-attendance.resolver';
 import type {
   ApplyWorkScheduleRangeDto,
   BulkDeleteWorkRosterDto,
@@ -52,7 +53,12 @@ export class WorkRosterService {
     private readonly audit: AuditService,
     private readonly storage: StorageService,
     @Optional() private readonly payslipSync?: PayslipSyncService,
+    @Optional() private readonly effectiveResolver?: EffectiveAttendanceResolver,
   ) {}
+
+  private getEffectiveResolver(): EffectiveAttendanceResolver {
+    return this.effectiveResolver ?? new EffectiveAttendanceResolver(this.prisma);
+  }
 
   evaluateScheduleWindow(
     monthStart: Date,
@@ -517,12 +523,26 @@ export class WorkRosterService {
       }
       return null;
     };
+    const resolvedEffectiveMap = employeeIds.length
+      ? await this.getEffectiveResolver().resolveBatch({
+          employeeIds,
+          startDate: monthStart,
+          endDate: this.monthEnd(monthStart),
+          respectGeneratedRosterMonth: true,
+        })
+      : new Map();
     const entries = rosterWithEntries.dailySchedules.map((entry) => {
       const faceSampleKey = entry.employee.faceProfiles?.[0]?.sampleImageUrl;
+      const dayKey = `${entry.employeeId}:${this.dateKey(entry.workDate)}`;
+      const resolvedDay = resolvedEffectiveMap.get(dayKey);
+      const effectiveSchedule = resolvedDay?.effective.schedule ?? null;
+      const hasApprovedScheduleOverlay = effectiveSchedule?.source === 'APPROVED_REQUEST';
       return {
         ...entry,
-        approvedLeave:
-          approvedLeaveByDate.get(`${entry.employeeId}:${this.dateKey(entry.workDate)}`) ?? null,
+        effectiveSchedule,
+        hasApprovedScheduleOverlay,
+        appliedSources: resolvedDay?.appliedSources ?? [],
+        approvedLeave: approvedLeaveByDate.get(dayKey) ?? null,
         employee: {
           id: entry.employee.id,
           fullName: entry.employee.fullName,

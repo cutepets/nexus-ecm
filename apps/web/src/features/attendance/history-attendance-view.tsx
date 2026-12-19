@@ -222,6 +222,10 @@ export function HistoryAttendanceView({
                   <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
                     {records.map((record) => {
                       const interactive = !record.isScheduledPlaceholder;
+                      const actualIn = record.actual?.checkInAt ?? record.checkInAt;
+                      const actualOut = record.actual?.checkOutAt ?? record.checkOutAt;
+                      const effective = record.effective;
+                      const sources = record.appliedSources ?? [];
                       return (
                         <button
                           key={record.id}
@@ -240,22 +244,40 @@ export function HistoryAttendanceView({
                             </p>
                             <div className="flex flex-wrap items-center gap-1.5">
                               <AttendanceStatusBadges
-                                status={record.status}
-                                isWrongShift={record.isWrongShift}
-                                isForgotCheckout={record.isForgotCheckout}
+                                status={effective?.status ?? record.status}
+                                isWrongShift={effective?.isWrongShift ?? record.isWrongShift}
+                                isForgotCheckout={
+                                  effective?.isForgotCheckout ?? record.isForgotCheckout
+                                }
                                 isRootedDevice={record.isRootedDevice}
-                                statusFlags={record.statusFlags}
+                                statusFlags={effective?.statusFlags ?? record.statusFlags}
                               />
                               <ApprovalStatus status={record.approvalDisplayStatus} />
+                              {effective?.hasApprovedOverlay
+                                ? sources.map((src) => (
+                                    <Badge
+                                      key={`${src.source}-${src.requestId}-${src.domain}`}
+                                      tone="mint"
+                                    >
+                                      {src.label}
+                                    </Badge>
+                                  ))
+                                : null}
                             </div>
                           </div>
                           <div className="shrink-0 text-right text-xs tabular-nums">
                             <div className="whitespace-nowrap font-medium text-ink">
-                              Vào {timeOf(record.checkInAt) || '—'}
+                              Vào {timeOf(actualIn) || '—'}
                             </div>
                             <div className="mt-0.5 whitespace-nowrap text-ink-muted">
-                              Ra {timeOf(record.checkOutAt) || '—'}
+                              Ra {timeOf(actualOut) || '—'}
                             </div>
+                            {effective?.hasApprovedOverlay ? (
+                              <div className="mt-0.5 whitespace-nowrap font-medium text-emerald-700">
+                                Hiệu lực {timeOf(effective.checkInAt) || '—'}–
+                                {timeOf(effective.checkOutAt) || '—'}
+                              </div>
+                            ) : null}
                           </div>
                         </button>
                       );

@@ -78,7 +78,14 @@ export class SchedulesService {
     });
     if (!schedule) throw new NotFoundException('Không tìm thấy ca làm');
     const affectedEmployeeIds = await this.prisma.$transaction(async (tx) => {
-      const [overrides, assignments, dailySchedules, manualAttendances] = await Promise.all([
+      const [
+        overrides,
+        assignments,
+        dailySchedules,
+        manualAttendances,
+        correctionReqs,
+        exceptionReqs,
+      ] = await Promise.all([
         tx.employeeScheduleOverride.findMany({
           where: { workScheduleId: id },
           select: { employeeId: true },
@@ -99,6 +106,20 @@ export class SchedulesService {
           select: { employeeId: true },
           distinct: ['employeeId'],
         }),
+        typeof tx.attendanceCorrectionRequest?.findMany === 'function'
+          ? tx.attendanceCorrectionRequest.findMany({
+              where: { workScheduleId: id, status: 'APPROVED' },
+              select: { employeeId: true },
+              distinct: ['employeeId'],
+            })
+          : Promise.resolve([]),
+        typeof tx.attendanceExceptionRequest?.findMany === 'function'
+          ? tx.attendanceExceptionRequest.findMany({
+              where: { workScheduleId: id, status: 'APPROVED' },
+              select: { employeeId: true },
+              distinct: ['employeeId'],
+            })
+          : Promise.resolve([]),
       ]);
       await tx.employeeScheduleOverride.deleteMany({ where: { workScheduleId: id } });
       await tx.employeeWorkScheduleAssignment.deleteMany({ where: { workScheduleId: id } });
@@ -110,6 +131,8 @@ export class SchedulesService {
           ...assignments.map((item) => item.employeeId),
           ...dailySchedules.map((item) => item.employeeId),
           ...manualAttendances.map((item) => item.employeeId),
+          ...correctionReqs.map((item) => item.employeeId),
+          ...exceptionReqs.map((item) => item.employeeId),
         ]),
       ];
     });

@@ -23,6 +23,7 @@ import {
   zonedDayBoundsUtc,
 } from '../../common/utils/company-time';
 import { DailyAttendanceCalculator } from './payslips/daily-attendance.calculator';
+import { EffectiveAttendanceResolver } from '../attendance/effective-attendance.resolver';
 import {
   TimesheetAttendanceApprovalHistoryItem,
   TimesheetAttendanceApprovalItem,
@@ -892,9 +893,18 @@ export class TimesheetsService {
         ? sourceSnapshot.holidayName
         : null;
 
+    const resolvedDay = await new EffectiveAttendanceResolver(this.prisma).resolveSingle(
+      entry.employeeId,
+      workDateDb,
+      { timezone: companyTimezone },
+    );
+
     return {
       timezone: companyTimezone,
       workDate: workDateIso,
+      actual: resolvedDay.actual,
+      effective: resolvedDay.effective,
+      appliedSources: resolvedDay.appliedSources,
       entry: {
         id: entry.id,
         periodId: entry.periodId,
@@ -1019,7 +1029,13 @@ export class TimesheetsService {
     for (const employeeId of employeeIds) {
       const days = dailyMap.get(employeeId) ?? [];
       for (const day of days) {
-        if (!day.isScheduledDay && !day.approvedAttendanceId) continue;
+        if (
+          !day.isScheduledDay &&
+          !day.approvedAttendanceId &&
+          day.workedMinutes <= 0 &&
+          !day.missingPunch
+        )
+          continue;
         const computed = {
           scheduledMinutes: day.scheduledMinutes,
           workedMinutes: day.workedMinutes,

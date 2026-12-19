@@ -2,7 +2,9 @@
 
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { EvidencePhotoAddButton, EvidencePhotoGrid } from '@/components/shared/evidence-photo-grid';
+import { useAuthStore } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -154,6 +156,14 @@ export function AttendanceReviewDialog({
     open && reviewReason === 'FACE_UNRECOGNIZED',
   );
   const selectedEmployeeId = employeeId || record.employee.id;
+  const ownEmployeeId = useAuthStore((state) => state.user?.employeeId ?? '');
+  const hasPermission = useAuthStore((state) => state.hasPermission);
+  const isManagerOnBehalf = Boolean(
+    selectedEmployeeId &&
+      selectedEmployeeId !== ownEmployeeId &&
+      (hasPermission('attendance:update') || hasPermission('attendance:review')),
+  );
+  const requiresEvidence = !isManagerOnBehalf;
   const { data: eligibleLocations } = useEligibleLocations(open ? selectedEmployeeId : '');
   const { data: workSchedules } = useManualAttendanceWorkSchedules(
     open && Boolean(selectedEmployeeId),
@@ -293,6 +303,10 @@ export function AttendanceReviewDialog({
       reviewNote.trim().length < 5
     )
       return;
+    if (requiresEvidence && !hasAnyEvidence) {
+      toast.error('Bắt buộc đính kèm ít nhất 1 ảnh minh chứng.');
+      return;
+    }
     const workDate = reviewWorkDate || record.workDate.slice(0, 10);
     const toIso = (time: string) => vnIsoFromWorkDateAndTime(workDate, time);
     submittingRef.current = true;
@@ -774,15 +788,17 @@ export function AttendanceReviewDialog({
               onChange={(event) => setReviewNote(event.target.value)}
               minLength={5}
               maxLength={1000}
-              placeholder="Ví dụ: Hôm nay làm thay ca chiều theo phân công của quản lý."
+              placeholder="Nhập nội dung giải trình"
               className="min-h-24 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm"
             />
           </div>
           <div className="space-y-2">
             <Label>
-              {reviewReason === 'MISSED_PUNCH' && !photo
-                ? `Ảnh minh chứng * (${reviewEvidencePhotos.length}/5 ảnh)`
-                : `Ảnh minh chứng (${reviewEvidencePhotos.length}/5 ảnh)`}
+              {isManagerOnBehalf
+                ? `Ảnh minh chứng (Tùy chọn) · ${reviewEvidencePhotos.length}/5`
+                : !photo
+                  ? `Ảnh minh chứng * (${reviewEvidencePhotos.length}/5)`
+                  : `Ảnh minh chứng (${reviewEvidencePhotos.length}/5)`}
             </Label>
             <EvidencePhotoAddButton
               remainingSlots={Math.max(0, 5 - reviewEvidencePhotos.length)}
@@ -791,6 +807,11 @@ export function AttendanceReviewDialog({
               }
               onProcessingChange={setCompressingPhotos}
             />
+            {requiresEvidence && !hasAnyEvidence ? (
+              <p role="alert" className="text-xs text-rose-600">
+                Bắt buộc đính kèm ít nhất 1 ảnh minh chứng.
+              </p>
+            ) : null}
             <EvidencePhotoGrid
               photos={reviewEvidencePhotos}
               altPrefix="Ảnh chứng minh"
@@ -816,6 +837,7 @@ export function AttendanceReviewDialog({
                 createCorrection.isPending ||
                 !reviewReason ||
                 reviewNote.trim().length < 5 ||
+                (requiresEvidence && !hasAnyEvidence) ||
                 (reviewReason === 'FACE_UNRECOGNIZED' && !reviewTargetEmployeeId) ||
                 (reviewReason === 'GPS_UNAVAILABLE' && !reviewBranchLocationId) ||
                 (reviewReason === 'WRONG_SCHEDULE' &&
@@ -833,7 +855,6 @@ export function AttendanceReviewDialog({
                     reviewWorkDate > today ||
                     !reviewWorkScheduleId ||
                     !reviewWorkScheduleBranchIds[0] ||
-                    !hasAnyEvidence ||
                     !isCompleteTime(reviewCheckInTime) ||
                     !isCompleteTime(reviewCheckOutTime) ||
                     timeToMinutes(reviewCheckOutTime) <= timeToMinutes(reviewCheckInTime)))

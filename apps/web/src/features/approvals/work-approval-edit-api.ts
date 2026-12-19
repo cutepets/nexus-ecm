@@ -3,7 +3,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import type {
+  AttendanceSessionSourceType,
   AuthUser,
+  ResolvedAttendanceActualLayer,
+  ResolvedAttendanceEffectiveLayer,
   UpdateWorkApprovalRequestInput,
   UpdateWorkApprovalRequestResponse,
   WorkApprovalHistoryChange,
@@ -22,27 +25,38 @@ export interface ActualAttendanceShiftTimes {
   hasShift2: boolean;
 }
 
-export function extractActualPunchTimes(
-  record?: Pick<AttendanceRecord, 'checkInAt' | 'checkOutAt' | 'sessions'> | null,
-): ActualAttendanceShiftTimes {
-  if (!record) {
-    return {
-      in1: '',
-      out1: '',
-      in2: '',
-      out2: '',
-      hasAny: false,
-      hasShift2: false,
-    };
-  }
-  const ordered = [...(record.sessions ?? [])].sort((a, b) => a.sequence - b.sequence);
+const EMPTY_SHIFT_TIMES: ActualAttendanceShiftTimes = {
+  in1: '',
+  out1: '',
+  in2: '',
+  out2: '',
+  hasAny: false,
+  hasShift2: false,
+};
+
+function extractShiftTimesFromSessions(params: {
+  sessions?: ReadonlyArray<{
+    sequence: number;
+    checkInAt?: string | null;
+    checkOutAt?: string | null;
+    source?: string;
+  }> | null;
+  checkInAt?: string | null;
+  checkOutAt?: string | null;
+  excludeOverlay?: boolean;
+}): ActualAttendanceShiftTimes {
+  const rawSessions = params.sessions ?? [];
+  const filtered = params.excludeOverlay
+    ? rawSessions.filter((session) => session.source !== 'APPROVED_OVERLAY')
+    : rawSessions;
+  const ordered = [...filtered].sort((a, b) => a.sequence - b.sequence);
   const s1 = ordered.find((s) => s.sequence === 1) ?? ordered[0];
   const s2 = ordered.find((s) => s.sequence === 2) ?? (ordered.length > 1 ? ordered[1] : undefined);
 
-  const in1 = formatVnTime(s1?.checkInAt ?? record.checkInAt, {
+  const in1 = formatVnTime(s1 ? s1.checkInAt : params.checkInAt, {
     seconds: false,
   });
-  const out1 = formatVnTime(s1 ? s1.checkOutAt : record.checkOutAt, {
+  const out1 = formatVnTime(s1 ? s1.checkOutAt : params.checkOutAt, {
     seconds: false,
   });
   const in2 = formatVnTime(s2?.checkInAt, { seconds: false });
@@ -50,6 +64,53 @@ export function extractActualPunchTimes(
   const hasShift2 = Boolean(in2 || out2);
   const hasAny = Boolean(in1 || out1 || hasShift2);
   return { in1, out1, in2, out2, hasAny, hasShift2 };
+}
+
+export function extractActualPunchTimes(
+  record?:
+    | (Pick<AttendanceRecord, 'checkInAt' | 'checkOutAt' | 'sessions'> & {
+        actual?: ResolvedAttendanceActualLayer | null;
+      })
+    | ResolvedAttendanceActualLayer
+    | null,
+): ActualAttendanceShiftTimes {
+  if (!record) return EMPTY_SHIFT_TIMES;
+  const actualLayer = 'actual' in record && record.actual ? record.actual : null;
+  if (actualLayer) {
+    return extractShiftTimesFromSessions({
+      sessions: actualLayer.sessions,
+      checkInAt: actualLayer.checkInAt,
+      checkOutAt: actualLayer.checkOutAt,
+      excludeOverlay: true,
+    });
+  }
+  return extractShiftTimesFromSessions({
+    sessions: record.sessions,
+    checkInAt: record.checkInAt,
+    checkOutAt: record.checkOutAt,
+    excludeOverlay: true,
+  });
+}
+
+export function extractEffectivePunchTimes(
+  effective?: ResolvedAttendanceEffectiveLayer | null,
+): ActualAttendanceShiftTimes {
+  if (!effective) return EMPTY_SHIFT_TIMES;
+  return extractShiftTimesFromSessions({
+    sessions: effective.sessions,
+    checkInAt: effective.checkInAt,
+    checkOutAt: effective.checkOutAt,
+    excludeOverlay: false,
+  });
+}
+
+export function formatAttendanceSessionSourceLabel(
+  source?: AttendanceSessionSourceType | 'APPROVED_OVERLAY' | null,
+): string | null {
+  if (source === 'ADMIN_EDIT') return 'Quản lý sửa';
+  if (source === 'ACTUAL_PUNCH') return 'Chấm thật';
+  if (source === 'APPROVED_OVERLAY') return 'Từ đơn duyệt';
+  return null;
 }
 
 export function formatActualShiftHint(inTime: string, outTime: string): string {

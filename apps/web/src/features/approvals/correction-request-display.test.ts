@@ -5,6 +5,7 @@ import {
   resolveCurrentAttendanceDisplay,
   resolveProposedShiftsDisplay,
 } from './correction-request-display';
+import { extractActualPunchTimes, extractEffectivePunchTimes } from './work-approval-edit-api';
 
 const EMPTY_ACTUAL = {
   in1: '',
@@ -200,5 +201,139 @@ describe('correction-request-display — tách chấm công hiện tại và đ�
       assert.deepEqual(display.shift1.outSlot, { time: '', source: 'not_applicable' });
       assert.equal(display.hasMissingRequiredOut, false);
     }
+  });
+
+  it('tách tuyệt đối Chấm công thực tế (actual) khỏi Hiệu lực tính công (effective) khi duyệt và duyệt lại bù công', () => {
+    const actualLayer = {
+      attendanceId: 'att-1',
+      checkInAt: '2026-12-18T10:14:00.000Z', // 17:14 VN
+      checkOutAt: null,
+      checkInLocationId: 'loc-1',
+      checkOutLocationId: null,
+      branchId: 'br-1',
+      branchCode: 'CT',
+      branchName: 'Chiến Thắng',
+      attendanceBranchName: 'Chiến Thắng',
+      schedule: {
+        id: 'sch-1',
+        name: 'Ca chiều',
+        startTime: '17:00',
+        endTime: '22:00',
+        secondStartTime: null,
+        secondEndTime: null,
+        source: 'ROSTER' as const,
+      },
+      status: 'PRESENT',
+      hasAdminEdit: false,
+      punchCompleteness: 'PARTIAL' as const,
+      sessions: [
+        {
+          id: 'sess-1',
+          sequence: 1,
+          checkInAt: '2026-12-18T10:14:00.000Z',
+          checkOutAt: null,
+          checkInLocationId: 'loc-1',
+          checkOutLocationId: null,
+          checkInBranchId: 'br-1',
+          checkInBranchCode: 'CT',
+          checkInBranchName: 'Chiến Thắng',
+          checkOutBranchId: null,
+          checkOutBranchCode: null,
+          checkOutBranchName: null,
+          attendanceBranchName: 'Chiến Thắng',
+          source: 'ACTUAL_PUNCH' as const,
+        },
+      ],
+    };
+
+    const effectiveApproved = {
+      checkInAt: '2026-12-18T10:14:00.000Z',
+      checkOutAt: '2026-12-18T15:00:00.000Z', // 22:00 VN
+      checkInLocationId: 'loc-1',
+      checkOutLocationId: null,
+      branchId: 'br-1',
+      branchCode: 'CT',
+      branchName: 'Chiến Thắng',
+      attendanceBranchName: 'Chiến Thắng',
+      schedule: actualLayer.schedule,
+      status: 'PRESENT',
+      punchCompleteness: 'COMPLETE' as const,
+      sessions: [
+        {
+          ...actualLayer.sessions[0],
+          checkOutAt: '2026-12-18T15:00:00.000Z',
+          checkOutOverriddenByRequestId: 'corr-1',
+        },
+      ],
+      hasApprovedOverlay: true,
+      hasApprovedLeave: false,
+      leaveRequestId: null,
+      leaveTypeName: null,
+      leaveIsPaid: null,
+      latePenaltyWaived: false,
+      earlyLeavePenaltyWaived: false,
+      overtimeApprovedMinutes: 0,
+      missingPunchPenaltyOverride: 0,
+      manualLatePenaltyOverride: null,
+      manualRewardOverride: null,
+      isWrongShift: false,
+      isForgotCheckout: false,
+      wrongShiftMinutes: null,
+      statusFlags: [],
+    };
+
+    const appliedSources = [
+      {
+        source: 'CORRECTION' as const,
+        domain: 'PUNCH_TIME' as const,
+        requestId: 'corr-1',
+        requestType: 'MISSED_PUNCH',
+        reviewedAt: '2026-12-19T03:00:00.000Z',
+        label: 'Bù công',
+      },
+    ];
+
+    const actualTimes = extractActualPunchTimes({ actual: actualLayer });
+    assert.equal(actualTimes.in1, '17:14');
+    assert.equal(actualTimes.out1, '');
+
+    const approvedDisplay = resolveCurrentAttendanceDisplay({
+      actualTimes,
+      actualLayer,
+      effectiveLayer: effectiveApproved,
+      appliedSources,
+    });
+    assert.equal(approvedDisplay.in1, '17:14');
+    assert.equal(approvedDisplay.out1, '');
+    assert.equal(approvedDisplay.statusLabel, 'Chấm thiếu');
+    assert.equal(approvedDisplay.statusTone, 'amber');
+    assert.ok(approvedDisplay.effectiveOverlay);
+    assert.equal(approvedDisplay.effectiveOverlay?.in1, '17:14');
+    assert.equal(approvedDisplay.effectiveOverlay?.out1, '22:00');
+    assert.equal(approvedDisplay.effectiveOverlay?.appliedSources[0]?.label, 'Bù công');
+
+    const effTimes = extractEffectivePunchTimes(effectiveApproved);
+    assert.equal(effTimes.in1, '17:14');
+    assert.equal(effTimes.out1, '22:00');
+
+    // Sau khi bấm Duyệt lại (CANCEL_APPROVAL), hasApprovedOverlay = false
+    const reopenedDisplay = resolveCurrentAttendanceDisplay({
+      actualTimes,
+      actualLayer,
+      effectiveLayer: {
+        ...effectiveApproved,
+        checkOutAt: null,
+        punchCompleteness: 'PARTIAL',
+        sessions: actualLayer.sessions,
+        hasApprovedOverlay: false,
+        isForgotCheckout: true,
+        statusFlags: ['FORGOT_CHECKOUT'],
+      },
+      appliedSources: [],
+    });
+    assert.equal(reopenedDisplay.in1, '17:14');
+    assert.equal(reopenedDisplay.out1, '');
+    assert.equal(reopenedDisplay.statusLabel, 'Chấm thiếu');
+    assert.equal(reopenedDisplay.effectiveOverlay, null);
   });
 });

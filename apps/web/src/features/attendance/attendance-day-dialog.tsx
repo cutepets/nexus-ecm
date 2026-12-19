@@ -61,9 +61,141 @@ export function ApprovalStatus({ status }: { status: AttendanceRecord['approvalD
   return <StatusBadge status={status} />;
 }
 
+function actualSessionOf(record: AttendanceRecord, sequence: number) {
+  const actualSessions = record.actual?.sessions?.filter(
+    (item) => item.source !== 'APPROVED_OVERLAY',
+  );
+  if (actualSessions?.length) {
+    return actualSessions.find((item) => item.sequence === sequence);
+  }
+  return record.sessions?.find((item) => item.sequence === sequence);
+}
+
+function effectiveSessionOf(record: AttendanceRecord, sequence: number) {
+  if (!record.effective?.hasApprovedOverlay) return null;
+  return record.effective.sessions?.find((item) => item.sequence === sequence) ?? null;
+}
+
 function sessionTime(record: AttendanceRecord, sequence: number, kind: 'in' | 'out') {
-  const session = record.sessions?.find((item) => item.sequence === sequence);
+  const session = actualSessionOf(record, sequence);
   return timeOf(kind === 'in' ? session?.checkInAt : session?.checkOutAt);
+}
+
+function formatEffectiveSessionLine(record: AttendanceRecord, sequence: number): string | null {
+  const eff = effectiveSessionOf(record, sequence);
+  if (!eff) return null;
+  const actual = actualSessionOf(record, sequence);
+  const effIn = formatVnTime(eff.checkInAt, { seconds: false });
+  const effOut = formatVnTime(eff.checkOutAt, { seconds: false });
+  const actIn = formatVnTime(actual?.checkInAt, { seconds: false });
+  const actOut = formatVnTime(actual?.checkOutAt, { seconds: false });
+  if (!effIn && !effOut) return null;
+  if (effIn === actIn && effOut === actOut && eff.source !== 'APPROVED_OVERLAY') return null;
+  return `${effIn || '—'}–${effOut || '—'}`;
+}
+
+function SessionSourceTag({ source }: { source?: string | null }) {
+  if (source === 'ADMIN_EDIT') {
+    return <Badge tone="purple">Quản lý sửa</Badge>;
+  }
+  return null;
+}
+
+function EffectiveOverlaySummaryBox({ record }: { record: AttendanceRecord }) {
+  const effective = record.effective;
+  if (!effective?.hasApprovedOverlay) return null;
+  const sources = record.appliedSources ?? [];
+  const effSessions = [...(effective.sessions ?? [])].sort((a, b) => a.sequence - b.sequence);
+  const effectiveBranch = effective.attendanceBranchName ?? effective.branchName ?? null;
+  const effectiveSchedule = effective.schedule
+    ? `${effective.schedule.name} (${effective.schedule.startTime}–${effective.schedule.endTime}${
+        effective.schedule.secondStartTime && effective.schedule.secondEndTime
+          ? ` · ${effective.schedule.secondStartTime}–${effective.schedule.secondEndTime}`
+          : ''
+      })`
+    : null;
+
+  return (
+    <section
+      data-testid="attendance-effective-overlay"
+      className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 text-sm"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold text-emerald-950">Hiệu lực tính công</h3>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {sources.map((src) => (
+            <Badge key={`${src.source}-${src.requestId}-${src.domain}`} tone="mint">
+              {src.label}
+            </Badge>
+          ))}
+          {effective.statusFlags?.includes('WRONG_SHIFT') ? (
+            <StatusBadge status="WRONG_SHIFT" />
+          ) : null}
+          {effective.statusFlags?.includes('FORGOT_CHECKOUT') ? (
+            <StatusBadge status="FORGOT_CHECKOUT" />
+          ) : null}
+        </div>
+      </div>
+
+      {effectiveSchedule || effectiveBranch ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <p className="text-xs text-emerald-900/75">Ca hiệu lực</p>
+            <p className="mt-0.5 font-medium text-emerald-950">{effectiveSchedule ?? '—'}</p>
+          </div>
+          <div>
+            <p className="text-xs text-emerald-900/75">Chi nhánh</p>
+            <p className="mt-0.5 font-medium text-emerald-950">{effectiveBranch ?? '—'}</p>
+          </div>
+        </div>
+      ) : null}
+
+      {effSessions.length > 0 ? (
+        <div className={effSessions.length > 1 ? 'grid gap-2.5 sm:grid-cols-2' : 'space-y-2'}>
+          {effSessions.map((session) => (
+            <div
+              key={`${session.id ?? 'overlay'}-${session.sequence}`}
+              className="rounded-lg bg-white/85 px-3 py-2"
+            >
+              <div className="flex items-center justify-between gap-2 text-xs text-emerald-900/80">
+                <span className="font-medium">
+                  {effSessions.length > 1 ? `Ca ${session.sequence}` : 'Giờ tính công'}
+                </span>
+                {session.attendanceBranchName ? <span>{session.attendanceBranchName}</span> : null}
+              </div>
+              <p className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-medium tabular-nums text-emerald-950">
+                <span>
+                  <span className="text-emerald-800/80">In:</span>{' '}
+                  {formatVnTime(session.checkInAt, { seconds: false }) || '—'}
+                </span>
+                <span className="text-emerald-700/40">·</span>
+                <span>
+                  <span className="text-emerald-800/80">Out:</span>{' '}
+                  {formatVnTime(session.checkOutAt, { seconds: false }) || '—'}
+                </span>
+              </p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {effective.hasApprovedLeave ||
+      effective.latePenaltyWaived ||
+      effective.earlyLeavePenaltyWaived ||
+      effective.overtimeApprovedMinutes > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {effective.hasApprovedLeave ? (
+            <Badge tone="purple">{effective.leaveTypeName || 'Nghỉ phép'}</Badge>
+          ) : null}
+          {effective.latePenaltyWaived ? <Badge tone="mint">Miễn phạt muộn</Badge> : null}
+          {effective.earlyLeavePenaltyWaived ? <Badge tone="mint">Miễn phạt về sớm</Badge> : null}
+          {effective.overtimeApprovedMinutes > 0 ? (
+            <Badge tone="cyan">OT duyệt {effective.overtimeApprovedMinutes}p</Badge>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
 }
 
 function duration(minutes?: number) {
@@ -368,11 +500,17 @@ export const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
     size: 140,
     cell: ({ row }) => {
       const session = row.original.sessions?.find((item) => item.sequence === 1);
+      const effectiveLine = formatEffectiveSessionLine(row.original, 1);
       return (
         <div className="flex min-w-64 items-center gap-2">
-          <div className="grid shrink-0 gap-1 whitespace-nowrap">
-            <span>In: {sessionTime(row.original, 1, 'in')}</span>
-            <span>Out: {sessionTime(row.original, 1, 'out')}</span>
+          <div className="grid shrink-0 gap-1 whitespace-nowrap tabular-nums">
+            <span>In: {sessionTime(row.original, 1, 'in') || '—'}</span>
+            <span>Out: {sessionTime(row.original, 1, 'out') || '—'}</span>
+            {effectiveLine ? (
+              <span className="text-xs font-medium text-emerald-700">
+                Hiệu lực: {effectiveLine}
+              </span>
+            ) : null}
           </div>
           <div className="flex items-center gap-1">
             {session?.checkInPhoto ? (
@@ -408,11 +546,17 @@ export const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
     size: 180,
     cell: ({ row }) => {
       const session = row.original.sessions?.find((item) => item.sequence === 2);
+      const effectiveLine = formatEffectiveSessionLine(row.original, 2);
       return (
         <div className="flex min-w-64 items-center gap-2">
-          <div className="grid shrink-0 gap-1 whitespace-nowrap">
+          <div className="grid shrink-0 gap-1 whitespace-nowrap tabular-nums">
             <span>In: {sessionTime(row.original, 2, 'in')}</span>
             <span>Out: {sessionTime(row.original, 2, 'out')}</span>
+            {effectiveLine ? (
+              <span className="text-xs font-medium text-emerald-700">
+                Hiệu lực: {effectiveLine}
+              </span>
+            ) : null}
           </div>
           <div className="flex items-center gap-1">
             {session?.checkInPhoto ? (
@@ -446,25 +590,56 @@ export const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
     id: 'branch',
     header: 'Chi nhánh',
     size: 105,
-    cell: ({ row }) => row.original.attendanceBranchName ?? '',
+    cell: ({ row }) => {
+      const actualBranch =
+        row.original.actual?.attendanceBranchName ??
+        row.original.actual?.branchName ??
+        row.original.attendanceBranchName ??
+        '';
+      const effectiveBranch = row.original.effective?.hasApprovedOverlay
+        ? (row.original.effective.attendanceBranchName ?? row.original.effective.branchName ?? '')
+        : '';
+      return (
+        <div className="grid gap-0.5">
+          <span>{actualBranch}</span>
+          {effectiveBranch && effectiveBranch !== actualBranch ? (
+            <span className="text-xs font-medium text-emerald-700">
+              Hiệu lực: {effectiveBranch}
+            </span>
+          ) : null}
+        </div>
+      );
+    },
   },
   {
     id: 'schedule',
     header: 'Ca làm',
     size: 130,
-    cell: ({ row }) => (
-      <div className="grid gap-1">
-        <span>{row.original.workScheduleName ?? ''}</span>
-        {row.original.workScheduleTimes?.length ? (
-          <span className="text-xs text-ink-muted">
-            {row.original.workScheduleTimes.join(' · ')}
-          </span>
-        ) : null}
-        {row.original.exceptionType === 'WRONG_SCHEDULE' && (
-          <span className="text-xs font-medium text-amber-700">Sai lịch</span>
-        )}
-      </div>
-    ),
+    cell: ({ row }) => {
+      const actualScheduleName =
+        row.original.actual?.schedule?.name ?? row.original.workScheduleName ?? '';
+      const effectiveScheduleName = row.original.effective?.hasApprovedOverlay
+        ? (row.original.effective.schedule?.name ?? '')
+        : '';
+      return (
+        <div className="grid gap-1">
+          <span>{actualScheduleName}</span>
+          {row.original.workScheduleTimes?.length ? (
+            <span className="text-xs tabular-nums text-ink-muted">
+              {row.original.workScheduleTimes.join(' · ')}
+            </span>
+          ) : null}
+          {effectiveScheduleName && effectiveScheduleName !== actualScheduleName ? (
+            <span className="text-xs font-medium text-emerald-700">
+              Hiệu lực: {effectiveScheduleName}
+            </span>
+          ) : null}
+          {row.original.exceptionType === 'WRONG_SCHEDULE' && (
+            <span className="text-xs font-medium text-amber-700">Sai lịch</span>
+          )}
+        </div>
+      );
+    },
   },
   {
     id: 'totalHours',
@@ -496,15 +671,30 @@ export const RECORD_COLUMNS: ColumnDef<AttendanceRecord>[] = [
     accessorKey: 'status',
     header: 'Trạng thái',
     size: 130,
-    cell: ({ row }) => (
-      <AttendanceStatusBadges
-        status={row.original.status}
-        isWrongShift={row.original.isWrongShift}
-        isForgotCheckout={row.original.isForgotCheckout}
-        isRootedDevice={row.original.isRootedDevice}
-        statusFlags={row.original.statusFlags}
-      />
-    ),
+    cell: ({ row }) => {
+      const eff = row.original.effective;
+      const sources = row.original.appliedSources ?? [];
+      return (
+        <div className="flex flex-col items-start gap-1">
+          <AttendanceStatusBadges
+            status={eff?.status ?? row.original.status}
+            isWrongShift={eff?.isWrongShift ?? row.original.isWrongShift}
+            isForgotCheckout={eff?.isForgotCheckout ?? row.original.isForgotCheckout}
+            isRootedDevice={row.original.isRootedDevice}
+            statusFlags={eff?.statusFlags ?? row.original.statusFlags}
+          />
+          {eff?.hasApprovedOverlay && sources.length > 0 ? (
+            <div className="flex flex-wrap gap-1">
+              {sources.map((src) => (
+                <Badge key={`${src.source}-${src.requestId}-${src.domain}`} tone="mint">
+                  {src.label}
+                </Badge>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      );
+    },
   },
   {
     accessorKey: 'approvalDisplayStatus',
@@ -1314,10 +1504,12 @@ export function AttendanceDayDialog({
                   <dt className="font-bold text-ink-muted">Trạng thái</dt>
                   <dd className="mt-1">
                     <AttendanceStatusBadges
-                      status={record.status}
-                      isWrongShift={record.isWrongShift}
-                      isForgotCheckout={record.isForgotCheckout}
-                      statusFlags={record.statusFlags}
+                      status={record.effective?.status ?? record.status}
+                      isWrongShift={record.effective?.isWrongShift ?? record.isWrongShift}
+                      isForgotCheckout={
+                        record.effective?.isForgotCheckout ?? record.isForgotCheckout
+                      }
+                      statusFlags={record.effective?.statusFlags ?? record.statusFlags}
                     />
                   </dd>
                 </div>
@@ -1343,9 +1535,9 @@ export function AttendanceDayDialog({
                   <h3 className="font-bold text-ink">
                     {editingRecord
                       ? canEditDirectTime
-                        ? 'Chỉnh sửa bản ghi chấm công'
+                        ? 'Chỉnh sửa chấm công thực tế'
                         : 'Điều chỉnh ca làm & phạt/thưởng'
-                      : 'Chi tiết bản ghi chấm công'}
+                      : 'Chấm công thực tế'}
                   </h3>
                   {editingRecord ? (
                     <div className="flex shrink-0 items-center gap-2">
@@ -1441,12 +1633,15 @@ export function AttendanceDayDialog({
                           key={session.id}
                           className="flex h-full min-w-0 flex-col rounded-xl border border-border p-4"
                         >
-                          <p className="truncate text-lg font-semibold">
-                            Ca {session.sequence}
-                            {session.attendanceBranchName
-                              ? ` · ${session.attendanceBranchName}`
-                              : ''}
-                          </p>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="truncate text-lg font-semibold">
+                              Ca {session.sequence}
+                              {session.attendanceBranchName
+                                ? ` · ${session.attendanceBranchName}`
+                                : ''}
+                            </p>
+                            <SessionSourceTag source={session.source} />
+                          </div>
                           <div className="mt-4 grid grid-cols-2 gap-3">
                             <div className="min-w-0 text-sm text-ink-muted">
                               <span className="block">Giờ vào</span>
@@ -1849,6 +2044,7 @@ export function AttendanceDayDialog({
                   </div>
                 )}
               </section>
+              <EffectiveOverlaySummaryBox record={record} />
               {canReviewAttendance && record.approvalStatus === 'PENDING' ? (
                 <ApprovalItemsReviewer record={record} onDeleted={() => onOpenChange(false)} />
               ) : (
@@ -1983,11 +2179,13 @@ export function AttendanceDayDialog({
                   <dt className="font-bold text-ink-muted">Trạng thái</dt>
                   <dd className="mt-1">
                     <AttendanceStatusBadges
-                      status={record.status}
-                      isWrongShift={record.isWrongShift}
-                      isForgotCheckout={record.isForgotCheckout}
+                      status={record.effective?.status ?? record.status}
+                      isWrongShift={record.effective?.isWrongShift ?? record.isWrongShift}
+                      isForgotCheckout={
+                        record.effective?.isForgotCheckout ?? record.isForgotCheckout
+                      }
                       isRootedDevice={record.isRootedDevice}
-                      statusFlags={record.statusFlags}
+                      statusFlags={record.effective?.statusFlags ?? record.statusFlags}
                     />
                   </dd>
                 </div>
@@ -2038,7 +2236,7 @@ export function AttendanceDayDialog({
               ) : null}
               <section className="rounded-xl border border-border bg-canvas/40 p-4">
                 <div className="flex items-center justify-between gap-3">
-                  <h3 className="font-bold text-ink">Chi tiết bản ghi chấm công</h3>
+                  <h3 className="font-bold text-ink">Chấm công thực tế</h3>
                   {canManageAttendance ? (
                     <Button
                       type="button"
@@ -2108,10 +2306,13 @@ export function AttendanceDayDialog({
                           key={session.id}
                           className="flex h-full min-w-0 flex-col rounded-xl border border-border p-4"
                         >
-                          <p className="truncate text-lg font-semibold">
-                            Ca {session.sequence}
-                            {branchName ? ` · ${branchName}` : ''}
-                          </p>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="truncate text-lg font-semibold">
+                              Ca {session.sequence}
+                              {branchName ? ` · ${branchName}` : ''}
+                            </p>
+                            <SessionSourceTag source={session.source} />
+                          </div>
                           <div className="mt-4 grid grid-cols-2 gap-3">
                             <div className="min-w-0 text-sm text-ink-muted">
                               <span className="block">Giờ vào</span>
@@ -2164,6 +2365,7 @@ export function AttendanceDayDialog({
                   </div>
                 </div>
               </section>
+              <EffectiveOverlaySummaryBox record={record} />
               {canManageAttendance && editingRecord ? (
                 <section className="rounded-xl border border-border bg-canvas/40 p-4">
                   <div className="hidden">

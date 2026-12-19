@@ -3,6 +3,7 @@ import { AttendanceController } from './attendance.controller';
 import { AttendanceCheckoutReminderService } from './attendance-checkout-reminder.service';
 import { AttendanceService } from './attendance.service';
 import { ArcFaceService } from './arcface.service';
+import { EffectiveAttendanceResolver } from './effective-attendance.resolver';
 import {
   CHECKOUT_REMINDER_EXTRA_CHANNELS,
   CheckoutReminderDispatcher,
@@ -22,6 +23,7 @@ import { LeaveModule } from '../leave/leave.module';
   imports: [NotificationModule, LeaveModule],
   controllers: [AttendanceController, FaceController],
   providers: [
+    EffectiveAttendanceResolver,
     ArcFaceService,
     AttendanceService,
     FaceService,
@@ -39,5 +41,6 @@ import { LeaveModule } from '../leave/leave.module';
     CheckoutReminderDispatcher,
     AttendanceCheckoutReminderService,
   ],
+  exports: [EffectiveAttendanceResolver],
 })
 export class AttendanceModule {}

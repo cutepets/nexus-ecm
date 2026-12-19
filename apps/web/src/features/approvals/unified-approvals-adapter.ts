@@ -297,6 +297,9 @@ export function unifiedItemToCorrectionRequest(
       ...(entry.changes?.length ? { changes: entry.changes } : {}),
     })) as AttendanceCorrectionRequest['history'],
     employee: item.employee,
+    actual: item.actual ?? null,
+    effective: item.effective ?? null,
+    appliedSources: item.appliedSources ?? [],
   };
 }
 
@@ -384,7 +387,13 @@ export function unifiedItemToAttendanceRecord(item: UnifiedWorkApprovalItem): At
       checkInLocationId: session.checkInLocationId,
       checkOutLocationId: session.checkOutLocationId,
       attendanceBranchName: session.attendanceBranchName,
+      source: session.source,
+      editedById: session.editedById ?? null,
+      editedAt: session.editedAt ?? null,
     })),
+    actual: item.actual ?? meta?.actual ?? null,
+    effective: item.effective ?? meta?.effective ?? null,
+    appliedSources: item.appliedSources ?? meta?.appliedSources ?? [],
     employee: {
       id: item.employee.id,
       fullName: item.employee.fullName,

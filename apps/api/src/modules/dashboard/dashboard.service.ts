@@ -1,7 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { resolveSafeTimezone, workDateInTimeZone } from '../../common/utils/company-time';
+import { EffectiveAttendanceResolver } from '../attendance/effective-attendance.resolver';
 
 const VALID_AUDIT_ACTIONS = new Set([
   'LOGIN',
@@ -59,7 +60,14 @@ function sanitizeAuditValue(value: unknown, depth = 0): unknown {
 
 @Injectable()
 export class DashboardService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly effectiveResolver?: EffectiveAttendanceResolver,
+  ) {}
+
+  private getEffectiveResolver(): EffectiveAttendanceResolver {
+    return this.effectiveResolver ?? new EffectiveAttendanceResolver(this.prisma);
+  }
 
   /** Executive KPI summary aggregated across modules. */
   async summary() {
@@ -68,11 +76,12 @@ export class DashboardService {
       where: { id: 'default' },
       select: { timezone: true },
     });
-    const workDate = workDateInTimeZone(today, resolveSafeTimezone(setting?.timezone));
+    const timezone = resolveSafeTimezone(setting?.timezone);
+    const workDate = workDateInTimeZone(today, timezone);
     const [
       totalEmployees,
       activeEmployees,
-      presentToday,
+      activeEmployeeRows,
       activeProjects,
       pendingTasks,
       pendingLeaves,
@@ -81,11 +90,38 @@ export class DashboardService {
       this.prisma.employee.count({
         where: { deletedAt: null, workStatus: { in: ['PERMANENT', 'PROBATION'] } },
       }),
-      this.prisma.attendance.count({ where: { workDate, status: { in: ['PRESENT', 'LATE'] } } }),
+      typeof this.prisma.employee?.findMany === 'function'
+        ? this.prisma.employee.findMany({
+            where: { deletedAt: null },
+            select: { id: true },
+          })
+        : Promise.resolve([]),
       this.prisma.project.count({ where: { status: 'ACTIVE' } }),
       this.prisma.task.count({ where: { status: { not: 'DONE' } } }),
       this.prisma.leaveRequest.count({ where: { status: 'PENDING' } }),
     ]);
+
+    let presentToday = 0;
+    if (activeEmployeeRows.length > 0) {
+      const resolvedMap = await this.getEffectiveResolver().resolveBatch({
+        employeeIds: activeEmployeeRows.map((e) => e.id),
+        startDate: workDate,
+        endDate: workDate,
+        timezone,
+      });
+      for (const day of resolvedMap.values()) {
+        if (
+          !day.effective.hasApprovedLeave &&
+          (day.effective.status === 'PRESENT' || day.effective.status === 'LATE')
+        ) {
+          presentToday += 1;
+        }
+      }
+    } else {
+      presentToday = await this.prisma.attendance.count({
+        where: { workDate, status: { in: ['PRESENT', 'LATE'] } },
+      });
+    }
 
     return {
       totalEmployees,

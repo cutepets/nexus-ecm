@@ -4,6 +4,7 @@ import type { RequestUser } from '../../common/decorators/current-user.decorator
 import { LeaveService } from '../leave/leave.service';
 import { AttendanceController } from './attendance.controller';
 import { AttendanceService } from './attendance.service';
+import { resolveAttendanceDayFromInputs } from './effective-attendance.resolver';
 import type { SchedulesService } from './schedules.service';
 import type { WorkRosterService } from './work-roster.service';
 
@@ -1404,14 +1405,21 @@ describe('PUT /attendance/work-approval-requests/:source/:id (Item 160 Stage 2a)
       );
 
       const updated = h.attendanceRows.find((r) => r.id === 'att-1')!;
-      const sessions = updated.sessions as Array<MutableRecord>;
       expect(updated.approvalStatus).toBe('APPROVED');
-      expect(sessions).toHaveLength(2);
-      expect((sessions[0].checkInAt as Date).toISOString()).toBe('2026-12-02T01:05:00.000Z');
-      expect((sessions[0].checkOutAt as Date).toISOString()).toBe('2026-12-02T05:00:00.000Z');
-      expect((sessions[1].checkInAt as Date).toISOString()).toBe('2026-12-02T06:30:00.000Z');
-      expect((sessions[1].checkOutAt as Date).toISOString()).toBe('2026-12-02T10:35:00.000Z');
-      expect((updated.checkOutAt as Date).toISOString()).toBe('2026-12-02T10:35:00.000Z');
+      // Item 946 Hard Invariant 1: Approval records decision without mutating actual AttendanceSession;
+      // EffectiveAttendanceResolver overlays approved Ca 1 + Ca 2 punches onto effective layer!
+      const resolved = resolveAttendanceDayFromInputs({
+        employeeId: String(updated.employeeId),
+        workDate: updated.workDate as Date,
+        timezone: 'Asia/Ho_Chi_Minh',
+        attendance: updated as never,
+      });
+      expect(resolved.effective.sessions).toHaveLength(2);
+      expect(resolved.effective.sessions[0].checkInAt).toBe('2026-12-02T01:05:00.000Z');
+      expect(resolved.effective.sessions[0].checkOutAt).toBe('2026-12-02T05:00:00.000Z');
+      expect(resolved.effective.sessions[1].checkInAt).toBe('2026-12-02T06:30:00.000Z');
+      expect(resolved.effective.sessions[1].checkOutAt).toBe('2026-12-02T10:35:00.000Z');
+      expect(resolved.effective.checkOutAt).toBe('2026-12-02T10:35:00.000Z');
     });
 
     it('does not overwrite actual session checkInAt when approving LATE_ARRIVAL', async () => {
@@ -1449,8 +1457,15 @@ describe('PUT /attendance/work-approval-requests/:source/:id (Item 160 Stage 2a)
 
       const updatedLate = h.attendanceRows.find((r) => r.id === 'att-conflict')!;
       const sessions = updatedLate.sessions as Array<MutableRecord>;
-      expect(updatedLate.latePenaltyWaived).toBe(true);
       expect((sessions[0].checkInAt as Date).toISOString()).toBe('2026-12-08T01:25:00.000Z');
+      const resolvedLate = resolveAttendanceDayFromInputs({
+        employeeId: String(updatedLate.employeeId),
+        workDate: updatedLate.workDate as Date,
+        timezone: 'Asia/Ho_Chi_Minh',
+        attendance: updatedLate as never,
+      });
+      expect(resolvedLate.effective.latePenaltyWaived).toBe(true);
+      expect(resolvedLate.effective.checkInAt).toBe('2026-12-08T01:25:00.000Z');
     });
   });
 });

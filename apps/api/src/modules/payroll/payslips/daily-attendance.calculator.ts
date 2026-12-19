@@ -1,5 +1,18 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../core/prisma/prisma.service';
+import {
+  EffectiveAttendanceResolver,
+  type ResolvedAttendanceDay,
+  resolveAttendanceDayFromInputs,
+  type ResolverAttendanceRecordInput,
+  type ResolverCorrectionRequestInput,
+  type ResolverDailyScheduleInput,
+  type ResolverExceptionRequestInput,
+  type ResolverLeaveRequestInput,
+  type ResolverScheduleAssignmentInput,
+  type ResolverScheduleOverrideInput,
+  type WorkScheduleInfoRef,
+} from '../../attendance/effective-attendance.resolver';
 import {
   DEFAULT_COMPANY_TIMEZONE,
   isoDateInTimeZone,
@@ -58,6 +71,7 @@ interface ComputeDayParams {
   scheduleSource: ResolvedScheduleSource | null;
   attendance?: DailyAttendanceRecordInput;
   leave?: ComputeDayLeave;
+  resolvedDay?: ResolvedAttendanceDay;
   config: ComputeDayConfig;
 }
 
@@ -85,7 +99,14 @@ interface InternalComputedDay {
  */
 @Injectable()
 export class DailyAttendanceCalculator {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly effectiveResolver?: EffectiveAttendanceResolver,
+  ) {}
+
+  private getEffectiveResolver(): EffectiveAttendanceResolver {
+    return this.effectiveResolver ?? new EffectiveAttendanceResolver(this.prisma);
+  }
 
   async calculateRange(
     params: DailyAttendanceRangeParams,
@@ -212,6 +233,10 @@ export class DailyAttendanceCalculator {
       scheduleAssignments,
       approvedLeaves,
       companyHolidays,
+      approvedCorrections,
+      approvedExceptions,
+      pendingCorrections,
+      pendingExceptions,
     ] = await Promise.all([
       this.prisma.attendance.findMany({
         where: {
@@ -220,7 +245,7 @@ export class DailyAttendanceCalculator {
         },
         include: {
           sessions: {
-            select: { checkInAt: true, checkOutAt: true, sequence: true },
+            select: { checkInAt: true, checkOutAt: true, sequence: true, source: true },
             orderBy: [{ sequence: 'asc' }, { checkInAt: 'asc' }],
           },
         },
@@ -298,13 +323,84 @@ export class DailyAttendanceCalculator {
             },
           })
         : Promise.resolve([]),
+      this.prisma.attendanceCorrectionRequest?.findMany
+        ? this.prisma.attendanceCorrectionRequest.findMany({
+            where: {
+              employeeId: { in: uniqueEmployeeIds },
+              workDate: { gte: fetchStartDateDb, lte: endDateDb },
+              status: 'APPROVED',
+            },
+            include: {
+              workSchedule: {
+                select: {
+                  id: true,
+                  name: true,
+                  startTime: true,
+                  endTime: true,
+                  secondStartTime: true,
+                  secondEndTime: true,
+                },
+              },
+            },
+          })
+        : Promise.resolve([]),
+      this.prisma.attendanceExceptionRequest?.findMany
+        ? this.prisma.attendanceExceptionRequest.findMany({
+            where: {
+              OR: [
+                { employeeId: { in: uniqueEmployeeIds } },
+                { targetEmployeeId: { in: uniqueEmployeeIds } },
+              ],
+              workDate: { gte: fetchStartDateDb, lte: endDateDb },
+              status: 'APPROVED',
+            },
+            include: {
+              workSchedule: {
+                select: {
+                  id: true,
+                  name: true,
+                  startTime: true,
+                  endTime: true,
+                  secondStartTime: true,
+                  secondEndTime: true,
+                },
+              },
+            },
+          })
+        : Promise.resolve([]),
+      this.prisma.attendanceCorrectionRequest?.findMany
+        ? this.prisma.attendanceCorrectionRequest.findMany({
+            where: {
+              employeeId: { in: uniqueEmployeeIds },
+              workDate: { gte: fetchStartDateDb, lte: endDateDb },
+              status: { in: ['PENDING', 'NEEDS_MORE_INFO'] },
+            },
+            select: { id: true, employeeId: true, workDate: true },
+          })
+        : Promise.resolve([]),
+      this.prisma.attendanceExceptionRequest?.findMany
+        ? this.prisma.attendanceExceptionRequest.findMany({
+            where: {
+              employeeId: { in: uniqueEmployeeIds },
+              workDate: { gte: fetchStartDateDb, lte: endDateDb },
+              status: { in: ['PENDING', 'NEEDS_MORE_INFO'] },
+            },
+            select: { id: true, employeeId: true, workDate: true },
+          })
+        : Promise.resolve([]),
     ]);
 
     const manualWorkScheduleIds = [
       ...new Set(
-        attendances
-          .map((item) => item.manualWorkScheduleId)
-          .filter((id): id is string => Boolean(id)),
+        [
+          ...attendances.map((item) => item.manualWorkScheduleId),
+          ...(approvedCorrections as Array<{ workScheduleId?: string | null }>).map(
+            (item) => item.workScheduleId,
+          ),
+          ...(approvedExceptions as Array<{ workScheduleId?: string | null }>).map(
+            (item) => item.workScheduleId,
+          ),
+        ].filter((id): id is string => Boolean(id)),
       ),
     ];
 
@@ -323,6 +419,74 @@ export class DailyAttendanceCalculator {
       : [];
 
     const timezone = resolveSafeTimezone(params.timezone ?? companySetting?.timezone);
+
+    // Index preloaded data once and resolve every day via resolveAttendanceDayFromInputs (0 duplicate queries!)
+    const rawAttendanceByKey = new Map<string, ResolverAttendanceRecordInput>();
+    for (const att of attendances) {
+      rawAttendanceByKey.set(
+        `${att.employeeId}:${this.isoDayFromUtcDate(att.workDate)}`,
+        att as unknown as ResolverAttendanceRecordInput,
+      );
+    }
+    const approvedCorrectionsByKey = new Map<string, ResolverCorrectionRequestInput[]>();
+    for (const corr of approvedCorrections as unknown as ResolverCorrectionRequestInput[]) {
+      const k = `${corr.employeeId}:${this.isoDayFromUtcDate(new Date(corr.workDate))}`;
+      const list = approvedCorrectionsByKey.get(k) ?? [];
+      list.push({ ...corr, status: corr.status ?? 'APPROVED' });
+      approvedCorrectionsByKey.set(k, list);
+    }
+    const approvedExceptionsByKey = new Map<string, ResolverExceptionRequestInput[]>();
+    for (const exc of approvedExceptions as unknown as ResolverExceptionRequestInput[]) {
+      const targetEmp =
+        exc.exceptionType === 'FACE_UNRECOGNIZED' && exc.targetEmployeeId
+          ? exc.targetEmployeeId
+          : exc.employeeId;
+      const k = `${targetEmp}:${this.isoDayFromUtcDate(new Date(exc.workDate))}`;
+      const list = approvedExceptionsByKey.get(k) ?? [];
+      list.push({ ...exc, status: exc.status ?? 'APPROVED' });
+      approvedExceptionsByKey.set(k, list);
+    }
+    const pendingReqIdsByKey = new Map<string, string[]>();
+    for (const pc of pendingCorrections as Array<{
+      id: string;
+      employeeId: string;
+      workDate: Date;
+    }>) {
+      const k = `${pc.employeeId}:${this.isoDayFromUtcDate(new Date(pc.workDate))}`;
+      const list = pendingReqIdsByKey.get(k) ?? [];
+      list.push(pc.id);
+      pendingReqIdsByKey.set(k, list);
+    }
+    for (const pe of pendingExceptions as Array<{
+      id: string;
+      employeeId: string;
+      workDate: Date;
+    }>) {
+      const k = `${pe.employeeId}:${this.isoDayFromUtcDate(new Date(pe.workDate))}`;
+      const list = pendingReqIdsByKey.get(k) ?? [];
+      list.push(pe.id);
+      pendingReqIdsByKey.set(k, list);
+    }
+    const rawDailyScheduleByKey = new Map<string, ResolverDailyScheduleInput>();
+    for (const ds of dailySchedules as unknown as ResolverDailyScheduleInput[]) {
+      rawDailyScheduleByKey.set(
+        `${ds.employeeId}:${this.isoDayFromUtcDate(new Date(ds.workDate))}`,
+        ds,
+      );
+    }
+    const rawOverrideByKey = new Map<string, ResolverScheduleOverrideInput>();
+    for (const ov of scheduleOverrides as unknown as ResolverScheduleOverrideInput[]) {
+      rawOverrideByKey.set(`${ov.employeeId}:${this.isoDayFromUtcDate(new Date(ov.workDate))}`, ov);
+    }
+    const rawLeavesByEmp = new Map<string, ResolverLeaveRequestInput[]>();
+    for (const lr of approvedLeaves as unknown as ResolverLeaveRequestInput[]) {
+      const list = rawLeavesByEmp.get(lr.employeeId) ?? [];
+      list.push({ ...lr, status: lr.status ?? 'APPROVED' });
+      rawLeavesByEmp.set(lr.employeeId, list);
+    }
+    const scheduleInfoById = new Map<string, WorkScheduleInfoRef>(
+      manualWorkSchedules.map((s) => [s.id, s]),
+    );
     const weekendDays = Array.isArray(params.weekendDays)
       ? params.weekendDays
       : Array.isArray(companySetting?.weekendDays)
@@ -455,10 +619,34 @@ export class DailyAttendanceCalculator {
         const monthKey = dateIso.slice(0, 7);
         const key = `${employeeId}:${dateIso}`;
         const attendance = attendanceByKey.get(key);
-        const leave = leaveByKey.get(key);
+        const resolvedDay = resolveAttendanceDayFromInputs({
+          employeeId,
+          workDate: dateIso,
+          timezone,
+          respectGeneratedRosterMonth,
+          rosterMonthExists: rosterMonthKeys.has(monthKey),
+          attendance: rawAttendanceByKey.get(key),
+          correctionRequests: approvedCorrectionsByKey.get(key),
+          exceptionRequests: approvedExceptionsByKey.get(key),
+          leaveRequests: rawLeavesByEmp.get(employeeId),
+          dailySchedule: rawDailyScheduleByKey.get(key),
+          scheduleOverride: rawOverrideByKey.get(key),
+          scheduleAssignments: empAssignments as unknown as ResolverScheduleAssignmentInput[],
+          scheduleById: scheduleInfoById,
+          pendingRequestIds: pendingReqIdsByKey.get(key),
+        });
+        const leave =
+          leaveByKey.get(key) ??
+          (resolvedDay?.effective.hasApprovedLeave && resolvedDay.effective.leaveRequestId
+            ? {
+                id: resolvedDay.effective.leaveRequestId,
+                leaveTypeName: resolvedDay.effective.leaveTypeName ?? 'Nghỉ phép',
+                leaveIsPaid: Boolean(resolvedDay.effective.leaveIsPaid),
+              }
+            : undefined);
         const holiday = holidayByDate.get(dateIso) ?? null;
 
-        const resolved = this.resolveScheduleForDay({
+        const fallbackResolved = this.resolveScheduleForDay({
           workDate,
           monthKey,
           attendance,
@@ -468,6 +656,24 @@ export class DailyAttendanceCalculator {
           manualScheduleById,
           rosterMonthExists: respectGeneratedRosterMonth && rosterMonthKeys.has(monthKey),
         });
+        const effSched = resolvedDay?.effective.schedule;
+        const resolved = effSched
+          ? {
+              schedule: {
+                id: effSched.id,
+                name: effSched.name,
+                startTime: effSched.startTime,
+                endTime: effSched.endTime,
+                secondStartTime: effSched.secondStartTime,
+                secondEndTime: effSched.secondEndTime,
+              },
+              source: (effSched.source === 'APPROVED_REQUEST'
+                ? effSched.id === 'manual'
+                  ? 'MANUAL_TIMES'
+                  : 'MANUAL_SCHEDULE'
+                : effSched.source) as ResolvedScheduleSource,
+            }
+          : fallbackResolved;
 
         computedEntries.push(
           this.computeDayInternal({
@@ -477,6 +683,7 @@ export class DailyAttendanceCalculator {
             scheduleSource: resolved.source,
             attendance,
             leave,
+            resolvedDay,
             config: {
               timezone,
               asOfDate: params.asOfDate,
@@ -516,7 +723,16 @@ export class DailyAttendanceCalculator {
   }
 
   private computeDayInternal(params: ComputeDayParams): InternalComputedDay {
-    const { employeeId, workDate, schedule, scheduleSource, attendance, leave, config } = params;
+    const {
+      employeeId,
+      workDate,
+      schedule,
+      scheduleSource,
+      attendance,
+      leave,
+      resolvedDay,
+      config,
+    } = params;
     const dateIso = this.isoDayFromUtcDate(workDate);
     const dayOfWeek = workDate.getUTCDay();
     const isWeekend = isWeekendDay(dayOfWeek, config.weekendDays);
@@ -539,21 +755,36 @@ export class DailyAttendanceCalculator {
         (employmentType === 'FULL_TIME' ? holiday.isPaidForFullTime : holiday.isPaidForPartTime),
     );
 
-    const hasPendingAttendance = attendance?.approvalStatus === 'PENDING';
+    const hasPendingAttendance = Boolean(
+      attendance?.approvalStatus === 'PENDING' || resolvedDay?.hasPendingRequest,
+    );
     const approvedAttendance = attendance?.approvalStatus === 'APPROVED' ? attendance : undefined;
 
     const approvalUpdate = this.asApprovalUpdate(approvedAttendance?.approvalUpdate);
     const approvedItems = Array.isArray(approvalUpdate?.items) ? approvalUpdate.items : [];
 
-    const overtimeApprovedMinutes = approvedItems.reduce(
-      (total, item) =>
-        item.type === 'OVERTIME' && item.decision === 'APPROVED'
-          ? total + Math.max(0, Number(item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 0))
-          : total,
-      0,
-    );
+    const overtimeApprovedMinutes = resolvedDay
+      ? resolvedDay.effective.overtimeApprovedMinutes
+      : approvedItems.reduce(
+          (total, item) =>
+            item.type === 'OVERTIME' && item.decision === 'APPROVED'
+              ? total +
+                Math.max(0, Number(item.overtimeApprovedMinutes ?? item.overtimeMinutes ?? 0))
+              : total,
+          0,
+        );
 
-    const sessions = this.extractSessions(approvedAttendance);
+    const sessions: DailyAttendanceSessionInput[] = resolvedDay
+      ? resolvedDay.effective.sessions
+          .filter((s): s is typeof s & { checkInAt: string } => Boolean(s.checkInAt))
+          .map((s) => ({
+            checkInAt: new Date(s.checkInAt),
+            checkOutAt: s.checkOutAt ? new Date(s.checkOutAt) : null,
+          }))
+      : this.extractSessions(approvedAttendance);
+    const hasEffectiveAttendance = Boolean(
+      approvedAttendance || sessions.length > 0 || resolvedDay?.effective.hasApprovedOverlay,
+    );
 
     let scheduledMinutes = 0;
     let regularWorkedMinutes = 0;
@@ -607,7 +838,7 @@ export class DailyAttendanceCalculator {
           policy.graceExcessRule,
         );
       }
-    } else if (approvedAttendance) {
+    } else if (hasEffectiveAttendance) {
       // Bug fix 2: unscheduled day with APPROVED attendance still counts worked minutes
       for (const session of sessions) {
         if (!session.checkOutAt) continue;
@@ -643,7 +874,7 @@ export class DailyAttendanceCalculator {
 
     const missingPunch = Boolean(
       !isExcludedFaultDay &&
-        approvedAttendance &&
+        hasEffectiveAttendance &&
         sessions.length > 0 &&
         sessions.some((session) => !session.checkOutAt),
     );
@@ -653,15 +884,24 @@ export class DailyAttendanceCalculator {
     );
 
     const latePenaltyWaived = Boolean(
-      approvedAttendance?.latePenaltyWaived || approvalUpdate?.latePenaltyWaived,
+      resolvedDay
+        ? resolvedDay.effective.latePenaltyWaived
+        : approvedAttendance?.latePenaltyWaived || approvalUpdate?.latePenaltyWaived,
     );
     const earlyLeavePenaltyWaived = Boolean(
-      approvalUpdate?.earlyLeavePenaltyWaived ||
-        approvedItems.some((item) => item.type === 'EARLY_LEAVE' && item.decision === 'APPROVED'),
+      resolvedDay
+        ? resolvedDay.effective.earlyLeavePenaltyWaived
+        : approvalUpdate?.earlyLeavePenaltyWaived ||
+            approvedItems.some(
+              (item) => item.type === 'EARLY_LEAVE' && item.decision === 'APPROVED',
+            ),
     );
     const topLevelManualLatePenalty = isExcludedFaultDay
       ? undefined
-      : this.finiteNonNegative(approvalUpdate?.manualLatePenalty);
+      : resolvedDay?.effective.manualLatePenaltyOverride !== undefined &&
+          resolvedDay?.effective.manualLatePenaltyOverride !== null
+        ? resolvedDay.effective.manualLatePenaltyOverride
+        : this.finiteNonNegative(approvalUpdate?.manualLatePenalty);
     const itemManualLatePenalty = isExcludedFaultDay
       ? undefined
       : this.finiteNonNegative(approvedMissedPunch?.manualLatePenalty);
@@ -684,7 +924,7 @@ export class DailyAttendanceCalculator {
           : earlyLeaveMinutes;
 
     let latePenalty = 0;
-    if (isExcludedFaultDay || !approvedAttendance || latePenaltyWaived) {
+    if (isExcludedFaultDay || !hasEffectiveAttendance || latePenaltyWaived) {
       latePenalty = 0;
     } else if (topLevelManualLatePenalty !== undefined) {
       latePenalty = topLevelManualLatePenalty;
@@ -700,7 +940,7 @@ export class DailyAttendanceCalculator {
     }
 
     const earlyLeavePenalty =
-      isExcludedFaultDay || !approvedAttendance || earlyLeavePenaltyWaived
+      isExcludedFaultDay || !hasEffectiveAttendance || earlyLeavePenaltyWaived
         ? 0
         : computePenaltyAmount(
             effectiveEarlyLeaveMinutes,
@@ -711,9 +951,12 @@ export class DailyAttendanceCalculator {
 
     const itemMissingPunchPenalty = isExcludedFaultDay
       ? undefined
-      : this.finiteNonNegative(approvedMissedPunch?.missingPunchPenalty);
+      : resolvedDay?.effective.missingPunchPenaltyOverride !== undefined &&
+          resolvedDay?.effective.missingPunchPenaltyOverride !== null
+        ? resolvedDay.effective.missingPunchPenaltyOverride
+        : this.finiteNonNegative(approvedMissedPunch?.missingPunchPenalty);
     let missingPunchPenalty = 0;
-    if (isExcludedFaultDay || !approvedAttendance) {
+    if (isExcludedFaultDay || !hasEffectiveAttendance) {
       missingPunchPenalty = 0;
     } else if (itemMissingPunchPenalty !== undefined) {
       missingPunchPenalty = itemMissingPunchPenalty;
@@ -778,12 +1021,15 @@ export class DailyAttendanceCalculator {
         leaveTypeName: leave?.leaveTypeName ?? null,
         leaveIsPaid: leave ? leave.leaveIsPaid : null,
         attendanceId: attendance?.id ?? null,
-        approvedAttendanceId: approvedAttendance?.id ?? null,
+        approvedAttendanceId:
+          approvedAttendance?.id ?? (hasEffectiveAttendance ? (attendance?.id ?? null) : null),
         attendanceApprovalStatus: attendance?.approvalStatus ?? null,
         hasPendingAttendance,
-        pendingAttendanceId: hasPendingAttendance ? (attendance?.id ?? null) : null,
+        pendingAttendanceId: hasPendingAttendance
+          ? (attendance?.id ?? resolvedDay?.pendingRequestIds?.[0] ?? null)
+          : null,
       },
-      hasApprovedAttendance: Boolean(approvedAttendance),
+      hasApprovedAttendance: hasEffectiveAttendance,
       hasManualLateOverride,
       earlyLeavePenaltyWaived,
       topLevelManualLatePenalty,
@@ -907,7 +1153,11 @@ export class DailyAttendanceCalculator {
     manualScheduleById: Map<string, ResolvedScheduleShape>;
     rosterMonthExists: boolean;
   }): { schedule: ResolvedScheduleShape | null; source: ResolvedScheduleSource | null } {
-    const approvalUpdate = this.asApprovalUpdate(params.attendance?.approvalUpdate);
+    // Fix L910-930: Never read manualScheduleTimes or manualWorkScheduleId from PENDING/REJECTED rows.
+    const isApprovedAttendance = params.attendance?.approvalStatus === 'APPROVED';
+    const approvalUpdate = isApprovedAttendance
+      ? this.asApprovalUpdate(params.attendance?.approvalUpdate)
+      : null;
     const manualTimes = approvalUpdate?.manualScheduleTimes;
     if (manualTimes?.startTime && manualTimes?.endTime) {
       return {
@@ -923,7 +1173,7 @@ export class DailyAttendanceCalculator {
       };
     }
 
-    if (params.attendance?.manualWorkScheduleId) {
+    if (isApprovedAttendance && params.attendance?.manualWorkScheduleId) {
       const manualSchedule = params.manualScheduleById.get(params.attendance.manualWorkScheduleId);
       if (manualSchedule) {
         return { schedule: manualSchedule, source: 'MANUAL_SCHEDULE' };

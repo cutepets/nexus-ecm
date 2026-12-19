@@ -249,6 +249,19 @@ function createHarness() {
       }),
       findMany: vi.fn().mockResolvedValue([]),
     },
+    attendanceExceptionRequest: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: vi.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+        createdApprovals.push(data);
+        return {
+          id: `exc-${createdApprovals.length}`,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          ...data,
+        };
+      }),
+      findMany: vi.fn().mockResolvedValue([]),
+    },
     attendanceIncidentCounter: {
       findUnique: vi.fn().mockImplementation(
         async ({
@@ -804,6 +817,7 @@ describe('Attendance incident counters & 3-strike approval suggestions', () => {
         branchLocationId: prefill.branchLocationId ?? undefined,
         proposedCheckIn: prefill.proposedCheckIn ?? undefined,
         note: prefill.reason,
+        evidencePhotos: ['data:image/jpeg;base64,/9j/4AAQ'],
       },
       { actorId: 'user-emp-1' },
     );

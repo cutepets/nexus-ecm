@@ -44,9 +44,12 @@ import {
   formatVnd,
   getPayrollPermissionScope,
 } from '@/features/payroll/api';
-import { formatVnDate, vnTodayIso } from '@/lib/vn-time';
+import { formatVnDate, formatVnTime, vnTodayIso } from '@/lib/vn-time';
 import { cn, formatHours } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth-store';
+import { useAttendanceHistory } from '@/features/attendance/api';
+import { AttendanceStatusBadges } from '@/features/attendance/attendance-status-badges';
+import { calendarMonthDateRange } from '@/features/timesheets/period-helpers';
 import { PAYROLL_MESSAGES } from './payroll-messages';
 import { canMarkPayslipDebt, canPayPayslip, isPayslipReopenable } from './payroll-status-config';
 import {
@@ -333,6 +336,7 @@ export function PayslipDetailDialog({
   onUpdated,
 }: PayslipDetailDialogProps) {
   const user = useAuthStore((s) => s.user);
+  const hasPermission = useAuthStore((s) => s.hasPermission);
   const actorName = user?.fullName || 'Người lập phiếu';
 
   const detailQuery = usePayslipDetail(payslipId, open && Boolean(payslipId), {
@@ -387,6 +391,27 @@ export function PayslipDetailDialog({
   const payslip: PayslipDetailResponse | null =
     detailQuery.data ?? (initialPayslip && initialPayslip.id === payslipId ? initialPayslip : null);
   const histories = historyQuery.data?.items ?? payslip?.histories ?? [];
+  const canReadAttendance = hasPermission('attendance:read');
+  const payslipDateRange = useMemo(
+    () => (payslip?.payrollMonth ? calendarMonthDateRange(payslip.payrollMonth) : null),
+    [payslip?.payrollMonth],
+  );
+  const attendanceMonthQuery = useAttendanceHistory(
+    {
+      employeeId: payslip?.employeeId,
+      from: payslipDateRange?.startDate,
+      to: payslipDateRange?.endDate,
+    },
+    Boolean(open && canReadAttendance && payslip?.employeeId && payslipDateRange),
+  );
+  const effectiveOverlayDays = useMemo(
+    () =>
+      (attendanceMonthQuery.data ?? []).filter(
+        (row) =>
+          Boolean(row.effective?.hasApprovedOverlay) || Boolean(row.effective?.statusFlags?.length),
+      ),
+    [attendanceMonthQuery.data],
+  );
 
   useEffect(() => {
     setEditingField(null);
@@ -1696,7 +1721,7 @@ export function PayslipDetailDialog({
                       </dd>
                     </div>
                     <div className="rounded-lg border border-border/60 bg-card p-2.5">
-                      <dt className="text-xs text-ink-muted">Công thực tế</dt>
+                      <dt className="text-xs text-ink-muted">Công hiệu lực</dt>
                       <dd className="mt-0.5 text-sm font-semibold tabular-nums text-ink">
                         {formatPayrollNumber(payslip.actualWorkUnits)}
                       </dd>
@@ -1735,6 +1760,65 @@ export function PayslipDetailDialog({
                       </div>
                     )}
                   </dl>
+                  {effectiveOverlayDays.length > 0 ? (
+                    <div
+                      data-testid="payslip-effective-attendance-days"
+                      className="mt-3 space-y-2 border-t border-border/70 pt-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-ink">
+                          Ngày có hiệu lực tính công ({effectiveOverlayDays.length})
+                        </span>
+                      </div>
+                      <div className="divide-y divide-border/60 rounded-lg border border-border/60 bg-card text-xs">
+                        {effectiveOverlayDays.map((row) => {
+                          const actualIn = formatVnTime(row.actual?.checkInAt ?? row.checkInAt, {
+                            seconds: false,
+                          });
+                          const actualOut = formatVnTime(row.actual?.checkOutAt ?? row.checkOutAt, {
+                            seconds: false,
+                          });
+                          const effIn = formatVnTime(row.effective?.checkInAt, { seconds: false });
+                          const effOut = formatVnTime(row.effective?.checkOutAt, {
+                            seconds: false,
+                          });
+                          return (
+                            <div
+                              key={row.id}
+                              className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                            >
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-semibold tabular-nums text-ink">
+                                  {formatVnDate(row.workDate)}
+                                </span>
+                                {(row.appliedSources ?? []).map((src) => (
+                                  <Badge
+                                    key={`${src.source}-${src.requestId}-${src.domain}`}
+                                    tone="mint"
+                                  >
+                                    {src.label}
+                                  </Badge>
+                                ))}
+                                {row.effective?.statusFlags?.length ? (
+                                  <AttendanceStatusBadges statusFlags={row.effective.statusFlags} />
+                                ) : null}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 tabular-nums">
+                                <span className="text-ink-muted">
+                                  Thực tế: {actualIn || '—'}–{actualOut || '—'}
+                                </span>
+                                {row.effective?.hasApprovedOverlay ? (
+                                  <span className="font-medium text-emerald-700">
+                                    Hiệu lực: {effIn || '—'}–{effOut || '—'}
+                                  </span>
+                                ) : null}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
                 </section>
 
                 {/* 2. Lương thử việc & Lương chính thức */}

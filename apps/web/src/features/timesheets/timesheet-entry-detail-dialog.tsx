@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { resolveClientUrl } from '@/lib/api-client';
 import { StatusBadge } from '@/components/shared/status-badge';
+import { AttendanceStatusBadges } from '@/features/attendance/attendance-status-badges';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -228,6 +229,7 @@ function SessionCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Badge tone="neutral">Phiên {session.sequence}</Badge>
+          {session.source === 'ADMIN_EDIT' ? <Badge tone="purple">Quản lý sửa</Badge> : null}
           {!session.checkOutAt ? <Badge tone="amber">Thiếu giờ ra</Badge> : null}
           {(session.checkOutUpdateCount ?? 0) > 0 ? (
             <span className="text-xs text-ink-muted">
@@ -342,11 +344,21 @@ export function TimesheetEntryDetailDialog({
   const totalPenalty = latePenalty + missingPunchPenalty;
   const manualReward = detail?.manualReward ?? 0;
 
-  const checkInDisplay = detail?.checkInAt
-    ? formatVnTime(detail.checkInAt, { seconds: false })
+  const actualCheckInRaw = detail?.actual?.checkInAt ?? detail?.checkInAt ?? null;
+  const actualCheckOutRaw = detail?.actual?.checkOutAt ?? detail?.checkOutAt ?? null;
+  const checkInDisplay = actualCheckInRaw
+    ? formatVnTime(actualCheckInRaw, { seconds: false })
     : '—';
-  const checkOutDisplay = detail?.checkOutAt
-    ? formatVnTime(detail.checkOutAt, { seconds: false })
+  const checkOutDisplay = actualCheckOutRaw
+    ? formatVnTime(actualCheckOutRaw, { seconds: false })
+    : '—';
+  const effectiveLayer = detail?.effective ?? null;
+  const appliedSources = detail?.appliedSources ?? [];
+  const effectiveCheckInDisplay = effectiveLayer?.checkInAt
+    ? formatVnTime(effectiveLayer.checkInAt, { seconds: false })
+    : '—';
+  const effectiveCheckOutDisplay = effectiveLayer?.checkOutAt
+    ? formatVnTime(effectiveLayer.checkOutAt, { seconds: false })
     : '—';
 
   const scheduleSummary = (() => {
@@ -424,10 +436,29 @@ export function TimesheetEntryDetailDialog({
               {detail?.attendanceBranchName ? <span>· {detail.attendanceBranchName}</span> : null}
             </DialogDescription>
             <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-              {detail?.attendanceStatus ? <StatusBadge status={detail.attendanceStatus} /> : null}
+              {effectiveLayer?.status || detail?.attendanceStatus ? (
+                <AttendanceStatusBadges
+                  status={effectiveLayer?.status ?? detail?.attendanceStatus}
+                  isWrongShift={effectiveLayer?.isWrongShift}
+                  isForgotCheckout={effectiveLayer?.isForgotCheckout}
+                  statusFlags={effectiveLayer?.statusFlags}
+                />
+              ) : null}
               {effectiveApprovalStatus ? <StatusBadge status={effectiveApprovalStatus} /> : null}
+              {effectiveLayer?.hasApprovedOverlay
+                ? appliedSources.map((src) => (
+                    <Badge key={`${src.source}-${src.requestId}-${src.domain}`} tone="mint">
+                      {src.label}
+                    </Badge>
+                  ))
+                : null}
               {activeEntry.missingPunch ? <Badge tone="amber">Thiếu chấm</Badge> : null}
-              {detail?.latePenaltyWaived ? <Badge tone="mint">Miễn phạt đi muộn</Badge> : null}
+              {detail?.latePenaltyWaived || effectiveLayer?.latePenaltyWaived ? (
+                <Badge tone="mint">Miễn phạt đi muộn</Badge>
+              ) : null}
+              {effectiveLayer?.earlyLeavePenaltyWaived ? (
+                <Badge tone="mint">Miễn phạt về sớm</Badge>
+              ) : null}
               {detail?.missingPunchPenaltyWaived ? (
                 <Badge tone="mint">Miễn phạt quên chấm</Badge>
               ) : null}
@@ -441,10 +472,15 @@ export function TimesheetEntryDetailDialog({
             <section aria-label="Tổng hợp công và phạt">
               <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 <div className="rounded-xl border border-border bg-canvas/50 p-3">
-                  <dt className="text-xs text-ink-muted">Giờ vào / ra</dt>
+                  <dt className="text-xs text-ink-muted">Giờ thực tế</dt>
                   <dd className="mt-1 text-sm font-semibold tabular-nums text-ink">
                     {checkInDisplay} – {checkOutDisplay}
                   </dd>
+                  {effectiveLayer?.hasApprovedOverlay ? (
+                    <div className="mt-1 text-[11px] font-medium tabular-nums text-emerald-700">
+                      Hiệu lực: {effectiveCheckInDisplay} – {effectiveCheckOutDisplay}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="rounded-xl border border-border bg-canvas/50 p-3">
                   <dt className="text-xs text-ink-muted">Ca chuẩn / Giờ công</dt>
@@ -560,9 +596,69 @@ export function TimesheetEntryDetailDialog({
               </div>
             </section>
 
+            {effectiveLayer?.hasApprovedOverlay ? (
+              <section
+                data-testid="timesheet-effective-overlay"
+                className="space-y-2.5 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 text-sm"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-emerald-950">Hiệu lực tính công</h3>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {appliedSources.map((src) => (
+                      <Badge key={`${src.source}-${src.requestId}-${src.domain}`} tone="mint">
+                        {src.label}
+                      </Badge>
+                    ))}
+                    {effectiveLayer.statusFlags?.includes('WRONG_SHIFT') ? (
+                      <StatusBadge status="WRONG_SHIFT" />
+                    ) : null}
+                    {effectiveLayer.statusFlags?.includes('FORGOT_CHECKOUT') ? (
+                      <StatusBadge status="FORGOT_CHECKOUT" />
+                    ) : null}
+                  </div>
+                </div>
+                <div className="grid gap-2 text-xs sm:grid-cols-2">
+                  <div>
+                    <span className="text-emerald-900/75">Ca hiệu lực: </span>
+                    <span className="font-medium text-emerald-950">
+                      {effectiveLayer.schedule
+                        ? `${effectiveLayer.schedule.name} (${effectiveLayer.schedule.startTime}–${effectiveLayer.schedule.endTime})`
+                        : '—'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-emerald-900/75">Chi nhánh: </span>
+                    <span className="font-medium text-emerald-950">
+                      {effectiveLayer.attendanceBranchName ?? effectiveLayer.branchName ?? '—'}
+                    </span>
+                  </div>
+                </div>
+                {effectiveLayer.sessions?.length ? (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {effectiveLayer.sessions.map((session) => (
+                      <div
+                        key={`${session.id ?? 'eff'}-${session.sequence}`}
+                        className="rounded-lg bg-white/85 px-3 py-2 text-xs tabular-nums"
+                      >
+                        <div className="font-medium text-emerald-900">
+                          {effectiveLayer.sessions.length > 1
+                            ? `Ca ${session.sequence}`
+                            : 'Giờ tính công'}
+                        </div>
+                        <div className="mt-0.5 font-semibold text-emerald-950">
+                          In: {formatVnTime(session.checkInAt, { seconds: false }) || '—'} · Out:{' '}
+                          {formatVnTime(session.checkOutAt, { seconds: false }) || '—'}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
+
             <section className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-ink">Các phiên chấm công</h3>
+                <h3 className="text-sm font-semibold text-ink">Chấm công thực tế</h3>
                 {detail?.sessions.length ? (
                   <span className="text-xs text-ink-muted">{detail.sessions.length} phiên</span>
                 ) : null}

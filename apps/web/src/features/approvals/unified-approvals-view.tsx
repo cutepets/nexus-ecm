@@ -81,6 +81,7 @@ const VALID_ATTENDANCE_CREATE_TYPES = new Set<WorkApprovalAttendanceType>([
   'MISSED_PUNCH',
   'WRONG_SCHEDULE',
   'LATE_ARRIVAL',
+  'EARLY_LEAVE',
   'OVERTIME',
 ]);
 

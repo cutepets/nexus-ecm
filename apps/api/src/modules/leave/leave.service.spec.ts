@@ -112,6 +112,7 @@ describe('LeaveService', () => {
         startDate: '2026-12-10',
         endDate: '2026-12-10',
         reason: 'Nghỉ phép năm',
+        evidencePhotos: ['data:image/jpeg;base64,/9j/4AAQ'],
       },
       { actorId: 'user-1' },
     );
@@ -160,7 +161,11 @@ describe('LeaveService', () => {
         },
         { actorId: 'user-1' },
       ),
-    ).rejects.toThrow(new BadRequestException('Nghỉ ốm requires a supporting document'));
+    ).rejects.toThrow(
+      new BadRequestException(
+        'Bắt buộc đính kèm ít nhất 1 ảnh minh chứng hoặc tài liệu cho đơn xin nghỉ phép',
+      ),
+    );
   });
 
   it('blocks create, update, decide, deletePending, and remove with 409 when TimesheetPeriod is LOCKED', async () => {

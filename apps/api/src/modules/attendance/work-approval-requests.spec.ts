@@ -10,6 +10,7 @@ import type { UnifiedWorkApprovalItem, WorkApprovalListResponse } from './dto/at
 import { LeaveService } from '../leave/leave.service';
 import { AttendanceController } from './attendance.controller';
 import { AttendanceService } from './attendance.service';
+import { resolveAttendanceDayFromInputs } from './effective-attendance.resolver';
 import { SchedulesService } from './schedules.service';
 import { WorkRosterService } from './work-roster.service';
 
@@ -548,32 +549,29 @@ describe('Work Approval Requests (Unified AttendanceCorrectionRequest + Leave)',
 
       expect(approved.status).toBe('APPROVED');
       expect(approved.evidencePhotos).toHaveLength(3);
-      expect(m.sessions).toHaveLength(2);
-      expect(m.sessions[0]).toMatchObject({
+      // Item 946 Hard Invariant 1: Never overwrite Attendance, AttendanceSession, or EmployeeDailySchedule
+      expect(m.sessions).toHaveLength(0);
+      expect(m.workRoster.upsertDay).not.toHaveBeenCalled();
+      expect(m.payslipSync.ensureDraft).toHaveBeenCalledTimes(1);
+      expect(m.payslipSync.markNeedsRecalc).toHaveBeenCalledTimes(1);
+      const resolvedSplit = resolveAttendanceDayFromInputs({
+        employeeId: 'emp-1',
+        workDate: '2026-12-04',
+        timezone: 'Asia/Ho_Chi_Minh',
+        correctionRequests: [approved as never],
+      });
+      expect(resolvedSplit.effective.sessions).toHaveLength(2);
+      expect(resolvedSplit.effective.sessions[0]).toMatchObject({
         sequence: 1,
         checkInLocationId: 'loc-b1',
         checkOutLocationId: 'loc-b1',
       });
-      expect(m.sessions[1]).toMatchObject({
+      expect(resolvedSplit.effective.sessions[1]).toMatchObject({
         sequence: 2,
         checkInLocationId: 'loc-c1',
         checkOutLocationId: 'loc-c1',
       });
-      expect(m.workRoster.upsertDay).toHaveBeenCalledWith(
-        expect.anything(),
-        'emp-1',
-        expect.any(Date),
-        'sched-split',
-        ['branch-b', 'branch-c'],
-        expect.any(String),
-        'SHIFT_CHANGE_APPROVED',
-        'user-mgr-b',
-      );
-      expect(m.getAttendance()?.manualWorkScheduleId).toBe('sched-split');
-      expect(m.getAttendance()?.checkInLocationId).toBe('loc-b1');
-      expect(m.getAttendance()?.checkOutLocationId).toBe('loc-c1');
-      expect(m.payslipSync.ensureDraft).toHaveBeenCalledTimes(1);
-      expect(m.payslipSync.markNeedsRecalc).toHaveBeenCalledTimes(1);
+      expect(resolvedSplit.effective.schedule?.id).toBe('sched-split');
     });
 
     it('rejects more than 5 evidence photos and rejects proposedCheckOut2 without proposedCheckIn2', async () => {
@@ -624,22 +622,22 @@ describe('Work Approval Requests (Unified AttendanceCorrectionRequest + Leave)',
       expect(created.requestType).toBe('LATE_ARRIVAL');
       expect(created.proposedCheckIn).toEqual(new Date('2026-12-10T02:00:00.000Z'));
 
-      await m.service.reviewCorrectionRequest(
+      const approvedLate = await m.service.reviewCorrectionRequest(
         created.id,
         { decision: 'APPROVED', note: 'Đồng ý đi muộn' },
         { actorId: 'user-admin' },
       );
 
       expect(m.sessions).toHaveLength(0);
-      expect(m.getAttendance()?.latePenaltyWaived).toBe(true);
-      const approvalUpdate = m.getAttendance()?.approvalUpdate as {
-        items?: Array<{ type: string; decision: string }>;
-      };
-      expect(approvalUpdate.items).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ type: 'LATE_ARRIVAL', decision: 'APPROVED' }),
-        ]),
-      );
+      expect(approvedLate.status).toBe('APPROVED');
+      const resolvedLate = resolveAttendanceDayFromInputs({
+        employeeId: 'emp-1',
+        workDate: '2026-12-10',
+        timezone: 'Asia/Ho_Chi_Minh',
+        correctionRequests: [approvedLate as never],
+      });
+      expect(resolvedLate.effective.sessions).toHaveLength(0);
+      expect(resolvedLate.effective.latePenaltyWaived).toBe(true);
     });
 
     it('creates and approves EARLY_LEAVE and OVERTIME (writing overtimeApprovedMinutes into approvalUpdate.items for payroll)', async () => {
@@ -669,7 +667,7 @@ describe('Work Approval Requests (Unified AttendanceCorrectionRequest + Leave)',
         { actorId: 'user-emp-1' },
       );
 
-      await m.service.reviewCorrectionRequest(
+      const earlyReviewed = await m.service.reviewCorrectionRequest(
         early.id,
         { decision: 'APPROVED' },
         { actorId: 'user-admin' },
@@ -681,19 +679,14 @@ describe('Work Approval Requests (Unified AttendanceCorrectionRequest + Leave)',
       );
 
       expect(otReviewed.overtimeApprovedMinutes).toBe(60);
-      const approvalUpdate = m.getAttendance()?.approvalUpdate as {
-        items?: Array<{ type: string; decision: string; overtimeApprovedMinutes?: number }>;
-      };
-      expect(approvalUpdate.items).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ type: 'EARLY_LEAVE', decision: 'APPROVED' }),
-          expect.objectContaining({
-            type: 'OVERTIME',
-            decision: 'APPROVED',
-            overtimeApprovedMinutes: 60,
-          }),
-        ]),
-      );
+      const resolvedCombined = resolveAttendanceDayFromInputs({
+        employeeId: 'emp-1',
+        workDate: '2026-12-06',
+        timezone: 'Asia/Ho_Chi_Minh',
+        correctionRequests: [earlyReviewed as never, otReviewed as never],
+      });
+      expect(resolvedCombined.effective.earlyLeavePenaltyWaived).toBe(true);
+      expect(resolvedCombined.effective.overtimeApprovedMinutes).toBe(60);
     });
 
     it('creates and approves SCHEDULE_CHANGE (cross-branch work without punch times) updating roster and schedule', async () => {
@@ -711,23 +704,22 @@ describe('Work Approval Requests (Unified AttendanceCorrectionRequest + Leave)',
         { actorId: 'user-emp-1' },
       );
 
-      await m.service.reviewCorrectionRequest(
+      const approvedSched = await m.service.reviewCorrectionRequest(
         created.id,
         { decision: 'APPROVED' },
         { actorId: 'user-admin' },
       );
 
-      expect(m.workRoster.upsertDay).toHaveBeenCalledWith(
-        expect.anything(),
-        'emp-1',
-        expect.any(Date),
-        'sched-full',
-        ['branch-b'],
-        'Đổi ca / đi làm hộ đã được duyệt',
-        'SHIFT_CHANGE_APPROVED',
-        'user-admin',
-      );
-      expect(m.getAttendance()?.manualWorkScheduleId).toBe('sched-full');
+      // Item 946 Hard Invariant 1: Never mutate EmployeeDailySchedule directly
+      expect(m.workRoster.upsertDay).not.toHaveBeenCalled();
+      const resolvedSched = resolveAttendanceDayFromInputs({
+        employeeId: 'emp-1',
+        workDate: '2026-12-08',
+        timezone: 'Asia/Ho_Chi_Minh',
+        correctionRequests: [approvedSched as never],
+      });
+      expect(resolvedSched.effective.schedule?.id).toBe('sched-full');
+      expect(resolvedSched.effective.branchId).toBe('branch-b');
     });
 
     it('presigns evidence photos in pendingCorrectionRequests', async () => {
@@ -1148,7 +1140,11 @@ describe('Work Approval Requests (Unified AttendanceCorrectionRequest + Leave)',
           proposedCheckIn: '2026-12-04T01:00:00.000Z',
           proposedCheckOut: '2026-12-04T05:00:00.000Z',
           reason: 'Ban đầu chỉ gửi giờ vào ca 1',
-          evidencePhotos: ['p1', 'p2', 'p3'],
+          evidencePhotos: [
+            'data:image/jpeg;base64,cDE=',
+            'data:image/jpeg;base64,cDI=',
+            'data:image/jpeg;base64,cDM=',
+          ],
         },
         { actorId: 'user-emp-1' },
       );
@@ -1160,7 +1156,11 @@ describe('Work Approval Requests (Unified AttendanceCorrectionRequest + Leave)',
           'emp-1',
           {
             reason: 'Thêm quá 5 ảnh minh chứng',
-            evidencePhotos: ['p4', 'p5', 'p6'],
+            evidencePhotos: [
+              'data:image/jpeg;base64,cDQ=',
+              'data:image/jpeg;base64,cDU=',
+              'data:image/jpeg;base64,cDY=',
+            ],
           },
           { actorId: 'user-emp-1' },
         ),
@@ -1179,7 +1179,7 @@ describe('Work Approval Requests (Unified AttendanceCorrectionRequest + Leave)',
           proposedCheckOut2: '2026-12-04T10:30:00.000Z',
           reason: 'Bổ sung ca 2 đi làm hộ chi nhánh C',
           removeEvidencePhotoIndexes: [0],
-          evidencePhotos: ['p4', 'p5'],
+          evidencePhotos: ['data:image/jpeg;base64,cDQ=', 'data:image/jpeg;base64,cDU='],
         },
         { actorId: 'user-emp-1' },
       );
@@ -1954,7 +1954,7 @@ describe('Work Approval Requests (Unified AttendanceCorrectionRequest + Leave)',
       )) as Array<unknown>;
       expect(hrAll.length).toBeGreaterThanOrEqual(1);
       // Verify HR query did NOT restrict to SELF employeeId
-      expect(leaveFindMany).toHaveBeenLastCalledWith(
+      expect(leaveFindMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { AND: [{ status: { not: 'DELETED' } }] },
         }),
@@ -2231,15 +2231,19 @@ describe('Work Approval Requests (Unified AttendanceCorrectionRequest + Leave)',
           }),
         }),
       );
-      const approvalUpdate = m.getAttendance()?.approvalUpdate as {
-        items?: Array<{ type: string; fromCorrectionId?: string; source?: string }>;
-      };
-      expect(approvalUpdate.items).toEqual(
+      const resolvedNmi = resolveAttendanceDayFromInputs({
+        employeeId: 'emp-1',
+        workDate: '2026-12-12',
+        timezone: 'Asia/Ho_Chi_Minh',
+        correctionRequests: [approved as never],
+      });
+      expect(resolvedNmi.effective.latePenaltyWaived).toBe(true);
+      expect(resolvedNmi.appliedSources).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
-            type: 'LATE_ARRIVAL',
-            fromCorrectionId: created.id,
             source: 'CORRECTION',
+            requestId: created.id,
+            requestType: 'LATE_ARRIVAL',
           }),
         ]),
       );

@@ -1,5 +1,17 @@
-import type { AttendanceCorrectionType } from '@nexus/shared';
-import type { ActualAttendanceShiftTimes } from '@/features/approvals/work-approval-edit-api';
+import type {
+  AttendanceCorrectionType,
+  AttendancePunchCompleteness,
+  AttendanceSessionSourceType,
+  EffectiveAppliedSource,
+  ResolvedAttendanceActualLayer,
+  ResolvedAttendanceEffectiveLayer,
+  ResolvedScheduleLayer,
+} from '@nexus/shared';
+import {
+  extractActualPunchTimes,
+  extractEffectivePunchTimes,
+  type ActualAttendanceShiftTimes,
+} from '@/features/approvals/work-approval-edit-api';
 import type { AttendanceRecord } from '@/features/attendance/api';
 
 export const MANUAL_SCHEDULE_OPTION_VALUE = '__MANUAL_SCHEDULE__';
@@ -25,6 +37,25 @@ export function canProposeInOutForType(type?: string | null): boolean {
 
 export type CurrentAttendanceStatusTone = 'neutral' | 'amber' | 'mint';
 
+export interface EffectiveAttendanceDisplay {
+  scheduleSummary: string;
+  branchSummary: string;
+  statusLabel: string;
+  statusTone: CurrentAttendanceStatusTone;
+  showShift2: boolean;
+  in1: string;
+  out1: string;
+  in2: string;
+  out2: string;
+  appliedSources: EffectiveAppliedSource[];
+  hasApprovedLeave: boolean;
+  leaveTypeName: string | null;
+  latePenaltyWaived: boolean;
+  earlyLeavePenaltyWaived: boolean;
+  overtimeApprovedMinutes: number;
+  statusFlags: Array<'WRONG_SHIFT' | 'FORGOT_CHECKOUT'>;
+}
+
 export interface CurrentAttendanceDisplay {
   scheduleSummary: string;
   branchSummary: string;
@@ -36,6 +67,10 @@ export interface CurrentAttendanceDisplay {
   out1: string;
   in2: string;
   out2: string;
+  hasAdminEdit?: boolean;
+  session1Source?: AttendanceSessionSourceType | null;
+  session2Source?: AttendanceSessionSourceType | null;
+  effectiveOverlay?: EffectiveAttendanceDisplay | null;
 }
 
 export type ProposedPunchSlotSource = 'proposed' | 'actual_fallback' | 'missing' | 'not_applicable';
@@ -66,14 +101,120 @@ type ScheduleAwareRecord = Pick<
   | 'workScheduleTimes'
   | 'manualScheduleTimes'
   | 'attendanceBranchName'
+  | 'actual'
+  | 'effective'
+  | 'appliedSources'
 >;
+
+function formatResolvedScheduleSummary(schedule?: ResolvedScheduleLayer | null): string {
+  if (!schedule?.name) return 'Chưa xếp ca';
+  const times = [
+    schedule.startTime && schedule.endTime ? `${schedule.startTime}–${schedule.endTime}` : '',
+    schedule.secondStartTime && schedule.secondEndTime
+      ? `${schedule.secondStartTime}–${schedule.secondEndTime}`
+      : '',
+  ].filter(Boolean);
+  return times.length > 0 ? `${schedule.name} (${times.join(' · ')})` : schedule.name;
+}
+
+function completenessToStatus(completeness: AttendancePunchCompleteness): {
+  statusLabel: string;
+  statusTone: CurrentAttendanceStatusTone;
+} {
+  if (completeness === 'COMPLETE') {
+    return { statusLabel: 'Đã chấm đủ', statusTone: 'mint' };
+  }
+  if (completeness === 'PARTIAL') {
+    return { statusLabel: 'Chấm thiếu', statusTone: 'amber' };
+  }
+  return { statusLabel: 'Chưa chấm công', statusTone: 'neutral' };
+}
+
+function resolveSessionSource(
+  layer?: ResolvedAttendanceActualLayer | null,
+  sequence = 1,
+): AttendanceSessionSourceType | null {
+  if (!layer?.sessions?.length) return null;
+  const actualSessions = layer.sessions
+    .filter((session) => session.source !== 'APPROVED_OVERLAY')
+    .sort((a, b) => a.sequence - b.sequence);
+  const match =
+    actualSessions.find((session) => session.sequence === sequence) ??
+    (sequence === 1 ? actualSessions[0] : actualSessions[1]);
+  if (!match || match.source === 'APPROVED_OVERLAY') return null;
+  return match.source;
+}
 
 export function resolveCurrentAttendanceDisplay(params: {
   actualRecord?: ScheduleAwareRecord | null;
   dayHistoryRow?: ScheduleAwareRecord | null;
   actualTimes: ActualAttendanceShiftTimes;
+  actualLayer?: ResolvedAttendanceActualLayer | null;
+  effectiveLayer?: ResolvedAttendanceEffectiveLayer | null;
+  appliedSources?: EffectiveAppliedSource[] | null;
 }): CurrentAttendanceDisplay {
   const { actualRecord, dayHistoryRow, actualTimes } = params;
+  const actualLayer = params.actualLayer ?? actualRecord?.actual ?? dayHistoryRow?.actual ?? null;
+  const effectiveLayer =
+    params.effectiveLayer ?? actualRecord?.effective ?? dayHistoryRow?.effective ?? null;
+  const resolvedAppliedSources =
+    params.appliedSources ?? actualRecord?.appliedSources ?? dayHistoryRow?.appliedSources ?? [];
+
+  const effectiveOverlay: EffectiveAttendanceDisplay | null =
+    effectiveLayer && effectiveLayer.hasApprovedOverlay
+      ? (() => {
+          const effTimes = extractEffectivePunchTimes(effectiveLayer);
+          const effStatus = effectiveLayer.hasApprovedLeave
+            ? {
+                statusLabel: effectiveLayer.leaveTypeName || 'Nghỉ phép',
+                statusTone: 'mint' as CurrentAttendanceStatusTone,
+              }
+            : completenessToStatus(effectiveLayer.punchCompleteness);
+          return {
+            scheduleSummary: formatResolvedScheduleSummary(effectiveLayer.schedule),
+            branchSummary:
+              effectiveLayer.attendanceBranchName?.trim() ||
+              effectiveLayer.branchName?.trim() ||
+              '—',
+            statusLabel: effStatus.statusLabel,
+            statusTone: effStatus.statusTone,
+            showShift2: effTimes.hasShift2,
+            in1: effTimes.in1,
+            out1: effTimes.out1,
+            in2: effTimes.in2,
+            out2: effTimes.out2,
+            appliedSources: resolvedAppliedSources,
+            hasApprovedLeave: effectiveLayer.hasApprovedLeave,
+            leaveTypeName: effectiveLayer.leaveTypeName,
+            latePenaltyWaived: effectiveLayer.latePenaltyWaived,
+            earlyLeavePenaltyWaived: effectiveLayer.earlyLeavePenaltyWaived,
+            overtimeApprovedMinutes: effectiveLayer.overtimeApprovedMinutes,
+            statusFlags: effectiveLayer.statusFlags ?? [],
+          };
+        })()
+      : null;
+
+  if (actualLayer) {
+    const strictActualTimes = extractActualPunchTimes(actualLayer);
+    const { statusLabel, statusTone } = completenessToStatus(actualLayer.punchCompleteness);
+    return {
+      scheduleSummary: formatResolvedScheduleSummary(actualLayer.schedule),
+      branchSummary:
+        actualLayer.attendanceBranchName?.trim() || actualLayer.branchName?.trim() || '—',
+      statusLabel,
+      statusTone,
+      hasAnyPunch: strictActualTimes.hasAny,
+      showShift2: strictActualTimes.hasShift2,
+      in1: strictActualTimes.in1,
+      out1: strictActualTimes.out1,
+      in2: strictActualTimes.in2,
+      out2: strictActualTimes.out2,
+      hasAdminEdit: actualLayer.hasAdminEdit,
+      session1Source: resolveSessionSource(actualLayer, 1),
+      session2Source: resolveSessionSource(actualLayer, 2),
+      effectiveOverlay,
+    };
+  }
 
   const scheduleName =
     actualRecord?.manualWorkScheduleName ??
@@ -132,6 +273,7 @@ export function resolveCurrentAttendanceDisplay(params: {
     out1: actualTimes.out1,
     in2: actualTimes.in2,
     out2: actualTimes.out2,
+    effectiveOverlay,
   };
 }
 

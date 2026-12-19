@@ -28,6 +28,7 @@ import { AuditContext, AuditService } from '../../core/audit/audit.service';
 import { CryptoService } from '../../core/crypto/crypto.service';
 import { IpSecurityService } from '../security/ip-security.service';
 import { UsersService } from '../users/users.service';
+import { EffectiveAttendanceResolver } from '../attendance/effective-attendance.resolver';
 import {
   CreateIntegrationApiKeyDto,
   CreateIntegrationKpiFieldDto,
@@ -131,7 +132,12 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     private readonly crypto: CryptoService,
     @Optional() private readonly ipSecurity?: IpSecurityService,
     @Optional() private readonly users?: UsersService,
+    @Optional() private readonly effectiveResolver?: EffectiveAttendanceResolver,
   ) {}
+
+  private getEffectiveResolver(): EffectiveAttendanceResolver {
+    return this.effectiveResolver ?? new EffectiveAttendanceResolver(this.prisma);
+  }
 
   onModuleInit() {
     this.retryTimer = setInterval(() => void this.processDueWebhooks(), 30_000);
@@ -866,7 +872,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       ...(from ? { gte: new Date(`${from}T00:00:00.000Z`) } : {}),
       ...(to ? { lte: new Date(`${to}T00:00:00.000Z`) } : {}),
     };
-    const items = await this.prisma.attendance.findMany({
+    const rawItems = await this.prisma.attendance.findMany({
       where: {
         ...(Object.keys(workDate).length ? { workDate } : {}),
         ...(key.branchIds.length
@@ -874,6 +880,21 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
               OR: [
                 { checkInLocation: { branchId: { in: key.branchIds } } },
                 { checkOutLocation: { branchId: { in: key.branchIds } } },
+                { employee: { primaryBranchId: { in: key.branchIds } } },
+                {
+                  employee: {
+                    attendanceCorrectionRequests: {
+                      some: {
+                        status: 'APPROVED',
+                        ...(Object.keys(workDate).length ? { workDate } : {}),
+                        OR: [
+                          { branchId: { in: key.branchIds } },
+                          { secondBranchId: { in: key.branchIds } },
+                        ],
+                      },
+                    },
+                  },
+                },
               ],
             }
           : {}),
@@ -897,7 +918,86 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       take: take + 1,
     });
-    return this.cursorPage(items, take, key.keyPrefix);
+
+    const resolvedMap =
+      rawItems.length > 0
+        ? await this.getEffectiveResolver().resolveKeys(
+            rawItems.map((item) => ({
+              employeeId: item.employee.id,
+              workDate: item.workDate,
+            })),
+          )
+        : new Map();
+
+    const enrichedItems = rawItems
+      .map((item) => {
+        const dateIso = item.workDate.toISOString().slice(0, 10);
+        const resolved = resolvedMap.get(`${item.employee.id}:${dateIso}`);
+        if (!resolved) return item;
+
+        const firstEffSession = resolved.effective.sessions[0] ?? null;
+        const lastEffOutSession =
+          [...resolved.effective.sessions].reverse().find((s) => Boolean(s.checkOutAt)) ?? null;
+
+        const effCheckInBranch = firstEffSession?.checkInBranchId
+          ? {
+              id: firstEffSession.checkInBranchId,
+              code: firstEffSession.checkInBranchCode ?? '',
+              name: firstEffSession.checkInBranchName ?? '',
+            }
+          : resolved.effective.branchId
+            ? {
+                id: resolved.effective.branchId,
+                code: resolved.effective.branchCode ?? '',
+                name: resolved.effective.branchName ?? '',
+              }
+            : (item.checkInLocation?.branch ?? null);
+
+        const effCheckOutBranch = lastEffOutSession?.checkOutBranchId
+          ? {
+              id: lastEffOutSession.checkOutBranchId,
+              code: lastEffOutSession.checkOutBranchCode ?? '',
+              name: lastEffOutSession.checkOutBranchName ?? '',
+            }
+          : resolved.effective.checkOutAt && resolved.effective.branchId
+            ? {
+                id: resolved.effective.branchId,
+                code: resolved.effective.branchCode ?? '',
+                name: resolved.effective.branchName ?? '',
+              }
+            : (item.checkOutLocation?.branch ?? null);
+
+        return {
+          ...item,
+          checkInAt: resolved.effective.checkInAt
+            ? new Date(resolved.effective.checkInAt)
+            : item.checkInAt,
+          checkOutAt: resolved.effective.checkOutAt
+            ? new Date(resolved.effective.checkOutAt)
+            : item.checkOutAt,
+          status: resolved.effective.status ?? item.status,
+          approvalStatus:
+            resolved.effective.hasApprovedOverlay || resolved.effective.sessions.length > 0
+              ? 'APPROVED'
+              : item.approvalStatus,
+          checkInLocation: effCheckInBranch ? { branch: effCheckInBranch } : null,
+          checkOutLocation: effCheckOutBranch ? { branch: effCheckOutBranch } : null,
+          actual: resolved.actual,
+          effective: resolved.effective,
+          appliedSources: resolved.appliedSources,
+        };
+      })
+      .filter((item) => {
+        if (!key.branchIds.length) return true;
+        const inBranchId = item.checkInLocation?.branch?.id;
+        const outBranchId = item.checkOutLocation?.branch?.id;
+        return Boolean(
+          (inBranchId && key.branchIds.includes(inBranchId)) ||
+            (outBranchId && key.branchIds.includes(outBranchId)),
+        );
+      });
+
+    return this.cursorPage(enrichedItems, take, key.keyPrefix);
   }
 
   async createKpiEvent(

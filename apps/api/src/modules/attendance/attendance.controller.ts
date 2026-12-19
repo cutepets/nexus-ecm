@@ -569,14 +569,17 @@ export class AttendanceController {
     @Body() dto: CreateManualAttendanceRequestDto,
     @CurrentUser() user: RequestUser,
   ) {
-    if (
-      !isPrivileged(user, 'attendance:update') &&
-      (!user.employeeId || user.employeeId !== dto.employeeId)
-    )
+    const canSubmitOnBehalf = isPrivileged(user, 'attendance:update');
+    if (!canSubmitOnBehalf && (!user.employeeId || user.employeeId !== dto.employeeId))
       throw new ForbiddenException('Chỉ được chấm công thủ công cho chính mình');
-    return this.attendance.createManualAttendanceRequest(dto, {
-      actorId: user.id,
-    });
+    const isManagerOnBehalf = Boolean(
+      canSubmitOnBehalf && dto.employeeId && dto.employeeId !== user.employeeId,
+    );
+    return this.attendance.createManualAttendanceRequest(
+      dto,
+      { actorId: user.id },
+      { requireEvidencePhoto: !isManagerOnBehalf },
+    );
   }
 
   private shouldBypassRetroactiveLimit(
@@ -603,8 +606,12 @@ export class AttendanceController {
     @Body() dto: CreateAttendanceApprovalRequestDto,
     @CurrentUser() user: RequestUser,
   ) {
-    if (!isPrivileged(user, 'attendance:update') && user.employeeId !== dto.employeeId)
+    const canSubmitOnBehalf = isPrivileged(user, 'attendance:update');
+    if (!canSubmitOnBehalf && user.employeeId !== dto.employeeId)
       throw new ForbiddenException('Chỉ được gửi yêu cầu cho chính mình');
+    const isManagerOnBehalf = Boolean(
+      canSubmitOnBehalf && dto.employeeId && dto.employeeId !== user.employeeId,
+    );
     return this.attendance.createApprovalRequest(
       dto,
       { actorId: user.id },
@@ -614,6 +621,7 @@ export class AttendanceController {
           dto.employeeId,
           'attendance:review',
         ),
+        requireEvidencePhoto: !isManagerOnBehalf,
       },
     );
   }
@@ -871,6 +879,11 @@ export class AttendanceController {
           if (!incomingPhotos.includes(photo)) incomingPhotos.push(photo);
         }
       }
+      const isManagerOnBehalf = Boolean(
+        isPrivileged(user, 'leave:approve') &&
+          targetEmployeeId &&
+          targetEmployeeId !== user.employeeId,
+      );
       const created = await this.leave.create(
         {
           employeeId: targetEmployeeId,
@@ -888,6 +901,7 @@ export class AttendanceController {
             targetEmployeeId,
             'leave:approve',
           ),
+          requireEvidencePhoto: !isManagerOnBehalf,
         },
       );
       return this.attendance.toUnifiedWorkApprovalFromLeave(created);
@@ -900,6 +914,7 @@ export class AttendanceController {
       throw new BadRequestException('Lý do phải có ít nhất 5 ký tự');
     }
     const targetEmployeeId = await this.resolveCorrectionSubmitEmployeeId(dto.employeeId, user);
+    const isManagerOnBehalf = Boolean(targetEmployeeId && targetEmployeeId !== user.employeeId);
     const bypassRetroactiveLimit = this.shouldBypassRetroactiveLimit(
       user,
       targetEmployeeId,
@@ -940,7 +955,7 @@ export class AttendanceController {
           evidencePhotos: incomingPhotos.length ? incomingPhotos : undefined,
         },
         { actorId: user.id },
-        { bypassRetroactiveLimit },
+        { bypassRetroactiveLimit, requireEvidencePhoto: !isManagerOnBehalf },
       );
       return this.attendance.getUnifiedAttendanceApprovalById(created.id);
     }
@@ -967,7 +982,7 @@ export class AttendanceController {
         evidencePhotos: dto.evidencePhotos,
       },
       { actorId: user.id },
-      { bypassRetroactiveLimit },
+      { bypassRetroactiveLimit, requireEvidencePhoto: !isManagerOnBehalf },
     );
     return this.attendance.toUnifiedWorkApprovalFromCorrection(created);
   }
@@ -1295,6 +1310,7 @@ export class AttendanceController {
     @CurrentUser() user: RequestUser,
   ) {
     const employeeId = await this.resolveCorrectionSubmitEmployeeId(dto.employeeId, user);
+    const isManagerOnBehalf = Boolean(employeeId && employeeId !== user.employeeId);
     return this.attendance.createCorrectionRequest(
       employeeId,
       dto,
@@ -1305,6 +1321,7 @@ export class AttendanceController {
           employeeId,
           'attendance:review',
         ),
+        requireEvidencePhoto: !isManagerOnBehalf,
       },
     );
   }

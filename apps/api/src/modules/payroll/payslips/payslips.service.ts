@@ -1236,21 +1236,41 @@ export class PayslipsService {
         },
         orderBy: [{ employeeNoSnapshot: 'asc' }],
       }),
-      this.prisma.attendance?.findMany
-        ? this.prisma.attendance.findMany({
-            where: {
-              workDate: { gte: monthStartDb, lte: monthEndDb },
-              approvalStatus: 'PENDING',
-              employee: { deletedAt: null, ...employeeBranchWhere },
-            },
-            select: {
-              id: true,
-              employeeId: true,
-              workDate: true,
-              employee: { select: { employeeNo: true, fullName: true, joinDate: true } },
-            },
-          })
-        : Promise.resolve([]),
+      (async () => {
+        const [legacyPending, exceptionPending] = await Promise.all([
+          this.prisma.attendance?.findMany
+            ? this.prisma.attendance.findMany({
+                where: {
+                  workDate: { gte: monthStartDb, lte: monthEndDb },
+                  approvalStatus: 'PENDING',
+                  employee: { deletedAt: null, ...employeeBranchWhere },
+                },
+                select: {
+                  id: true,
+                  employeeId: true,
+                  workDate: true,
+                  employee: { select: { employeeNo: true, fullName: true, joinDate: true } },
+                },
+              })
+            : Promise.resolve([]),
+          typeof this.prisma.attendanceExceptionRequest?.findMany === 'function'
+            ? this.prisma.attendanceExceptionRequest.findMany({
+                where: {
+                  workDate: { gte: monthStartDb, lte: monthEndDb },
+                  status: { in: ['PENDING', 'NEEDS_MORE_INFO'] },
+                  employee: { deletedAt: null, ...employeeBranchWhere },
+                },
+                select: {
+                  id: true,
+                  employeeId: true,
+                  workDate: true,
+                  employee: { select: { employeeNo: true, fullName: true, joinDate: true } },
+                },
+              })
+            : Promise.resolve([]),
+        ]);
+        return [...legacyPending, ...exceptionPending];
+      })(),
       this.prisma.leaveRequest?.findMany
         ? this.prisma.leaveRequest.findMany({
             where: {

@@ -417,11 +417,30 @@ export function ApprovalRequestDialog({
     }
     return null;
   }, [attendanceDetail, dayHistoryRow, displayAttendance, isDifferentPunchDate]);
-  const actualTimes = useMemo(() => extractActualPunchTimes(matchedDayRecord), [matchedDayRecord]);
+  const actualLayer = !isDifferentPunchDate
+    ? (attendanceDetail?.actual ?? displayAttendance?.actual ?? dayHistoryRow?.actual ?? null)
+    : (matchedDayRecord?.actual ?? dayHistoryRow?.actual ?? null);
+  const effectiveLayer = !isDifferentPunchDate
+    ? (attendanceDetail?.effective ??
+      displayAttendance?.effective ??
+      dayHistoryRow?.effective ??
+      null)
+    : (matchedDayRecord?.effective ?? dayHistoryRow?.effective ?? null);
+  const appliedSources = !isDifferentPunchDate
+    ? (attendanceDetail?.appliedSources ??
+      displayAttendance?.appliedSources ??
+      dayHistoryRow?.appliedSources ??
+      [])
+    : (matchedDayRecord?.appliedSources ?? dayHistoryRow?.appliedSources ?? []);
+  const actualTimes = useMemo(
+    () => extractActualPunchTimes(actualLayer ?? matchedDayRecord),
+    [actualLayer, matchedDayRecord],
+  );
   const hasImmediateAttendanceData =
     !isDifferentPunchDate &&
     Boolean(
-      attendanceDetailQuery.data ||
+      actualLayer ||
+        attendanceDetailQuery.data ||
         displayAttendance?.sessions !== undefined ||
         displayAttendance?.workScheduleName ||
         displayAttendance?.manualWorkScheduleName ||
@@ -440,8 +459,11 @@ export function ApprovalRequestDialog({
         actualRecord: matchedDayRecord,
         dayHistoryRow,
         actualTimes,
+        actualLayer,
+        effectiveLayer,
+        appliedSources,
       }),
-    [actualTimes, dayHistoryRow, matchedDayRecord],
+    [actualLayer, actualTimes, appliedSources, dayHistoryRow, effectiveLayer, matchedDayRecord],
   );
   const { data: schedules } = useManualAttendanceWorkSchedules(
     Boolean(open && canReadAttendance && displayAttendance),
@@ -522,12 +544,7 @@ export function ApprovalRequestDialog({
     (attendanceDetail?.approvalEvidencePhotos?.length ?? 0) -
     removedEvidencePhotoIndexes.length +
     evidencePhotos.length;
-  const requiresSelfEditEvidence = [
-    'MISSED_PUNCH',
-    'WRONG_SCHEDULE',
-    'LATE_ARRIVAL',
-    'OVERTIME',
-  ].includes(requestType);
+  const requiresSelfEditEvidence = true;
   const selfEditOptionalInOutInvalid = useMemo(() => {
     if (!canEditInOut || requestType === 'MISSED_PUNCH') return false;
     const fields = [checkIn, checkOut, ...(attShowShift2 ? [checkIn2, checkOut2] : [])].filter(
@@ -1352,6 +1369,7 @@ export function ApprovalRequestDialog({
             });
             setReviewNote('');
             void attendanceDetailQuery.refetch();
+            void dayAttendanceQuery.refetch();
             void historyQuery.refetch();
             return;
           }
@@ -2185,12 +2203,12 @@ export function ApprovalRequestDialog({
                   </div>
 
                   <div>
-                    <Label htmlFor="att-mgr-edit-note">Ghi chú chỉnh sửa (tùy chọn)</Label>
+                    <Label htmlFor="att-mgr-edit-note">Ghi chú chỉnh sửa (Tùy chọn)</Label>
                     <Input
                       id="att-mgr-edit-note"
                       className="mt-1"
                       maxLength={300}
-                      placeholder="Ví dụ: Sửa lại ngày và ca theo lịch phân ca thực tế"
+                      placeholder="Nhập ghi chú chỉnh sửa"
                       value={editNote}
                       onChange={(event) => setEditNote(event.target.value)}
                     />
@@ -2652,9 +2670,7 @@ export function ApprovalRequestDialog({
                   </label>
                   <div className="space-y-2">
                     <p className="text-sm font-medium">
-                      {requiresSelfEditEvidence
-                        ? `Ảnh minh chứng * (${remainingEvidenceCount}/5)`
-                        : `Ảnh minh chứng (${remainingEvidenceCount}/5)`}
+                      Ảnh minh chứng * ({remainingEvidenceCount}/5)
                     </p>
                     <EvidencePhotoAddButton
                       remainingSlots={Math.max(0, 5 - remainingEvidenceCount)}
@@ -2663,6 +2679,11 @@ export function ApprovalRequestDialog({
                       }
                       onProcessingChange={setCompressingPhotos}
                     />
+                    {remainingEvidenceCount < 1 ? (
+                      <p role="alert" className="text-xs text-rose-600">
+                        Bắt buộc giữ ít nhất 1 ảnh minh chứng.
+                      </p>
+                    ) : null}
                   </div>
                   {(attendanceDetail?.approvalEvidencePhotos?.length ?? 0) > 0 ||
                   evidencePhotos.length > 0 ? (
@@ -3080,7 +3101,7 @@ export function ApprovalRequestDialog({
                       id="leave-mgr-edit-note"
                       className="mt-1"
                       maxLength={300}
-                      placeholder="Ví dụ: Điều chỉnh lại ngày nghỉ theo xác nhận của nhân viên"
+                      placeholder="Nhập ghi chú chỉnh sửa"
                       value={editNote}
                       onChange={(event) => setEditNote(event.target.value)}
                     />
@@ -3181,8 +3202,9 @@ export function ApprovalRequestDialog({
               {editing && canEditLeave ? (
                 <div className="space-y-2">
                   <p className="text-sm font-medium">
-                    Ảnh minh chứng ({(leaveData.evidencePhotos?.length ?? 0) + leavePhotos.length}
-                    /5)
+                    {leaveData.documentUrl
+                      ? `Ảnh minh chứng (${(leaveData.evidencePhotos?.length ?? 0) + leavePhotos.length}/5)`
+                      : `Ảnh minh chứng * (${(leaveData.evidencePhotos?.length ?? 0) + leavePhotos.length}/5)`}
                   </p>
                   <EvidencePhotoAddButton
                     remainingSlots={Math.max(
@@ -3199,6 +3221,12 @@ export function ApprovalRequestDialog({
                     }
                     onProcessingChange={setCompressingPhotos}
                   />
+                  {!leaveData.documentUrl &&
+                  (leaveData.evidencePhotos?.length ?? 0) + leavePhotos.length < 1 ? (
+                    <p role="alert" className="text-xs text-rose-600">
+                      Bắt buộc đính kèm ít nhất 1 ảnh minh chứng.
+                    </p>
+                  ) : null}
                   {leavePhotos.length ? (
                     <EvidencePhotoGrid
                       photos={leavePhotos.map((photo, index) => ({
@@ -3269,7 +3297,9 @@ export function ApprovalRequestDialog({
                       updateLeave.isPending ||
                       leaveReason.trim().length < 3 ||
                       !leaveStartDate ||
-                      !leaveEndDate
+                      !leaveEndDate ||
+                      (!leaveData.documentUrl &&
+                        (leaveData.evidencePhotos?.length ?? 0) + leavePhotos.length < 1)
                     }
                     onClick={() => {
                       if (submittingRef.current || updateLeave.isPending) return;

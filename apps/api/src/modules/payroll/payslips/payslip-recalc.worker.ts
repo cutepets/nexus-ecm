@@ -352,17 +352,48 @@ export class PayslipRecalcWorkerService implements OnModuleInit, OnModuleDestroy
 
       for (const targetMonth of months) {
         const { monthStartDb, monthEndDb } = this.monthRangeDb(targetMonth);
-        const attendanceRows = await this.prisma.attendance.findMany({
-          where: {
-            workDate: { gte: monthStartDb, lte: monthEndDb },
-            OR: [{ checkInAt: { not: null } }, { approvalStatus: 'APPROVED' }],
-            employee: { deletedAt: null },
-          },
-          select: { employeeId: true },
-          distinct: ['employeeId'],
-        });
+        const [attendanceRows, approvedCorrections, approvedExceptions] = await Promise.all([
+          this.prisma.attendance.findMany({
+            where: {
+              workDate: { gte: monthStartDb, lte: monthEndDb },
+              OR: [{ checkInAt: { not: null } }, { approvalStatus: 'APPROVED' }],
+              employee: { deletedAt: null },
+            },
+            select: { employeeId: true },
+            distinct: ['employeeId'],
+          }),
+          typeof this.prisma.attendanceCorrectionRequest?.findMany === 'function'
+            ? this.prisma.attendanceCorrectionRequest.findMany({
+                where: {
+                  workDate: { gte: monthStartDb, lte: monthEndDb },
+                  status: 'APPROVED',
+                  employee: { deletedAt: null },
+                },
+                select: { employeeId: true },
+                distinct: ['employeeId'],
+              })
+            : Promise.resolve([]),
+          typeof this.prisma.attendanceExceptionRequest?.findMany === 'function'
+            ? this.prisma.attendanceExceptionRequest.findMany({
+                where: {
+                  workDate: { gte: monthStartDb, lte: monthEndDb },
+                  status: 'APPROVED',
+                  employee: { deletedAt: null },
+                },
+                select: { employeeId: true, targetEmployeeId: true },
+              })
+            : Promise.resolve([]),
+        ]);
 
-        const employeeIds = [...new Set(attendanceRows.map((row) => row.employeeId))];
+        const employeeIds = [
+          ...new Set([
+            ...attendanceRows.map((row) => row.employeeId),
+            ...approvedCorrections.map((row) => row.employeeId),
+            ...approvedExceptions.flatMap((row) =>
+              row.targetEmployeeId ? [row.employeeId, row.targetEmployeeId] : [row.employeeId],
+            ),
+          ]),
+        ];
         if (employeeIds.length === 0) continue;
 
         const existingPayslips = await this.prisma.payslip.findMany({

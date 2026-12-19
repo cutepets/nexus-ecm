@@ -1,4 +1,10 @@
-import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  Optional,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
 import {
   isoDateInTimeZone,
   loadCompanyTimezone,
@@ -19,6 +25,8 @@ import {
   type CheckoutReminderPayload,
   reminderDispatchKey,
 } from './checkout-reminder-channel';
+// biome-ignore lint/style/useImportType: NestJS DI requires runtime class metadata
+import { EffectiveAttendanceResolver } from './effective-attendance.resolver';
 
 const DEFAULT_INTERVAL_MS = 60_000;
 
@@ -57,7 +65,12 @@ export class AttendanceCheckoutReminderService implements OnModuleInit, OnModule
   constructor(
     private readonly prisma: PrismaService,
     private readonly dispatcher: CheckoutReminderDispatcher,
+    @Optional() private readonly effectiveResolver?: EffectiveAttendanceResolver,
   ) {}
+
+  private getEffectiveResolver(): EffectiveAttendanceResolver {
+    return this.effectiveResolver ?? new EffectiveAttendanceResolver(this.prisma);
+  }
 
   onModuleInit() {
     if (process.env.CHECKOUT_REMINDER_ENABLED === 'false' || process.env.NODE_ENV === 'test') {
@@ -281,26 +294,37 @@ export class AttendanceCheckoutReminderService implements OnModuleInit, OnModule
           ),
         ),
       );
+      const resolvedEffectiveByKey = await this.getEffectiveResolver().resolveKeys(
+        attendances.map((item) => ({ employeeId: item.employeeId, workDate: item.workDate })),
+        { timezone, now },
+      );
 
       for (const attendance of attendances) {
-        const hasApprovedLeave = approvedLeaves.some(
-          (leave) =>
-            leave.employeeId === attendance.employeeId &&
-            leave.startDate <= attendance.workDate &&
-            leave.endDate >= attendance.workDate,
-        );
+        const workDateIso = isoDateInTimeZone(attendance.workDate, 'UTC');
+        const resolvedDay = resolvedEffectiveByKey.get(`${attendance.employeeId}:${workDateIso}`);
+        const hasApprovedLeave =
+          resolvedDay?.effective.hasApprovedLeave ||
+          approvedLeaves.some(
+            (leave) =>
+              leave.employeeId === attendance.employeeId &&
+              leave.startDate <= attendance.workDate &&
+              leave.endDate >= attendance.workDate,
+          );
         if (hasApprovedLeave || !attendance.employee?.userId) {
           skipped += attendance.sessions.filter((s) => !s.checkOutAt).length;
           continue;
         }
 
-        const scheduleInfo = this.resolveScheduleForAttendance(attendance, {
-          dailySchedules,
-          overrides,
-          assignments,
-          generatedRosterMonthTimes,
-          manualScheduleById,
-        });
+        const effectiveSchedule = resolvedDay?.effective.schedule;
+        const scheduleInfo = effectiveSchedule
+          ? { name: effectiveSchedule.name, schedule: effectiveSchedule }
+          : this.resolveScheduleForAttendance(attendance, {
+              dailySchedules,
+              overrides,
+              assignments,
+              generatedRosterMonthTimes,
+              manualScheduleById,
+            });
         if (!scheduleInfo) {
           skipped += attendance.sessions.filter((s) => !s.checkOutAt).length;
           continue;
@@ -317,10 +341,18 @@ export class AttendanceCheckoutReminderService implements OnModuleInit, OnModule
         }
 
         const matchedSessions = matchSessionsToShiftSegments(attendance.sessions, segments);
-        const workDateIso = isoDateInTimeZone(attendance.workDate, 'UTC');
 
         for (const { session, segment } of matchedSessions) {
           if (session.checkOutAt) continue;
+          // Exclude open actual sessions that already have an APPROVED checkout overlay
+          // (e.g. APPROVED MISSED_PUNCH / MANUAL_ATTENDANCE / exception request).
+          const effectiveMatchingSession = resolvedDay?.effective.sessions.find(
+            (es) => (es.id && es.id === session.id) || es.sequence === session.sequence,
+          );
+          if (effectiveMatchingSession?.checkOutAt) {
+            skipped += 1;
+            continue;
+          }
           checked += 1;
           if (!segment) {
             skipped += 1;

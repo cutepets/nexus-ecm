@@ -4,6 +4,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
 import type {
+  AttendanceSessionSourceType,
+  EffectiveAppliedSource,
+  ResolvedAttendanceActualLayer,
+  ResolvedAttendanceEffectiveLayer,
+} from '@nexus/shared';
+import type {
   AttendanceCorrectionRequest,
   AttendanceDetail,
   AttendanceRecord,
@@ -87,6 +93,9 @@ export interface TimesheetEntryDetailSession {
   attendanceBranchName?: string | null;
   checkInPhoto?: string | null;
   checkOutPhoto?: string | null;
+  source?: AttendanceSessionSourceType;
+  editedById?: string | null;
+  editedAt?: string | null;
 }
 
 export interface TimesheetEntryApprovalItem {
@@ -199,6 +208,9 @@ export interface TimesheetEntryDetailResponse extends Partial<TimesheetEntry> {
   schedule?: TimesheetEntryScheduleInfo | null;
   notes?: string | null;
   note?: string | null;
+  actual?: ResolvedAttendanceActualLayer | null;
+  effective?: ResolvedAttendanceEffectiveLayer | null;
+  appliedSources?: EffectiveAppliedSource[];
 }
 
 export interface ResolvedTimesheetEntryDetail {
@@ -244,6 +256,9 @@ export interface ResolvedTimesheetEntryDetail {
   approvalReasons: string[];
   approvalEvidencePhotos: string[];
   correctionRequests: TimesheetEntryCorrectionRequest[];
+  actual: ResolvedAttendanceActualLayer | null;
+  effective: ResolvedAttendanceEffectiveLayer | null;
+  appliedSources: EffectiveAppliedSource[];
 }
 
 function errMsg(error: unknown, fallback: string) {
@@ -438,6 +453,9 @@ function normalizeEntryDetail(
     approvalReasons,
     approvalEvidencePhotos,
     correctionRequests,
+    actual: payload?.actual ?? attendanceWithUpdate?.actual ?? null,
+    effective: payload?.effective ?? attendanceWithUpdate?.effective ?? null,
+    appliedSources: payload?.appliedSources ?? attendanceWithUpdate?.appliedSources ?? [],
   };
 }
 

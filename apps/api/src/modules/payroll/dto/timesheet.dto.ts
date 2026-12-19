@@ -263,6 +263,12 @@ export interface TimesheetEntryDetailCorrectionRequest {
   updatedAt: string;
 }
 
+import type {
+  EffectiveAppliedSource,
+  ResolvedAttendanceActualLayer,
+  ResolvedAttendanceEffectiveLayer,
+} from '../../attendance/effective-attendance.resolver';
+
 export interface TimesheetEntryDetailResponse {
   timezone: string;
   workDate: string;
@@ -270,4 +276,7 @@ export interface TimesheetEntryDetailResponse {
   attendance: TimesheetEntryDetailAttendance | null;
   sessions: TimesheetEntryDetailSession[];
   correctionRequests: TimesheetEntryDetailCorrectionRequest[];
+  actual?: ResolvedAttendanceActualLayer | null;
+  effective?: ResolvedAttendanceEffectiveLayer | null;
+  appliedSources?: EffectiveAppliedSource[];
 }

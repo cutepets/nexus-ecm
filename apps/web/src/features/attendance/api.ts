@@ -11,7 +11,13 @@ import {
   WORK_APPROVAL_STATUSES,
   type AttendanceCorrectionType,
   type AttendanceExceptionApprovalType,
+  type AttendanceSessionSourceType,
+  type EffectiveAppliedSource,
   type ManualAttendanceSuggestion,
+  type ResolvedAttendanceActualLayer,
+  type ResolvedAttendanceEffectiveLayer,
+  type ResolvedAttendanceLayers,
+  type ResolvedAttendanceSessionLayer,
   type UnifiedAttendanceApprovalDetailItem,
   type UnifiedAttendanceApprovalMeta,
   type UnifiedWorkApprovalHistoryItem,
@@ -42,7 +48,13 @@ export {
   WORK_APPROVAL_STATUSES,
   type AttendanceCorrectionType,
   type AttendanceExceptionApprovalType,
+  type AttendanceSessionSourceType,
+  type EffectiveAppliedSource,
   type ManualAttendanceSuggestion,
+  type ResolvedAttendanceActualLayer,
+  type ResolvedAttendanceEffectiveLayer,
+  type ResolvedAttendanceLayers,
+  type ResolvedAttendanceSessionLayer,
   type UnifiedAttendanceApprovalDetailItem,
   type UnifiedAttendanceApprovalMeta,
   type UnifiedWorkApprovalHistoryItem,
@@ -148,7 +160,13 @@ export interface AttendanceRecord {
     isWrongShift?: boolean;
     wrongShiftDeviationMinutes?: number | null;
     isForgotCheckout?: boolean;
+    source?: AttendanceSessionSourceType;
+    editedById?: string | null;
+    editedAt?: string | null;
   }[];
+  actual?: ResolvedAttendanceActualLayer | null;
+  effective?: ResolvedAttendanceEffectiveLayer | null;
+  appliedSources?: EffectiveAppliedSource[];
   employee: { id: string; fullName: string; employeeNo: string };
 }
 
@@ -221,6 +239,9 @@ export interface AttendanceCorrectionRequest {
     employeeNo: string;
     primaryBranchId?: string | null;
   };
+  actual?: ResolvedAttendanceActualLayer | null;
+  effective?: ResolvedAttendanceEffectiveLayer | null;
+  appliedSources?: EffectiveAppliedSource[];
 }
 
 export interface CreateAttendanceCorrectionPayload {
@@ -321,6 +342,9 @@ export interface AttendanceDetail extends AttendanceRecord {
     isWrongShift?: boolean;
     wrongShiftDeviationMinutes?: number | null;
     isForgotCheckout?: boolean;
+    source?: AttendanceSessionSourceType;
+    editedById?: string | null;
+    editedAt?: string | null;
   }[];
 }
 
@@ -467,6 +491,9 @@ export interface MyAttendanceSummary {
       wrongShiftDeviationMinutes?: number | null;
       isForgotCheckout?: boolean;
     }[];
+    actual?: ResolvedAttendanceActualLayer | null;
+    effective?: ResolvedAttendanceEffectiveLayer | null;
+    appliedSources?: EffectiveAppliedSource[];
   } | null;
   enrolled: boolean;
 }

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { CompensationController } from './compensation/compensation.controller';
 import { CompensationService } from './compensation/compensation.service';
 import { DailyAttendanceCalculator } from './payslips/daily-attendance.calculator';
+import { EffectiveAttendanceResolver } from '../attendance/effective-attendance.resolver';
 import { PayslipCalculationEngine } from './payslips/payslip-calculation.engine';
 import { PayslipConfirmationAutomationService } from './payslips/payslip-confirmation-automation.service';
 import { PayslipDisputesService } from './payslips/payslip-disputes.service';
@@ -46,6 +47,7 @@ import { TimesheetsService } from './timesheets.service';
     PayrollReportsController,
   ],
   providers: [
+    EffectiveAttendanceResolver,
     DailyAttendanceCalculator,
     PayslipCalculationEngine,
     PayslipConfirmationAutomationService,

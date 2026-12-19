@@ -99,9 +99,9 @@ export default function NewLeavePage() {
     }
   };
 
-  const missingRequiredProof = Boolean(
-    selectedType?.requiresDoc && !docKey && evidencePhotos.length === 0,
-  );
+  const isManagerOnBehalf = Boolean(canManage && employeeId && employeeId !== ownEmployeeId);
+  const requiresProof = !isManagerOnBehalf;
+  const missingRequiredProof = Boolean(requiresProof && !docKey && evidencePhotos.length === 0);
 
   const invalid =
     create.isPending ||
@@ -129,7 +129,7 @@ export default function NewLeavePage() {
       return;
     }
     if (missingRequiredProof) {
-      toast.error('Vui lòng đính kèm giấy tờ hoặc ảnh minh chứng');
+      toast.error('Bắt buộc đính kèm ít nhất 1 ảnh minh chứng.');
       return;
     }
     create.mutate(
@@ -255,9 +255,13 @@ export default function NewLeavePage() {
 
             <div className="space-y-2 sm:col-span-2">
               <Label>
-                {selectedType?.requiresDoc
-                  ? `Giấy tờ / Ảnh chứng minh * (${evidencePhotos.length}/5 ảnh)`
-                  : `Ảnh minh chứng (tùy chọn, ${evidencePhotos.length}/5 ảnh)`}
+                {isManagerOnBehalf
+                  ? selectedType?.requiresDoc
+                    ? `Giấy tờ / Ảnh minh chứng (Tùy chọn) · ${evidencePhotos.length}/5`
+                    : `Ảnh minh chứng (Tùy chọn) · ${evidencePhotos.length}/5`
+                  : selectedType?.requiresDoc
+                    ? `Giấy tờ / Ảnh minh chứng * (${evidencePhotos.length}/5)`
+                    : `Ảnh minh chứng * (${evidencePhotos.length}/5)`}
               </Label>
               <div className="flex flex-wrap items-start gap-2">
                 <EvidencePhotoAddButton
@@ -283,6 +287,11 @@ export default function NewLeavePage() {
                   </Button>
                 ) : null}
               </div>
+              {missingRequiredProof ? (
+                <p role="alert" className="text-xs text-rose-600">
+                  Bắt buộc đính kèm ít nhất 1 ảnh minh chứng.
+                </p>
+              ) : null}
 
               {docKey ? (
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">

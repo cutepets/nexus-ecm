@@ -21,6 +21,7 @@ import { PrismaService } from '../core/prisma/prisma.service';
 import { StorageService } from '../core/storage/storage.service';
 import { AttendanceController } from '../modules/attendance/attendance.controller';
 import { AttendanceService } from '../modules/attendance/attendance.service';
+import { EffectiveAttendanceResolver } from '../modules/attendance/effective-attendance.resolver';
 import { FaceController } from '../modules/attendance/face.controller';
 import { FaceService } from '../modules/attendance/face.service';
 import { ScheduleResolverService } from '../modules/attendance/schedule-resolver.service';
@@ -325,6 +326,39 @@ interface FakeCorrectionHistory {
   createdAt: Date;
 }
 
+interface FakeExceptionRequest {
+  id: string;
+  employeeId: string;
+  attendanceId: string | null;
+  workDate: Date;
+  exceptionType: string;
+  action: string;
+  isManualAttendance: boolean;
+  status: 'PENDING' | 'NEEDS_MORE_INFO' | 'APPROVED' | 'REJECTED';
+  requestNote: string | null;
+  photoUrl: string | null;
+  evidencePhotoUrls: string[];
+  proposedCheckIn: Date | null;
+  proposedCheckOut: Date | null;
+  proposedCheckIn2: Date | null;
+  proposedCheckOut2: Date | null;
+  workScheduleId: string | null;
+  workScheduleName: string | null;
+  workScheduleBranchIds: string[];
+  manualScheduleTimes: Prisma.JsonValue | null;
+  branchLocationId: string | null;
+  targetEmployeeId: string | null;
+  overtimeMinutes: number | null;
+  overtimeApprovedMinutes: number | null;
+  missingPunchPenalty: number | null;
+  payload: Prisma.JsonValue | null;
+  reviewedById: string | null;
+  reviewedAt: Date | null;
+  reviewNote: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 interface FakeTimesheetPeriod {
   id: string;
   startDate: Date;
@@ -470,6 +504,7 @@ interface PilotStore {
   sessions: FakeAttendanceSession[];
   correctionRequests: FakeCorrectionRequest[];
   correctionHistories: FakeCorrectionHistory[];
+  exceptionRequests: FakeExceptionRequest[];
   timesheetPeriods: FakeTimesheetPeriod[];
   timesheetEntries: FakeTimesheetEntry[];
   apiKeys: FakeIntegrationApiKey[];
@@ -627,6 +662,7 @@ function createSeededPilotStore(): PilotStore {
     sessions: [],
     correctionRequests: [],
     correctionHistories: [],
+    exceptionRequests: [],
     timesheetPeriods: [],
     timesheetEntries: [],
     apiKeys: [],
@@ -935,8 +971,11 @@ function createFakePrisma(store: PilotStore) {
       } = {}) => {
         const list = store.attendances.filter((a) => {
           if (where?.approvalStatus && a.approvalStatus !== where.approvalStatus) return false;
-          if (where?.employeeId && typeof where.employeeId === 'string') {
-            if (a.employeeId !== where.employeeId) return false;
+          if (where?.employeeId) {
+            if (typeof where.employeeId === 'string' && a.employeeId !== where.employeeId)
+              return false;
+            const empIn = where.employeeId as { in?: string[] };
+            if (empIn?.in && !empIn.in.includes(a.employeeId)) return false;
           }
           const wd = where?.workDate as Date | { gte?: Date; lte?: Date } | undefined;
           if (wd instanceof Date && !sameDay(a.workDate, wd)) return false;
@@ -1191,12 +1230,28 @@ function createFakePrisma(store: PilotStore) {
       } = {}) =>
         store.correctionRequests
           .filter((r) => {
-            if (where?.status && r.status !== where.status) return false;
+            if (where?.status) {
+              if (typeof where.status === 'string' && r.status !== where.status) return false;
+              const stIn = where.status as { in?: string[] };
+              if (stIn?.in && !stIn.in.includes(r.status)) return false;
+            }
+            if (where?.employeeId) {
+              if (typeof where.employeeId === 'string' && r.employeeId !== where.employeeId)
+                return false;
+              const empIn = where.employeeId as { in?: string[] };
+              if (empIn?.in && !empIn.in.includes(r.employeeId)) return false;
+            }
             if (where?.attendanceId && typeof where.attendanceId === 'string') {
               if (r.attendanceId !== where.attendanceId) return false;
             }
             const attIn = where?.attendanceId as { in?: string[] } | undefined;
             if (attIn?.in && (!r.attendanceId || !attIn.in.includes(r.attendanceId))) return false;
+            const wd = where?.workDate as Date | { gte?: Date; lte?: Date } | undefined;
+            if (wd instanceof Date && !sameDay(r.workDate, wd)) return false;
+            if (wd && !(wd instanceof Date)) {
+              if (wd.gte && r.workDate < wd.gte) return false;
+              if (wd.lte && r.workDate > wd.lte) return false;
+            }
             const ca = where?.createdAt as { lt?: Date } | undefined;
             if (ca?.lt && !(r.createdAt < ca.lt)) return false;
             return true;
@@ -1211,6 +1266,13 @@ function createFakePrisma(store: PilotStore) {
             ...(include?.employee
               ? {
                   employee: store.employees.find((e) => e.id === r.employeeId),
+                }
+              : {}),
+            ...(include?.attendance
+              ? {
+                  attendance: r.attendanceId
+                    ? (store.attendances.find((a) => a.id === r.attendanceId) ?? null)
+                    : null,
                 }
               : {}),
           })),
@@ -1271,6 +1333,234 @@ function createFakePrisma(store: PilotStore) {
         };
         store.correctionHistories.push(created);
         return created;
+      },
+    },
+    attendanceExceptionRequest: {
+      findFirst: async ({
+        where,
+        include,
+      }: {
+        where: Record<string, unknown>;
+        include?: Record<string, unknown>;
+      }) => {
+        const found = store.exceptionRequests.find((r) => {
+          if (where.id && r.id !== where.id) return false;
+          if (where.employeeId && r.employeeId !== where.employeeId) return false;
+          if (where.attendanceId && r.attendanceId !== where.attendanceId) return false;
+          if (where.exceptionType && r.exceptionType !== where.exceptionType) return false;
+          if (where.action && r.action !== where.action) return false;
+          if (where.workDate instanceof Date && !sameDay(r.workDate, where.workDate)) return false;
+          const st = where.status as string | { in?: string[] } | undefined;
+          if (typeof st === 'string' && r.status !== st) return false;
+          if (st && typeof st === 'object' && st.in && !st.in.includes(r.status)) return false;
+          return true;
+        });
+        if (!found) return null;
+        return {
+          ...found,
+          ...(include?.employee
+            ? { employee: store.employees.find((e) => e.id === found.employeeId) ?? null }
+            : {}),
+          ...(include?.workSchedule
+            ? {
+                workSchedule: found.workScheduleId
+                  ? (store.workSchedules.find((w) => w.id === found.workScheduleId) ?? null)
+                  : null,
+              }
+            : {}),
+          ...(include?.branchLocation
+            ? {
+                branchLocation: found.branchLocationId
+                  ? (store.branchLocations.find((b) => b.id === found.branchLocationId) ?? null)
+                  : null,
+              }
+            : {}),
+          ...(include?.attendance
+            ? {
+                attendance: found.attendanceId
+                  ? (store.attendances.find((a) => a.id === found.attendanceId) ?? null)
+                  : null,
+              }
+            : {}),
+        };
+      },
+      findUnique: async ({
+        where,
+        include,
+      }: {
+        where: { id: string };
+        include?: Record<string, unknown>;
+      }) => {
+        const found = store.exceptionRequests.find((r) => r.id === where.id);
+        if (!found) return null;
+        return {
+          ...found,
+          ...(include?.employee
+            ? { employee: store.employees.find((e) => e.id === found.employeeId) ?? null }
+            : {}),
+          ...(include?.workSchedule
+            ? {
+                workSchedule: found.workScheduleId
+                  ? (store.workSchedules.find((w) => w.id === found.workScheduleId) ?? null)
+                  : null,
+              }
+            : {}),
+          ...(include?.branchLocation
+            ? {
+                branchLocation: found.branchLocationId
+                  ? (store.branchLocations.find((b) => b.id === found.branchLocationId) ?? null)
+                  : null,
+              }
+            : {}),
+          ...(include?.attendance
+            ? {
+                attendance: found.attendanceId
+                  ? (store.attendances.find((a) => a.id === found.attendanceId) ?? null)
+                  : null,
+              }
+            : {}),
+        };
+      },
+      findMany: async ({
+        where,
+        include,
+      }: {
+        where?: Record<string, unknown>;
+        include?: Record<string, unknown>;
+      } = {}) =>
+        store.exceptionRequests
+          .filter((r) => {
+            if (where?.status) {
+              if (typeof where.status === 'string' && r.status !== where.status) return false;
+              const stIn = where.status as { in?: string[] };
+              if (stIn?.in && !stIn.in.includes(r.status)) return false;
+            }
+            if (where?.employeeId) {
+              if (typeof where.employeeId === 'string' && r.employeeId !== where.employeeId)
+                return false;
+              const empIn = where.employeeId as { in?: string[] };
+              if (empIn?.in && !empIn.in.includes(r.employeeId)) return false;
+            }
+            const wd = where?.workDate as Date | { gte?: Date; lte?: Date } | undefined;
+            if (wd instanceof Date && !sameDay(r.workDate, wd)) return false;
+            if (wd && !(wd instanceof Date)) {
+              if (wd.gte && r.workDate < wd.gte) return false;
+              if (wd.lte && r.workDate > wd.lte) return false;
+            }
+            return true;
+          })
+          .map((r) => ({
+            ...r,
+            ...(include?.employee
+              ? { employee: store.employees.find((e) => e.id === r.employeeId) ?? null }
+              : {}),
+            ...(include?.workSchedule
+              ? {
+                  workSchedule: r.workScheduleId
+                    ? (store.workSchedules.find((w) => w.id === r.workScheduleId) ?? null)
+                    : null,
+                }
+              : {}),
+            ...(include?.branchLocation
+              ? {
+                  branchLocation: r.branchLocationId
+                    ? (store.branchLocations.find((b) => b.id === r.branchLocationId) ?? null)
+                    : null,
+                }
+              : {}),
+            ...(include?.attendance
+              ? {
+                  attendance: r.attendanceId
+                    ? (store.attendances.find((a) => a.id === r.attendanceId) ?? null)
+                    : null,
+                }
+              : {}),
+          })),
+      create: async ({
+        data,
+        include,
+      }: {
+        data: Partial<FakeExceptionRequest> & {
+          employeeId: string;
+          workDate: Date;
+          exceptionType: string;
+        };
+        include?: Record<string, unknown>;
+      }) => {
+        const created: FakeExceptionRequest = {
+          id: `exc-${randomUUID()}`,
+          employeeId: data.employeeId,
+          attendanceId: data.attendanceId ?? null,
+          workDate: data.workDate,
+          exceptionType: data.exceptionType,
+          action: data.action ?? 'REVIEW',
+          isManualAttendance: data.isManualAttendance ?? false,
+          status: data.status ?? 'PENDING',
+          requestNote: data.requestNote ?? null,
+          photoUrl: data.photoUrl ?? null,
+          evidencePhotoUrls: data.evidencePhotoUrls ?? [],
+          proposedCheckIn: data.proposedCheckIn ?? null,
+          proposedCheckOut: data.proposedCheckOut ?? null,
+          proposedCheckIn2: data.proposedCheckIn2 ?? null,
+          proposedCheckOut2: data.proposedCheckOut2 ?? null,
+          workScheduleId: data.workScheduleId ?? null,
+          workScheduleName: data.workScheduleName ?? null,
+          workScheduleBranchIds: data.workScheduleBranchIds ?? [],
+          manualScheduleTimes:
+            (data.manualScheduleTimes as unknown) === Prisma.JsonNull
+              ? null
+              : (data.manualScheduleTimes ?? null),
+          branchLocationId: data.branchLocationId ?? null,
+          targetEmployeeId: data.targetEmployeeId ?? null,
+          overtimeMinutes: data.overtimeMinutes ?? null,
+          overtimeApprovedMinutes: data.overtimeApprovedMinutes ?? null,
+          missingPunchPenalty: data.missingPunchPenalty ?? null,
+          payload: (data.payload as unknown) === Prisma.JsonNull ? null : (data.payload ?? null),
+          reviewedById: data.reviewedById ?? null,
+          reviewedAt: data.reviewedAt ?? null,
+          reviewNote: data.reviewNote ?? null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        };
+        store.exceptionRequests.push(created);
+        return {
+          ...created,
+          ...(include?.employee
+            ? { employee: store.employees.find((e) => e.id === created.employeeId) ?? null }
+            : {}),
+        };
+      },
+      update: async ({
+        where,
+        data,
+        include,
+      }: {
+        where: { id: string };
+        data: Record<string, unknown>;
+        include?: Record<string, unknown>;
+      }) => {
+        const idx = store.exceptionRequests.findIndex((r) => r.id === where.id);
+        if (idx === -1) throw new Error(`ExceptionRequest ${where.id} not found`);
+        const next: Record<string, unknown> = {
+          ...store.exceptionRequests[idx],
+          updatedAt: new Date(),
+        };
+        for (const [k, v] of Object.entries(data)) {
+          if (v === undefined) continue;
+          next[k] = v === Prisma.JsonNull ? null : v;
+        }
+        store.exceptionRequests[idx] = next as unknown as FakeExceptionRequest;
+        const updated = store.exceptionRequests[idx];
+        return {
+          ...updated,
+          ...(include?.employee
+            ? { employee: store.employees.find((e) => e.id === updated.employeeId) ?? null }
+            : {}),
+        };
+      },
+      delete: async ({ where }: { where: { id: string } }) => {
+        store.exceptionRequests = store.exceptionRequests.filter((r) => r.id !== where.id);
+        return { id: where.id };
       },
     },
     timesheetPeriod: {
@@ -1932,6 +2222,7 @@ async function createPilotHttpHarness(): Promise<PilotHttpHarness> {
       ScheduleResolverService,
       SchedulesService,
       WorkRosterService,
+      EffectiveAttendanceResolver,
       FaceService,
       AttendanceService,
       TimesheetsService,
@@ -2382,7 +2673,7 @@ describe('Attendance Pilot Acceptance (DEV-NEXT)', () => {
       });
       expect(missingBranch.status).toBe(400);
 
-      // CAMERA_PERMISSION_DENIED with placeholder photo creates PENDING attendance + session.
+      // CAMERA_PERMISSION_DENIED with photo creates decoupled PENDING AttendanceExceptionRequest (zero write to AttendanceSession).
       const camDenied = await harness.request<{
         id: string;
         approvalStatus: string;
@@ -2402,10 +2693,11 @@ describe('Attendance Pilot Acceptance (DEV-NEXT)', () => {
       expect(camDenied.status).toBe(201);
       expect(camDenied.body.approvalStatus).toBe('PENDING');
       expect(camDenied.body.exceptionType).toBe('CAMERA_PERMISSION_DENIED');
-      expect(harness.store.sessions.length).toBe(1);
+      expect(harness.store.sessions.length).toBe(0);
+      expect(harness.store.exceptionRequests.length).toBe(1);
     });
 
-    it('TC-GPS-05 [RED]: approval-requests CHECK_IN/CHECK_OUT for GPS/Camera permission denial must create/sync AttendanceSession so branch approval and timesheet work', async () => {
+    it('TC-GPS-05 [RED]: approval-requests CHECK_IN/CHECK_OUT for GPS/Camera permission denial resolve effective session & timesheet without mutating actual AttendanceSession', async () => {
       setClock('2026-12-01T01:00:00.000Z'); // 08:00 ICT
       const reqIn = await harness.request<{ id: string }>(
         'POST',
@@ -2418,6 +2710,7 @@ describe('Attendance Pilot Acceptance (DEV-NEXT)', () => {
             exceptionType: 'GPS_PERMISSION_DENIED',
             branchLocationId: PILOT_IDS.locHn,
             note: 'Không cấp quyền GPS khi chấm vào ca sáng',
+            evidencePhotos: [SYNTHETIC_PHOTO_DATA_URL],
           },
         },
       );
@@ -2434,21 +2727,26 @@ describe('Attendance Pilot Acceptance (DEV-NEXT)', () => {
       expect(approveIn.status).toBe(200);
 
       setClock('2026-12-01T10:00:00.000Z'); // 17:00 ICT
-      const reqOut = await harness.request('POST', '/api/v1/attendance/approval-requests', {
-        as: 'employee',
-        body: {
-          employeeId: PILOT_IDS.emp1,
-          action: 'CHECK_OUT',
-          exceptionType: 'GPS_PERMISSION_DENIED',
-          branchLocationId: PILOT_IDS.locHn,
-          note: 'Không cấp quyền GPS khi chấm ra ca chiều',
+      const reqOut = await harness.request<{ id: string }>(
+        'POST',
+        '/api/v1/attendance/approval-requests',
+        {
+          as: 'employee',
+          body: {
+            employeeId: PILOT_IDS.emp1,
+            action: 'CHECK_OUT',
+            exceptionType: 'GPS_PERMISSION_DENIED',
+            branchLocationId: PILOT_IDS.locHn,
+            note: 'Không cấp quyền GPS khi chấm ra ca chiều',
+            evidencePhotos: [SYNTHETIC_PHOTO_DATA_URL],
+          },
         },
-      });
+      );
       expect(reqOut.status).toBe(201);
 
       const approveOut = await harness.request(
         'PUT',
-        `/api/v1/attendance/${reqIn.body.id}/review`,
+        `/api/v1/attendance/${reqOut.body.id}/review`,
         {
           as: 'manager',
           body: {
@@ -2460,11 +2758,22 @@ describe('Attendance Pilot Acceptance (DEV-NEXT)', () => {
       );
       expect(approveOut.status).toBe(200);
 
-      // AttendanceSession must exist with both checkInAt/checkOutAt and approved branch location.
-      const sessions = harness.store.sessions.filter((s) => s.attendanceId === reqIn.body.id);
-      expect(sessions).toHaveLength(1);
-      expect(sessions[0].checkInLocationId).toBe(PILOT_IDS.locHn);
-      expect(sessions[0].checkOutAt).not.toBeNull();
+      // Hard Invariant 1: actual AttendanceSession stays untouched; timesheet reflects approved effective session.
+      expect(harness.store.sessions).toHaveLength(0);
+      const period = await harness.request<{ id: string }>('POST', '/api/v1/timesheets', {
+        as: 'manager',
+        body: { startDate: '2026-12-01', endDate: '2026-12-01' },
+      });
+      await harness.request('POST', `/api/v1/timesheets/${period.body.id}/recalculate`, {
+        as: 'manager',
+      });
+      const entries = await harness.request<Array<{ workedMinutes: number }>>(
+        'GET',
+        `/api/v1/timesheets/${period.body.id}/entries?employeeId=${PILOT_IDS.emp1}`,
+        { as: 'manager' },
+      );
+      expect(entries.status).toBe(200);
+      expect(entries.body[0].workedMinutes).toBe(540);
     });
   });
 
@@ -2658,28 +2967,36 @@ describe('Attendance Pilot Acceptance (DEV-NEXT)', () => {
         createdAt: att.checkInAt,
       });
 
-      // Employee now submits OVERTIME for the same day
-      const otReq = await harness.request('POST', '/api/v1/attendance/approval-requests', {
-        as: 'employee',
-        body: {
-          employeeId: PILOT_IDS.emp1,
-          attendanceId: att.id,
-          action: 'REVIEW',
-          exceptionType: 'OVERTIME',
-          overtimeMinutes: 60,
-          note: 'Ở lại kiểm kê hàng tồn cuối ngày',
-          evidencePhotos: [SYNTHETIC_PHOTO_DATA_URL],
+      // Employee now submits OVERTIME for the same day -> creates independent AttendanceExceptionRequest without overwriting earlier approved LATE_ARRIVAL on Attendance.
+      const otReq = await harness.request<{ id: string; exceptionType: string }>(
+        'POST',
+        '/api/v1/attendance/approval-requests',
+        {
+          as: 'employee',
+          body: {
+            employeeId: PILOT_IDS.emp1,
+            attendanceId: att.id,
+            action: 'REVIEW',
+            exceptionType: 'OVERTIME',
+            overtimeMinutes: 60,
+            note: 'Ở lại kiểm kê hàng tồn cuối ngày',
+            evidencePhotos: [SYNTHETIC_PHOTO_DATA_URL],
+          },
         },
-      });
+      );
       expect(otReq.status).toBe(201);
 
       const stored = harness.store.attendances.find((a) => a.id === att.id)!;
       const updateObj = stored.approvalUpdate as {
         items?: Array<{ type: string; decision: string }>;
       };
-      const itemTypes = (updateObj.items ?? []).map((item) => item.type);
-      expect(itemTypes).toContain('LATE_ARRIVAL');
-      expect(itemTypes).toContain('OVERTIME');
+      expect((updateObj.items ?? []).map((item) => item.type)).toContain('LATE_ARRIVAL');
+      expect(stored.approvalStatus).toBe('APPROVED');
+      expect(
+        harness.store.exceptionRequests.some(
+          (r) => r.id === otReq.body.id && r.exceptionType === 'OVERTIME' && r.status === 'PENDING',
+        ),
+      ).toBe(true);
     });
   });
 
@@ -2829,23 +3146,28 @@ describe('Attendance Pilot Acceptance (DEV-NEXT)', () => {
         },
       });
 
-      await harness.request('POST', '/api/v1/attendance/approval-requests', {
-        as: 'employee',
-        body: {
-          employeeId: PILOT_IDS.emp1,
-          attendanceId: checkIn.body.id,
-          action: 'REVIEW',
-          exceptionType: 'OVERTIME',
-          overtimeMinutes: 90,
-          note: 'Hỗ trợ kiểm kho cuối ngày',
-          evidencePhotos: [SYNTHETIC_PHOTO_DATA_URL],
+      const otReq = await harness.request<{ id: string }>(
+        'POST',
+        '/api/v1/attendance/approval-requests',
+        {
+          as: 'employee',
+          body: {
+            employeeId: PILOT_IDS.emp1,
+            attendanceId: checkIn.body.id,
+            action: 'REVIEW',
+            exceptionType: 'OVERTIME',
+            overtimeMinutes: 90,
+            note: 'Hỗ trợ kiểm kho cuối ngày',
+            evidencePhotos: [SYNTHETIC_PHOTO_DATA_URL],
+          },
         },
-      });
+      );
+      expect(otReq.status).toBe(201);
 
       // Missing overtimeApprovedMinutes must be rejected (400)
       const missingMins = await harness.request(
         'PUT',
-        `/api/v1/attendance/${checkIn.body.id}/review`,
+        `/api/v1/attendance/${otReq.body.id}/review`,
         {
           as: 'manager',
           body: { decision: 'APPROVED', note: 'Thiếu số phút duyệt' },
@@ -2854,18 +3176,14 @@ describe('Attendance Pilot Acceptance (DEV-NEXT)', () => {
       expect(missingMins.status).toBe(400);
 
       // Approve 60 out of 90 requested minutes
-      const approved = await harness.request(
-        'PUT',
-        `/api/v1/attendance/${checkIn.body.id}/review`,
-        {
-          as: 'manager',
-          body: {
-            decision: 'APPROVED',
-            overtimeApprovedMinutes: 60,
-            note: 'Duyệt 60 phút tăng ca',
-          },
+      const approved = await harness.request('PUT', `/api/v1/attendance/${otReq.body.id}/review`, {
+        as: 'manager',
+        body: {
+          decision: 'APPROVED',
+          overtimeApprovedMinutes: 60,
+          note: 'Duyệt 60 phút tăng ca',
         },
-      );
+      });
       expect(approved.status).toBe(200);
 
       // Recalculate timesheet -> regular 540 + approved OT 60 = 600 minutes
@@ -3153,9 +3471,14 @@ describe('Attendance Pilot Acceptance (DEV-NEXT)', () => {
       expect(approved.status).toBe(200);
       expect(approved.body.status).toBe('APPROVED');
 
-      // Session must now have checkOutAt populated and history recorded
+      // Hard Invariant 1: actual session checkOutAt stays null; effective overlay applies proposedCheckOut.
       const sess = harness.store.sessions.find((s) => s.attendanceId === checkIn.body.id);
-      expect(sess?.checkOutAt?.toISOString()).toBe('2026-12-02T10:00:00.000Z');
+      expect(sess?.checkOutAt).toBeNull();
+      const detail = await harness.request<{
+        effective?: { sessions?: Array<{ checkOutAt: string | null }> };
+      }>('GET', `/api/v1/attendance/${checkIn.body.id}`, { as: 'employee' });
+      expect(detail.status).toBe(200);
+      expect(detail.body.effective?.sessions?.[0]?.checkOutAt).toBe('2026-12-02T10:00:00.000Z');
       const history = await harness.request<Array<{ history: Array<{ action: string }> }>>(
         'GET',
         `/api/v1/attendance/${checkIn.body.id}/correction-requests`,
@@ -3265,15 +3588,33 @@ describe('Attendance Pilot Acceptance (DEV-NEXT)', () => {
       );
       expect(approved.status).toBe(200);
 
+      // Hard Invariant 1: no synthetic Attendance row is created; effective timesheet derives 90m late in company timezone.
       const att = harness.store.attendances.find(
         (a) =>
           a.employeeId === PILOT_IDS.emp1 && a.workDate.toISOString().slice(0, 10) === '2026-12-04',
       );
-      expect(att).toBeDefined();
-      expect(att?.status).toBe('LATE');
+      expect(att).toBeUndefined();
+
+      const period = await harness.request<{ id: string }>('POST', '/api/v1/timesheets', {
+        as: 'manager',
+        body: { startDate: '2026-12-04', endDate: '2026-12-04' },
+      });
+      await harness.request('POST', `/api/v1/timesheets/${period.body.id}/recalculate`, {
+        as: 'manager',
+      });
+      const entries = await harness.request<Array<{ lateMinutes: number; workedMinutes: number }>>(
+        'GET',
+        `/api/v1/timesheets/${period.body.id}/entries?employeeId=${PILOT_IDS.emp1}`,
+        {
+          as: 'manager',
+        },
+      );
+      expect(entries.status).toBe(200);
+      expect(entries.body[0].lateMinutes).toBe(90);
+      expect(entries.body[0].workedMinutes).toBe(450);
     });
 
-    it('TC-COR-06 [RED]: approving correction-request for a day without prior Attendance must backfill attendanceId so GET /:id/correction-requests finds it', async () => {
+    it('TC-COR-06 [RED]: approving correction-request for a day without prior Attendance preserves actual empty layer and exposes effective sessions on detail endpoint', async () => {
       const created = await harness.request<{ id: string }>(
         'POST',
         '/api/v1/attendance/correction-requests',
@@ -3304,15 +3645,15 @@ describe('Attendance Pilot Acceptance (DEV-NEXT)', () => {
         (a) =>
           a.employeeId === PILOT_IDS.emp1 && a.workDate.toISOString().slice(0, 10) === '2026-12-04',
       );
-      expect(att).toBeDefined();
+      expect(att).toBeUndefined();
 
-      const linkedRequests = await harness.request<Array<{ id: string }>>(
-        'GET',
-        `/api/v1/attendance/${att!.id}/correction-requests`,
-        { as: 'manager' },
-      );
-      expect(linkedRequests.status).toBe(200);
-      expect(linkedRequests.body.map((r) => r.id)).toContain(created.body.id);
+      const detail = await harness.request<{
+        id: string;
+        effective?: { sessions?: Array<{ checkInAt: string; checkOutAt: string | null }> };
+      }>('GET', `/api/v1/attendance/correction-requests/${created.body.id}`, { as: 'manager' });
+      expect(detail.status).toBe(200);
+      expect(detail.body.id).toBe(created.body.id);
+      expect(detail.body.effective?.sessions).toHaveLength(1);
     });
   });
 
@@ -3534,9 +3875,9 @@ describe('Attendance Pilot Acceptance (DEV-NEXT)', () => {
       );
       expect(manualIn.status).toBe(201);
 
-      // Attach check-out on that session and reject the request
-      const sess = harness.store.sessions.find((s) => s.attendanceId === manualIn.body.id)!;
-      sess.checkOutAt = new Date('2026-12-06T10:00:00.000Z');
+      // Attach proposedCheckOut on that exception request and reject it
+      const exc1 = harness.store.exceptionRequests.find((r) => r.id === manualIn.body.id)!;
+      exc1.proposedCheckOut = new Date('2026-12-06T10:00:00.000Z');
 
       const reject = await harness.request('PUT', `/api/v1/attendance/${manualIn.body.id}/review`, {
         as: 'manager',
@@ -3563,8 +3904,9 @@ describe('Attendance Pilot Acceptance (DEV-NEXT)', () => {
         },
       );
       expect(manualPending.status).toBe(201);
-      const sess2 = harness.store.sessions.find((s) => s.attendanceId === manualPending.body.id)!;
-      sess2.checkOutAt = new Date('2026-12-07T10:00:00.000Z');
+      const exc2 = harness.store.exceptionRequests.find((r) => r.id === manualPending.body.id)!;
+      exc2.proposedCheckOut = new Date('2026-12-07T10:00:00.000Z');
+      expect(harness.store.sessions).toHaveLength(0);
 
       const period = await harness.request<{ id: string }>('POST', '/api/v1/timesheets', {
         as: 'manager',
@@ -3620,22 +3962,27 @@ describe('Attendance Pilot Acceptance (DEV-NEXT)', () => {
         },
       });
 
-      // Employee submits LATE_ARRIVAL -> manager approves (sets latePenaltyWaived = true)
-      await harness.request('POST', '/api/v1/attendance/approval-requests', {
-        as: 'employee',
-        body: {
-          employeeId: PILOT_IDS.emp1,
-          attendanceId: checkIn.body.id,
-          action: 'REVIEW',
-          exceptionType: 'LATE_ARRIVAL',
-          proposedCheckIn: '2026-12-08T01:30:00.000Z',
-          note: 'Xin phép đến muộn do đi giao hàng sáng cho chi nhánh',
-          evidencePhotos: [SYNTHETIC_PHOTO_DATA_URL],
+      // Employee submits LATE_ARRIVAL -> manager approves (waives latePenalty via effective overlay)
+      const lateReq = await harness.request<{ id: string }>(
+        'POST',
+        '/api/v1/attendance/approval-requests',
+        {
+          as: 'employee',
+          body: {
+            employeeId: PILOT_IDS.emp1,
+            attendanceId: checkIn.body.id,
+            action: 'REVIEW',
+            exceptionType: 'LATE_ARRIVAL',
+            proposedCheckIn: '2026-12-08T01:30:00.000Z',
+            note: 'Xin phép đến muộn do đi giao hàng sáng cho chi nhánh',
+            evidencePhotos: [SYNTHETIC_PHOTO_DATA_URL],
+          },
         },
-      });
+      );
+      expect(lateReq.status).toBe(201);
       const approved = await harness.request<{ latePenaltyWaived: boolean }>(
         'PUT',
-        `/api/v1/attendance/${checkIn.body.id}/review`,
+        `/api/v1/attendance/${lateReq.body.id}/review`,
         {
           as: 'manager',
           body: { decision: 'APPROVED', note: 'Miễn phạt đi muộn' },
