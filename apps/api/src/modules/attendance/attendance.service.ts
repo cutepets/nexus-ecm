@@ -3210,6 +3210,7 @@ export class AttendanceService {
         throw new BadRequestException('Chi nhánh hoặc điểm chấm công không hợp lệ');
     }
     const checkInAt = dto.checkInAt ? new Date(dto.checkInAt) : before.checkInAt;
+    const isClearingCheckOut = dto.checkOutAt === null;
     const checkOutAt =
       dto.checkOutAt === undefined
         ? before.checkOutAt
@@ -3224,6 +3225,14 @@ export class AttendanceService {
         data: {
           checkInAt,
           checkOutAt,
+          ...(isClearingCheckOut
+            ? {
+                checkOutLat: null,
+                checkOutLng: null,
+                checkOutAccuracyMeters: null,
+                checkOutDistanceMeters: null,
+              }
+            : {}),
           source: 'ADMIN_EDIT',
           editedById: ctx.actorId ?? null,
           editedAt: new Date(),

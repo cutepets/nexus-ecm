@@ -14,6 +14,7 @@ import {
   GoogleDriveAuthError,
   GoogleDriveStorageProvider,
   GoogleDriveUnavailableError,
+  invalidateGoogleDriveConfigCache,
   isGoogleDriveAuthError,
   isGoogleDriveUnavailableError,
 } from './google-drive-storage.provider';
@@ -227,5 +228,105 @@ describe('GoogleDriveStorageProvider error classification & resilience', () => {
     await expect(provider.getObject('attendance/emp-1/in/photo.jpg')).rejects.toBeInstanceOf(
       GoogleDriveUnavailableError,
     );
+  });
+
+  it('caches isConfigured/getSelectedProvider/decrypted OAuth config for 60s and invalidates on demand', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-19T10:00:00.000Z'));
+
+    const { provider, prisma, crypto } = createHarness();
+    expect(await provider.getSelectedProvider()).toBe('GOOGLE_DRIVE');
+    expect(await provider.isConfigured()).toBe(true);
+    expect(await provider.isConfigured()).toBe(true);
+    // Only 1 DB query + 2 decrypts (clientSecret + refreshToken) across all 3 calls
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(crypto.decrypt).toHaveBeenCalledTimes(2);
+
+    // Instance invalidate clears cache immediately
+    provider.invalidateConfigCache();
+    expect(await provider.isConfigured()).toBe(true);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+
+    // Module-level invalidateGoogleDriveConfigCache clears cache immediately
+    invalidateGoogleDriveConfigCache();
+    expect(await provider.getSelectedProvider()).toBe('GOOGLE_DRIVE');
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
+
+    // TTL expiry after 60s re-queries DB
+    vi.advanceTimersByTime(61_000);
+    expect(await provider.isConfigured()).toBe(true);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
+    vi.useRealTimers();
+  });
+
+  it('caches fileId per key for 30m, skips files.list on repeat reads, and evicts on delete/put/404', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-19T10:00:00.000Z'));
+
+    const { provider } = createHarness();
+    const fakeAuth = Object.assign(new EventEmitter(), {
+      setCredentials: vi.fn(),
+    });
+    const listFiles = vi.fn(({ q }: { q: string }) => {
+      if (q.includes('nexusFolderPath')) {
+        return Promise.resolve({ data: { files: [{ id: 'folder-checkin' }] } });
+      }
+      return Promise.resolve({
+        data: {
+          files: [{ id: 'drive-file-123', size: '5', mimeType: 'image/jpeg' }],
+        },
+      });
+    });
+    const getFile = vi.fn().mockImplementation(async () => ({
+      data: Readable.from([Buffer.from('hello')]),
+    }));
+    const deleteFile = vi.fn().mockResolvedValue({});
+    const fakeDrive = {
+      files: {
+        list: listFiles,
+        get: getFile,
+        delete: deleteFile,
+        create: vi.fn(),
+        update: vi.fn().mockResolvedValue({
+          data: { id: 'drive-file-123', size: '5', mimeType: 'image/jpeg' },
+        }),
+      },
+    };
+    vi.spyOn(google.auth, 'OAuth2').mockImplementation(function () {
+      return fakeAuth as never;
+    });
+    vi.spyOn(google, 'drive').mockReturnValue(fakeDrive as never);
+
+    const key = 'attendance/emp-1/in/cached-photo.jpg';
+    const first = await provider.getObject(key);
+    expect(first?.size).toBe(5);
+    const listCallsAfterFirst = listFiles.mock.calls.length;
+    expect(getFile).toHaveBeenCalledTimes(1);
+
+    // Second read within 30m uses cached fileId -> ZERO additional files.list calls
+    const second = await provider.getObject(key);
+    expect(second?.size).toBe(5);
+    expect(listFiles).toHaveBeenCalledTimes(listCallsAfterFirst);
+    expect(getFile).toHaveBeenCalledTimes(2);
+
+    // deleteObject evicts fileId cache
+    await provider.deleteObject(key);
+    const listCallsAfterDelete = listFiles.mock.calls.length;
+    await provider.getObject(key);
+    expect(listFiles.mock.calls.length).toBeGreaterThan(listCallsAfterDelete);
+
+    // 404 on cached fileId evicts and re-resolves via files.list
+    const listCallsBefore404 = listFiles.mock.calls.length;
+    getFile.mockRejectedValueOnce({ response: { status: 404 } });
+    const recovered = await provider.getObject(key);
+    expect(recovered?.size).toBe(5);
+    expect(listFiles.mock.calls.length).toBeGreaterThan(listCallsBefore404);
+
+    // After 31m TTL expiry, re-queries files.list
+    const listCallsBeforeExpiry = listFiles.mock.calls.length;
+    vi.advanceTimersByTime(31 * 60_000);
+    await provider.getObject(key);
+    expect(listFiles.mock.calls.length).toBeGreaterThan(listCallsBeforeExpiry);
+    vi.useRealTimers();
   });
 });

@@ -775,7 +775,7 @@ describe('Settings Phase 2 — Stage 5: Timesheet Cutoff, Payroll Cutoff, Remind
       );
     });
 
-    it('sends OVERDUE reminders for unclosed timesheet & payroll without EVER auto-locking periods or payslips', async () => {
+    it('sends OVERDUE reminders for unclosed timesheet only (never payroll) without EVER auto-locking periods or payslips', async () => {
       const { service, prisma, notifications, periods, payslips } = makeReminderHarness({
         companyOverrides: {
           timesheetCutoffDay: 2,
@@ -787,7 +787,7 @@ describe('Settings Phase 2 — Stage 5: Timesheet Cutoff, Payroll Cutoff, Remind
         },
       });
 
-      // 2026-12-03 -> 1 day overdue for both timesheet & payroll of 2026-11
+      // 2026-12-03 -> 1 day overdue for 2026-11: timesheet reminder fires, unclosed-payroll warning is disabled
       const result = await service.runOnce(new Date('2026-12-03T09:00:00+07:00'));
 
       expect(result.dispatched).toEqual([
@@ -798,15 +798,9 @@ describe('Settings Phase 2 — Stage 5: Timesheet Cutoff, Payroll Cutoff, Remind
           diffDays: -1,
           recipientCount: 2,
         },
-        {
-          kind: 'PAYROLL_OVERDUE',
-          targetMonth: '2026-11',
-          cutoffDate: '2026-12-02',
-          diffDays: -1,
-          recipientCount: 2,
-        },
       ]);
-      expect(notifications.notifyUser).toHaveBeenCalledTimes(4);
+      expect(result.dispatched.some((d) => d.kind.startsWith('PAYROLL_'))).toBe(false);
+      expect(notifications.notifyUser).toHaveBeenCalledTimes(2);
 
       // CRITICAL INVARIANT: statuses remain DRAFT and update methods were NEVER called
       expect(periods[0].status).toBe('DRAFT');
@@ -830,18 +824,19 @@ describe('Settings Phase 2 — Stage 5: Timesheet Cutoff, Payroll Cutoff, Remind
       });
 
       const run1 = await service.runOnce(new Date('2026-12-02T08:00:00+07:00'));
-      expect(run1.dispatched).toHaveLength(2);
-      expect(notifications.notifyUser).toHaveBeenCalledTimes(4);
-      expect(dispatchStore.size).toBe(2);
+      expect(run1.dispatched).toHaveLength(1);
+      expect(run1.dispatched[0].kind).toBe('TIMESHEET_UPCOMING');
+      expect(notifications.notifyUser).toHaveBeenCalledTimes(2);
+      expect(dispatchStore.size).toBe(1);
 
       // Second run 15 minutes later on the exact same calendar day -> 0 new notifications!
       const run2 = await service.runOnce(new Date('2026-12-02T08:15:00+07:00'));
       expect(run2.dispatched).toHaveLength(0);
-      expect(run2.skippedAlreadyDispatched).toBe(2);
-      expect(notifications.notifyUser).toHaveBeenCalledTimes(4);
+      expect(run2.skippedAlreadyDispatched).toBe(1);
+      expect(notifications.notifyUser).toHaveBeenCalledTimes(2);
     });
 
-    it('skips reminders when timesheet period is LOCKED or all payslips are PENDING_CONFIRM/PAID', async () => {
+    it('skips reminders when timesheet period is LOCKED', async () => {
       const { service, notifications } = makeReminderHarness({
         companyOverrides: {
           timesheetCutoffDay: 2,
@@ -867,11 +862,11 @@ describe('Settings Phase 2 — Stage 5: Timesheet Cutoff, Payroll Cutoff, Remind
 
       const result = await service.runOnce(new Date('2026-12-03T10:00:00+07:00'));
       expect(result.dispatched).toHaveLength(0);
-      expect(result.skippedClosed).toBe(2);
+      expect(result.skippedClosed).toBe(1);
       expect(notifications.notifyUser).not.toHaveBeenCalled();
     });
 
-    it('sends payroll reminder when zero payslips exist yet for targetMonth, and stops after 14 overdue days', async () => {
+    it('never dispatches PAYROLL_UPCOMING or PAYROLL_OVERDUE even when zero payslips or DRAFT payslips exist', async () => {
       const { service, notifications } = makeReminderHarness({
         companyOverrides: {
           timesheetCutoffDay: 2,
@@ -880,21 +875,20 @@ describe('Settings Phase 2 — Stage 5: Timesheet Cutoff, Payroll Cutoff, Remind
           timesheetOverdueRemindEnabled: false,
           payrollCutoffDay: 2,
           payrollCutoffTarget: 'NEXT_MONTH',
+          payrollRemindEnabled: true,
+          payrollRemindDaysBefore: 5,
           payrollOverdueRemindEnabled: true,
         },
         payslips: [],
       });
 
-      // 14 days overdue (Dec 16 vs Dec 2) -> still reminds
-      const day14 = await service.runOnce(new Date('2026-12-16T10:00:00+07:00'));
-      expect(day14.dispatched).toHaveLength(1);
-      expect(day14.dispatched[0].kind).toBe('PAYROLL_OVERDUE');
-      expect(notifications.notifyUser).toHaveBeenCalledTimes(2);
+      // Before cutoff (Nov 30 vs Dec 2) -> 0 payroll upcoming warnings
+      const upcoming = await service.runOnce(new Date('2026-11-30T10:00:00+07:00'));
+      expect(upcoming.dispatched).toHaveLength(0);
 
-      // 15 days overdue (Dec 17 vs Dec 2) -> outside 14-day overdue window, stops spamming
-      notifications.notifyUser.mockClear();
-      const day15 = await service.runOnce(new Date('2026-12-17T10:00:00+07:00'));
-      expect(day15.dispatched).toHaveLength(0);
+      // Overdue (Dec 16 vs Dec 2) -> 0 payroll overdue warnings
+      const overdue = await service.runOnce(new Date('2026-12-16T10:00:00+07:00'));
+      expect(overdue.dispatched).toHaveLength(0);
       expect(notifications.notifyUser).not.toHaveBeenCalled();
     });
   });

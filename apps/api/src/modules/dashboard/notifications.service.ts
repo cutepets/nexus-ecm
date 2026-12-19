@@ -47,6 +47,8 @@ const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 const LEGACY_CHAT_LINK_REGEX = /^\/dashboard\/chat(?:\/|\?|$)/i;
+/** Deprecated unclosed-payroll cutoff reminder notification types hidden from feeds & badges. */
+const REMOVED_NOTIFICATION_TYPES = ['PAYROLL_UPCOMING', 'PAYROLL_OVERDUE'];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -123,6 +125,7 @@ export class NotificationsService {
 
     const where: Prisma.NotificationWhereInput = {
       userId,
+      type: { notIn: REMOVED_NOTIFICATION_TYPES },
       ...(unreadOnly ? { isRead: false } : {}),
     };
 
@@ -134,7 +137,9 @@ export class NotificationsService {
         take: limit,
       }),
       this.prisma.notification.count({ where }),
-      this.prisma.notification.count({ where: { userId, isRead: false } }),
+      this.prisma.notification.count({
+        where: { userId, isRead: false, type: { notIn: REMOVED_NOTIFICATION_TYPES } },
+      }),
     ]);
 
     return {
@@ -147,7 +152,9 @@ export class NotificationsService {
   }
 
   async unreadCount(userId: string) {
-    const count = await this.prisma.notification.count({ where: { userId, isRead: false } });
+    const count = await this.prisma.notification.count({
+      where: { userId, isRead: false, type: { notIn: REMOVED_NOTIFICATION_TYPES } },
+    });
     return { count, unreadCount: count };
   }
 

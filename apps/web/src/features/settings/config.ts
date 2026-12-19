@@ -456,7 +456,7 @@ export const SETTINGS_ITEMS: SettingsItemDef[] = [
     groupId: 'payroll',
     label: 'Chốt lương',
     description:
-      'Cài đặt hạn chốt bảng lương, thời hạn nhân viên xác nhận, nhắc hạn và hiển thị chân phiếu lương.',
+      'Cài đặt hạn chốt bảng lương, thời hạn nhân viên xác nhận và hiển thị chân phiếu lương.',
     icon: Receipt,
     keywords: [
       'chốt lương',

@@ -59,6 +59,7 @@ import { RolePreviewSwitcher } from '@/components/layout/role-preview-switcher';
 import { getRolePreviewLabel, isRealAdminUser } from '@/stores/role-preview';
 import { useNotificationPreferences } from '@/stores/notification-preferences';
 import { isRunningInNativeAndroidApp, requestManualAppUpdateCheck } from '@/lib/mobile-app';
+import { isRenderableImageUrl } from '@/features/dashboard/layout-helpers';
 
 /** Build initials from a full name, e.g. "Budi Santoso" → "BS". */
 function initials(name?: string) {
@@ -570,12 +571,16 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
               className="flex size-10 shrink-0 items-center justify-center gap-2.5 rounded-xl border border-border bg-card p-1 transition-colors hover:bg-canvas sm:h-10 sm:w-auto sm:justify-start sm:pl-1 sm:pr-3 md:h-9"
             >
               <Avatar className="size-7">
-                {user?.avatarCropUrl || user?.avatarUrl ? (
-                  <AvatarImage
-                    src={user.avatarCropUrl ?? user.avatarUrl ?? undefined}
-                    alt={user.fullName}
-                  />
-                ) : null}
+                {(() => {
+                  const avatarSrc = isRenderableImageUrl(user?.avatarCropUrl)
+                    ? user.avatarCropUrl
+                    : isRenderableImageUrl(user?.avatarUrl)
+                      ? user.avatarUrl
+                      : null;
+                  return avatarSrc ? (
+                    <AvatarImage src={avatarSrc} alt={user?.fullName ?? ''} />
+                  ) : null;
+                })()}
                 <AvatarFallback className="text-xs">{initials(user?.fullName)}</AvatarFallback>
               </Avatar>
               <div className="hidden text-left sm:block">

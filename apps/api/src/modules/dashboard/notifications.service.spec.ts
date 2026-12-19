@@ -89,6 +89,31 @@ describe('NotificationsService', () => {
     const service = new NotificationsService(prisma as unknown as PrismaService);
 
     await expect(service.unreadCount('user-1')).resolves.toEqual({ count: 4, unreadCount: 4 });
+    expect(prisma.notification.count).toHaveBeenCalledWith({
+      where: {
+        userId: 'user-1',
+        isRead: false,
+        type: { notIn: ['PAYROLL_UPCOMING', 'PAYROLL_OVERDUE'] },
+      },
+    });
+  });
+
+  it('excludes deprecated unclosed-payroll warnings (PAYROLL_UPCOMING, PAYROLL_OVERDUE) in list() queries', async () => {
+    const prisma = createPrismaMock();
+    prisma.notification.findMany.mockResolvedValueOnce([]);
+    prisma.notification.count.mockResolvedValueOnce(0).mockResolvedValueOnce(0);
+    const service = new NotificationsService(prisma as unknown as PrismaService);
+
+    await service.list('user-1', { filter: 'all', page: 1, limit: 20 });
+
+    expect(prisma.notification.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          userId: 'user-1',
+          type: { notIn: ['PAYROLL_UPCOMING', 'PAYROLL_OVERDUE'] },
+        }),
+      }),
+    );
   });
 
   it('allows Admin to broadcast to ALL active users and records audit log', async () => {

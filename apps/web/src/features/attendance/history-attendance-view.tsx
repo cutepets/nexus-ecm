@@ -143,6 +143,11 @@ export function HistoryAttendanceView({
 
   const [dialogRecord, setDialogRecord] = useState<AttendanceRecord | null>(null);
   const [dialogReviewMode, setDialogReviewMode] = useState(false);
+  const activeDialogRecord = useMemo(
+    () =>
+      dialogRecord ? (list?.find((item) => item.id === dialogRecord.id) ?? dialogRecord) : null,
+    [dialogRecord, list],
+  );
   useEffect(() => {
     if (!requestedRecord) return;
     setDialogRecord(requestedRecord);
@@ -651,7 +656,7 @@ export function HistoryAttendanceView({
         </DialogContent>
       </Dialog>
       <AttendanceDayDialog
-        record={dialogRecord}
+        record={activeDialogRecord}
         onOpenChange={closeDialog}
         reviewMode={dialogReviewMode}
         manageMode={!dialogReviewMode && canInspectOrAdjust}

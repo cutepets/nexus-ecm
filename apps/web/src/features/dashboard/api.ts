@@ -4,6 +4,7 @@ import axios from 'axios';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import {
+  isRemovedNotification,
   normalizeNotification,
   type NotificationItem,
 } from '@/features/notifications/notification-utils';
@@ -93,7 +94,9 @@ export function normalizeNotificationFeedResponse(
   const limit = params.limit ?? 20;
 
   if (Array.isArray(raw)) {
-    const normalized = raw.map(normalizeNotification);
+    const normalized = raw
+      .map(normalizeNotification)
+      .filter((item) => !isRemovedNotification(item));
     const unreadCount = normalized.filter((item) => !item.isRead).length;
     const filtered =
       params.filter === 'unread' ? normalized.filter((item) => !item.isRead) : normalized;
@@ -109,12 +112,17 @@ export function normalizeNotificationFeedResponse(
   }
 
   const rawItems = Array.isArray(raw?.items) ? raw.items : Array.isArray(raw?.data) ? raw.data : [];
-  const items = rawItems.map(normalizeNotification);
+  const allNormalized = rawItems.map(normalizeNotification);
+  const removedInPage = allNormalized.filter((item) => isRemovedNotification(item));
+  const items = allNormalized.filter((item) => !isRemovedNotification(item));
+  const removedUnreadInPage = removedInPage.filter((item) => !item.isRead).length;
   const total =
-    typeof raw?.total === 'number' && Number.isFinite(raw.total) ? raw.total : items.length;
+    typeof raw?.total === 'number' && Number.isFinite(raw.total)
+      ? Math.max(0, raw.total - removedInPage.length)
+      : items.length;
   const unreadCount =
     typeof raw?.unreadCount === 'number' && Number.isFinite(raw.unreadCount)
-      ? raw.unreadCount
+      ? Math.max(0, raw.unreadCount - removedUnreadInPage)
       : items.filter((item) => !item.isRead).length;
 
   return {
@@ -176,8 +184,9 @@ export function useNotifications(enabled = true) {
       return normalizeNotificationFeedResponse(data, { filter: 'all', page: 1, limit: 20 }).items;
     },
     enabled,
+    staleTime: 45_000,
     refetchInterval: 60_000,
-    refetchIntervalInBackground: true,
+    refetchIntervalInBackground: false,
   });
 }
 

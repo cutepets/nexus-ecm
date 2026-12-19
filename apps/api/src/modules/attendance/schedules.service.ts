@@ -15,6 +15,7 @@ import {
   UpsertScheduleDto,
 } from './dto/schedule.dto';
 import { ScheduleResolverService } from './schedule-resolver.service';
+import { invalidateEffectiveAttendanceCache } from './effective-attendance.resolver';
 
 @Injectable()
 export class SchedulesService {
@@ -46,6 +47,7 @@ export class SchedulesService {
       after: schedule,
       ctx,
     });
+    invalidateEffectiveAttendanceCache();
     return schedule;
   }
 
@@ -66,6 +68,9 @@ export class SchedulesService {
       ctx,
     });
     const affectedEmployeeIds = await this.findEmployeeIdsUsingSchedule(id);
+    invalidateEffectiveAttendanceCache(
+      affectedEmployeeIds.length > 0 ? { employeeIds: affectedEmployeeIds } : undefined,
+    );
     if (affectedEmployeeIds.length > 0) {
       await this.safeMarkDraftsForEmployees(affectedEmployeeIds, 'schedules:update');
     }
@@ -143,6 +148,9 @@ export class SchedulesService {
       before: schedule,
       ctx,
     });
+    invalidateEffectiveAttendanceCache(
+      affectedEmployeeIds.length > 0 ? { employeeIds: affectedEmployeeIds } : undefined,
+    );
     if (affectedEmployeeIds.length > 0) {
       await this.safeMarkDraftsForEmployees(affectedEmployeeIds, 'schedules:remove');
     }
@@ -240,6 +248,7 @@ export class SchedulesService {
       after: assignment,
       ctx,
     });
+    invalidateEffectiveAttendanceCache({ employeeIds: [dto.employeeId] });
     await this.safeMarkAssignmentRange(
       dto.employeeId,
       effectiveFrom,
@@ -266,6 +275,7 @@ export class SchedulesService {
       before: assignment,
       ctx,
     });
+    invalidateEffectiveAttendanceCache({ employeeIds: [assignment.employeeId] });
     await this.safeMarkAssignmentRange(
       assignment.employeeId,
       assignment.effectiveFrom,
@@ -329,6 +339,10 @@ export class SchedulesService {
       after: override,
       ctx,
     });
+    invalidateEffectiveAttendanceCache({
+      employeeIds: [dto.employeeId],
+      dates: [dto.workDate.slice(0, 10)],
+    });
     await this.safeMarkNeedsRecalc(
       [dto.employeeId],
       [dto.workDate.slice(0, 7)],
@@ -347,6 +361,10 @@ export class SchedulesService {
       entityId: id,
       before: override,
       ctx,
+    });
+    invalidateEffectiveAttendanceCache({
+      employeeIds: [override.employeeId],
+      dates: [override.workDate.toISOString().slice(0, 10)],
     });
     if (this.payslipSync) {
       await this.safeMarkNeedsRecalc(

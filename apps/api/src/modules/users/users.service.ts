@@ -21,6 +21,11 @@ import {
   DEFAULT_PASSWORD_POLICY,
   type PasswordPolicyConfig,
 } from '../security/password-policy.validator';
+import {
+  getCachedPermissionKeys,
+  getCachedRolePermissionsMap,
+  invalidateRbacCache,
+} from '../rbac/rbac-cache';
 import type {
   CreateUserAccountDto,
   UpdateUserAccountDto,
@@ -28,7 +33,7 @@ import type {
 } from './dto/user-account.dto';
 
 const userWithRoles = {
-  roles: { include: { role: { include: { permissions: { include: { permission: true } } } } } },
+  roles: { include: { role: { select: { id: true, code: true } } } },
   employee: {
     select: {
       id: true,
@@ -536,6 +541,7 @@ export class UsersService {
       });
       return tx.user.findUniqueOrThrow({ where: { id }, include: ACCOUNT_INCLUDE });
     });
+    invalidateRbacCache();
     const revoked = await this.revokeActiveSessions(id);
     await this.audit.record({
       action: 'UPDATE',
@@ -628,17 +634,47 @@ export class UsersService {
     }
     const roles = user.roles.map((ur) => ur.role.code);
     const scopeRank = { SELF: 1, BRANCH: 2, ALL: 3 } as const;
-    const scopeMap = user.roles
-      .flatMap((ur) => ur.role.permissions.map((rp) => [rp.permission.key, rp.scope] as const))
-      .reduce((merged, [key, scope]) => {
-        const current = merged.get(key);
-        if (!current || scopeRank[scope] > scopeRank[current]) merged.set(key, scope);
-        return merged;
-      }, new Map<string, 'ALL' | 'BRANCH' | 'SELF'>());
+    const scopeMap = new Map<string, 'ALL' | 'BRANCH' | 'SELF'>();
+    const mergeGrant = (key: string, scope: 'ALL' | 'BRANCH' | 'SELF') => {
+      const current = scopeMap.get(key);
+      if (!current || scopeRank[scope] > scopeRank[current]) {
+        scopeMap.set(key, scope);
+      }
+    };
+
+    const needsRolePermissionsLookup = user.roles.some((ur) => {
+      const roleWithPerms = ur.role as {
+        permissions?: Array<{ scope: 'ALL' | 'BRANCH' | 'SELF'; permission: { key: string } }>;
+      };
+      return !Array.isArray(roleWithPerms.permissions);
+    });
+    const cachedRolePermissions = needsRolePermissionsLookup
+      ? await getCachedRolePermissionsMap(this.prisma)
+      : null;
+
+    for (const ur of user.roles) {
+      const roleWithPerms = ur.role as {
+        id?: string;
+        permissions?: Array<{ scope: 'ALL' | 'BRANCH' | 'SELF'; permission: { key: string } }>;
+      };
+      if (Array.isArray(roleWithPerms.permissions)) {
+        for (const rp of roleWithPerms.permissions) {
+          mergeGrant(rp.permission.key, rp.scope);
+        }
+      } else if (cachedRolePermissions) {
+        const roleId = roleWithPerms.id ?? ur.roleId;
+        for (const grant of cachedRolePermissions.get(roleId) ?? []) {
+          mergeGrant(grant.key, grant.scope);
+        }
+      }
+    }
+
     const isSuperAdmin = user.employee?.employeeNo.toUpperCase() === 'ADMIN-001';
     if (isSuperAdmin) {
-      const catalog = await this.prisma.permission.findMany({ select: { key: true } });
-      catalog.forEach(({ key }) => scopeMap.set(key, 'ALL'));
+      const catalogKeys = await getCachedPermissionKeys(this.prisma);
+      for (const key of catalogKeys) {
+        scopeMap.set(key, 'ALL');
+      }
     }
     const permissionScopes = Object.fromEntries(scopeMap);
     const permissions = Object.keys(permissionScopes);

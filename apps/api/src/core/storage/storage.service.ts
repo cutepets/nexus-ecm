@@ -10,15 +10,18 @@ import {
 } from '@nestjs/common';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createHash } from 'node:crypto';
-import { Readable, Transform } from 'node:stream';
+import { PassThrough, Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { Client as MinioClient } from 'minio';
 import {
+  getGoogleDriveConfigCacheVersion,
   GoogleDriveStorageProvider,
+  invalidateGoogleDriveConfigCache,
   isGoogleDriveAuthError,
   isGoogleDriveUnavailableError,
 } from './google-drive-storage.provider';
 import { PrismaService } from '../prisma/prisma.service';
+import { isBrandImageKey, optimizeBrandImage } from './brand-image-optimizer.util';
 import { getStorageRequestOrigin, isLoopbackHostname } from './storage-request-context';
 
 export type StorageObjectCategory = 'photos' | 'documents';
@@ -28,7 +31,29 @@ export interface ManagedStorageObject {
   sizeBytes: number;
 }
 
+export const DRIVE_READ_THROUGH_CACHE_PREFIX = '__drive-cache/';
+const MAX_MINIO_READ_THROUGH_BYTES = 25 * 1024 * 1024;
+export const MAX_BRAND_RAM_CACHE_ITEM_BYTES = 256 * 1024;
+export const MAX_BRAND_RAM_CACHE_ENTRIES = 64;
+export const MAX_BRAND_RAM_CACHE_TOTAL_BYTES = 10 * 1024 * 1024;
+const SIGNED_DOWNLOAD_BUCKET_SECONDS = 21_600;
+const SELECTED_PROVIDER_CACHE_TTL_MS = 60_000;
+
+interface InFlightDriveFetch {
+  metaPromise: Promise<{ size: number; contentType: string } | null>;
+  subscribe: () => Promise<{ stream: Readable; size: number; contentType: string } | null>;
+}
+
+interface BrandRamCacheEntry {
+  buffer: Buffer;
+  size: number;
+  contentType: string;
+  etag?: string;
+  lastModified?: Date;
+}
+
 function storageCategory(key: string): StorageObjectCategory | null {
+  if (key.startsWith(DRIVE_READ_THROUGH_CACHE_PREFIX)) return null;
   const normalized = key.toLowerCase();
   if (
     normalized.startsWith('documents/') ||
@@ -63,6 +88,16 @@ export class StorageService implements OnModuleInit {
   private readonly logger = new Logger(StorageService.name);
   private readonly client: MinioClient;
   private readonly bucket = process.env.MINIO_BUCKET ?? 'nexus-files';
+  private selectedProviderCache: {
+    provider: 'MINIO' | 'GOOGLE_DRIVE';
+    expiresAt: number;
+    version: number;
+  } | null = null;
+  private readonly inFlightDriveReads = new Map<string, InFlightDriveFetch>();
+  private readonly inFlightMinioPromotes = new Map<string, InFlightDriveFetch>();
+  private readonly inFlightPromoteWrites = new Set<string>();
+  private readonly brandRamCache = new Map<string, BrandRamCacheEntry>();
+  private brandRamCacheBytes = 0;
 
   constructor(
     private readonly googleDrive: GoogleDriveStorageProvider,
@@ -147,22 +182,407 @@ export class StorageService implements OnModuleInit {
     return this.signedProxyUrl('download', 'GET', key, expirySeconds);
   }
 
-  async getObjectForDownload(key: string) {
+  /** Clears cached `company_settings` storage provider and Google Drive OAuth/fileId caches. */
+  invalidateStorageSettingsCache(): void {
+    this.selectedProviderCache = null;
+    invalidateGoogleDriveConfigCache();
+    if (typeof this.googleDrive.invalidateConfigCache === 'function') {
+      this.googleDrive.invalidateConfigCache();
+    }
+  }
+
+  private driveCacheKey(key: string): string {
+    return `${DRIVE_READ_THROUGH_CACHE_PREFIX}${key}`;
+  }
+
+  private async evictDriveCache(key: string): Promise<void> {
+    if (!key || key.startsWith(DRIVE_READ_THROUGH_CACHE_PREFIX)) return;
+    try {
+      await this.client.removeObject(this.bucket, this.driveCacheKey(key));
+    } catch (error) {
+      if (!this.isMinioObjectNotFound(error)) {
+        this.logger.warn(
+          `Failed to evict MinIO read-through cache for "${key}": ${(error as Error).message}`,
+        );
+      }
+    }
+  }
+
+  private async tryReadMinioDriveCache(key: string) {
+    if (!key || key.startsWith(DRIVE_READ_THROUGH_CACHE_PREFIX)) return null;
+    try {
+      return await this.getMinioObject(this.driveCacheKey(key));
+    } catch (error) {
+      if (!this.isMinioObjectNotFound(error)) {
+        this.logger.warn(
+          `MinIO read-through cache unavailable for "${key}"; falling back to Google Drive: ${(error as Error).message}`,
+        );
+      }
+      return null;
+    }
+  }
+
+  private writeMinioDriveCacheAsync(
+    key: string,
+    cacheKey: string,
+    buffer: Buffer,
+    contentType: string,
+  ): void {
+    void this.client
+      .putObject(this.bucket, cacheKey, Readable.from([buffer]), buffer.length, {
+        'Content-Type': contentType,
+        'x-amz-meta-nexus-drive-cache': 'true',
+        'x-amz-meta-nexus-drive-cache-at': new Date().toISOString(),
+      })
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `Failed to populate MinIO read-through cache for "${key}": ${(error as Error).message}`,
+        );
+      });
+  }
+
+  /** Evicts a single key from the in-memory brand/avatar LRU cache. */
+  evictBrandRamCache(key: string): void {
+    const existing = this.brandRamCache.get(key);
+    if (!existing) return;
+    this.brandRamCache.delete(key);
+    this.brandRamCacheBytes = Math.max(0, this.brandRamCacheBytes - existing.size);
+  }
+
+  /** Diagnostics snapshot for the in-memory brand/avatar LRU cache. */
+  getBrandRamCacheStats(): { entries: number; bytes: number } {
+    return {
+      entries: this.brandRamCache.size,
+      bytes: this.brandRamCacheBytes,
+    };
+  }
+
+  private getBrandRamCache(key: string) {
+    if (!isBrandImageKey(key)) return null;
+    const entry = this.brandRamCache.get(key);
+    if (!entry) return null;
+    // Refresh LRU order (oldest first, newest last).
+    this.brandRamCache.delete(key);
+    this.brandRamCache.set(key, entry);
+    return {
+      stream: Readable.from([entry.buffer]),
+      size: entry.size,
+      contentType: entry.contentType,
+      etag: entry.etag,
+      lastModified: entry.lastModified,
+    };
+  }
+
+  private setBrandRamCache(key: string, entry: BrandRamCacheEntry): void {
+    if (!isBrandImageKey(key)) return;
+    if (entry.buffer.length > MAX_BRAND_RAM_CACHE_ITEM_BYTES) {
+      this.evictBrandRamCache(key);
+      return;
+    }
+
+    this.evictBrandRamCache(key);
+
+    while (
+      this.brandRamCache.size >= MAX_BRAND_RAM_CACHE_ENTRIES ||
+      (this.brandRamCache.size > 0 &&
+        this.brandRamCacheBytes + entry.buffer.length > MAX_BRAND_RAM_CACHE_TOTAL_BYTES)
+    ) {
+      const oldestKey = this.brandRamCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.evictBrandRamCache(oldestKey);
+    }
+
+    if (this.brandRamCacheBytes + entry.buffer.length > MAX_BRAND_RAM_CACHE_TOTAL_BYTES) {
+      return;
+    }
+
+    this.brandRamCache.set(key, {
+      buffer: entry.buffer,
+      size: entry.buffer.length,
+      contentType: entry.contentType,
+      etag: entry.etag,
+      lastModified: entry.lastModified,
+    });
+    this.brandRamCacheBytes += entry.buffer.length;
+  }
+
+  private wrapStreamForBrandRamCache(
+    key: string,
+    object: {
+      stream: Readable;
+      size: number;
+      contentType: string;
+      etag?: string;
+      lastModified?: Date;
+    },
+  ) {
+    if (!isBrandImageKey(key) || object.size > MAX_BRAND_RAM_CACHE_ITEM_BYTES) {
+      return object;
+    }
+
+    const pass = new PassThrough({ highWaterMark: MAX_BRAND_RAM_CACHE_ITEM_BYTES });
+    const source = object.stream;
+    let chunks: Buffer[] | null = [];
+    let totalBytes = 0;
+
+    source.on('data', (chunk: Buffer | Uint8Array | string) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (chunks !== null) {
+        if (totalBytes <= MAX_BRAND_RAM_CACHE_ITEM_BYTES) {
+          chunks.push(buf);
+        } else {
+          chunks = null;
+        }
+      }
+      if (!pass.destroyed && !pass.writableEnded) {
+        pass.write(buf);
+      }
+    });
+
+    source.once('end', () => {
+      if (chunks !== null && totalBytes <= MAX_BRAND_RAM_CACHE_ITEM_BYTES) {
+        const buffer = Buffer.concat(chunks, totalBytes);
+        this.setBrandRamCache(key, {
+          buffer,
+          size: buffer.length,
+          contentType: object.contentType,
+          etag: object.etag,
+          lastModified: object.lastModified,
+        });
+      }
+      chunks = null;
+      if (!pass.destroyed && !pass.writableEnded) {
+        pass.end();
+      }
+    });
+
+    source.once('error', (err: Error) => {
+      chunks = null;
+      if (!pass.destroyed) {
+        pass.destroy(err);
+      }
+    });
+
+    return {
+      stream: pass,
+      size: object.size,
+      contentType: object.contentType,
+      etag: object.etag,
+      lastModified: object.lastModified,
+    };
+  }
+
+  private promoteBufferToMinioAsync(key: string, buffer: Buffer, contentType: string): void {
+    if (buffer.length > MAX_MINIO_READ_THROUGH_BYTES) return;
+    if (this.inFlightPromoteWrites.has(key)) return;
+    this.inFlightPromoteWrites.add(key);
+
+    void (async () => {
+      try {
+        const prepared = isBrandImageKey(key)
+          ? await optimizeBrandImage(key, buffer, contentType)
+          : { buffer, contentType, optimized: false };
+
+        await this.client.putObject(
+          this.bucket,
+          key,
+          Readable.from([prepared.buffer]),
+          prepared.buffer.length,
+          {
+            'Content-Type': prepared.contentType,
+            'x-amz-meta-nexus-promoted-from': 'google-drive',
+            'x-amz-meta-nexus-promoted-at': new Date().toISOString(),
+            ...(prepared.optimized ? { 'x-amz-meta-nexus-brand-optimized': 'true' } : {}),
+          },
+        );
+        this.evictBrandRamCache(key);
+      } catch (error: unknown) {
+        this.logger.warn(
+          `Failed to auto-promote "${key}" from Google Drive to MinIO: ${(error as Error).message}`,
+        );
+      } finally {
+        this.inFlightPromoteWrites.delete(key);
+      }
+    })();
+  }
+
+  private fetchFromDriveWithReadThroughCache(key: string) {
+    const cacheKey = this.driveCacheKey(key);
+    return this.fetchFromDriveWithDedup(key, this.inFlightDriveReads, (payload, contentType) => {
+      this.writeMinioDriveCacheAsync(key, cacheKey, payload, contentType);
+    });
+  }
+
+  private fetchFromDriveAndPromoteToMinio(key: string) {
+    return this.fetchFromDriveWithDedup(key, this.inFlightMinioPromotes, (payload, contentType) => {
+      this.promoteBufferToMinioAsync(key, payload, contentType);
+    });
+  }
+
+  private async fetchFromDriveWithDedup(
+    key: string,
+    inFlightMap: Map<string, InFlightDriveFetch>,
+    onComplete: (payload: Buffer, contentType: string) => void,
+  ) {
+    const existing = inFlightMap.get(key);
+    if (existing) {
+      return existing.subscribe();
+    }
+
+    const subscribers = new Set<PassThrough>();
+    let bufferedChunks: Buffer[] | null = [];
+    let completedPayload: Buffer | null = null;
+    let totalBytes = 0;
+    let streamEnded = false;
+    let streamError: Error | null = null;
+    let oversizedStream: { stream: Readable; size: number; contentType: string } | null = null;
+    let oversizedClaimed = false;
+
+    const metaPromise = (async () => {
+      const driveObject = await this.googleDrive.getObject(key);
+      if (!driveObject) {
+        inFlightMap.delete(key);
+        return null;
+      }
+
+      if (driveObject.size > MAX_MINIO_READ_THROUGH_BYTES) {
+        oversizedStream = driveObject;
+        inFlightMap.delete(key);
+        return { size: driveObject.size, contentType: driveObject.contentType };
+      }
+
+      const source = driveObject.stream;
+      source.on('data', (chunk: Buffer | Uint8Array | string) => {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        totalBytes += buf.length;
+        if (bufferedChunks !== null) {
+          if (totalBytes <= MAX_MINIO_READ_THROUGH_BYTES) {
+            bufferedChunks.push(buf);
+          } else {
+            // Stop buffering if actual stream exceeds cap despite metadata.
+            bufferedChunks = null;
+            inFlightMap.delete(key);
+          }
+        }
+        for (const sub of subscribers) {
+          if (!sub.destroyed && !sub.writableEnded) {
+            sub.write(buf);
+          }
+        }
+      });
+
+      source.once('end', () => {
+        streamEnded = true;
+        inFlightMap.delete(key);
+        if (bufferedChunks !== null && totalBytes <= MAX_MINIO_READ_THROUGH_BYTES) {
+          completedPayload = Buffer.concat(bufferedChunks, totalBytes);
+          bufferedChunks = null;
+          onComplete(completedPayload, driveObject.contentType);
+        }
+        for (const sub of subscribers) {
+          if (!sub.destroyed && !sub.writableEnded) {
+            sub.end();
+          }
+        }
+        subscribers.clear();
+      });
+
+      source.once('error', (err: Error) => {
+        streamError = err;
+        bufferedChunks = null;
+        completedPayload = null;
+        inFlightMap.delete(key);
+        for (const sub of subscribers) {
+          if (!sub.destroyed) {
+            sub.destroy(err);
+          }
+        }
+        subscribers.clear();
+      });
+
+      return { size: driveObject.size, contentType: driveObject.contentType };
+    })().catch((error: unknown) => {
+      inFlightMap.delete(key);
+      throw error;
+    });
+
+    const subscribe = async () => {
+      const meta = await metaPromise;
+      if (!meta) return null;
+      if (oversizedStream) {
+        if (!oversizedClaimed) {
+          oversizedClaimed = true;
+          return oversizedStream;
+        }
+        return this.googleDrive.getObject(key);
+      }
+
+      const pass = new PassThrough();
+      if (streamError) {
+        pass.destroy(streamError);
+      } else if (streamEnded) {
+        if (completedPayload !== null && completedPayload.length > 0) {
+          pass.write(completedPayload);
+        }
+        pass.end();
+      } else {
+        if (bufferedChunks !== null) {
+          for (const chunk of bufferedChunks) {
+            pass.write(chunk);
+          }
+        }
+        subscribers.add(pass);
+        pass.once('close', () => {
+          subscribers.delete(pass);
+        });
+        pass.once('error', () => {
+          subscribers.delete(pass);
+        });
+      }
+
+      return {
+        stream: pass,
+        size: meta.size,
+        contentType: meta.contentType,
+      };
+    };
+
+    inFlightMap.set(key, { metaPromise, subscribe });
+    return subscribe();
+  }
+
+  async getObjectForDownload(key: string): Promise<{
+    stream: Readable;
+    size: number;
+    contentType: string;
+    etag?: string;
+    lastModified?: Date;
+  }> {
+    const ramCached = this.getBrandRamCache(key);
+    if (ramCached) {
+      return ramCached;
+    }
+
     const selectedProvider = await this.getSelectedProviderSafely();
 
     if (this.prefersMinio(key) || selectedProvider === 'MINIO') {
       try {
-        return await this.getMinioObject(key);
+        const minioObject = await this.getMinioObject(key);
+        return this.wrapStreamForBrandRamCache(key, minioObject);
       } catch (minioError) {
         if (!this.isMinioObjectNotFound(minioError)) {
           this.logger.warn(`MinIO read error for "${key}": ${(minioError as Error).message}`);
           throw new ServiceUnavailableException('Kho lưu trữ tạm thời không phản hồi.');
         }
         // Keep existing Drive-backed files readable during gradual cutover or
-        // after switching primary storage back to MinIO.
+        // after switching primary storage back to MinIO. Auto-promote prefersMinio
+        // keys back to MinIO non-blocking so subsequent reads stay local.
         if (await this.googleDrive.isConfigured()) {
           try {
-            const driveObject = await this.googleDrive.getObject(key);
+            const driveObject = this.prefersMinio(key)
+              ? await this.fetchFromDriveAndPromoteToMinio(key)
+              : await this.googleDrive.getObject(key);
             if (driveObject) return driveObject;
           } catch (driveError) {
             if (isGoogleDriveAuthError(driveError) || isGoogleDriveUnavailableError(driveError)) {
@@ -177,11 +597,17 @@ export class StorageService implements OnModuleInit {
       }
     }
 
+    // Read-through cache in local MinIO before hitting Google Drive API.
+    const cachedMinioObject = await this.tryReadMinioDriveCache(key);
+    if (cachedMinioObject) {
+      return cachedMinioObject;
+    }
+
     let driveFailure: unknown = null;
     const driveConfigured = await this.googleDrive.isConfigured();
     if (driveConfigured) {
       try {
-        const driveObject = await this.googleDrive.getObject(key);
+        const driveObject = await this.fetchFromDriveWithReadThroughCache(key);
         if (driveObject) return driveObject;
       } catch (driveError) {
         if (isGoogleDriveAuthError(driveError) || isGoogleDriveUnavailableError(driveError)) {
@@ -220,7 +646,107 @@ export class StorageService implements OnModuleInit {
       stream,
       size: metadata.size,
       contentType: String(metadata.metaData['content-type'] ?? 'application/octet-stream'),
+      etag: metadata.etag ? String(metadata.etag) : undefined,
+      lastModified: metadata.lastModified,
+      brandOptimized: metadata.metaData['x-amz-meta-nexus-brand-optimized'] === 'true',
     };
+  }
+
+  /** Reads a MinIO object directly into a Buffer; returns `null` when absent. */
+  async readMinioObjectBuffer(key: string): Promise<{
+    buffer: Buffer;
+    contentType: string;
+    size: number;
+    brandOptimized: boolean;
+  } | null> {
+    try {
+      const obj = await this.getMinioObject(key);
+      const chunks: Buffer[] = [];
+      for await (const chunk of obj.stream) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      const buffer = Buffer.concat(chunks);
+      return {
+        buffer,
+        contentType: obj.contentType,
+        size: buffer.length,
+        brandOptimized: obj.brandOptimized,
+      };
+    } catch (error) {
+      if (this.isMinioObjectNotFound(error)) return null;
+      throw error;
+    }
+  }
+
+  /** Overwrites an existing MinIO object in-place and evicts local caches. */
+  async overwriteMinioObject(
+    key: string,
+    buffer: Buffer,
+    contentType: string,
+    options: { brandOptimized?: boolean } = {},
+  ): Promise<void> {
+    await this.client.putObject(this.bucket, key, Readable.from([buffer]), buffer.length, {
+      'Content-Type': contentType,
+      ...(options.brandOptimized ? { 'x-amz-meta-nexus-brand-optimized': 'true' } : {}),
+    });
+    this.evictBrandRamCache(key);
+    await this.evictDriveCache(key);
+  }
+
+  private readStreamUpToLimit(
+    stream: Readable,
+    maxBytes: number,
+  ): Promise<{ exceeded: false; buffer: Buffer } | { exceeded: true; stream: Readable }> {
+    return new Promise((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+      let settled = false;
+
+      const cleanup = () => {
+        stream.off('data', onData);
+        stream.off('end', onEnd);
+        stream.off('error', onError);
+      };
+
+      const onData = (chunk: Buffer | Uint8Array | string) => {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        chunks.push(buf);
+        totalBytes += buf.length;
+        if (totalBytes > maxBytes) {
+          settled = true;
+          stream.pause();
+          cleanup();
+          const combined = new PassThrough();
+          for (const existingChunk of chunks) {
+            combined.write(existingChunk);
+          }
+          stream.on('error', (err) => {
+            if (!combined.destroyed) combined.destroy(err);
+          });
+          stream.pipe(combined);
+          stream.resume();
+          resolve({ exceeded: true, stream: combined });
+        }
+      };
+
+      const onEnd = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve({ exceeded: false, buffer: Buffer.concat(chunks, totalBytes) });
+      };
+
+      const onError = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+
+      stream.on('data', onData);
+      stream.once('end', onEnd);
+      stream.once('error', onError);
+    });
   }
 
   verifySignedRequest(method: 'GET' | 'PUT', key: string, expires: string, signature: string) {
@@ -251,12 +777,15 @@ export class StorageService implements OnModuleInit {
       }
       try {
         await this.googleDrive.putObjectStream(key, stream, size, contentType);
+        await this.evictDriveCache(key);
+        this.evictBrandRamCache(key);
         return;
       } catch (error) {
         if (isGoogleDriveAuthError(error) || isGoogleDriveUnavailableError(error)) {
           const reason = isGoogleDriveAuthError(error) ? 'invalid_grant' : 'drive_unavailable';
           if (!stream.readableEnded && !stream.destroyed && stream.readableDidRead !== true) {
             await this.putMinioFallbackObject(key, stream, size, contentType, reason);
+            this.evictBrandRamCache(key);
             return;
           }
           throw new ServiceUnavailableException(
@@ -266,7 +795,42 @@ export class StorageService implements OnModuleInit {
         throw error;
       }
     }
+
+    if (isBrandImageKey(key)) {
+      if (size !== undefined && size > MAX_MINIO_READ_THROUGH_BYTES) {
+        await this.client.putObject(this.bucket, key, stream, size, {
+          'Content-Type': contentType,
+        });
+        this.evictBrandRamCache(key);
+        return;
+      }
+
+      const buffered = await this.readStreamUpToLimit(stream, MAX_MINIO_READ_THROUGH_BYTES);
+      if (buffered.exceeded) {
+        await this.client.putObject(this.bucket, key, buffered.stream, size, {
+          'Content-Type': contentType,
+        });
+        this.evictBrandRamCache(key);
+        return;
+      }
+
+      const prepared = await optimizeBrandImage(key, buffered.buffer, contentType);
+      await this.client.putObject(
+        this.bucket,
+        key,
+        Readable.from([prepared.buffer]),
+        prepared.buffer.length,
+        {
+          'Content-Type': prepared.contentType,
+          ...(prepared.optimized ? { 'x-amz-meta-nexus-brand-optimized': 'true' } : {}),
+        },
+      );
+      this.evictBrandRamCache(key);
+      return;
+    }
+
     await this.client.putObject(this.bucket, key, stream, size, { 'Content-Type': contentType });
+    this.evictBrandRamCache(key);
   }
 
   private async putMinioFallbackObject(
@@ -357,6 +921,8 @@ export class StorageService implements OnModuleInit {
       }
       try {
         await this.googleDrive.putObjectStream(key, Readable.from(body), body.length, contentType);
+        await this.evictDriveCache(key);
+        this.evictBrandRamCache(key);
         return key;
       } catch (error) {
         if (isGoogleDriveAuthError(error) || isGoogleDriveUnavailableError(error)) {
@@ -368,22 +934,39 @@ export class StorageService implements OnModuleInit {
             contentType,
             reason,
           );
+          this.evictBrandRamCache(key);
           return key;
         }
         throw error;
       }
     }
-    await this.client.putObject(this.bucket, key, Readable.from(body), body.length, {
-      'Content-Type': contentType,
-    });
+
+    const prepared =
+      isBrandImageKey(key) && body.length <= MAX_MINIO_READ_THROUGH_BYTES
+        ? await optimizeBrandImage(key, body, contentType)
+        : { buffer: body, contentType, optimized: false };
+
+    await this.client.putObject(
+      this.bucket,
+      key,
+      Readable.from([prepared.buffer]),
+      prepared.buffer.length,
+      {
+        'Content-Type': prepared.contentType,
+        ...(prepared.optimized ? { 'x-amz-meta-nexus-brand-optimized': 'true' } : {}),
+      },
+    );
+    this.evictBrandRamCache(key);
     return key;
   }
 
   /** Decode a (possibly data-URI) base64 image and store it; returns the object key. */
   async putBase64Image(folder: string, dataUrl: string) {
+    const match = /^data:([^;,]+);base64,/i.exec(dataUrl);
+    const detectedContentType = match?.[1]?.trim().toLowerCase() || 'image/jpeg';
     const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
     const buffer = Buffer.from(base64, 'base64');
-    return this.putObject(folder, `${Date.now()}.jpg`, buffer, 'image/jpeg');
+    return this.putObject(folder, `${Date.now()}.jpg`, buffer, detectedContentType);
   }
 
   async remove(key: string) {
@@ -413,21 +996,45 @@ export class StorageService implements OnModuleInit {
       errors.push(err as Error);
       this.logger.warn(`Failed to delete object "${key}": ${(err as Error).message}`);
     }
+    await this.evictDriveCache(key);
+    this.evictBrandRamCache(key);
     if (strict && errors.length) {
       throw new Error(errors.map((error) => error.message).join('; '));
     }
   }
 
   private async getSelectedProviderSafely(): Promise<'MINIO' | 'GOOGLE_DRIVE'> {
+    const now = Date.now();
+    const version = getGoogleDriveConfigCacheVersion();
+    if (
+      this.selectedProviderCache &&
+      this.selectedProviderCache.version === version &&
+      now < this.selectedProviderCache.expiresAt
+    ) {
+      return this.selectedProviderCache.provider;
+    }
+
+    let provider: 'MINIO' | 'GOOGLE_DRIVE';
     if (typeof this.googleDrive.getSelectedProvider === 'function') {
-      return this.googleDrive.getSelectedProvider();
+      provider = await this.googleDrive.getSelectedProvider();
+    } else {
+      try {
+        provider = (await this.googleDrive.isSelected()) ? 'GOOGLE_DRIVE' : 'MINIO';
+      } catch (error) {
+        if (isGoogleDriveAuthError(error)) {
+          provider = 'GOOGLE_DRIVE';
+        } else {
+          throw error;
+        }
+      }
     }
-    try {
-      return (await this.googleDrive.isSelected()) ? 'GOOGLE_DRIVE' : 'MINIO';
-    } catch (error) {
-      if (isGoogleDriveAuthError(error)) return 'GOOGLE_DRIVE';
-      throw error;
-    }
+
+    this.selectedProviderCache = {
+      provider,
+      expiresAt: Date.now() + SELECTED_PROVIDER_CACHE_TTL_MS,
+      version,
+    };
+    return provider;
   }
 
   async getMinioStorageUsage(options: { excludeMinioPreferred?: boolean } = {}) {
@@ -444,6 +1051,7 @@ export class StorageService implements OnModuleInit {
         const listing = this.client.listObjectsV2(this.bucket, '', true);
         listing.on('data', (object) => {
           if (!object.name) return;
+          if (object.name.startsWith(DRIVE_READ_THROUGH_CACHE_PREFIX)) return;
           if (options.excludeMinioPreferred && this.prefersMinio(object.name)) return;
           const bytes = Number(object.size ?? 0);
           const category = storageCategory(object.name) ?? 'other';
@@ -540,6 +1148,7 @@ export class StorageService implements OnModuleInit {
       const listing = this.client.listObjectsV2(this.bucket, '', true);
       listing.on('data', (object) => {
         if (!object.name) return;
+        if (object.name.startsWith(DRIVE_READ_THROUGH_CACHE_PREFIX)) return;
         if (options.skipMinioPreferred && this.prefersMinio(object.name)) return;
         if (options.category && storageCategory(object.name) !== options.category) return;
         report.scanned += 1;
@@ -633,10 +1242,16 @@ export class StorageService implements OnModuleInit {
       if (!this.isMinioObjectNotFound(error)) throw error;
     }
     if (existingMinio) {
+      if (existingMinio.brandOptimized && isBrandImageKey(key)) {
+        existingMinio.stream.destroy();
+        this.evictBrandRamCache(key);
+        return 'already-present';
+      }
       const existingHash = await this.hashReadableStream(existingMinio.stream);
       if (existingMinio.size !== source.size || existingHash !== sourceHash) {
         throw new Error(`MinIO already contains different content for key: ${key}`);
       }
+      this.evictBrandRamCache(key);
       return 'already-present';
     }
 
@@ -672,6 +1287,7 @@ export class StorageService implements OnModuleInit {
     if (verified.size !== copy.size || verifiedHash !== sourceHash) {
       throw new Error(`MinIO verification failed; Google Drive copy was kept: ${key}`);
     }
+    this.evictBrandRamCache(key);
     return 'migrated';
   }
 
@@ -744,7 +1360,15 @@ export class StorageService implements OnModuleInit {
     key: string,
     expirySeconds: number,
   ) {
-    const expiresAt = Math.floor(Date.now() / 1000) + expirySeconds;
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    // Bucket download URLs into stable 6h windows so repeated refetches return the
+    // exact same signed URL and browser cache + ETag/304 work reliably.
+    const expiresAt =
+      method === 'GET' && expirySeconds > 0
+        ? Math.floor(nowSeconds / SIGNED_DOWNLOAD_BUCKET_SECONDS) * SIGNED_DOWNLOAD_BUCKET_SECONDS +
+          SIGNED_DOWNLOAD_BUCKET_SECONDS +
+          expirySeconds
+        : nowSeconds + expirySeconds;
     const configuredOrigin =
       process.env.PUBLIC_API_URL?.trim() || process.env.API_URL?.trim() || '';
     const fallbackPort = process.env.API_PORT?.trim() || '4100';

@@ -12,6 +12,7 @@ import { google, type drive_v3 } from 'googleapis';
 import { CryptoService } from '../crypto/crypto.service';
 import { NotificationService } from '../notification/notification.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { registerPrismaModelWriteHook } from '../prisma/prisma-write-hooks';
 
 export interface GoogleDriveStoredObject {
   stream: Readable;
@@ -57,6 +58,27 @@ const TRANSIENT_NETWORK_CODES = new Set([
 ]);
 
 const DISCONNECT_ALERT_COOLDOWN_MS = 6 * 60 * 60_000;
+const STORAGE_CONFIG_CACHE_TTL_MS = 60_000;
+const FILE_ID_CACHE_TTL_MS = 30 * 60_000;
+const FILE_ID_CACHE_MAX_ENTRIES = 5_000;
+
+let storageConfigCacheVersion = 0;
+
+/**
+ * Invalidates all in-memory Google Drive & `company_settings.storageProvider`
+ * config caches immediately across provider instances.
+ */
+export function invalidateGoogleDriveConfigCache(): void {
+  storageConfigCacheVersion += 1;
+}
+
+registerPrismaModelWriteHook(['CompanySetting'], () => {
+  invalidateGoogleDriveConfigCache();
+});
+
+export function getGoogleDriveConfigCacheVersion(): number {
+  return storageConfigCacheVersion;
+}
 
 export function extractGoogleDriveAuthErrorCode(error: unknown): string | null {
   if (!error) return null;
@@ -160,6 +182,22 @@ type DriveConfig = {
   fingerprint: string;
 };
 
+type StorageConfigSnapshot = {
+  storageProvider: 'MINIO' | 'GOOGLE_DRIVE';
+  isConfigured: boolean;
+  driveConfig: DriveConfig | null;
+  missingCredentialsReason: 'missing_oauth' | 'missing_refresh_token' | null;
+  expiresAt: number;
+  version: number;
+};
+
+type CachedDriveFileMeta = {
+  fileId: string;
+  size: number;
+  mimeType: string;
+  cachedAt: number;
+};
+
 const DRIVE_FOLDER_MIME_TYPE = 'application/vnd.google-apps.folder';
 const DRIVE_FOLDER_PATHS = [
   'avatars',
@@ -236,6 +274,8 @@ export class GoogleDriveStorageProvider {
   private readonly logger = new Logger(GoogleDriveStorageProvider.name);
   private driveClient?: { fingerprint: string; drive: drive_v3.Drive };
   private readonly folderCache = new Map<string, Promise<string>>();
+  private readonly fileIdCache = new Map<string, CachedDriveFileMeta>();
+  private configSnapshotCache: StorageConfigSnapshot | null = null;
   private lastConnectionFailure: GoogleDriveConnectionFailure | null = null;
   private lastDisconnectNotifiedAt = 0;
 
@@ -244,6 +284,14 @@ export class GoogleDriveStorageProvider {
     private readonly crypto: CryptoService,
     @Optional() private readonly notifications?: NotificationService,
   ) {}
+
+  /** Clears cached `company_settings` storage/Drive config and fileId entries immediately. */
+  invalidateConfigCache(): void {
+    this.configSnapshotCache = null;
+    this.driveClient = undefined;
+    this.folderCache.clear();
+    this.fileIdCache.clear();
+  }
 
   getLastConnectionFailure(): GoogleDriveConnectionFailure | null {
     return this.lastConnectionFailure;
@@ -303,6 +351,7 @@ export class GoogleDriveStorageProvider {
       throw new BadRequestException('Không xác minh được địa chỉ email của tài khoản Google.');
     }
     this.clearConnectionFailure();
+    this.invalidateConfigCache();
     return { refreshToken: tokens.refresh_token, email: payload.email };
   }
 
@@ -313,55 +362,99 @@ export class GoogleDriveStorageProvider {
     return `${apiUrl}/api/v1/settings/storage/google-drive/oauth/callback`;
   }
 
-  /** Only validated DB credentials are available to normal storage operations. */
-  async isConfigured() {
+  private async loadStorageConfigSnapshot(forceRefresh = false): Promise<StorageConfigSnapshot> {
+    const now = Date.now();
+    if (
+      !forceRefresh &&
+      this.configSnapshotCache &&
+      this.configSnapshotCache.version === storageConfigCacheVersion &&
+      now < this.configSnapshotCache.expiresAt
+    ) {
+      return this.configSnapshotCache;
+    }
+
     const [setting] = await this.prisma.$queryRaw<
       Array<{
+        storageProvider?: string | null;
         googleDriveOAuthClientId: string | null;
         googleDriveOAuthClientSecretEnc: Uint8Array | null;
         googleDriveOAuthRefreshTokenEnc: Uint8Array | null;
+        googleDriveOAuthEmail?: string | null;
         googleDriveFolderId: string | null;
         googleDriveConnectionVerifiedAt: Date | null;
         googleDriveConfigFingerprint: string | null;
       }>
-    >`SELECT "googleDriveOAuthClientId", "googleDriveOAuthClientSecretEnc", "googleDriveOAuthRefreshTokenEnc", "googleDriveFolderId", "googleDriveConnectionVerifiedAt", "googleDriveConfigFingerprint" FROM "company_settings" WHERE id = 'default' LIMIT 1`;
-    if (
-      !setting?.googleDriveOAuthClientId ||
-      !setting.googleDriveOAuthClientSecretEnc ||
-      !setting.googleDriveOAuthRefreshTokenEnc ||
-      !setting.googleDriveFolderId
-    )
-      return false;
-    const clientSecret = this.crypto
-      .decrypt(Buffer.from(setting.googleDriveOAuthClientSecretEnc))
-      .toString('utf8');
-    const refreshToken = this.crypto
-      .decrypt(Buffer.from(setting.googleDriveOAuthRefreshTokenEnc))
-      .toString('utf8');
-    const fingerprint = this.fingerprint(
-      JSON.stringify({
-        clientId: setting.googleDriveOAuthClientId,
-        clientSecret,
-        refreshToken,
-      }),
-      setting.googleDriveFolderId,
-    );
-    return Boolean(
-      setting.googleDriveConnectionVerifiedAt &&
-        setting.googleDriveConfigFingerprint === fingerprint,
-    );
-  }
+    >`SELECT "storageProvider"::text AS "storageProvider", "googleDriveOAuthClientId", "googleDriveOAuthClientSecretEnc", "googleDriveOAuthRefreshTokenEnc", "googleDriveOAuthEmail", "googleDriveFolderId", "googleDriveConnectionVerifiedAt", "googleDriveConfigFingerprint" FROM "company_settings" WHERE id = 'default' LIMIT 1`;
 
-  async getSelectedProvider(): Promise<'MINIO' | 'GOOGLE_DRIVE'> {
-    const [setting] = await this.prisma.$queryRaw<
-      Array<{ storageProvider: string | null }>
-    >`SELECT "storageProvider"::text AS "storageProvider" FROM "company_settings" WHERE id = 'default' LIMIT 1`;
     const selected =
       setting?.storageProvider ?? process.env.STORAGE_PROVIDER?.trim().toUpperCase() ?? 'MINIO';
     if (selected !== 'MINIO' && selected !== 'GOOGLE_DRIVE') {
       throw new InternalServerErrorException('STORAGE_PROVIDER must be MINIO or GOOGLE_DRIVE');
     }
-    return selected;
+
+    const folderId = setting?.googleDriveFolderId?.trim() ?? '';
+    const clientId = setting?.googleDriveOAuthClientId?.trim() ?? '';
+    const clientSecret = setting?.googleDriveOAuthClientSecretEnc
+      ? this.crypto.decrypt(Buffer.from(setting.googleDriveOAuthClientSecretEnc)).toString('utf8')
+      : '';
+    const refreshToken = setting?.googleDriveOAuthRefreshTokenEnc
+      ? this.crypto.decrypt(Buffer.from(setting.googleDriveOAuthRefreshTokenEnc)).toString('utf8')
+      : '';
+
+    let driveConfig: DriveConfig | null = null;
+    let isConfigured = false;
+    let missingCredentialsReason: StorageConfigSnapshot['missingCredentialsReason'] = null;
+
+    if (!folderId || !clientId || !clientSecret) {
+      missingCredentialsReason = 'missing_oauth';
+    } else if (!refreshToken) {
+      missingCredentialsReason = 'missing_refresh_token';
+    } else {
+      const fingerprint = this.fingerprint(
+        JSON.stringify({ clientId, clientSecret, refreshToken }),
+        folderId,
+      );
+      driveConfig = {
+        clientId,
+        clientSecret,
+        refreshToken,
+        email: setting?.googleDriveOAuthEmail ?? undefined,
+        folderId,
+        fingerprint,
+      };
+      isConfigured = Boolean(
+        setting?.googleDriveConnectionVerifiedAt &&
+          setting.googleDriveConfigFingerprint === fingerprint,
+      );
+    }
+
+    const previousFingerprint = this.configSnapshotCache?.driveConfig?.fingerprint;
+    if (previousFingerprint && previousFingerprint !== driveConfig?.fingerprint) {
+      this.fileIdCache.clear();
+      this.folderCache.clear();
+    }
+
+    const snapshot: StorageConfigSnapshot = {
+      storageProvider: selected,
+      isConfigured,
+      driveConfig,
+      missingCredentialsReason,
+      expiresAt: Date.now() + STORAGE_CONFIG_CACHE_TTL_MS,
+      version: storageConfigCacheVersion,
+    };
+    this.configSnapshotCache = snapshot;
+    return snapshot;
+  }
+
+  /** Only validated DB credentials are available to normal storage operations. */
+  async isConfigured() {
+    const snapshot = await this.loadStorageConfigSnapshot();
+    return snapshot.isConfigured;
+  }
+
+  async getSelectedProvider(): Promise<'MINIO' | 'GOOGLE_DRIVE'> {
+    const snapshot = await this.loadStorageConfigSnapshot();
+    return snapshot.storageProvider;
   }
 
   async isSelected() {
@@ -425,51 +518,24 @@ export class GoogleDriveStorageProvider {
   }
 
   private async loadConfig(allowUnverifiedDatabaseConfig = false): Promise<DriveConfig> {
-    const [setting] = await this.prisma.$queryRaw<
-      Array<{
-        googleDriveOAuthClientId: string | null;
-        googleDriveOAuthClientSecretEnc: Uint8Array | null;
-        googleDriveOAuthRefreshTokenEnc: Uint8Array | null;
-        googleDriveOAuthEmail: string | null;
-        googleDriveFolderId: string | null;
-      }>
-    >`SELECT "googleDriveOAuthClientId", "googleDriveOAuthClientSecretEnc", "googleDriveOAuthRefreshTokenEnc", "googleDriveOAuthEmail", "googleDriveFolderId" FROM "company_settings" WHERE id = 'default' LIMIT 1`;
-    const folderId = setting?.googleDriveFolderId?.trim();
-    const clientId = setting?.googleDriveOAuthClientId?.trim();
-    const clientSecret = setting?.googleDriveOAuthClientSecretEnc
-      ? this.crypto.decrypt(Buffer.from(setting.googleDriveOAuthClientSecretEnc)).toString('utf8')
-      : '';
-    const refreshToken = setting?.googleDriveOAuthRefreshTokenEnc
-      ? this.crypto.decrypt(Buffer.from(setting.googleDriveOAuthRefreshTokenEnc)).toString('utf8')
-      : '';
-    if (!folderId || !clientId || !clientSecret) {
+    const snapshot = await this.loadStorageConfigSnapshot(allowUnverifiedDatabaseConfig);
+    if (snapshot.missingCredentialsReason === 'missing_oauth') {
       throw new InternalServerErrorException(
         'Cần lưu folder ID và Google OAuth Client ID/Secret trước khi kết nối.',
       );
     }
-    if (!refreshToken) {
+    if (snapshot.missingCredentialsReason === 'missing_refresh_token' || !snapshot.driveConfig) {
       throw new InternalServerErrorException(
         'Hãy bấm “Kết nối tài khoản Google” trước khi dùng Drive.',
       );
     }
-    const fingerprint = this.fingerprint(
-      JSON.stringify({ clientId, clientSecret, refreshToken }),
-      folderId,
-    );
-    if (!allowUnverifiedDatabaseConfig && !(await this.isConfigured())) {
+    if (!allowUnverifiedDatabaseConfig && !snapshot.isConfigured) {
       throw new GoogleDriveAuthError(
         'Hãy kiểm tra kết nối Google Drive trước khi sử dụng.',
         'drive_unverified',
       );
     }
-    return {
-      clientId,
-      clientSecret,
-      refreshToken,
-      email: setting.googleDriveOAuthEmail ?? undefined,
-      folderId,
-      fingerprint,
-    };
+    return snapshot.driveConfig;
   }
 
   private fingerprint(raw: string, folderId: string) {
@@ -521,6 +587,7 @@ export class GoogleDriveStorageProvider {
         if (this.driveClient?.fingerprint === previousFingerprint) {
           this.driveClient.fingerprint = nextFingerprint;
         }
+        this.configSnapshotCache = null;
         this.folderCache.clear();
         this.logger.log('Persisted rotated Google Drive OAuth refresh token.');
       }
@@ -571,8 +638,10 @@ export class GoogleDriveStorageProvider {
   private async handleDriveOperationError(error: unknown, operation: string): Promise<never> {
     const authCode = extractGoogleDriveAuthErrorCode(error);
     if (authCode) {
+      this.configSnapshotCache = null;
       this.driveClient = undefined;
       this.folderCache.clear();
+      this.fileIdCache.clear();
       const message =
         `Phiên kết nối Google Drive đã hết hạn hoặc bị thu hồi (${authCode}). ` +
         'Vui lòng kết nối lại trong Cài đặt → Lưu trữ.';
@@ -699,12 +768,56 @@ export class GoogleDriveStorageProvider {
     return parentId;
   }
 
+  private getCachedFileMeta(key: string): CachedDriveFileMeta | null {
+    const cached = this.fileIdCache.get(key);
+    if (!cached) return null;
+    if (Date.now() - cached.cachedAt >= FILE_ID_CACHE_TTL_MS) {
+      this.fileIdCache.delete(key);
+      return null;
+    }
+    // Refresh recency for LRU eviction
+    this.fileIdCache.delete(key);
+    this.fileIdCache.set(key, cached);
+    return cached;
+  }
+
+  private setCachedFileMeta(
+    key: string,
+    meta: { fileId: string; size: number; mimeType: string },
+  ): void {
+    if (this.fileIdCache.has(key)) {
+      this.fileIdCache.delete(key);
+    }
+    while (this.fileIdCache.size >= FILE_ID_CACHE_MAX_ENTRIES) {
+      const oldestKey = this.fileIdCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.fileIdCache.delete(oldestKey);
+    }
+    this.fileIdCache.set(key, {
+      fileId: meta.fileId,
+      size: meta.size,
+      mimeType: meta.mimeType,
+      cachedAt: Date.now(),
+    });
+  }
+
+  private isGoogleDriveNotFoundError(error: unknown): boolean {
+    if (!error || typeof error !== 'object') return false;
+    const record = error as {
+      code?: unknown;
+      status?: unknown;
+      response?: { status?: unknown };
+    };
+    return Number(record.response?.status ?? record.status ?? record.code) === 404;
+  }
+
   async putObjectStream(
     key: string,
     stream: Readable,
     size: number | undefined,
     contentType: string,
   ) {
+    this.fileIdCache.delete(key);
     const config = await this.loadConfig();
     const drive = this.clientFor(config);
     const category = categoryPathForKey(key);
@@ -739,11 +852,18 @@ export class GoogleDriveStorageProvider {
       if (size !== undefined && actualSize !== size) {
         throw new InternalServerErrorException(`Google Drive upload size mismatch for key ${key}`);
       }
+      const resolvedContentType = result.data.mimeType ?? contentType ?? 'application/octet-stream';
+      this.setCachedFileMeta(key, {
+        fileId: result.data.id,
+        size: actualSize,
+        mimeType: resolvedContentType,
+      });
       return {
         size: actualSize,
-        contentType: result.data.mimeType ?? contentType ?? 'application/octet-stream',
+        contentType: resolvedContentType,
       };
     } catch (error) {
+      this.fileIdCache.delete(key);
       return this.handleDriveOperationError(error, 'putObjectStream');
     }
   }
@@ -752,16 +872,43 @@ export class GoogleDriveStorageProvider {
     const config = await this.loadConfig();
     const drive = this.clientFor(config);
     try {
+      const cached = this.getCachedFileMeta(key);
+      if (cached) {
+        try {
+          const response = await drive.files.get(
+            { fileId: cached.fileId, alt: 'media' },
+            { responseType: 'stream' },
+          );
+          return {
+            stream: response.data as Readable,
+            size: cached.size,
+            contentType: cached.mimeType,
+          };
+        } catch (cachedError) {
+          if (!this.isGoogleDriveNotFoundError(cachedError)) {
+            throw cachedError;
+          }
+          // Cached fileId no longer exists on Drive; evict and re-resolve once.
+          this.fileIdCache.delete(key);
+        }
+      }
       const metadata = await this.findFile(key, config, drive);
       if (!metadata?.id) return null;
+      const resolvedSize = Number(metadata.size ?? 0);
+      const resolvedMimeType = metadata.mimeType ?? 'application/octet-stream';
+      this.setCachedFileMeta(key, {
+        fileId: metadata.id,
+        size: resolvedSize,
+        mimeType: resolvedMimeType,
+      });
       const response = await drive.files.get(
         { fileId: metadata.id, alt: 'media' },
         { responseType: 'stream' },
       );
       return {
         stream: response.data as Readable,
-        size: Number(metadata.size ?? 0),
-        contentType: metadata.mimeType ?? 'application/octet-stream',
+        size: resolvedSize,
+        contentType: resolvedMimeType,
       };
     } catch (error) {
       return this.handleDriveOperationError(error, 'getObject');
@@ -769,6 +916,7 @@ export class GoogleDriveStorageProvider {
   }
 
   async deleteObject(key: string) {
+    this.fileIdCache.delete(key);
     const config = await this.loadConfig();
     const drive = this.clientFor(config);
     try {
@@ -776,6 +924,7 @@ export class GoogleDriveStorageProvider {
       const categoryFiles = await this.findFilesByKey(key, categoryFolderId, drive);
       const fileIds = [...new Set(categoryFiles.flatMap((file) => (file.id ? [file.id] : [])))];
       await Promise.all(fileIds.map((fileId) => drive.files.delete({ fileId })));
+      this.fileIdCache.delete(key);
     } catch (error) {
       return this.handleDriveOperationError(error, 'deleteObject');
     }

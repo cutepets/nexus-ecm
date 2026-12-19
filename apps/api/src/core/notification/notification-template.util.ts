@@ -67,7 +67,7 @@ export const DEFAULT_NOTIFICATION_TEMPLATES: readonly DefaultNotificationTemplat
     eventKey: 'CUTOFF_REMINDER',
     category: 'SYSTEM',
     name: 'Nhắc hạn chốt kỳ',
-    description: 'Nhắc trước hạn hoặc cảnh báo quá hạn chốt bảng công và bảng lương hàng tháng.',
+    description: 'Nhắc trước hạn hoặc cảnh báo quá hạn chốt bảng công hàng tháng.',
     titleTemplate: 'Nhắc hạn {{kindLabel}} tháng {{targetMonth}}',
     bodyTemplate:
       'Kỳ {{kindLabel}} tháng {{targetMonth}} có hạn chốt {{cutoffDate}}. Vui lòng kiểm tra và hoàn tất chốt kỳ đúng hạn.',

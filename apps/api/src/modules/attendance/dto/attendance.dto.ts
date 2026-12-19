@@ -20,6 +20,7 @@ import {
   Max,
   Matches,
   Min,
+  ValidateIf,
   ValidateNested,
   IsString,
   MaxLength,
@@ -378,16 +379,19 @@ export class UpdateAttendanceSessionDto {
   checkInAt?: string;
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsDateString()
-  checkOutAt?: string;
+  checkOutAt?: string | null;
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsString()
-  checkInLocationId?: string;
+  checkInLocationId?: string | null;
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsString()
-  checkOutLocationId?: string;
+  checkOutLocationId?: string | null;
 }
 
 export class CreateAttendanceSessionDto {

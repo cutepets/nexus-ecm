@@ -20,7 +20,6 @@ const OVERDUE_WINDOW_DAYS = 14;
 const MS_PER_DAY = 86_400_000;
 
 const TIMESHEET_REMINDER_PERMISSIONS = ['timesheet:update', 'attendance-policy:update'];
-const PAYROLL_REMINDER_PERMISSIONS = ['payroll:update', 'payslip:update'];
 
 export interface CutoffReminderDispatchResult {
   kind: CutoffReminderKindValue;
@@ -93,11 +92,12 @@ function isUniqueConstraintError(error: unknown): boolean {
 }
 
 /**
- * Periodic, idempotent cutoff reminder service for Timesheet & Payroll deadlines.
+ * Periodic, idempotent cutoff reminder service for Timesheet deadlines.
  *
  * Strict business invariant:
- * - REMINDER ONLY: sends in-app notifications before/on/after cutoff deadlines
+ * - REMINDER ONLY: sends in-app notifications before/on/after timesheet cutoff deadlines
  *   when the target period is not yet finalized.
+ * - Unclosed-payroll reminders/warnings (PAYROLL_UPCOMING / PAYROLL_OVERDUE) are disabled.
  * - NEVER modifies `TimesheetPeriod.status` or `Payslip.status` (never auto-locks).
  */
 @Injectable()
@@ -176,11 +176,6 @@ export class CutoffReminderAutomationService implements OnModuleInit, OnModuleDe
           timesheetRemindEnabled: true,
           timesheetRemindDaysBefore: true,
           timesheetOverdueRemindEnabled: true,
-          payrollCutoffDay: true,
-          payrollCutoffTarget: true,
-          payrollRemindEnabled: true,
-          payrollRemindDaysBefore: true,
-          payrollOverdueRemindEnabled: true,
         },
       });
 
@@ -212,8 +207,6 @@ export class CutoffReminderAutomationService implements OnModuleInit, OnModuleDe
 
       const timesheetTarget: CutoffMonthTargetValue =
         setting.timesheetCutoffTarget === 'SAME_MONTH' ? 'SAME_MONTH' : 'NEXT_MONTH';
-      const payrollTarget: CutoffMonthTargetValue =
-        setting.payrollCutoffTarget === 'SAME_MONTH' ? 'SAME_MONTH' : 'NEXT_MONTH';
 
       for (const targetMonth of candidateMonths) {
         await this.evaluateTimesheetMonth({
@@ -225,18 +218,6 @@ export class CutoffReminderAutomationService implements OnModuleInit, OnModuleDe
           remindEnabled: setting.timesheetRemindEnabled ?? true,
           remindDaysBefore: setting.timesheetRemindDaysBefore ?? 2,
           overdueRemindEnabled: setting.timesheetOverdueRemindEnabled ?? true,
-          summary,
-        });
-
-        await this.evaluatePayrollMonth({
-          targetMonth,
-          todayIso,
-          triggerDate,
-          cutoffDay: setting.payrollCutoffDay ?? 25,
-          cutoffTarget: payrollTarget,
-          remindEnabled: setting.payrollRemindEnabled ?? true,
-          remindDaysBefore: setting.payrollRemindDaysBefore ?? 2,
-          overdueRemindEnabled: setting.payrollOverdueRemindEnabled ?? true,
           summary,
         });
       }
@@ -365,137 +346,6 @@ export class CutoffReminderAutomationService implements OnModuleInit, OnModuleDe
             diffDays,
             ...(isOverdue ? { overdueDays } : {}),
             link: '/dashboard/bang-cong',
-          },
-        }),
-      ),
-    );
-
-    params.summary.dispatched.push({
-      kind,
-      targetMonth: params.targetMonth,
-      cutoffDate,
-      diffDays,
-      recipientCount: recipientIds.length,
-    });
-  }
-
-  private async evaluatePayrollMonth(params: {
-    targetMonth: string;
-    todayIso: string;
-    triggerDate: Date;
-    cutoffDay: number;
-    cutoffTarget: CutoffMonthTargetValue;
-    remindEnabled: boolean;
-    remindDaysBefore: number;
-    overdueRemindEnabled: boolean;
-    summary: CutoffReminderRunSummary;
-  }) {
-    const cutoffDate = resolveCutoffDateIso(
-      params.targetMonth,
-      params.cutoffDay,
-      params.cutoffTarget,
-    );
-    const diffDays = calendarDayDiff(params.todayIso, cutoffDate);
-
-    let kind: CutoffReminderKindValue | null = null;
-    if (params.remindEnabled && diffDays >= 0 && diffDays <= params.remindDaysBefore) {
-      kind = 'PAYROLL_UPCOMING';
-    } else if (params.overdueRemindEnabled && diffDays < 0 && diffDays >= -OVERDUE_WINDOW_DAYS) {
-      kind = 'PAYROLL_OVERDUE';
-    }
-
-    if (!kind) return;
-
-    const alreadySent = await this.prisma.cutoffReminderDispatch.findUnique({
-      where: {
-        kind_targetMonth_triggerDate: {
-          kind,
-          targetMonth: params.targetMonth,
-          triggerDate: params.triggerDate,
-        },
-      },
-      select: { id: true },
-    });
-    if (alreadySent) {
-      params.summary.skippedAlreadyDispatched += 1;
-      return;
-    }
-
-    const [totalPayslips, draftPayslips] = await Promise.all([
-      this.prisma.payslip.count({
-        where: { payrollMonth: params.targetMonth },
-      }),
-      this.prisma.payslip.count({
-        where: { payrollMonth: params.targetMonth, status: 'DRAFT' },
-      }),
-    ]);
-
-    if (totalPayslips > 0 && draftPayslips === 0) {
-      params.summary.skippedClosed += 1;
-      return;
-    }
-
-    const recipientIds = await this.resolveRecipientIds(PAYROLL_REMINDER_PERMISSIONS);
-
-    const created = await this.recordDispatch({
-      kind,
-      targetMonth: params.targetMonth,
-      triggerDate: params.triggerDate,
-      recipientCount: recipientIds.length,
-      metadata: {
-        cutoffDate,
-        diffDays,
-        totalPayslips,
-        draftPayslips,
-        link: '/dashboard/bang-luong',
-      },
-    });
-    if (!created) {
-      params.summary.skippedAlreadyDispatched += 1;
-      return;
-    }
-
-    const monthVi = formatMonthVi(params.targetMonth);
-    const cutoffVi = formatDateVi(cutoffDate);
-    const isOverdue = kind === 'PAYROLL_OVERDUE';
-    const overdueDays = Math.abs(diffDays);
-    const statusHint =
-      totalPayslips === 0
-        ? 'chưa phát sinh phiếu lương'
-        : `còn ${draftPayslips}/${totalPayslips} phiếu nháp`;
-
-    const title = isOverdue
-      ? `Quá hạn chốt lương tháng ${monthVi} (${overdueDays} ngày)`
-      : diffDays === 0
-        ? `Hôm nay là hạn chốt lương tháng ${monthVi}`
-        : `Nhắc hạn chốt lương tháng ${monthVi} (còn ${diffDays} ngày)`;
-
-    const body = isOverdue
-      ? `Bảng lương tháng ${monthVi} đã quá hạn chốt ${overdueDays} ngày (hạn ${cutoffVi}, ${statusHint}). Hệ thống chỉ nhắc nhở, không tự động khóa kỳ.`
-      : `Bảng lương tháng ${monthVi} chưa hoàn tất chốt (${statusHint}, hạn ${cutoffVi}). Vui lòng rà soát và chốt lương đúng hạn. Hệ thống chỉ nhắc nhở, không tự động khóa kỳ.`;
-
-    await Promise.all(
-      recipientIds.map((userId) =>
-        this.notifications.notifyUser(userId, {
-          type: kind,
-          title,
-          body,
-          eventKey: 'CUTOFF_REMINDER',
-          templateVars: {
-            kindLabel: 'chốt lương',
-            targetMonth: monthVi,
-            cutoffDate: cutoffVi,
-          },
-          preserveCallerWhenDefault: true,
-          data: {
-            kind,
-            targetMonth: params.targetMonth,
-            cutoffDate,
-            diffDays,
-            totalPayslips,
-            draftPayslips,
-            ...(isOverdue ? { overdueDays } : {}),
-            link: '/dashboard/bang-luong',
           },
         }),
       ),

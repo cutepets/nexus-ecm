@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarClock, Globe2, Info } from 'lucide-react';
+import { CalendarClock, Globe2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -2019,9 +2019,6 @@ interface PayrollCutoffFormState {
   cutoffDay: string;
   cutoffTarget: CutoffMonthTarget;
   employeeConfirmDays: string;
-  remindEnabled: boolean;
-  remindDaysBefore: string;
-  overdueRemindEnabled: boolean;
   showCompanyTaxOnPayslip: boolean;
   payslipFooterNote: string;
 }
@@ -2030,9 +2027,6 @@ const DEFAULT_PAYROLL_CUTOFF_FORM: PayrollCutoffFormState = {
   cutoffDay: '5',
   cutoffTarget: 'NEXT_MONTH',
   employeeConfirmDays: '2',
-  remindEnabled: true,
-  remindDaysBefore: '2',
-  overdueRemindEnabled: true,
   showCompanyTaxOnPayslip: true,
   payslipFooterNote: '',
 };
@@ -2042,9 +2036,6 @@ function toPayrollCutoffForm(data: PayrollCutoffSettingsResponse): PayrollCutoff
     cutoffDay: String(data.cutoffDay),
     cutoffTarget: data.cutoffTarget,
     employeeConfirmDays: String(data.employeeConfirmDays),
-    remindEnabled: data.remindEnabled,
-    remindDaysBefore: String(data.remindDaysBefore),
-    overdueRemindEnabled: data.overdueRemindEnabled,
     showCompanyTaxOnPayslip: data.showCompanyTaxOnPayslip,
     payslipFooterNote: data.payslipFooterNote ?? '',
   };
@@ -2055,9 +2046,6 @@ function isPayrollCutoffEqual(a: PayrollCutoffFormState, b: PayrollCutoffFormSta
     a.cutoffDay === b.cutoffDay &&
     a.cutoffTarget === b.cutoffTarget &&
     a.employeeConfirmDays === b.employeeConfirmDays &&
-    a.remindEnabled === b.remindEnabled &&
-    a.remindDaysBefore === b.remindDaysBefore &&
-    a.overdueRemindEnabled === b.overdueRemindEnabled &&
     a.showCompanyTaxOnPayslip === b.showCompanyTaxOnPayslip &&
     a.payslipFooterNote === b.payslipFooterNote
   );
@@ -2089,28 +2077,6 @@ function validateAndParsePayrollCutoff(
     };
   }
 
-  const remindDaysRaw = form.remindDaysBefore.trim();
-  let parsedRemindDays: number | undefined;
-  if (form.remindEnabled) {
-    const remindDays = Number(remindDaysRaw);
-    if (!remindDaysRaw || !Number.isInteger(remindDays) || remindDays < 0 || remindDays > 14) {
-      return {
-        ok: false,
-        error: 'Số ngày nhắc trước hạn phải là số nguyên từ 0 đến 14 ngày.',
-      };
-    }
-    parsedRemindDays = remindDays;
-  } else if (remindDaysRaw) {
-    const remindDays = Number(remindDaysRaw);
-    if (!Number.isInteger(remindDays) || remindDays < 0 || remindDays > 14) {
-      return {
-        ok: false,
-        error: 'Số ngày nhắc trước hạn phải là số nguyên từ 0 đến 14 ngày.',
-      };
-    }
-    parsedRemindDays = remindDays;
-  }
-
   const trimmedFooterNote = form.payslipFooterNote.trim();
   if (trimmedFooterNote.length > MAX_PAYSLIP_FOOTER_NOTE_LENGTH) {
     return {
@@ -2125,9 +2091,6 @@ function validateAndParsePayrollCutoff(
       cutoffDay,
       cutoffTarget: form.cutoffTarget,
       employeeConfirmDays,
-      remindEnabled: form.remindEnabled,
-      ...(parsedRemindDays !== undefined ? { remindDaysBefore: parsedRemindDays } : {}),
-      overdueRemindEnabled: form.overdueRemindEnabled,
       showCompanyTaxOnPayslip: form.showCompanyTaxOnPayslip,
       payslipFooterNote: trimmedFooterNote,
     },
@@ -2533,56 +2496,7 @@ export function PayrollCutoffSettingsSection({
           </div>
         </SettingsCard>
 
-        {/* Card 2 — Thông báo nhắc hạn */}
-        <SettingsCard
-          title="Thông báo nhắc hạn"
-          subtitle="Cấu hình nhắc việc tự động trước hạn chốt và khi quá hạn chưa hoàn tất bảng lương."
-        >
-          <div className="space-y-4">
-            <SettingsSwitchRow
-              label="Nhắc trước hạn chốt"
-              description="Gửi thông báo nhắc HR và người phụ trách trước khi đến ngày chốt lương."
-              checked={form.remindEnabled}
-              disabled={disabled}
-              onCheckedChange={(checked) => updateField({ remindEnabled: checked })}
-            />
-
-            <SettingsField
-              label="Số ngày nhắc trước"
-              hint={
-                form.remindEnabled
-                  ? 'Số nguyên từ 0 đến 14 ngày (0 = nhắc đúng ngày chốt).'
-                  : 'Bật Nhắc trước hạn chốt để điều chỉnh số ngày nhắc.'
-              }
-            >
-              <Input
-                type="number"
-                min={0}
-                max={14}
-                step={1}
-                disabled={disabled || !form.remindEnabled}
-                className="sm:max-w-xs"
-                value={form.remindDaysBefore}
-                onChange={(event) => updateField({ remindDaysBefore: event.target.value })}
-              />
-            </SettingsField>
-
-            <SettingsSwitchRow
-              label="Nhắc khi quá hạn chốt"
-              description="Gửi thông báo nhắc nếu đã qua ngày chốt mà bảng lương vẫn còn phiếu nháp hoặc chưa lập."
-              checked={form.overdueRemindEnabled}
-              disabled={disabled}
-              onCheckedChange={(checked) => updateField({ overdueRemindEnabled: checked })}
-            />
-
-            <div className="flex items-start gap-2.5 rounded-xl border border-cyan-200 bg-accent-cyan/15 px-3.5 py-2.5 text-xs text-cyan-950 sm:text-sm">
-              <Info className="mt-0.5 size-4 shrink-0 text-cyan-700" aria-hidden="true" />
-              <span>Quá hạn chỉ gửi thông báo nhắc, hệ thống không tự động khóa bảng lương.</span>
-            </div>
-          </div>
-        </SettingsCard>
-
-        {/* Card 3 — Hiển thị trên phiếu lương */}
+        {/* Card 2 — Hiển thị trên phiếu lương */}
         <SettingsCard
           title="Hiển thị trên phiếu lương"
           subtitle="Đồng bộ 2 chiều với mục Chung → Công ty khi xem hoặc in phiếu lương."

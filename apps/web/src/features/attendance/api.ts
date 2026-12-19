@@ -890,7 +890,7 @@ export interface UpdateAttendanceSessionPayload {
   attendanceId: string;
   sessionId: string;
   checkInAt?: string;
-  checkOutAt?: string;
+  checkOutAt?: string | null;
   checkInLocationId?: string | null;
   checkOutLocationId?: string | null;
 }
@@ -909,6 +909,7 @@ export function useUpdateAttendanceSession() {
       ).data,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['attendance'] });
+      qc.invalidateQueries({ queryKey: ['timesheets'] });
       toast.success('Đã cập nhật phiên chấm công');
     },
     onError: (e) => toast.error(errMsg(e, 'Không thể cập nhật phiên chấm công')),

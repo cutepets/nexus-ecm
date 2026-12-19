@@ -4,7 +4,25 @@
  * does not split a workday when the server runs in another zone.
  */
 
+import { registerPrismaModelWriteHook } from '../../core/prisma/prisma-write-hooks';
+
 export const DEFAULT_COMPANY_TIMEZONE: string = 'Asia/Ho_Chi_Minh';
+
+const COMPANY_TIMEZONE_CACHE_TTL_MS = 60_000;
+let companyTimezoneCacheVersion = 0;
+const companyTimezoneCache = new WeakMap<
+  object,
+  { timezone: string; expiresAt: number; version: number }
+>();
+
+/** Invalidates the in-memory `company_settings.timezone` cache immediately. */
+export function invalidateCompanyTimezoneCache(): void {
+  companyTimezoneCacheVersion += 1;
+}
+
+registerPrismaModelWriteHook(['CompanySetting'], () => {
+  invalidateCompanyTimezoneCache();
+});
 
 let cachedSupportedTimeZones: Set<string> | null = null;
 
@@ -87,12 +105,23 @@ export async function loadCompanyTimezone(
   if (!prisma?.companySetting?.findUnique) {
     return DEFAULT_COMPANY_TIMEZONE;
   }
+  const now = Date.now();
+  const cached = companyTimezoneCache.get(prisma);
+  if (cached && cached.version === companyTimezoneCacheVersion && now < cached.expiresAt) {
+    return cached.timezone;
+  }
   try {
     const setting = await prisma.companySetting.findUnique({
       where: { id: 'default' },
       select: { timezone: true },
     });
-    return resolveSafeTimezone(setting?.timezone);
+    const resolved = resolveSafeTimezone(setting?.timezone);
+    companyTimezoneCache.set(prisma, {
+      timezone: resolved,
+      expiresAt: Date.now() + COMPANY_TIMEZONE_CACHE_TTL_MS,
+      version: companyTimezoneCacheVersion,
+    });
+    return resolved;
   } catch {
     return DEFAULT_COMPANY_TIMEZONE;
   }

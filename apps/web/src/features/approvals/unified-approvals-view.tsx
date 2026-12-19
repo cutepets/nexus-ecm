@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
@@ -33,16 +34,42 @@ import {
   useAttendanceCorrectionDetail,
   useWorkApprovalDetail,
 } from '@/features/attendance/api';
-import {
-  ApprovalRequestDialog,
-  LeaveRequestDialog,
-} from '@/features/approvals/approval-request-dialog';
-import { CorrectionRequestDialog } from '@/features/approvals/correction-request-dialog';
-import {
-  WorkApprovalRequestDialog,
-  type WorkApprovalAttendanceType,
-  type WorkApprovalDefaultType,
+import type {
+  WorkApprovalAttendanceType,
+  WorkApprovalDefaultType,
 } from '@/features/approvals/work-approval-request-dialog';
+
+const ApprovalRequestDialog = dynamic(
+  () =>
+    import('@/features/approvals/approval-request-dialog').then(
+      (module) => module.ApprovalRequestDialog,
+    ),
+  { ssr: false },
+);
+
+const LeaveRequestDialog = dynamic(
+  () =>
+    import('@/features/approvals/approval-request-dialog').then(
+      (module) => module.LeaveRequestDialog,
+    ),
+  { ssr: false },
+);
+
+const CorrectionRequestDialog = dynamic(
+  () =>
+    import('@/features/approvals/correction-request-dialog').then(
+      (module) => module.CorrectionRequestDialog,
+    ),
+  { ssr: false },
+);
+
+const WorkApprovalRequestDialog = dynamic(
+  () =>
+    import('@/features/approvals/work-approval-request-dialog').then(
+      (module) => module.WorkApprovalRequestDialog,
+    ),
+  { ssr: false },
+);
 import {
   UNIFIED_CATEGORY_OPTIONS,
   mapUnifiedWorkApprovalItem,
@@ -1477,21 +1504,23 @@ export function UnifiedApprovalsView({
           request={activeSelectedRaw.request}
           onUpdated={handleRequestUpdated}
         />
-      ) : (
+      ) : activeSelectedRaw?.kind === 'ATTENDANCE' ? (
         <ApprovalRequestDialog
-          open={Boolean(activeSelectedRaw)}
+          open
           onOpenChange={handleCloseDetail}
-          value={activeSelectedRaw?.kind === 'ATTENDANCE' ? activeSelectedRaw : null}
+          value={activeSelectedRaw}
           onUpdated={handleRequestUpdated}
         />
-      )}
+      ) : null}
 
-      <WorkApprovalRequestDialog
-        open={createOpen}
-        onOpenChange={handleCreateOpenChange}
-        defaultType={createDefaultType}
-        defaultDate={createDefaultDate}
-      />
+      {createOpen ? (
+        <WorkApprovalRequestDialog
+          open
+          onOpenChange={handleCreateOpenChange}
+          defaultType={createDefaultType}
+          defaultDate={createDefaultDate}
+        />
+      ) : null}
     </div>
   );
 }

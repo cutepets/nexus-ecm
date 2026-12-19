@@ -201,4 +201,50 @@ describe('Notifications utils & NotificationsCenter UI', () => {
     assert.doesNotMatch(staffHtml, /data-notifications-create-button/);
     assert.doesNotMatch(staffHtml, /Tạo thông báo/);
   });
+
+  it('lọc bỏ hoàn toàn cảnh báo chưa chốt lương (PAYROLL_UPCOMING, PAYROLL_OVERDUE) khỏi feed thông báo', () => {
+    const paginated = normalizeNotificationFeedResponse({
+      items: [
+        {
+          id: 'n-payroll-overdue',
+          type: 'PAYROLL_OVERDUE',
+          title: 'Quá hạn chốt lương tháng 11/2026 (10 ngày)',
+          body: 'Bảng lương tháng 11/2026 đã quá hạn chốt.',
+          isRead: false,
+        },
+        {
+          id: 'n-payroll-upcoming',
+          type: 'PAYROLL_UPCOMING',
+          title: 'Nhắc hạn chốt lương tháng 12/2026 (còn 2 ngày)',
+          body: 'Bảng lương tháng 12/2026 chưa hoàn tất chốt.',
+          isRead: false,
+        },
+        {
+          id: 'n-keep',
+          type: 'ANNOUNCEMENT',
+          title: 'Thông báo chung',
+          body: 'Nội dung giữ lại.',
+          isRead: false,
+        },
+      ],
+      total: 3,
+      unreadCount: 3,
+      page: 1,
+      limit: 20,
+    });
+
+    assert.equal(paginated.items.length, 1);
+    assert.equal(paginated.items[0].id, 'n-keep');
+    assert.equal(paginated.total, 1);
+    assert.equal(paginated.unreadCount, 1);
+
+    const arrayFeed = normalizeNotificationFeedResponse([
+      { id: 'a-1', type: 'PAYROLL_OVERDUE', title: 'Quá hạn chốt lương', isRead: false },
+      { id: 'a-2', type: 'LEAVE_APPROVED', title: 'Đơn nghỉ phép đã duyệt', isRead: true },
+    ]);
+    assert.equal(arrayFeed.items.length, 1);
+    assert.equal(arrayFeed.items[0].id, 'a-2');
+    assert.equal(arrayFeed.total, 1);
+    assert.equal(arrayFeed.unreadCount, 0);
+  });
 });

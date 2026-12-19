@@ -9,6 +9,7 @@ import {
 } from '../../common/utils/company-time';
 // biome-ignore lint/style/useImportType: NestJS DI requires runtime class metadata
 import { PrismaService } from '../../core/prisma/prisma.service';
+import { registerPrismaModelWriteHook } from '../../core/prisma/prisma-write-hooks';
 import { type AttendanceStatusFlag, evaluateAttendanceStatusFlags } from './attendance-status.util';
 
 export type AttendanceSessionSourceType = 'ACTUAL_PUNCH' | 'ADMIN_EDIT' | 'LEGACY';
@@ -1366,13 +1367,173 @@ export function resolveAttendanceDayFromInputs(input: ResolveDayPureInput): Reso
   };
 }
 
+export interface EffectiveAttendanceCacheInvalidationScope {
+  employeeIds?: string[];
+  dates?: string[];
+}
+
+interface EffectiveAttendanceCacheEntry {
+  value: Map<string, ResolvedAttendanceDay>;
+  employeeIds: Set<string>;
+  startIso: string;
+  endIso: string;
+  expiresAt: number;
+  version: number;
+}
+
+const EFFECTIVE_ATTENDANCE_CACHE_TTL_MS = 20_000;
+const EFFECTIVE_ATTENDANCE_CACHE_MAX_ENTRIES = 200;
+
+const EFFECTIVE_ATTENDANCE_PRISMA_MODELS = [
+  'Attendance',
+  'AttendanceSession',
+  'AttendanceCorrectionRequest',
+  'AttendanceExceptionRequest',
+  'LeaveRequest',
+  'EmployeeDailySchedule',
+  'EmployeeDailyScheduleSegment',
+  'EmployeeScheduleOverride',
+  'EmployeeWorkScheduleAssignment',
+  'WorkRosterMonth',
+  'WorkSchedule',
+] as const;
+
+const EFFECTIVE_ATTENDANCE_MOCK_DELEGATES = [
+  'attendance',
+  'attendanceSession',
+  'attendanceCorrectionRequest',
+  'attendanceExceptionRequest',
+  'leaveRequest',
+  'employeeDailySchedule',
+  'employeeScheduleOverride',
+  'employeeWorkScheduleAssignment',
+  'workRosterMonth',
+  'workSchedule',
+] as const;
+
+const MOCK_WRITE_METHODS = [
+  'create',
+  'createMany',
+  'update',
+  'updateMany',
+  'upsert',
+  'delete',
+  'deleteMany',
+] as const;
+
+let effectiveAttendanceCacheVersion = 0;
+const effectiveAttendanceCachesByPrisma = new WeakMap<
+  object,
+  Map<string, EffectiveAttendanceCacheEntry>
+>();
+const activeEffectiveAttendanceCacheRefs = new Set<
+  WeakRef<Map<string, EffectiveAttendanceCacheEntry>>
+>();
+const observedMockPrismaClients = new WeakSet<object>();
+
+function observeMockPrismaWrites(prisma: object): void {
+  if (observedMockPrismaClients.has(prisma)) return;
+  if (typeof (prisma as { $use?: unknown }).$use === 'function') return;
+  observedMockPrismaClients.add(prisma);
+
+  const clientRecord = prisma as Record<string, Record<string, unknown> | undefined>;
+  for (const delegateName of EFFECTIVE_ATTENDANCE_MOCK_DELEGATES) {
+    const delegate = clientRecord[delegateName];
+    if (!delegate || typeof delegate !== 'object') continue;
+    for (const methodName of MOCK_WRITE_METHODS) {
+      const original = delegate[methodName];
+      if (typeof original !== 'function') continue;
+      try {
+        delegate[methodName] = new Proxy(original, {
+          apply(target, thisArg, argArray) {
+            const ret = Reflect.apply(target, thisArg, argArray);
+            const invalidate = () => {
+              effectiveAttendanceCachesByPrisma.get(prisma)?.clear();
+            };
+            if (ret && typeof (ret as PromiseLike<unknown>).then === 'function') {
+              return Promise.resolve(ret).then((resolved) => {
+                invalidate();
+                return resolved;
+              });
+            }
+            invalidate();
+            return ret;
+          },
+        });
+      } catch {
+        // Skip non-writable mock properties safely.
+      }
+    }
+  }
+}
+
+registerPrismaModelWriteHook(EFFECTIVE_ATTENDANCE_PRISMA_MODELS, () => {
+  invalidateEffectiveAttendanceCache();
+});
+
+function getResolverCacheMap(prisma: object): Map<string, EffectiveAttendanceCacheEntry> {
+  let map = effectiveAttendanceCachesByPrisma.get(prisma);
+  if (!map) {
+    map = new Map<string, EffectiveAttendanceCacheEntry>();
+    effectiveAttendanceCachesByPrisma.set(prisma, map);
+    activeEffectiveAttendanceCacheRefs.add(new WeakRef(map));
+  }
+  return map;
+}
+
+/**
+ * Invalidates in-memory `EffectiveAttendanceResolver` cache entries.
+ * When called without scope (or empty scope), clears all cached entries immediately.
+ */
+export function invalidateEffectiveAttendanceCache(
+  scope?: EffectiveAttendanceCacheInvalidationScope,
+): void {
+  const scopeEmployeeIds = new Set((scope?.employeeIds ?? []).filter(Boolean));
+  const scopeDates = (scope?.dates ?? [])
+    .filter((d): d is string => typeof d === 'string' && d.trim().length >= 10)
+    .map((d) => d.trim().slice(0, 10));
+
+  const clearAll = scopeEmployeeIds.size === 0 && scopeDates.length === 0;
+  if (clearAll) {
+    effectiveAttendanceCacheVersion += 1;
+  }
+
+  for (const ref of activeEffectiveAttendanceCacheRefs) {
+    const map = ref.deref();
+    if (!map) {
+      activeEffectiveAttendanceCacheRefs.delete(ref);
+      continue;
+    }
+    if (clearAll) {
+      map.clear();
+      continue;
+    }
+    for (const [key, entry] of map.entries()) {
+      const employeeMatches =
+        scopeEmployeeIds.size === 0 ||
+        [...entry.employeeIds].some((id) => scopeEmployeeIds.has(id));
+      const dateMatches =
+        scopeDates.length === 0 ||
+        scopeDates.some((dateIso) => dateIso >= entry.startIso && dateIso <= entry.endIso);
+      if (employeeMatches && dateMatches) {
+        map.delete(key);
+      }
+    }
+  }
+}
+
 @Injectable()
 export class EffectiveAttendanceResolver {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) {
+    if (prisma && typeof prisma === 'object') {
+      observeMockPrismaWrites(prisma);
+    }
+  }
 
   /**
    * Batch-resolves `actual` and `effective` attendance layers for all `(employeeId, workDate)`
-   * pairs in `[startDate, endDate]` using a fixed set of batched queries (0 N+1).
+   * pairs in `[startDate, endDate]` using a fixed set of batched queries (0 N+1) with a
+   * short-lived in-memory cache (TTL 20s, max 200 entries).
    */
   async resolveBatch(
     input: ResolveAttendanceBatchInput,
@@ -1390,8 +1551,26 @@ export class EffectiveAttendanceResolver {
     const timezone = input.timezone
       ? resolveSafeTimezone(input.timezone)
       : await loadCompanyTimezone(this.prisma);
-    const now = input.now ?? new Date();
     const respectGeneratedRosterMonth = input.respectGeneratedRosterMonth ?? true;
+    const sortedEmployeeIds = [...uniqueEmployeeIds].sort();
+    const nowKey = input.now ? String(input.now.getTime()) : 'live';
+    const cacheKey = `${sortedEmployeeIds.join(',')}|${startIso}|${endIso}|${timezone}|${respectGeneratedRosterMonth ? '1' : '0'}|${nowKey}`;
+
+    const cacheMap = getResolverCacheMap(this.prisma);
+    const cacheNowMs = Date.now();
+    const cached = cacheMap.get(cacheKey);
+    if (cached) {
+      if (cached.version === effectiveAttendanceCacheVersion && cacheNowMs < cached.expiresAt) {
+        // Refresh recency for LRU eviction and clone to prevent caller mutation.
+        cacheMap.delete(cacheKey);
+        cacheMap.set(cacheKey, cached);
+        return structuredClone(cached.value);
+      }
+      cacheMap.delete(cacheKey);
+    }
+
+    const now = input.now ?? new Date();
+    const cacheVersionAtStart = effectiveAttendanceCacheVersion;
 
     const monthStarts: Date[] = [];
     const monthCursor = new Date(
@@ -1853,6 +2032,25 @@ export class EffectiveAttendanceResolver {
         });
         result.set(key, resolved);
       }
+    }
+
+    if (cacheVersionAtStart === effectiveAttendanceCacheVersion) {
+      if (cacheMap.has(cacheKey)) {
+        cacheMap.delete(cacheKey);
+      }
+      while (cacheMap.size >= EFFECTIVE_ATTENDANCE_CACHE_MAX_ENTRIES) {
+        const oldestKey = cacheMap.keys().next().value;
+        if (oldestKey === undefined) break;
+        cacheMap.delete(oldestKey);
+      }
+      cacheMap.set(cacheKey, {
+        value: structuredClone(result),
+        employeeIds: new Set(sortedEmployeeIds),
+        startIso,
+        endIso,
+        expiresAt: Date.now() + EFFECTIVE_ATTENDANCE_CACHE_TTL_MS,
+        version: cacheVersionAtStart,
+      });
     }
 
     return result;

@@ -3,6 +3,7 @@ import { PrismaService } from '../../core/prisma/prisma.service';
 import { UpdateRoleDto } from './dto/rbac.dto';
 import { AuditService } from '../../core/audit/audit.service';
 import { RoleAssignmentService } from './role-assignment.service';
+import { getCachedPermissionCatalog, getCachedRolesList, invalidateRbacCache } from './rbac-cache';
 import {
   RoleAssignmentRuleDto,
   RolePermissionScopeDto,
@@ -18,27 +19,29 @@ export class RbacService {
   ) {}
 
   async listRoles() {
-    const roles = await this.prisma.role.findMany({
-      include: {
-        permissions: { include: { permission: true } },
-        _count: { select: { users: true } },
-      },
-      orderBy: { code: 'asc' },
+    return getCachedRolesList(this.prisma, async () => {
+      const roles = await this.prisma.role.findMany({
+        include: {
+          permissions: { include: { permission: true } },
+          _count: { select: { users: true } },
+        },
+        orderBy: { code: 'asc' },
+      });
+      const superAdminsInAdminRole = await this.prisma.userRole.count({
+        where: { role: { code: 'admin' }, user: { employee: { is: { employeeNo: 'ADMIN-001' } } } },
+      });
+      return roles.map((role) => ({
+        ...role,
+        _count:
+          role.code === 'admin'
+            ? { users: Math.max(0, role._count.users - superAdminsInAdminRole) }
+            : role._count,
+      }));
     });
-    const superAdminsInAdminRole = await this.prisma.userRole.count({
-      where: { role: { code: 'admin' }, user: { employee: { is: { employeeNo: 'ADMIN-001' } } } },
-    });
-    return roles.map((role) => ({
-      ...role,
-      _count:
-        role.code === 'admin'
-          ? { users: Math.max(0, role._count.users - superAdminsInAdminRole) }
-          : role._count,
-    }));
   }
 
   listPermissions() {
-    return this.prisma.permission.findMany({ orderBy: [{ module: 'asc' }, { key: 'asc' }] });
+    return getCachedPermissionCatalog(this.prisma);
   }
 
   async listRoleEmployees(roleId: string) {
@@ -78,7 +81,11 @@ export class RbacService {
   async createRole(code: string, name: string, description?: string) {
     const exists = await this.prisma.role.findUnique({ where: { code } });
     if (exists) throw new BadRequestException('Role already exists');
-    return this.prisma.role.create({ data: { code, name: name.trim(), description } });
+    const created = await this.prisma.role.create({
+      data: { code, name: name.trim(), description },
+    });
+    invalidateRbacCache();
+    return created;
   }
 
   async setRolePermissions(
@@ -118,6 +125,7 @@ export class RbacService {
         skipDuplicates: true,
       }),
     ]);
+    invalidateRbacCache();
     return { roleId, count: permissions.length };
   }
 
@@ -128,13 +136,15 @@ export class RbacService {
     if (role.code === 'admin' && name && name !== role.name) {
       throw new BadRequestException('The ADMIN role name cannot be changed');
     }
-    return this.prisma.role.update({
+    const updated = await this.prisma.role.update({
       where: { id: roleId },
       data: {
         ...(name ? { name } : {}),
         ...(dto.description !== undefined ? { description: dto.description } : {}),
       },
     });
+    invalidateRbacCache();
+    return updated;
   }
 
   async deleteRole(roleId: string) {
@@ -142,6 +152,7 @@ export class RbacService {
     if (!role) throw new NotFoundException('Role not found');
     if (role.code === 'admin') throw new BadRequestException('The ADMIN role cannot be deleted');
     await this.prisma.role.delete({ where: { id: roleId } });
+    invalidateRbacCache();
     return { success: true };
   }
 
@@ -189,6 +200,7 @@ export class RbacService {
       }
       await this.roleAssignments.syncAll(tx);
     });
+    invalidateRbacCache();
     await this.audit.record({
       action: 'UPDATE',
       entity: 'RoleAssignmentRule',
@@ -262,6 +274,7 @@ export class RbacService {
       }
       await this.roleAssignments.syncAll(tx);
     });
+    invalidateRbacCache();
     await this.audit.record({
       action: 'UPDATE',
       entity: 'RoleAssignmentRules',
@@ -289,6 +302,7 @@ export class RbacService {
       update: {},
       create: { userId, roleId },
     });
+    invalidateRbacCache();
     return { userId, roleId };
   }
 
@@ -296,6 +310,7 @@ export class RbacService {
     await this.prisma.userRole.delete({
       where: { userId_roleId: { userId, roleId } },
     });
+    invalidateRbacCache();
     return { success: true };
   }
 }

@@ -15,7 +15,14 @@ import {
   DEFAULT_NOTIFICATION_TEMPLATES,
   findInvalidTemplateVariables,
 } from '../../core/notification/notification-template.util';
-import { isValidIanaTimeZone, resolveSafeTimezone } from '../../common/utils/company-time';
+import {
+  invalidateCompanyTimezoneCache,
+  isValidIanaTimeZone,
+  resolveSafeTimezone,
+} from '../../common/utils/company-time';
+import { invalidateGoogleDriveConfigCache } from '../../core/storage/google-drive-storage.provider';
+import { invalidateEffectiveAttendanceCache } from '../attendance/effective-attendance.resolver';
+import { invalidateRbacCache } from '../rbac/rbac-cache';
 import {
   DEFAULT_STANDARD_WORK_WEEKDAYS,
   DEFAULT_WEEKEND_DAYS,
@@ -1069,6 +1076,10 @@ export class ConfigBackupService {
     if (appliedSections.includes('company') || appliedSections.includes('integration')) {
       invalidateTrustedOriginsCache();
     }
+    invalidateCompanyTimezoneCache();
+    invalidateGoogleDriveConfigCache();
+    invalidateEffectiveAttendanceCache();
+    invalidateRbacCache();
 
     const shouldMarkPayslipsDirty = plan.preview.sections.some(
       (sectionDiff) =>

@@ -53,6 +53,7 @@ export class TimesheetsService {
     private readonly audit: AuditService,
     @Optional() private readonly storage?: StorageService,
     @Optional() private readonly dailyAttendance?: DailyAttendanceCalculator,
+    @Optional() private readonly effectiveResolver?: EffectiveAttendanceResolver,
   ) {}
 
   async list() {
@@ -893,11 +894,9 @@ export class TimesheetsService {
         ? sourceSnapshot.holidayName
         : null;
 
-    const resolvedDay = await new EffectiveAttendanceResolver(this.prisma).resolveSingle(
-      entry.employeeId,
-      workDateDb,
-      { timezone: companyTimezone },
-    );
+    const resolvedDay = await (
+      this.effectiveResolver ?? new EffectiveAttendanceResolver(this.prisma)
+    ).resolveSingle(entry.employeeId, workDateDb, { timezone: companyTimezone });
 
     return {
       timezone: companyTimezone,

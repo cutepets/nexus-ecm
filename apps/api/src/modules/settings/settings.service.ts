@@ -15,7 +15,12 @@ import { StorageService, type StorageObjectCategory } from '../../core/storage/s
 import { CryptoService } from '../../core/crypto/crypto.service';
 import { GoogleDriveStorageProvider } from '../../core/storage/google-drive-storage.provider';
 import { StorageCleanupService } from '../../core/storage/storage-cleanup.service';
-import { isValidIanaTimeZone, resolveSafeTimezone } from '../../common/utils/company-time';
+import {
+  invalidateCompanyTimezoneCache,
+  isValidIanaTimeZone,
+  resolveSafeTimezone,
+} from '../../common/utils/company-time';
+import { invalidateEffectiveAttendanceCache } from '../attendance/effective-attendance.resolver';
 import {
   invalidateTrustedOriginsCache,
   normalizeAndValidateOriginList,
@@ -191,6 +196,7 @@ export class SettingsService {
         where: { id: 'default' },
         data: { auditRetentionDays: dto.auditRetentionDays },
       });
+      this.storage.invalidateStorageSettingsCache?.();
       await this.audit.record({
         action: 'UPDATE',
         entity: 'StorageSettings',
@@ -356,6 +362,9 @@ export class SettingsService {
       };
     });
 
+    if (selected.attendance || selected.schedules) {
+      invalidateEffectiveAttendanceCache();
+    }
     const queuedFiles = [...keys].filter(
       (key) => !/^https?:\/\//i.test(key) && !key.startsWith('data:'),
     );
@@ -447,6 +456,7 @@ export class SettingsService {
           "storageProvider" = CASE WHEN "storageProvider" = 'GOOGLE_DRIVE'::"StorageProvider"
             THEN 'MINIO'::"StorageProvider" ELSE "storageProvider" END
       WHERE id = 'default'`;
+    this.storage.invalidateStorageSettingsCache?.();
     await this.audit.record({
       action: 'UPDATE',
       entity: 'StorageSettings',
@@ -503,12 +513,14 @@ export class SettingsService {
           "googleDriveConnectionVerifiedAt" = NULL,
           "googleDriveConfigFingerprint" = NULL
       WHERE id = 'default'`;
+    this.storage.invalidateStorageSettingsCache?.();
     const result = await this.googleDrive.testConnection();
     await this.prisma.$executeRaw`
       UPDATE "company_settings"
       SET "googleDriveConnectionVerifiedAt" = ${new Date()},
           "googleDriveConfigFingerprint" = ${result.configFingerprint}
       WHERE id = 'default'`;
+    this.storage.invalidateStorageSettingsCache?.();
     return { email, folderName: result.folderName };
   }
 
@@ -519,6 +531,7 @@ export class SettingsService {
       SET "googleDriveConnectionVerifiedAt" = ${new Date()},
           "googleDriveConfigFingerprint" = ${result.configFingerprint}
       WHERE id = 'default'`;
+    this.storage.invalidateStorageSettingsCache?.();
     await this.audit.record({
       action: 'UPDATE',
       entity: 'StorageSettings',
@@ -557,6 +570,7 @@ export class SettingsService {
           "googleDriveConnectionVerifiedAt" = ${verifiedAt},
           "googleDriveConfigFingerprint" = ${configFingerprint}
       WHERE id = 'default'`;
+    this.storage.invalidateStorageSettingsCache?.();
     await this.audit.record({
       action: 'UPDATE',
       entity: 'StorageSettings',
@@ -723,8 +737,13 @@ export class SettingsService {
       where: { id: 'default' },
       data: normalizedData,
     });
+    invalidateCompanyTimezoneCache();
+    this.storage.invalidateStorageSettingsCache?.();
     if (trustedWebOrigins !== undefined) {
       invalidateTrustedOriginsCache();
+    }
+    if (timezone !== undefined) {
+      invalidateEffectiveAttendanceCache();
     }
     if (nextLogoKey !== before.logoKey && before.logoKey) await this.storage.remove(before.logoKey);
     if (nextShareImageKey !== before.shareImageKey && before.shareImageKey)

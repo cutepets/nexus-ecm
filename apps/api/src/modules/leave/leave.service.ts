@@ -18,6 +18,7 @@ import {
   workDateFromIsoDate,
 } from '../../common/utils/company-time';
 import { PayslipSyncService } from '../payroll/payslips/payslip-sync.service';
+import { invalidateEffectiveAttendanceCache } from '../attendance/effective-attendance.resolver';
 import {
   CreateLeaveRequestDto,
   DecisionDto,
@@ -337,6 +338,7 @@ export class LeaveService {
       after: request,
       ctx,
     });
+    invalidateEffectiveAttendanceCache({ employeeIds: [employee.id] });
 
     await this.notify.notifyEmployee(employee.id, {
       type: 'LEAVE_SUBMITTED',
@@ -462,6 +464,7 @@ export class LeaveService {
       after: { startDate: start, endDate: end, status: 'PENDING' },
       ctx,
     });
+    invalidateEffectiveAttendanceCache({ employeeIds: [employeeId] });
     await this.notify.notifyPermission(
       'leave:approve',
       {
@@ -686,6 +689,7 @@ export class LeaveService {
       },
       ctx,
     });
+    invalidateEffectiveAttendanceCache({ employeeIds: [request.employeeId] });
 
     const updated = await this.getById(id);
     return { request: updated, changes, editNote };
@@ -783,6 +787,7 @@ export class LeaveService {
       after: { status: nextStatus },
       ctx,
     });
+    invalidateEffectiveAttendanceCache({ employeeIds: [request.employeeId] });
     if (affectsPayroll && this.payslipSync && affectedMonths.length > 0) {
       try {
         await this.payslipSync.markNeedsRecalc(
@@ -863,6 +868,7 @@ export class LeaveService {
       after: { status: 'DELETED' },
       ctx,
     });
+    invalidateEffectiveAttendanceCache({ employeeIds: [request.employeeId] });
     return this.getById(id);
   }
 
@@ -902,6 +908,7 @@ export class LeaveService {
       after: { status: 'WITHDRAWN' },
       ctx,
     });
+    invalidateEffectiveAttendanceCache({ employeeIds: [employeeId] });
     return this.getById(id);
   }
 

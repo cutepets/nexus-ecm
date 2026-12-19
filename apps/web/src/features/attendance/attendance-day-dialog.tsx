@@ -23,6 +23,13 @@ import {
 import { CorrectionRequestDialog } from '@/features/approvals/correction-request-dialog';
 import { useEmployees } from '@/features/employees/api';
 import {
+  applyUpdatedSessionToRecord,
+  attendanceDateTimeToIso,
+  buildUpdateAttendanceSessionPayload,
+  isValidAttendanceTimeInput as isValidTimeInput,
+  type AttendanceSessionEditDraft,
+} from '@/features/attendance/attendance-session-edit';
+import {
   useAttendanceCorrectionRequests,
   type AttendanceCorrectionRequest,
   useEligibleLocations,
@@ -216,44 +223,6 @@ function timeInputOf(value?: string | null) {
         hourCycle: 'h23',
       }).format(new Date(value))
     : '';
-}
-
-function isValidTimeInput(value: string) {
-  const match = /^(\d{2}):(\d{2}):(\d{2})$/.exec(value);
-  if (!match) return false;
-  const [, hour, minute, second] = match.map(Number);
-  return hour <= 23 && minute <= 59 && second <= 59;
-}
-
-function attendanceDateTimeToIso(workDate: string, time: string) {
-  if (/^\d{2}:\d{2}$/.test(time)) time = `${time}:00`;
-  if (!isValidTimeInput(time)) {
-    throw new RangeError('Giờ phải đúng định dạng HH:mm:ss');
-  }
-  const [year, month, day] = workDate.slice(0, 10).split('-').map(Number);
-  const [hour, minute, second] = time.split(':').map(Number);
-  const desiredUtc = Date.UTC(year, month - 1, day, hour, minute, second);
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(new Date(desiredUtc));
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    Number(parts.find((item) => item.type === type)?.value);
-  const representedUtc = Date.UTC(
-    part('year'),
-    part('month') - 1,
-    part('day'),
-    part('hour'),
-    part('minute'),
-    part('second'),
-  );
-  return new Date(desiredUtc - (representedUtc - desiredUtc)).toISOString();
 }
 
 function formatMoney(value?: number | null) {
@@ -1221,17 +1190,7 @@ export function AttendanceDayDialog({
   const [latePenalty, setLatePenalty] = useState('');
   const [reward, setReward] = useState('');
   const [latePenaltyWaived, setLatePenaltyWaived] = useState(false);
-  const [sessionEdits, setSessionEdits] = useState<
-    Record<
-      string,
-      {
-        checkInAt?: string;
-        checkOutAt?: string;
-        checkInLocationId?: string;
-        checkOutLocationId?: string;
-      }
-    >
-  >({});
+  const [sessionEdits, setSessionEdits] = useState<Record<string, AttendanceSessionEditDraft>>({});
   const [newSession, setNewSession] = useState<{
     checkInAt: string;
     checkOutAt: string;
@@ -1249,12 +1208,25 @@ export function AttendanceDayDialog({
   const { data: dayCorrections } = useAttendanceCorrectionRequests(
     canAccessEmployeeSubresources ? (record?.id ?? '') : '',
   );
+  const previousRecordIdRef = useRef<string | null>(incomingRecord?.id ?? null);
   useEffect(() => {
+    const incomingId = incomingRecord?.id ?? null;
+    const switchedRecord = incomingId !== previousRecordIdRef.current;
+    previousRecordIdRef.current = incomingId;
+
+    if (!switchedRecord && editingRecord) {
+      return;
+    }
+
     setRecord(incomingRecord);
-    setEditingRecord(false);
-    setSessionEdits({});
-    setNewSession(null);
-    setScheduleId('');
+    if (switchedRecord) {
+      setEditingRecord(false);
+      setSessionEdits({});
+      setNewSession(null);
+      setScheduleId('');
+      setLatePenalty('');
+      setReward('');
+    }
     setLatePenaltyWaived(incomingRecord?.latePenaltyWaived ?? false);
     setManualScheduleTimes(
       incomingRecord?.manualScheduleTimes
@@ -1271,7 +1243,7 @@ export function AttendanceDayDialog({
             secondEndTime: '',
           },
     );
-  }, [incomingRecord]);
+  }, [incomingRecord, editingRecord]);
   const cancelEdit = () => {
     setEditingRecord(false);
     setScheduleId('');
@@ -1352,62 +1324,12 @@ export function AttendanceDayDialog({
     if (canEditDirectTime) {
       Object.entries(sessionEdits).forEach(([sessionId, edit]) =>
         updateSession.mutate(
-          {
-            attendanceId: record.id,
-            sessionId,
-            ...(edit.checkInAt
-              ? {
-                  checkInAt: attendanceDateTimeToIso(record.workDate, edit.checkInAt),
-                }
-              : {}),
-            ...(edit.checkOutAt
-              ? {
-                  checkOutAt: attendanceDateTimeToIso(record.workDate, edit.checkOutAt),
-                }
-              : {}),
-            ...(edit.checkInLocationId !== undefined
-              ? { checkInLocationId: edit.checkInLocationId || null }
-              : {}),
-            ...(edit.checkOutLocationId !== undefined
-              ? { checkOutLocationId: edit.checkOutLocationId || null }
-              : {}),
-          },
+          buildUpdateAttendanceSessionPayload(record.id, sessionId, record.workDate, edit),
           {
             onSuccess: (updated) => {
               setRecord((current) =>
                 current
-                  ? {
-                      ...current,
-                      sessions: current.sessions?.map((session) =>
-                        session.id === sessionId
-                          ? {
-                              ...session,
-                              ...updated,
-                              checkInLocation:
-                                eligibleLocations?.find(
-                                  (location) => location.id === updated.checkInLocationId,
-                                )?.branchName ?? null,
-                              checkOutLocation:
-                                eligibleLocations?.find(
-                                  (location) => location.id === updated.checkOutLocationId,
-                                )?.branchName ?? null,
-                              attendanceBranchName:
-                                [
-                                  ...new Set(
-                                    [
-                                      eligibleLocations?.find(
-                                        (location) => location.id === updated.checkInLocationId,
-                                      )?.branchName,
-                                      eligibleLocations?.find(
-                                        (location) => location.id === updated.checkOutLocationId,
-                                      )?.branchName,
-                                    ].filter((name): name is string => Boolean(name)),
-                                  ),
-                                ].join(', ') || null,
-                            }
-                          : session,
-                      ),
-                    }
+                  ? applyUpdatedSessionToRecord(current, sessionId, updated, eligibleLocations)
                   : current,
               );
               onUpdated?.();
@@ -1866,12 +1788,36 @@ export function AttendanceDayDialog({
                                   />
                                 </div>
                                 <div className="min-w-0">
-                                  <label
-                                    htmlFor={`manage-session-${session.id}-out`}
-                                    className="block text-sm text-ink-muted"
-                                  >
-                                    Giờ ra
-                                  </label>
+                                  <div className="flex items-center justify-between gap-1">
+                                    <label
+                                      htmlFor={`manage-session-${session.id}-out`}
+                                      className="block text-sm text-ink-muted"
+                                    >
+                                      Giờ ra
+                                    </label>
+                                    {(sessionEdits[session.id]?.checkOutAt ??
+                                    timeInputOf(session.checkOutAt)) ? (
+                                      <button
+                                        type="button"
+                                        aria-label={`Xóa giờ ra ca ${session.sequence}`}
+                                        title={`Xóa giờ ra ca ${session.sequence}`}
+                                        data-clear-checkout-session={session.id}
+                                        onClick={() =>
+                                          setSessionEdits((current) => ({
+                                            ...current,
+                                            [session.id]: {
+                                              ...current[session.id],
+                                              checkOutAt: '',
+                                            },
+                                          }))
+                                        }
+                                        className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-xs font-medium text-ink-muted transition-colors hover:bg-rose-50 hover:text-rose-600"
+                                      >
+                                        <X className="size-3" aria-hidden="true" />
+                                        <span>Xóa</span>
+                                      </button>
+                                    ) : null}
+                                  </div>
                                   <TimeInput
                                     id={`manage-session-${session.id}-out`}
                                     className="mt-1 h-12 rounded-xl px-2.5 text-base text-ink"
@@ -1965,12 +1911,30 @@ export function AttendanceDayDialog({
                                   />
                                 </div>
                                 <div className="min-w-0">
-                                  <label
-                                    htmlFor="new-session-check-out"
-                                    className="block text-sm text-ink-muted"
-                                  >
-                                    Giờ ra
-                                  </label>
+                                  <div className="flex items-center justify-between gap-1">
+                                    <label
+                                      htmlFor="new-session-check-out"
+                                      className="block text-sm text-ink-muted"
+                                    >
+                                      Giờ ra
+                                    </label>
+                                    {newSession.checkOutAt ? (
+                                      <button
+                                        type="button"
+                                        aria-label="Xóa giờ ra ca mới"
+                                        title="Xóa giờ ra ca mới"
+                                        onClick={() =>
+                                          setNewSession((current) =>
+                                            current ? { ...current, checkOutAt: '' } : current,
+                                          )
+                                        }
+                                        className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-xs font-medium text-ink-muted transition-colors hover:bg-rose-50 hover:text-rose-600"
+                                      >
+                                        <X className="size-3" aria-hidden="true" />
+                                        <span>Xóa</span>
+                                      </button>
+                                    ) : null}
+                                  </div>
                                   <TimeInput
                                     id="new-session-check-out"
                                     className="mt-1 h-12 rounded-xl px-2.5 text-base text-ink"
@@ -2520,12 +2484,36 @@ export function AttendanceDayDialog({
                                 />
                               </div>
                               <div className="min-w-0">
-                                <label
-                                  htmlFor={`edit-session-${session.id}-out`}
-                                  className="block text-sm text-ink-muted"
-                                >
-                                  Giờ ra
-                                </label>
+                                <div className="flex items-center justify-between gap-1">
+                                  <label
+                                    htmlFor={`edit-session-${session.id}-out`}
+                                    className="block text-sm text-ink-muted"
+                                  >
+                                    Giờ ra
+                                  </label>
+                                  {(sessionEdits[session.id]?.checkOutAt ??
+                                  timeInputOf(session.checkOutAt)) ? (
+                                    <button
+                                      type="button"
+                                      aria-label={`Xóa giờ ra ca ${session.sequence}`}
+                                      title={`Xóa giờ ra ca ${session.sequence}`}
+                                      data-clear-checkout-session={session.id}
+                                      onClick={() =>
+                                        setSessionEdits((current) => ({
+                                          ...current,
+                                          [session.id]: {
+                                            ...current[session.id],
+                                            checkOutAt: '',
+                                          },
+                                        }))
+                                      }
+                                      className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-xs font-medium text-ink-muted transition-colors hover:bg-rose-50 hover:text-rose-600"
+                                    >
+                                      <X className="size-3" aria-hidden="true" />
+                                      <span>Xóa</span>
+                                    </button>
+                                  ) : null}
+                                </div>
                                 <TimeInput
                                   id={`edit-session-${session.id}-out`}
                                   className="mt-1 h-12 rounded-xl px-2.5 text-base text-ink"

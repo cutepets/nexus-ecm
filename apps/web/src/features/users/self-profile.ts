@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/stores/auth-store';
 
@@ -33,6 +33,8 @@ export function useMyProfile() {
   return useQuery({
     queryKey: ['my-profile'],
     queryFn: async () => (await api.get<SelfProfile>('/users/me')).data,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -51,6 +53,7 @@ export function uploadMyAvatar(file: File) {
 }
 
 export function useUpdateMyProfile() {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (payload: {
       username?: string;
@@ -63,6 +66,9 @@ export function useUpdateMyProfile() {
       salaryBankName?: string;
       salaryBankAccount?: string;
     }) => (await api.patch<SelfProfile>('/users/me', payload)).data,
+    onSuccess: (profile) => {
+      queryClient.setQueryData(['my-profile'], profile);
+    },
   });
 }
 

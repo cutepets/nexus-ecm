@@ -2,17 +2,56 @@ import {
   BadRequestException,
   Controller,
   Get,
+  Headers,
+  HttpStatus,
   Put,
   Query,
   Req,
   Res,
   StreamableFile,
 } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Public } from '../../common/decorators/public.decorator';
 import { StorageService } from './storage.service';
+
+interface CachePolicy {
+  cacheControl: string;
+  cacheable: boolean;
+}
+
+function resolveDownloadCachePolicy(key: string): CachePolicy {
+  if (key.startsWith('avatars/') || key.startsWith('company/brand/')) {
+    return { cacheControl: 'private, max-age=86400, immutable', cacheable: true };
+  }
+  if (
+    /^attendance\/[^/]+\/(in|out|manual|approval-evidence|correction|approval)\//.test(key) ||
+    /^employees\/[^/]+\/(photo|face)\//.test(key) ||
+    /^leave\/[^/]+\/evidence\//.test(key)
+  ) {
+    return { cacheControl: 'private, max-age=3600', cacheable: true };
+  }
+  return { cacheControl: 'private, no-store', cacheable: false };
+}
+
+function computeImmutableKeyEtag(key: string): string {
+  const digest = createHash('sha256').update(key).digest('hex').slice(0, 32);
+  return `"${digest}"`;
+}
+
+function isIfNoneMatchHit(headerValue: string | string[] | undefined, etag: string): boolean {
+  if (!headerValue) return false;
+  const raw = Array.isArray(headerValue) ? headerValue.join(',') : headerValue;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (trimmed === '*') return true;
+  return trimmed
+    .split(',')
+    .map((token) => token.trim().replace(/^W\//i, ''))
+    .some((candidate) => candidate === etag);
+}
 
 @ApiTags('storage')
 @Public()
@@ -46,19 +85,21 @@ export class StorageController {
     @Query('expires') expires: string,
     @Query('signature') signature: string,
     @Res({ passthrough: true }) response: Response,
+    @Headers('if-none-match') ifNoneMatch?: string,
   ) {
     this.storage.verifySignedRequest('GET', key, expires, signature);
     response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-    const cacheableImage =
-      key.startsWith('avatars/') ||
-      key.startsWith('company/brand/') ||
-      /^employees\/[^/]+\/(photo|face)\//.test(key) ||
-      /^leave\/[^/]+\/evidence\//.test(key) ||
-      /^attendance\/[^/]+\/(approval-evidence|correction|approval)\//.test(key);
-    response.setHeader(
-      'Cache-Control',
-      cacheableImage ? 'private, max-age=300' : 'private, no-store',
-    );
+    const policy = resolveDownloadCachePolicy(key);
+    response.setHeader('Cache-Control', policy.cacheControl);
+    if (policy.cacheable) {
+      const etag = computeImmutableKeyEtag(key);
+      response.setHeader('ETag', etag);
+      const clientEtag = ifNoneMatch ?? response.req?.headers?.['if-none-match'];
+      if (isIfNoneMatchHit(clientEtag, etag)) {
+        response.status(HttpStatus.NOT_MODIFIED);
+        return;
+      }
+    }
     const object = await this.storage.getObjectForDownload(key);
     return new StreamableFile(object.stream, {
       type: object.contentType,

@@ -28,6 +28,14 @@ export interface NotificationItem {
 
 export type NotificationBroadcastCapability = 'ALL' | 'BRANCH' | 'NONE';
 
+export const REMOVED_NOTIFICATION_TYPES = new Set(['PAYROLL_UPCOMING', 'PAYROLL_OVERDUE']);
+
+export function isRemovedNotification(notification: { type?: string | null }): boolean {
+  const normalized =
+    typeof notification.type === 'string' ? notification.type.trim().toUpperCase() : '';
+  return REMOVED_NOTIFICATION_TYPES.has(normalized);
+}
+
 export function sanitizeNotificationLink(rawLink: unknown): string | null {
   if (typeof rawLink !== 'string') return null;
   const trimmed = rawLink.trim();

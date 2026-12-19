@@ -1,10 +1,11 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../app.module';
 import { PrismaService } from '../prisma/prisma.service';
+import { extractStorageKey, isBrandImageKey } from './brand-image-optimizer.util';
 import { StorageService } from './storage.service';
 
 async function main() {
-  const execute = process.argv.includes('--execute');
+  const execute = process.argv.includes('--execute') && !process.argv.includes('--dry-run');
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
   try {
     const prisma = app.get(PrismaService);
@@ -14,11 +15,12 @@ async function main() {
         select: { avatarUrl: true, avatarPortraitUrl: true, avatarCropUrl: true },
       }),
       prisma.employee.findMany({ select: { photoUrl: true } }),
-      prisma.companySetting.findMany({ select: { logoKey: true } }),
+      prisma.companySetting.findMany({ select: { logoKey: true, shareImageKey: true } }),
     ]);
     const keys = new Set<string>();
-    const add = (key: string | null | undefined) => {
-      if (key?.startsWith('avatars/') || key?.startsWith('company/brand/')) keys.add(key);
+    const add = (raw: string | null | undefined) => {
+      const key = extractStorageKey(raw);
+      if (key && isBrandImageKey(key)) keys.add(key);
     };
     users.forEach((user) => {
       add(user.avatarUrl);
@@ -26,7 +28,10 @@ async function main() {
       add(user.avatarCropUrl);
     });
     employees.forEach((employee) => add(employee.photoUrl));
-    settings.forEach((setting) => add(setting.logoKey));
+    settings.forEach((setting) => {
+      add(setting.logoKey);
+      add(setting.shareImageKey);
+    });
 
     const report = {
       mode: execute ? 'execute' : 'dry-run',

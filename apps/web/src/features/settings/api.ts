@@ -486,7 +486,8 @@ export function useCompanyBranding() {
     queryKey: ['settings', 'branding'],
     queryFn: async () =>
       resolveBrandingUrls((await api.get<CompanyBranding>('/settings/branding')).data),
-    staleTime: 30 * 60 * 1000,
+    staleTime: 30 * 60_000,
+    refetchOnWindowFocus: false,
   });
 }
 

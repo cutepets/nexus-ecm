@@ -11,7 +11,10 @@ import { AuditService, type AuditContext } from '../../core/audit/audit.service'
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { PayslipSyncService } from '../payroll/payslips/payslip-sync.service';
-import { EffectiveAttendanceResolver } from './effective-attendance.resolver';
+import {
+  EffectiveAttendanceResolver,
+  invalidateEffectiveAttendanceCache,
+} from './effective-attendance.resolver';
 import type {
   ApplyWorkScheduleRangeDto,
   BulkDeleteWorkRosterDto,
@@ -358,6 +361,9 @@ export class WorkRosterService {
         },
       });
     }
+    invalidateEffectiveAttendanceCache(
+      affectedEmployeeIds.size > 0 ? { employeeIds: [...affectedEmployeeIds] } : undefined,
+    );
     if (affectedEmployeeIds.size > 0) {
       await this.safeMarkPayslipNeedsRecalc(
         [...affectedEmployeeIds],
@@ -611,6 +617,10 @@ export class WorkRosterService {
       },
       ctx,
     });
+    invalidateEffectiveAttendanceCache({
+      employeeIds: [dto.employeeId],
+      dates: [dto.workDate.slice(0, 10)],
+    });
     await this.safeMarkPayslipNeedsRecalc(
       [dto.employeeId],
       [dto.workDate.slice(0, 7)],
@@ -699,6 +709,9 @@ export class WorkRosterService {
       },
       ctx,
     });
+    if (result.created > 0 || result.replaced > 0) {
+      invalidateEffectiveAttendanceCache({ employeeIds: [dto.employeeId] });
+    }
     if ((result.created > 0 || result.replaced > 0) && this.payslipSync) {
       await this.safeMarkPayslipNeedsRecalc(
         [dto.employeeId],
@@ -742,6 +755,11 @@ export class WorkRosterService {
       after: { ...result, employeeId: dto.employeeId ?? null },
       ctx,
     });
+    invalidateEffectiveAttendanceCache(
+      txResult.affectedEmployeeIds.length > 0
+        ? { employeeIds: txResult.affectedEmployeeIds }
+        : undefined,
+    );
     if (txResult.affectedEmployeeIds.length > 0 && txResult.affectedMonths.length > 0) {
       await this.safeMarkPayslipNeedsRecalc(
         txResult.affectedEmployeeIds,
@@ -856,6 +874,17 @@ export class WorkRosterService {
       after: txResult.result,
       ctx,
     });
+    if (
+      txResult.result.created > 0 ||
+      txResult.result.replaced > 0 ||
+      txResult.result.removed > 0
+    ) {
+      invalidateEffectiveAttendanceCache(
+        txResult.affectedEmployeeIds.length > 0
+          ? { employeeIds: txResult.affectedEmployeeIds }
+          : undefined,
+      );
+    }
     if (
       (txResult.result.created > 0 ||
         txResult.result.replaced > 0 ||
@@ -1041,7 +1070,7 @@ export class WorkRosterService {
     });
     if (branches.length !== new Set(branchIds).size)
       throw new BadRequestException('Có cửa hàng không tồn tại hoặc đã ngừng hoạt động');
-    return tx.employeeDailySchedule.upsert({
+    const upserted = await tx.employeeDailySchedule.upsert({
       where: { employeeId_workDate: { employeeId, workDate } },
       create: {
         rosterMonthId: roster.id,
@@ -1073,6 +1102,11 @@ export class WorkRosterService {
         employee: { select: { id: true, fullName: true, employeeNo: true, photoUrl: true } },
       },
     });
+    invalidateEffectiveAttendanceCache({
+      employeeIds: [employeeId],
+      dates: [this.dateKey(workDate)],
+    });
+    return upserted;
   }
 
   private async ensureMonth(tx: DbClient, monthStart: Date) {

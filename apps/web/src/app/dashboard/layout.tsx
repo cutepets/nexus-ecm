@@ -16,6 +16,12 @@ import { api } from '@/lib/api-client';
 import { PasswordExpiredBanner } from '@/features/auth/password-expired-banner';
 import { PasswordOnboardingDialog } from '@/features/auth/password-onboarding-dialog';
 import { getAttendanceLocation } from '@/features/attendance/attendance-location';
+import {
+  DASHBOARD_AUTH_ME_QUERY_OPTIONS,
+  DASHBOARD_DB_HEALTH_QUERY_OPTIONS,
+  mergeSyncedAuthUser,
+  shouldWarmupAttendanceLocation,
+} from '@/features/dashboard/layout-helpers';
 import { canAccessNavItem, findNavItemForPath } from '@/lib/nav';
 import type { AuthUser } from '@nexus/shared';
 
@@ -45,21 +51,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     queryFn: async () =>
       (await api.get<{ db: 'up' | 'down' }>('/health/ready', { timeout: 3000 })).data,
     enabled: hydrated && Boolean(accessToken) && canViewRoute,
-    retry: 0,
-    staleTime: 30_000,
-    refetchInterval: 60_000,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
+    ...DASHBOARD_DB_HEALTH_QUERY_OPTIONS,
   });
+  const refetchDb = database.refetch;
   const currentUser = useQuery({
     queryKey: ['auth', 'me', accessToken],
     queryFn: async () => (await api.get<AuthUser>('/auth/me')).data,
     enabled: hydrated && Boolean(accessToken),
-    retry: false,
-    staleTime: 60_000,
-    refetchInterval: 60_000,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
+    ...DASHBOARD_AUTH_ME_QUERY_OPTIONS,
   });
 
   useEffect(() => {
@@ -87,9 +86,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     // the request was in flight.
     if (auth.accessToken !== accessToken || !auth.refreshToken) return;
     const baseRealUser = auth.realUser ?? auth.user;
-    if (JSON.stringify(baseRealUser) === JSON.stringify(currentUser.data)) return;
+    const syncedUser = mergeSyncedAuthUser(baseRealUser, currentUser.data);
+    if (JSON.stringify(baseRealUser) === JSON.stringify(syncedUser)) return;
     setAuth({
-      user: currentUser.data,
+      user: syncedUser,
       accessToken: auth.accessToken,
       refreshToken: auth.refreshToken,
     });
@@ -128,10 +128,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     router.replace('/dashboard');
   }, [accessToken, canViewRoute, hydrated, pathname, router]);
 
+  const isAttendanceRoute = shouldWarmupAttendanceLocation(pathname);
+
   useEffect(() => {
-    if (!hydrated || !accessToken) return;
+    if (!hydrated || !accessToken || !isAttendanceRoute) return;
     void getAttendanceLocation(false, { promptEnableLocation: false }).catch(() => undefined);
-  }, [accessToken, hydrated]);
+  }, [accessToken, hydrated, isAttendanceRoute]);
 
   useEffect(() => {
     if (!hydrated || !accessToken) return;
@@ -143,7 +145,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
-      void database.refetch();
+      void refetchDb();
     };
     const handleOffline = () => setIsOnline(false);
     window.addEventListener('online', handleOnline);
@@ -152,7 +154,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [database]);
+  }, [refetchDb]);
 
   if (!hydrated) {
     return <DashboardShellSkeleton />;
