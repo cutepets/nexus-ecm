@@ -45,6 +45,19 @@ jobs:
         run: npx knip
       - name: Dependency Cruiser architecture boundaries
         run: npx depcruise --config .dependency-cruiser.base.cjs apps packages
+      - name: deslop-please architecture ratchet
+        env:
+          DESLOP_VERSION: "v0.3.0"
+          DESLOP_SHA256: "e14473cc75c707dbfb277cecebc336ba88de27412dfc534da69b24513ac98676"
+        run: |
+          TAR="deslop-please-x86_64-unknown-linux-musl-${DESLOP_VERSION}.tar.gz"
+          URL="https://github.com/deterministic-machines/deslop-please/releases/download/${DESLOP_VERSION}/${TAR}"
+          TMPDIR="$(mktemp -d)"
+          trap 'rm -rf "$TMPDIR"' EXIT
+          curl -fsSL "$URL" -o "${TMPDIR}/${TAR}"
+          echo "${DESLOP_SHA256}  ${TMPDIR}/${TAR}" | sha256sum -c -
+          tar -xzf "${TMPDIR}/${TAR}" -C "$TMPDIR"
+          "${TMPDIR}/deslop-please" --lang ts --allow .deslop-please.allow
       - name: Doc hygiene audit
         run: node scripts/quality-gate/doc-hygiene.mjs --audit .
 

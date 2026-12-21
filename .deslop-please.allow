@@ -1,0 +1,75 @@
+# Existing architectural debt suppressed by `deslop-please --allow` (v0.3.0 baseline, 50 entries).
+# Fixing an entry here never fails CI; new issues not listed here fail.
+# Breakdown: 44 technical debt entries + 6 non-runtime/noise entries (Date.now-only time-in-test).
+
+# ============================================================================
+# A. NO KY THUAT THUC CHAT (44 entries)
+# ============================================================================
+
+# --- module-cycle [6] ---
+module-cycle @nexus/api/src/app.module,@nexus/api/src/common,@nexus/api/src/core,@nexus/api/src/modules
+module-cycle @nexus/api/src/modules/attendance,@nexus/api/src/modules/leave,@nexus/api/src/modules/payroll
+module-cycle @nexus/api/src/modules/payroll/payslips,@nexus/api/src/modules/payroll/reward-penalty,@nexus/api/src/modules/payroll/salary-advances,@nexus/api/src/modules/payroll/settings
+module-cycle @nexus/shared/src/types/payslip,@nexus/shared/src/types/salary-advance
+module-cycle @nexus/web/src/components,@nexus/web/src/features,@nexus/web/src/lib,@nexus/web/src/stores
+module-cycle @nexus/web/src/features/approvals,@nexus/web/src/features/attendance,@nexus/web/src/features/dashboard,@nexus/web/src/features/employees,@nexus/web/src/features/notifications,@nexus/web/src/features/payroll,@nexus/web/src/features/settings,@nexus/web/src/features/timesheets,@nexus/web/src/features/users
+
+# --- shallow-module (long-term baseline: shared utils/dashboard exports) [3] ---
+shallow-module @nexus/api/src/common
+shallow-module @nexus/api/src/common/utils
+shallow-module @nexus/web/src/features/dashboard
+
+# --- wide-directory (long-term baseline: avoid bulk moves) [11] ---
+wide-directory apps/api/src/core/storage/
+wide-directory apps/api/src/modules/
+wide-directory apps/api/src/modules/attendance/
+wide-directory apps/api/src/modules/payroll/
+wide-directory apps/api/src/modules/payroll/payslips/
+wide-directory apps/web/src/app/dashboard/
+wide-directory apps/web/src/features/
+wide-directory apps/web/src/features/attendance/
+wide-directory apps/web/src/features/payroll/
+wide-directory apps/web/src/features/settings/
+wide-directory apps/web/src/lib/
+
+# --- long-file (prod, >2000 lines) [17] ---
+long-file apps/api/src/modules/attendance/attendance.service.ts
+long-file apps/api/src/modules/attendance/effective-attendance.resolver.ts
+long-file apps/api/src/modules/employees/employees.service.ts
+long-file apps/api/src/modules/integrations/integrations.service.ts
+long-file apps/api/src/modules/payroll/payslips/payslips.service.ts
+long-file apps/api/src/modules/payroll/reward-penalty/reward-penalty.service.ts
+long-file apps/api/src/modules/settings/config-backup.service.ts
+long-file apps/api/src/modules/settings/settings.service.ts
+long-file apps/web/src/app/dashboard/lich/page.tsx
+long-file apps/web/src/features/approvals/approval-request-dialog.tsx
+long-file apps/web/src/features/approvals/correction-request-dialog.tsx
+long-file apps/web/src/features/approvals/work-approval-request-dialog.tsx
+long-file apps/web/src/features/attendance/attendance-day-dialog.tsx
+long-file apps/web/src/features/payroll/payroll-board.tsx
+long-file apps/web/src/features/payroll/payslip-detail-dialog.tsx
+long-file apps/web/src/features/settings/integration-settings.tsx
+long-file apps/web/src/features/settings/sections-payroll.tsx
+
+# --- long-file (test, >2000 lines) [5] ---
+long-file apps/api/src/__tests__/attendance-pilot-acceptance.spec.ts
+long-file apps/api/src/modules/attendance/work-approval-requests.spec.ts
+long-file apps/api/src/modules/payroll/payslips/payslips.acceptance.spec.ts
+long-file apps/api/src/modules/payroll/reward-penalty/reward-penalty.acceptance.spec.ts
+long-file apps/api/src/modules/payroll/reward-penalty/reward-penalty.service.spec.ts
+
+# --- time-in-test (uses setTimeout; higher flaky risk) [2] ---
+time-in-test apps/api/src/core/storage/storage.service.spec.ts
+time-in-test apps/api/src/modules/settings/settings-phase3-stage3.spec.ts
+
+# ============================================================================
+# B. NO NHIEU / NGOAI RUNTIME (6 entries)
+# ============================================================================
+
+# --- time-in-test (Date.now-only fixtures; no setTimeout) [6] ---
+time-in-test @nexus/api/src/modules/employees/scheduled-exit-and-return.spec/createStatefulHarness
+time-in-test @nexus/api/src/modules/payroll/payslips/payslips.acceptance.spec/createStatefulAcceptanceHarness
+time-in-test @nexus/api/src/modules/payroll/reward-penalty/reward-penalty.acceptance.spec/createAcceptanceHarness
+time-in-test apps/api/src/modules/payroll/reward-penalty/reward-penalty.acceptance.spec.ts
+time-in-test apps/api/src/modules/security/settings-phase3-stage1.spec.ts
+time-in-test apps/api/src/modules/settings/settings-phase3-stage5.spec.ts
