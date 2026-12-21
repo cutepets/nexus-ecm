@@ -673,6 +673,7 @@ export const INTEGRATION_API_KEY_SCOPE_KEYS = [
   'employees:read',
   'branches:read',
   'attendance:read',
+  'payroll:read',
   'kpi-events:write',
 ] as const;
 
@@ -699,6 +700,12 @@ export const INTEGRATION_API_KEY_SCOPES: ReadonlyArray<IntegrationApiKeyScopeOpt
     key: 'attendance:read',
     label: 'Đọc dữ liệu chấm công',
     description: 'Cho phép đồng bộ bản ghi chấm công theo khoảng ngày và chi nhánh.',
+  },
+  {
+    key: 'payroll:read',
+    label: 'Đọc dữ liệu bảng lương',
+    description:
+      'Cho phép đọc kỳ lương, phiếu lương, bảo hiểm công ty đóng và chi tiết công theo chi nhánh (chỉ-đọc).',
   },
   {
     key: 'kpi-events:write',

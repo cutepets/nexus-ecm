@@ -4,8 +4,8 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  OnModuleDestroy,
-  OnModuleInit,
+  type OnModuleDestroy,
+  type OnModuleInit,
   Optional,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -13,6 +13,7 @@ import * as argon2 from 'argon2';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 import { Prisma } from '@nexus/database';
+import { loadCompanyTimezone } from '../../common/utils/company-time';
 import {
   normalizeLoginIdentifier,
   normalizeVietnamesePhone,
@@ -24,24 +25,41 @@ import {
   reconcileDueScheduledExitForEmployee,
 } from '../../common/utils/scheduled-exit.util';
 import { PrismaService } from '../../core/prisma/prisma.service';
-import { AuditContext, AuditService } from '../../core/audit/audit.service';
+import { type AuditContext, AuditService } from '../../core/audit/audit.service';
 import { CryptoService } from '../../core/crypto/crypto.service';
+import {
+  buildExcludeDirectorEmployeeWhere,
+  isDirectorEmployee,
+} from '../payroll/payroll-director.util';
 import { IpSecurityService } from '../security/ip-security.service';
 import { UsersService } from '../users/users.service';
 import { EffectiveAttendanceResolver } from '../attendance/effective-attendance.resolver';
 import {
-  CreateIntegrationApiKeyDto,
-  CreateIntegrationKpiFieldDto,
-  CreateKpiEventDto,
+  buildIntegrationPayrollResponse,
+  type IntegrationPayrollQueryInput,
+  type IntegrationPayrollResponse,
+  PAYMENT_HISTORY_ACTIONS,
+  parseBooleanQueryFlag,
+  parsePayrollStatusesQuery,
+  type RawPayrollAttendanceRow,
+  type RawPayrollPaymentHistoryRow,
+  type RawPayrollPayslipRow,
+  type RawPayrollPeriodRow,
+  resolvePayrollMonthsQuery,
+} from './integration-payroll.util';
+import {
+  type CreateIntegrationApiKeyDto,
+  type CreateIntegrationKpiFieldDto,
+  type CreateKpiEventDto,
   INTEGRATION_API_KEY_SCOPE_OPTIONS,
   INTEGRATION_SCOPES,
   INTEGRATION_WEBHOOK_EVENT_OPTIONS,
   INTEGRATION_WEBHOOK_EVENTS,
   type IntegrationScope,
   type IntegrationWebhookEvent,
-  QueryWebhookDeliveriesDto,
-  UpdateIntegrationWebhookDto,
-  VerifyIntegrationAuthDto,
+  type QueryWebhookDeliveriesDto,
+  type UpdateIntegrationWebhookDto,
+  type VerifyIntegrationAuthDto,
 } from './dto/integration.dto';
 
 export interface IntegrationEmployeesQueryOptions {
@@ -998,6 +1016,297 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       });
 
     return this.cursorPage(enrichedItems, take, key.keyPrefix);
+  }
+
+  async payroll(
+    rawKey: string | undefined,
+    query: IntegrationPayrollQueryInput = {},
+  ): Promise<IntegrationPayrollResponse> {
+    const key = await this.authenticate(rawKey, 'payroll:read');
+    const timeZone = await loadCompanyTimezone(this.prisma);
+    const { months, fromMonth, toMonth, startDate, endDate } = resolvePayrollMonthsQuery(
+      query,
+      timeZone,
+    );
+    const statuses = parsePayrollStatusesQuery(query.status);
+    const includeDirectors = parseBooleanQueryFlag(
+      query.includeDirectors,
+      'includeDirectors',
+      false,
+    );
+    const branchId = query.branchId?.trim() || undefined;
+    if (branchId && key.branchIds.length > 0 && !key.branchIds.includes(branchId)) {
+      throw new ForbiddenException('API key không có quyền đọc dữ liệu chi nhánh này');
+    }
+    const allowedBranchIds = branchId
+      ? [branchId]
+      : key.branchIds.length > 0
+        ? key.branchIds
+        : null;
+
+    const [periodRows, rawPayslips] = await Promise.all([
+      this.prisma.payrollPeriod.findMany({
+        where: { payrollMonth: { in: months } },
+        select: {
+          id: true,
+          payrollMonth: true,
+          status: true,
+          lockedAt: true,
+          updatedAt: true,
+        },
+        orderBy: { payrollMonth: 'asc' },
+      }),
+      this.prisma.payslip.findMany({
+        where: {
+          payrollMonth: { in: months },
+          ...(statuses ? { status: { in: statuses } } : {}),
+          ...(!includeDirectors ? { employee: buildExcludeDirectorEmployeeWhere() } : {}),
+        },
+        select: {
+          id: true,
+          idLabel: true,
+          payrollMonth: true,
+          employeeId: true,
+          branchId: true,
+          employeeNoSnapshot: true,
+          fullNameSnapshot: true,
+          employmentTypeSnapshot: true,
+          branchNameSnapshot: true,
+          status: true,
+          hoursPerWorkUnit: true,
+          standardWorkUnits: true,
+          regularHours: true,
+          overtimeHours: true,
+          overtimeWeightedHours: true,
+          totalHours: true,
+          actualWorkUnits: true,
+          probationDays: true,
+          officialDays: true,
+          probationPay: true,
+          officialPay: true,
+          baseSalary: true,
+          seniorityAllowance: true,
+          responsibilityAllowance: true,
+          totalBaseSalary: true,
+          salaryByWorkUnits: true,
+          attendanceBonus: true,
+          pointBonus: true,
+          salesBonus: true,
+          spaBonus: true,
+          hotelBonus: true,
+          holidayBonus: true,
+          otherBonus: true,
+          totalBonus: true,
+          grossPay: true,
+          latePenalty: true,
+          earlyLeavePenalty: true,
+          missingPunchPenalty: true,
+          workPenalty: true,
+          workCompensationPenalty: true,
+          otherDeduction: true,
+          socialInsuranceApplies: true,
+          socialInsuranceSalary: true,
+          socialInsuranceRate: true,
+          socialInsuranceDeduction: true,
+          socialInsuranceEmployerAmount: true,
+          advanceDeduction: true,
+          previousDebt: true,
+          totalDeductions: true,
+          netPay: true,
+          paidAmount: true,
+          remainingDebtAmount: true,
+          isPartialPayment: true,
+          paymentMethod: true,
+          paymentNote: true,
+          paidAt: true,
+          confirmedAt: true,
+          calculatedAt: true,
+          updatedAt: true,
+          dailyBreakdown: true,
+          policySnapshot: true,
+          branch: { select: { id: true, code: true, name: true } },
+          employee: {
+            select: {
+              id: true,
+              employeeNo: true,
+              fullName: true,
+              jobTitle: true,
+              primaryBranchId: true,
+              primaryBranch: { select: { id: true, code: true, name: true } },
+              position: { select: { title: true } },
+              user: {
+                select: {
+                  roles: {
+                    select: {
+                      role: { select: { code: true, name: true } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        orderBy: [{ payrollMonth: 'asc' }, { employeeNoSnapshot: 'asc' }],
+      }),
+    ]);
+
+    const payslipRows = (includeDirectors
+      ? rawPayslips
+      : rawPayslips.filter(
+          (row) => !isDirectorEmployee(row.employee),
+        )) as unknown as RawPayrollPayslipRow[];
+
+    const employeeIds = [...new Set(payslipRows.map((row) => row.employeeId))];
+    const payslipIds = payslipRows.map((row) => row.id);
+
+    const [attendanceRows, paymentHistoryRows, resolvedEffectiveMap] =
+      payslipRows.length > 0
+        ? await Promise.all([
+            this.prisma.attendance.findMany({
+              where: {
+                employeeId: { in: employeeIds },
+                workDate: { gte: startDate, lte: endDate },
+              },
+              select: {
+                id: true,
+                employeeId: true,
+                workDate: true,
+                checkInAt: true,
+                checkOutAt: true,
+                status: true,
+                approvalStatus: true,
+                checkInLocation: {
+                  select: { branch: { select: { id: true, code: true, name: true } } },
+                },
+                checkOutLocation: {
+                  select: { branch: { select: { id: true, code: true, name: true } } },
+                },
+              },
+              orderBy: [{ workDate: 'asc' }, { id: 'asc' }],
+            }),
+            this.prisma.payslipHistory.findMany({
+              where: {
+                payslipId: { in: payslipIds },
+                action: { in: [...PAYMENT_HISTORY_ACTIONS] },
+              },
+              select: {
+                id: true,
+                payslipId: true,
+                action: true,
+                fromStatus: true,
+                toStatus: true,
+                paidAmount: true,
+                note: true,
+                reason: true,
+                createdAt: true,
+              },
+              orderBy: { createdAt: 'asc' },
+            }),
+            this.getEffectiveResolver().resolveBatch({
+              employeeIds,
+              startDate,
+              endDate,
+              timezone: timeZone,
+            }),
+          ])
+        : [[], [], new Map()];
+
+    // Merge effective hours & branches from EffectiveAttendanceResolver into RawPayrollAttendanceRow[]
+    // so P&L branch allocation (`attendanceSummaryByBranch` / `allocationRatio`) reflects APPROVED overlays.
+    const rawByKey = new Map<string, RawPayrollAttendanceRow>();
+    for (const row of attendanceRows as unknown as RawPayrollAttendanceRow[]) {
+      const dateStr = row.workDate.toISOString().slice(0, 10);
+      rawByKey.set(`${row.employeeId}:${dateStr}`, row);
+    }
+
+    const effectiveAttendanceRows: RawPayrollAttendanceRow[] = [];
+    const seenKeys = new Set<string>();
+
+    for (const [keyStr, resolved] of resolvedEffectiveMap.entries()) {
+      const raw = rawByKey.get(keyStr);
+      const hasEffectiveData =
+        Boolean(raw) ||
+        resolved.effective.hasApprovedOverlay ||
+        resolved.effective.sessions.length > 0;
+      if (!hasEffectiveData) continue;
+      seenKeys.add(keyStr);
+
+      const firstEff = resolved.effective.sessions[0] ?? null;
+      const lastEffOut =
+        [...resolved.effective.sessions].reverse().find((s) => Boolean(s.checkOutAt)) ?? null;
+
+      const inBranch = firstEff?.checkInBranchId
+        ? {
+            id: firstEff.checkInBranchId,
+            code: firstEff.checkInBranchCode ?? '',
+            name: firstEff.checkInBranchName ?? '',
+          }
+        : resolved.effective.branchId
+          ? {
+              id: resolved.effective.branchId,
+              code: resolved.effective.branchCode ?? '',
+              name: resolved.effective.branchName ?? '',
+            }
+          : (raw?.checkInLocation?.branch ?? null);
+
+      const outBranch = lastEffOut?.checkOutBranchId
+        ? {
+            id: lastEffOut.checkOutBranchId,
+            code: lastEffOut.checkOutBranchCode ?? '',
+            name: lastEffOut.checkOutBranchName ?? '',
+          }
+        : resolved.effective.checkOutAt && resolved.effective.branchId
+          ? {
+              id: resolved.effective.branchId,
+              code: resolved.effective.branchCode ?? '',
+              name: resolved.effective.branchName ?? '',
+            }
+          : (raw?.checkOutLocation?.branch ?? null);
+
+      effectiveAttendanceRows.push({
+        id: raw?.id ?? resolved.actual.attendanceId ?? `effective:${keyStr}`,
+        employeeId: resolved.employeeId,
+        workDate: raw?.workDate ?? new Date(`${resolved.workDate}T00:00:00.000Z`),
+        checkInAt: resolved.effective.checkInAt
+          ? new Date(resolved.effective.checkInAt)
+          : (raw?.checkInAt ?? null),
+        checkOutAt: resolved.effective.checkOutAt
+          ? new Date(resolved.effective.checkOutAt)
+          : (raw?.checkOutAt ?? null),
+        status:
+          resolved.effective.hasApprovedLeave && !resolved.effective.checkInAt
+            ? 'ON_LEAVE'
+            : (resolved.effective.status ?? raw?.status ?? 'ABSENT'),
+        approvalStatus:
+          resolved.effective.hasApprovedOverlay || resolved.effective.sessions.length > 0
+            ? 'APPROVED'
+            : (raw?.approvalStatus ?? 'APPROVED'),
+        checkInLocation: inBranch ? { branch: inBranch } : null,
+        checkOutLocation: outBranch ? { branch: outBranch } : null,
+      });
+    }
+
+    for (const [keyStr, raw] of rawByKey.entries()) {
+      if (!seenKeys.has(keyStr)) {
+        effectiveAttendanceRows.push(raw);
+      }
+    }
+
+    return buildIntegrationPayrollResponse({
+      integration: key.keyPrefix,
+      timeZone,
+      months,
+      fromMonth,
+      toMonth,
+      statuses,
+      branchId,
+      allowedBranchIds,
+      includeDirectors,
+      periodRows: periodRows as unknown as RawPayrollPeriodRow[],
+      payslipRows,
+      attendanceRows: effectiveAttendanceRows,
+      paymentHistoryRows: paymentHistoryRows as unknown as RawPayrollPaymentHistoryRow[],
+    });
   }
 
   async createKpiEvent(

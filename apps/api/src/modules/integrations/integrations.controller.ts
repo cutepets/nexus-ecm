@@ -287,6 +287,31 @@ export class IntegrationDataController {
     return this.integrations.attendance(key, from, to, cursor, limit);
   }
 
+  @Get('payroll')
+  @ApiHeader({ name: 'x-api-key', required: true })
+  @ApiOperation({
+    summary:
+      'Read-only Accrual payroll periods, employee payslips, employer insurance, and VN-timezone daily/branch attendance for scoped integrations (requires payroll:read)',
+  })
+  payroll(
+    @Headers('x-api-key') key: string | undefined,
+    @Query('payrollMonth') payrollMonth?: string,
+    @Query('fromMonth') fromMonth?: string,
+    @Query('toMonth') toMonth?: string,
+    @Query('status') status?: string,
+    @Query('branchId') branchId?: string,
+    @Query('includeDirectors') includeDirectors?: 'true' | 'false',
+  ) {
+    return this.integrations.payroll(key, {
+      payrollMonth,
+      fromMonth,
+      toMonth,
+      status,
+      branchId,
+      includeDirectors,
+    });
+  }
+
   @Post('kpi-events')
   @ApiHeader({ name: 'x-api-key', required: true })
   @ApiHeader({ name: 'idempotency-key', required: true })
