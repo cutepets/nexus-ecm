@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
+  ChevronDown,
   Eye,
   ImagePlus,
   Loader2,
@@ -66,6 +67,7 @@ import {
   vnTimeInputFromIso,
 } from './helpers';
 import { MonthSelectPicker } from './month-select-picker';
+import { groupAmounts, pickNewEmployeeIds, type GroupAmountMode } from './group-amounts';
 
 interface DraftLine {
   localKey: string;
@@ -199,9 +201,13 @@ export function RewardPenaltySlipForm({
   );
 
   const [employeeSearch, setEmployeeSearch] = useState('');
-  const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
+  const [pickedEmployeeIds, setPickedEmployeeIds] = useState<string[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [filterByBranch, setFilterByBranch] = useState(isBranchScoped);
   const [groupAmount, setGroupAmount] = useState('');
+  const [groupMode, setGroupMode] = useState<GroupAmountMode>('split');
+  // localKey các dòng thuộc nhóm áp tiền, theo thứ tự chọn (quyết định ai nhận dư 1đ).
+  const [groupKeys, setGroupKeys] = useState<string[]>([]);
   const [previewAttachment, setPreviewAttachment] = useState<DraftAttachment | null>(null);
   const [serverWarnings, setServerWarnings] = useState<RewardPenaltyWarning[]>(
     initialSlip?.warnings ?? [],
@@ -415,49 +421,82 @@ export function RewardPenaltySlipForm({
     updateMutation.isPending ||
     submitMutation.isPending;
 
-  const handleAddEmployee = (empId?: string) => {
-    const targetId = empId ?? selectedEmployeeId;
-    if (!targetId) return;
-    if (addedEmployeeIds.has(targetId)) {
-      toast.error('Nhân viên này đã có trong danh sách');
-      return;
+  const groupLineKeys = useMemo(() => {
+    const existing = new Set(lines.map((line) => line.localKey));
+    return groupKeys.filter((key) => existing.has(key));
+  }, [groupKeys, lines]);
+
+  const groupPreviewTotal = useMemo(() => {
+    const parsed = Number(groupAmount);
+    if (!Number.isSafeInteger(parsed) || parsed <= 0) return 0;
+    return groupMode === 'split' ? parsed : parsed * groupLineKeys.length;
+  }, [groupAmount, groupLineKeys.length, groupMode]);
+
+  const togglePickedEmployee = (empId: string) => {
+    setPickedEmployeeIds((prev) =>
+      prev.includes(empId) ? prev.filter((id) => id !== empId) : [...prev, empId],
+    );
+  };
+
+  const handleAddEmployees = () => {
+    const newIds = pickNewEmployeeIds(pickedEmployeeIds, addedEmployeeIds);
+    if (newIds.length < pickedEmployeeIds.length) {
+      toast.warning('Đã bỏ qua nhân viên đã có trong danh sách');
     }
-    const employee = allEmployees.find((emp) => emp.id === targetId);
-    if (!employee) return;
-
-    const defaultAmount = Number(groupAmount) > 0 ? String(Math.round(Number(groupAmount))) : '';
-
-    setLines((prev) => [
-      ...prev,
-      {
-        localKey: createLocalKey('line'),
-        employeeId: employee.id,
-        employeeNo: employee.employeeNo,
-        fullName: employee.fullName,
-        workStatus: employee.workStatus,
-        amount: defaultAmount,
-        type: '',
-        handling: '',
-        note: '',
-        showOverrides: false,
-      },
-    ]);
-    setSelectedEmployeeId('');
+    const employeeById = new Map(allEmployees.map((emp) => [emp.id, emp]));
+    const newLines: DraftLine[] = newIds.flatMap((id) => {
+      const employee = employeeById.get(id);
+      if (!employee) return [];
+      return [
+        {
+          localKey: createLocalKey('line'),
+          employeeId: employee.id,
+          employeeNo: employee.employeeNo,
+          fullName: employee.fullName,
+          workStatus: employee.workStatus,
+          amount: '',
+          type: '',
+          handling: '',
+          note: '',
+          showOverrides: false,
+        },
+      ];
+    });
+    setPickedEmployeeIds([]);
+    setPickerOpen(false);
+    if (newLines.length === 0) return;
+    setLines((prev) => [...prev, ...newLines]);
+    // Nhóm áp tiền = các NV vừa thêm, theo thứ tự tích.
+    setGroupKeys(newLines.map((line) => line.localKey));
     setFormError(null);
   };
 
+  const toggleGroupLine = (localKey: string) => {
+    setGroupKeys((prev) =>
+      prev.includes(localKey) ? prev.filter((key) => key !== localKey) : [...prev, localKey],
+    );
+  };
+
   const handleApplyGroupAmount = () => {
-    const parsed = Number(groupAmount);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      toast.error('Nhập số tiền lớn hơn 0đ để áp cho cả nhóm');
+    if (groupLineKeys.length === 0) {
+      toast.error('Chưa chọn nhân viên nào trong nhóm áp tiền');
       return;
     }
-    if (lines.length === 0) {
-      toast.error('Chưa có nhân viên nào trong danh sách');
+    const amounts = groupAmounts(groupLineKeys, Number(groupAmount), groupMode);
+    if (!amounts) {
+      toast.error(
+        groupMode === 'split'
+          ? `Tổng tiền chia đều phải từ ${groupLineKeys.length}đ trở lên (mỗi người ít nhất 1đ)`
+          : 'Nhập số tiền lớn hơn 0đ cho mỗi người',
+      );
       return;
     }
-    const normalized = String(Math.round(parsed));
-    setLines((prev) => prev.map((line) => ({ ...line, amount: normalized })));
+    setLines((prev) =>
+      prev.map((line) => {
+        const next = amounts.get(line.localKey);
+        return next === undefined ? line : { ...line, amount: next };
+      }),
+    );
     setFormError(null);
   };
 
@@ -469,6 +508,7 @@ export function RewardPenaltySlipForm({
 
   const handleRemoveLine = (localKey: string) => {
     setLines((prev) => prev.filter((line) => line.localKey !== localKey));
+    setGroupKeys((prev) => prev.filter((key) => key !== localKey));
   };
 
   const handleFileSelection = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -975,10 +1015,19 @@ export function RewardPenaltySlipForm({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Select
+              aria-label="Cách áp số tiền chung"
+              value={groupMode}
+              onChange={(event) => setGroupMode(event.target.value as GroupAmountMode)}
+              className="h-9 w-36 text-sm"
+            >
+              <option value="split">Chia đều</option>
+              <option value="bulk">Hàng loạt</option>
+            </Select>
             <div className="w-40">
               <MoneyInput
                 aria-label="Số tiền áp chung"
-                placeholder="Số tiền (VND)"
+                placeholder={groupMode === 'split' ? 'Tổng tiền (VND)' : 'Mỗi người (VND)'}
                 value={groupAmount}
                 onValueChange={setGroupAmount}
               />
@@ -987,15 +1036,24 @@ export function RewardPenaltySlipForm({
               type="button"
               variant="secondary"
               size="sm"
-              title="Áp cùng số tiền cho cả nhóm"
-              aria-label="Áp cùng số tiền cho cả nhóm"
+              title="Áp số tiền cho các nhân viên đã chọn trong nhóm"
+              aria-label="Áp số tiền cho nhóm đã chọn"
               onClick={handleApplyGroupAmount}
-              disabled={lines.length === 0}
+              disabled={groupLineKeys.length === 0}
             >
-              Áp cả nhóm
+              Áp cho {groupLineKeys.length} NV đã chọn
             </Button>
           </div>
         </div>
+
+        {groupLineKeys.length > 0 && groupPreviewTotal > 0 ? (
+          <p className="text-xs text-ink-muted" data-testid="rp-group-preview">
+            {groupMode === 'split'
+              ? `Chia đều tổng ${formatRewardPenaltyVnd(groupPreviewTotal)} cho ${groupLineKeys.length} NV (dư chia 1đ lần lượt theo thứ tự chọn).`
+              : `Mỗi NV nhận ${formatRewardPenaltyVnd(Number(groupAmount))} · tổng ${formatRewardPenaltyVnd(groupPreviewTotal)} cho ${groupLineKeys.length} NV.`}{' '}
+            Các dòng không chọn giữ nguyên.
+          </p>
+        ) : null}
 
         {/* Bộ chọn thêm nhân viên */}
         <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-border bg-canvas/50 p-3">
@@ -1007,34 +1065,74 @@ export function RewardPenaltySlipForm({
             className="w-full sm:w-48"
           />
 
-          <Select
-            aria-label="Chọn nhân viên"
-            value={selectedEmployeeId}
-            onChange={(event) => setSelectedEmployeeId(event.target.value)}
-            className="min-w-52 flex-1"
-          >
-            <option value="">
-              {employeesQuery.isLoading
-                ? 'Đang tải danh sách nhân viên…'
-                : availableEmployees.length > 0
-                  ? `Chọn nhân viên (${availableEmployees.length})`
-                  : 'Không còn nhân viên phù hợp'}
-            </option>
-            {availableEmployees.map((emp) => (
-              <option key={emp.id} value={emp.id}>
-                {emp.fullName} ({emp.employeeNo})
-                {isInactiveStatus(emp.workStatus) ? ' · Đã nghỉ' : ''}
-              </option>
-            ))}
-          </Select>
+          <div className="relative min-w-52 flex-1">
+            <button
+              type="button"
+              aria-label="Chọn nhân viên"
+              aria-haspopup="listbox"
+              aria-expanded={pickerOpen}
+              onClick={() => setPickerOpen((open) => !open)}
+              className="flex h-10 w-full items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 text-left text-sm text-ink"
+            >
+              <span className="truncate">
+                {employeesQuery.isLoading
+                  ? 'Đang tải danh sách nhân viên…'
+                  : pickedEmployeeIds.length > 0
+                    ? `Đã tích ${pickedEmployeeIds.length} nhân viên`
+                    : availableEmployees.length > 0
+                      ? `Chọn nhân viên (${availableEmployees.length})`
+                      : 'Không còn nhân viên phù hợp'}
+              </span>
+              <ChevronDown className="size-4 shrink-0 text-ink-subtle" />
+            </button>
+            {pickerOpen ? (
+              <div
+                role="listbox"
+                aria-multiselectable="true"
+                aria-label="Danh sách nhân viên có thể thêm"
+                className="absolute left-0 right-0 z-20 mt-1 max-h-72 overflow-y-auto rounded-xl border border-border bg-card p-1.5 shadow-card-hover"
+              >
+                {availableEmployees.length === 0 ? (
+                  <div className="px-2.5 py-2 text-sm text-ink-muted">
+                    Không còn nhân viên phù hợp
+                  </div>
+                ) : (
+                  availableEmployees.map((emp) => {
+                    const order = pickedEmployeeIds.indexOf(emp.id);
+                    return (
+                      <label
+                        key={emp.id}
+                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm text-ink hover:bg-canvas"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={order >= 0}
+                          onChange={() => togglePickedEmployee(emp.id)}
+                          className="size-4 accent-emerald-600"
+                        />
+                        <span className="flex-1 truncate">
+                          {emp.fullName} ({emp.employeeNo})
+                          {isInactiveStatus(emp.workStatus) ? ' · Đã nghỉ' : ''}
+                        </span>
+                        {order >= 0 ? (
+                          <span className="text-xs tabular-nums text-ink-subtle">#{order + 1}</span>
+                        ) : null}
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+            ) : null}
+          </div>
 
           <Button
             type="button"
             variant="secondary"
-            onClick={() => handleAddEmployee()}
-            disabled={!selectedEmployeeId}
+            onClick={handleAddEmployees}
+            disabled={pickedEmployeeIds.length === 0}
           >
-            <UserPlus className="size-4" /> Thêm NV
+            <UserPlus className="size-4" /> Thêm{' '}
+            {pickedEmployeeIds.length > 0 ? `${pickedEmployeeIds.length} ` : ''}NV
           </Button>
 
           {!isBranchScoped ? (
@@ -1056,6 +1154,17 @@ export function RewardPenaltySlipForm({
             <table className="w-full min-w-[34rem] text-sm">
               <thead>
                 <tr className="border-b border-border bg-canvas/50 text-left text-xs text-ink-subtle">
+                  <th className="w-10 px-3 py-2.5 font-medium">
+                    <input
+                      type="checkbox"
+                      aria-label="Chọn tất cả vào nhóm áp tiền"
+                      checked={groupLineKeys.length === lines.length}
+                      onChange={(event) =>
+                        setGroupKeys(event.target.checked ? lines.map((line) => line.localKey) : [])
+                      }
+                      className="size-4 accent-emerald-600"
+                    />
+                  </th>
                   <th className="px-3 py-2.5 font-medium">Nhân viên</th>
                   <th className="w-48 px-3 py-2.5 font-medium">Số tiền (VND) *</th>
                   <th className="px-3 py-2.5 font-medium">Ghi chú / Tùy chỉnh</th>
@@ -1071,6 +1180,15 @@ export function RewardPenaltySlipForm({
                       key={line.localKey}
                       className="border-b border-border align-top last:border-0"
                     >
+                      <td className="px-3 py-3">
+                        <input
+                          type="checkbox"
+                          aria-label={`Chọn ${line.fullName} vào nhóm áp tiền`}
+                          checked={groupLineKeys.includes(line.localKey)}
+                          onChange={() => toggleGroupLine(line.localKey)}
+                          className="size-4 accent-emerald-600"
+                        />
+                      </td>
                       <td className="px-3 py-2.5">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-medium text-ink">{line.fullName}</span>

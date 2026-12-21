@@ -1881,7 +1881,7 @@ function AddShiftDialog({
             </Select>
           </label>
         ) : null}
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2 max-sm:sticky max-sm:bottom-0 max-sm:bg-card max-sm:py-2">
           <Button variant="secondary" onClick={onClose}>
             Hủy
           </Button>
