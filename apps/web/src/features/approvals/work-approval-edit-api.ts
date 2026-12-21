@@ -143,6 +143,14 @@ export function getWorkApprovalEditScope(
   return user.permissions?.includes(key) ? 'ALL' : 'NONE';
 }
 
+export function canEditApprovalReason(user: AuthUser | null | undefined): boolean {
+  if (user?.isSuperAdmin) return true;
+  const key = 'work-approval:edit-reason';
+  if (!user?.permissions?.includes(key)) return false;
+  const scope = user.permissionScopes?.[key] ?? 'ALL';
+  return scope === 'ALL' || scope === 'BRANCH';
+}
+
 export function canManagerEditWorkApproval(
   user: AuthUser | null | undefined,
   source: WorkApprovalSource,

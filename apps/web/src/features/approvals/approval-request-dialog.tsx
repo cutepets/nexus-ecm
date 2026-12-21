@@ -3,9 +3,10 @@
 import Link from 'next/link';
 import { ArrowUpRight, ExternalLink, Paperclip, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type {
-  UpdateWorkApprovalRequestInput,
-  UpdateWorkApprovalRequestResponse,
+import {
+  formatWorkApprovalCode,
+  type UpdateWorkApprovalRequestInput,
+  type UpdateWorkApprovalRequestResponse,
 } from '@nexus/shared';
 import {
   ApprovalCurrentAttendanceCard,
@@ -63,6 +64,7 @@ import {
   type ProposedPunchSlot,
 } from '@/features/approvals/correction-request-display';
 import {
+  canEditApprovalReason,
   canManagerEditWorkApproval,
   extractActualPunchTimes,
   formatActualShiftHint,
@@ -159,10 +161,12 @@ export function ApprovalRequestDialog({
   onOpenChange,
   value,
   onUpdated,
+  code,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   value: ApprovalRequest | null;
+  code?: string;
   onUpdated?: (updated: UpdateWorkApprovalRequestResponse) => void;
 }) {
   const attendance = value?.kind === 'ATTENDANCE' ? value.request : null;
@@ -258,6 +262,7 @@ export function ApprovalRequestDialog({
     : leaveData?.status;
   const isOwner = Boolean(displayAttendance && employeeId === displayAttendance.employee.id);
   const isEditableStatus = status === 'PENDING' || status === 'NEEDS_MORE_INFO';
+  const allowReason = canEditApprovalReason(currentUser);
   const canManagerEditAttendance = Boolean(
     displayAttendance && canManagerEditWorkApproval(currentUser, 'ATTENDANCE', status),
   );
@@ -1004,7 +1009,7 @@ export function ApprovalRequestDialog({
     const payload: UpdateWorkApprovalRequestInput = {
       exceptionType: requestType,
       workDate: attWorkDate,
-      reason: note.trim(),
+      ...(allowReason ? { reason: note.trim() } : {}),
       editNote: editNote.trim() || null,
     };
 
@@ -1149,7 +1154,7 @@ export function ApprovalRequestDialog({
       leaveTypeId: leaveTypeId || leaveData.leaveType.id,
       startDate: leaveStartDate,
       endDate: leaveEndDate,
-      reason: leaveReason.trim(),
+      ...(allowReason ? { reason: leaveReason.trim() } : {}),
       editNote: editNote.trim() || null,
     };
     submittingRef.current = true;
@@ -1632,6 +1637,14 @@ export function ApprovalRequestDialog({
         }
       : undefined;
 
+  const approvalCode =
+    code ??
+    (leaveData
+      ? formatWorkApprovalCode('LEAVE', leaveData.id)
+      : displayAttendance && !displayAttendance.id.startsWith('scheduled:')
+        ? formatWorkApprovalCode('ATTENDANCE', displayAttendance.id)
+        : undefined);
+
   return (
     <>
       <ApprovalDetailModalShell
@@ -1639,6 +1652,7 @@ export function ApprovalRequestDialog({
         onOpenChange={onOpenChange}
         title="Chi tiết đơn duyệt công"
         typeBadgeLabel={headerBadgeLabel}
+        code={approvalCode}
         srDescription="Xem chi tiết, chỉnh sửa, rút đơn hoặc phê duyệt đơn duyệt công."
         employeeName={employeeName}
         employeeSubtitle={employeeSubtitle}
@@ -2195,6 +2209,7 @@ export function ApprovalRequestDialog({
                     <Label htmlFor="att-mgr-note">Nội dung / Lý do</Label>
                     <Textarea
                       id="att-mgr-note"
+                      disabled={!allowReason}
                       value={note}
                       onChange={(event) => setNote(event.target.value)}
                       className="mt-1 min-h-20"
@@ -3089,6 +3104,7 @@ export function ApprovalRequestDialog({
                     <Label htmlFor="leave-mgr-reason">Nội dung / Lý do</Label>
                     <Textarea
                       id="leave-mgr-reason"
+                      disabled={!allowReason}
                       value={leaveReason}
                       onChange={(event) => setLeaveReason(event.target.value)}
                       className="mt-1 min-h-20"
@@ -3424,15 +3440,18 @@ export function LeaveRequestDialog({
   onOpenChange,
   request,
   onUpdated,
+  code,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   request: LeaveRequest | null;
   onUpdated?: (updated: UpdateWorkApprovalRequestResponse) => void;
+  code?: string;
 }) {
   return (
     <ApprovalRequestDialog
       open={open}
+      code={code}
       onOpenChange={onOpenChange}
       value={request ? { kind: 'LEAVE', request } : null}
       onUpdated={onUpdated}

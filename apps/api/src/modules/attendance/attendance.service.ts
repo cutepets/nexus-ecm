@@ -427,6 +427,22 @@ function isValidEvidenceImageValue(value: string): boolean {
   return false;
 }
 
+// Item 1023: giữ đồng bộ với formatWorkApprovalCode trong packages/shared (API không phụ thuộc @nexus/shared).
+type WorkApprovalCodeSource = 'ATTENDANCE' | 'CORRECTION' | 'LEAVE';
+export const WORK_APPROVAL_CODE_MIN_LENGTH = 8;
+const WORK_APPROVAL_CODE_PREFIX: Record<WorkApprovalCodeSource, string> = {
+  ATTENDANCE: 'CC',
+  CORRECTION: 'DC',
+  LEAVE: 'NP',
+};
+export function formatWorkApprovalCode(
+  source: WorkApprovalCodeSource,
+  id: string,
+  length: number = WORK_APPROVAL_CODE_MIN_LENGTH,
+): string {
+  return `${WORK_APPROVAL_CODE_PREFIX[source]}-${id.slice(-length).toUpperCase()}`;
+}
+
 @Injectable()
 export class AttendanceService {
   private readonly logger = new Logger(AttendanceService.name);
@@ -5004,6 +5020,57 @@ export class AttendanceService {
     };
   }
 
+  /**
+   * Item 1023: gắn mã ngắn (tiền tố nguồn + đuôi ID). Kiểm tra trùng đuôi trên toàn bảng nguồn
+   * (không chỉ trang hiện tại) và tự kéo dài đến khi duy nhất.
+   */
+  async attachWorkApprovalCodes<
+    T extends { id: string; source: WorkApprovalCodeSource; code?: string },
+  >(items: T[]): Promise<T[]> {
+    // Bảng cố định theo nguồn, tham số hóa qua tagged template (không nội suy SQL).
+    const duplicatedTails = (source: WorkApprovalCodeSource, length: number, tails: string[]) => {
+      if (source === 'ATTENDANCE') {
+        return this.prisma.$queryRaw<
+          Array<{ tail: string }>
+        >`SELECT right(id, ${length}::int) AS tail FROM "attendances" WHERE right(id, ${length}::int) = ANY(${tails}::text[]) GROUP BY 1 HAVING count(*) > 1`;
+      }
+      if (source === 'CORRECTION') {
+        return this.prisma.$queryRaw<
+          Array<{ tail: string }>
+        >`SELECT right(id, ${length}::int) AS tail FROM "attendance_correction_requests" WHERE right(id, ${length}::int) = ANY(${tails}::text[]) GROUP BY 1 HAVING count(*) > 1`;
+      }
+      return this.prisma.$queryRaw<
+        Array<{ tail: string }>
+      >`SELECT right(id, ${length}::int) AS tail FROM "leave_requests" WHERE right(id, ${length}::int) = ANY(${tails}::text[]) GROUP BY 1 HAVING count(*) > 1`;
+    };
+    for (const source of new Set(items.map((item) => item.source))) {
+      let pending = items.filter((item) => item.source === source && item.id);
+      try {
+        for (
+          let length = WORK_APPROVAL_CODE_MIN_LENGTH;
+          pending.length > 0 && pending.some((item) => item.id.length > length);
+          length += 2
+        ) {
+          const tails = [...new Set(pending.map((item) => item.id.slice(-length)))];
+          const rows = await duplicatedTails(source, length, tails);
+          const duplicated = new Set(rows.map((row) => row.tail));
+          for (const item of pending) {
+            if (!duplicated.has(item.id.slice(-length))) {
+              item.code = formatWorkApprovalCode(source, item.id, length);
+            }
+          }
+          pending = pending.filter((item) => duplicated.has(item.id.slice(-length)));
+        }
+        for (const item of pending)
+          item.code = formatWorkApprovalCode(source, item.id, item.id.length);
+      } catch (error) {
+        this.logger.warn(`attachWorkApprovalCodes(${source}) fallback: ${String(error)}`);
+        for (const item of pending) item.code ??= formatWorkApprovalCode(source, item.id);
+      }
+    }
+    return items;
+  }
+
   async listWorkApprovalRequests(
     query: WorkApprovalQueryDto,
     scope: {
@@ -5217,6 +5284,8 @@ export class AttendanceService {
         return item;
       }),
     );
+
+    await this.attachWorkApprovalCodes(items);
 
     if (wantMeta) {
       return {

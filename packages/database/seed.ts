@@ -20,6 +20,7 @@ const MODULE_PERMISSIONS: Record<string, string[]> = {
   attendance: ['create', 'read', 'update', 'delete', 'face:enroll', 'review', 'correction:approve'],
   'attendance-policy': ['create', 'read', 'update', 'delete'],
   'attendance-correction': ['create', 'read', 'update', 'delete'],
+  'work-approval': ['edit-reason'],
   leave: ['create', 'read', 'update', 'approve'],
   project: ['create', 'read', 'update', 'delete'],
   task: ['create', 'read', 'update', 'delete'],
@@ -46,6 +47,7 @@ const MODULE_PERMISSIONS: Record<string, string[]> = {
 
 const PERMISSION_DESCRIPTIONS: Record<string, string> = {
   'attendance-correction:update': 'Chỉnh sửa nội dung phiếu duyệt chấm công của nhân viên',
+  'work-approval:edit-reason': 'Sửa nội dung phiếu duyệt',
   'leave:update': 'Chỉnh sửa nội dung đơn nghỉ phép của nhân viên',
   'payroll-adjustment:read': 'Xem phiếu thưởng phạt',
   'payroll-adjustment:create': 'Tạo phiếu thưởng phạt, tải ảnh và gửi kiểm tra',
@@ -224,6 +226,7 @@ async function main() {
           'attendance-correction:update',
           'leave:read',
           'leave:update',
+          'work-approval:edit-reason',
           'leave:approve',
           'project:read',
           'task:read',

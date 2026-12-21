@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ArrowUpRight, Plus, Trash2, X } from 'lucide-react';
 import {
   ATTENDANCE_CORRECTION_TYPES,
+  formatWorkApprovalCode,
   type AttendanceCorrectionType,
   type UpdateWorkApprovalRequestInput,
   type UpdateWorkApprovalRequestResponse,
@@ -24,6 +25,7 @@ import {
   type ProposedPunchSlot,
 } from '@/features/approvals/correction-request-display';
 import {
+  canEditApprovalReason,
   canManagerEditWorkApproval,
   extractActualPunchTimes,
   formatActualShiftHint,
@@ -115,10 +117,12 @@ export function CorrectionRequestDialog({
   onOpenChange,
   request,
   onUpdated,
+  code,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   request: AttendanceCorrectionRequest | null;
+  code?: string;
   onUpdated?: (updated: UpdateWorkApprovalRequestResponse) => void;
 }) {
   const hasPermission = useAuthStore((s) => s.hasPermission);
@@ -161,6 +165,7 @@ export function CorrectionRequestDialog({
   const isEditableStatus = Boolean(
     detailed && ['PENDING', 'NEEDS_MORE_INFO'].includes(detailed.status),
   );
+  const allowReason = canEditApprovalReason(user);
   const canManagerEdit = Boolean(
     detailed && canManagerEditWorkApproval(user, 'CORRECTION', detailed.status),
   );
@@ -799,7 +804,7 @@ export function CorrectionRequestDialog({
               }
             : {}),
       overtimeMinutes: nextOt,
-      reason: reason.trim(),
+      ...(allowReason ? { reason: reason.trim() } : {}),
       editNote: editNote.trim() || null,
     };
 
@@ -951,6 +956,7 @@ export function CorrectionRequestDialog({
       onOpenChange={onOpenChange}
       title="Chi tiết đơn duyệt công"
       typeBadgeLabel={typeBadgeLabel}
+      code={code ?? formatWorkApprovalCode('CORRECTION', detailed.id)}
       srDescription="Xem chi tiết, chỉnh sửa, rút đơn hoặc phê duyệt đơn xin duyệt công."
       employeeName={detailed.employee?.fullName ?? 'Nhân viên'}
       employeeSubtitle={`Ngày ${formatVnDate(detailed.workDate)}${
@@ -1324,6 +1330,7 @@ export function CorrectionRequestDialog({
               <Label htmlFor="cr-mgr-reason">Lý do</Label>
               <Textarea
                 id="cr-mgr-reason"
+                disabled={!allowReason}
                 className="mt-1 min-h-20"
                 minLength={5}
                 maxLength={1000}

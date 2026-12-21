@@ -126,6 +126,26 @@ export const WORK_APPROVAL_SOURCES = ['CORRECTION', 'LEAVE', 'ATTENDANCE'] as co
 
 export type WorkApprovalSource = (typeof WORK_APPROVAL_SOURCES)[number];
 
+/** Tiền tố mã ngắn theo nguồn phiếu (Item 1023). */
+export const WORK_APPROVAL_CODE_PREFIX: Record<WorkApprovalSource, string> = {
+  ATTENDANCE: 'CC',
+  CORRECTION: 'DC',
+  LEAVE: 'NP',
+};
+export const WORK_APPROVAL_CODE_MIN_LENGTH = 8;
+
+/**
+ * Mã ngắn ổn định từ ID: tiền tố nguồn + đuôi ID (phần ngẫu nhiên của cuid), viết hoa.
+ * API kéo dài `length` khi đuôi trùng trong cùng nguồn; UI chỉ dùng mặc định khi thiếu `code`.
+ */
+export function formatWorkApprovalCode(
+  source: WorkApprovalSource,
+  id: string,
+  length: number = WORK_APPROVAL_CODE_MIN_LENGTH,
+): string {
+  return `${WORK_APPROVAL_CODE_PREFIX[source]}-${id.slice(-length).toUpperCase()}`;
+}
+
 export const WORK_APPROVAL_CATEGORIES = [
   'LEAVE',
   'MISSED_PUNCH',
@@ -443,6 +463,8 @@ export interface UnifiedWorkApprovalItem {
   history: UnifiedWorkApprovalHistoryItem[];
   exceptionType?: string | null;
   appliesTo?: 'CHECK_IN' | 'CHECK_OUT' | null;
+  /** Mã ngắn đã kiểm tra trùng toàn nguồn (Item 1023). */
+  code?: string;
   targetEmployeeId?: string | null;
   approvalItems?: UnifiedAttendanceApprovalDetailItem[];
   checkInAt?: string | null;

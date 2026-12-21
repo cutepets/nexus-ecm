@@ -66,6 +66,7 @@ export const MANAGER_PREVIEW_SCOPES: Readonly<Record<string, 'ALL' | 'BRANCH' | 
   'leave:read': 'BRANCH',
   'leave:create': 'BRANCH',
   'leave:update': 'BRANCH',
+  'work-approval:edit-reason': 'BRANCH',
   'leave:approve': 'BRANCH',
   'timesheet:read': 'BRANCH',
   'timesheet:create': 'BRANCH',

@@ -65,8 +65,16 @@ const permissionSections: PermissionSectionDefinition[] = [
             matches: (key) => ['attendance:review', 'leave:approve'].includes(key),
           },
           {
-            label: 'Sửa nội dung phiếu duyệt (chấm công và nghỉ phép)',
-            matches: (key) => ['attendance-correction:update', 'leave:update'].includes(key),
+            label: 'Sửa thông tin phiếu chấm công',
+            matches: (key) => key === 'attendance-correction:update',
+          },
+          {
+            label: 'Sửa thông tin phiếu nghỉ phép',
+            matches: (key) => key === 'leave:update',
+          },
+          {
+            label: 'Sửa nội dung phiếu duyệt',
+            matches: (key) => key === 'work-approval:edit-reason',
           },
           {
             label: 'Đăng ký khuôn mặt nhân viên',
@@ -172,7 +180,11 @@ const allOrNone = scopeOptions.filter(
 );
 
 function optionsForPermission(key: string) {
-  if (key === 'attendance-correction:update' || key === 'leave:update') {
+  if (
+    key === 'work-approval:edit-reason' ||
+    key === 'attendance-correction:update' ||
+    key === 'leave:update'
+  ) {
     return scopeOptions.filter((option) => option.value !== 'SELF');
   }
   if (

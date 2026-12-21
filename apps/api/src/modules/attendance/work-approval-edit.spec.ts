@@ -854,7 +854,7 @@ function makeEditHarness() {
     id: 'user-admin',
     email: 'admin@demo.local',
     roles: ['admin'],
-    permissions: ['attendance-correction:update', 'leave:update'],
+    permissions: ['attendance-correction:update', 'leave:update', 'work-approval:edit-reason'],
     permissionScopes: {
       'attendance-correction:update': 'ALL',
       'leave:update': 'ALL',
@@ -867,10 +867,11 @@ function makeEditHarness() {
     email: 'mgr-a@demo.local',
     roles: ['manager'],
     employeeId: 'emp-mgr-a',
-    permissions: ['attendance-correction:update', 'leave:update'],
+    permissions: ['attendance-correction:update', 'leave:update', 'work-approval:edit-reason'],
     permissionScopes: {
       'attendance-correction:update': 'BRANCH',
       'leave:update': 'BRANCH',
+      'work-approval:edit-reason': 'BRANCH',
     },
     branchAssignments: [
       {
@@ -886,10 +887,11 @@ function makeEditHarness() {
     email: 'mgr-c@demo.local',
     roles: ['manager'],
     employeeId: 'emp-mgr-c',
-    permissions: ['attendance-correction:update', 'leave:update'],
+    permissions: ['attendance-correction:update', 'leave:update', 'work-approval:edit-reason'],
     permissionScopes: {
       'attendance-correction:update': 'BRANCH',
       'leave:update': 'BRANCH',
+      'work-approval:edit-reason': 'BRANCH',
     },
     branchAssignments: [
       {
@@ -905,7 +907,7 @@ function makeEditHarness() {
     email: 'emp-a@demo.local',
     roles: ['employee'],
     employeeId: 'emp-a',
-    permissions: ['attendance-correction:update', 'leave:update'],
+    permissions: ['attendance-correction:update', 'leave:update', 'work-approval:edit-reason'],
     permissionScopes: {
       'attendance-correction:update': 'SELF',
       'leave:update': 'SELF',
@@ -935,6 +937,112 @@ function makeEditHarness() {
 
 describe('PUT /attendance/work-approval-requests/:source/:id (Item 160 Stage 2a)', () => {
   describe('RBAC & Scope enforcement', () => {
+    it.each(['attendance', 'correction', 'leave'])(
+      'requires both grants for %s reason edits',
+      async (source) => {
+        const h = makeEditHarness();
+        for (const permissions of [
+          [],
+          ['work-approval:edit-reason'],
+          ['attendance-correction:update', 'leave:update'],
+        ]) {
+          for (const payload of [
+            { reason: 'Lý do mới' },
+            { note: 'Lý do mới' },
+            { reason: 'Lý do mới', workDate: '2026-12-02' },
+          ]) {
+            await expect(
+              h.controller.updateWorkApprovalRequest(source, 'att-1', payload, {
+                ...h.managerA,
+                permissions,
+              }),
+            ).rejects.toThrow(ForbiddenException);
+          }
+        }
+      },
+    );
+
+    it('Item 1023: BRANCH manager with both grants edits reason only on correction and leave', async () => {
+      const h = makeEditHarness();
+      const corr = await h.controller.updateWorkApprovalRequest(
+        'correction',
+        'corr-1',
+        { reason: 'Lý do chấm công đã sửa' },
+        h.managerA,
+      );
+      expect(corr.reason).toBe('Lý do chấm công đã sửa');
+      expect(corr.status).toBe('NEEDS_MORE_INFO');
+      const leave = await h.controller.updateWorkApprovalRequest(
+        'leave',
+        'leave-1',
+        { reason: 'Lý do nghỉ đã sửa' },
+        h.managerA,
+      );
+      expect(leave.reason).toBe('Lý do nghỉ đã sửa');
+      expect(leave.history[leave.history.length - 1].editedByManager).toBe(true);
+    });
+
+    it('Item 1023: edit-reason BRANCH scope restricts reason edits even when update scope is ALL', async () => {
+      const h = makeEditHarness();
+      const wideUpdate = {
+        ...h.managerC,
+        permissionScopes: {
+          'attendance-correction:update': 'ALL' as const,
+          'leave:update': 'ALL' as const,
+          'work-approval:edit-reason': 'BRANCH' as const,
+        },
+      };
+      await expect(
+        h.controller.updateWorkApprovalRequest(
+          'leave',
+          'leave-1',
+          { reason: 'Sửa trái chi nhánh' },
+          wideUpdate,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      const allReason = {
+        ...wideUpdate,
+        permissionScopes: {
+          ...wideUpdate.permissionScopes,
+          'work-approval:edit-reason': 'ALL' as const,
+        },
+      };
+      const ok = await h.controller.updateWorkApprovalRequest(
+        'leave',
+        'leave-1',
+        { reason: 'Sửa với quyền toàn hệ thống' },
+        allReason,
+      );
+      expect(ok.reason).toBe('Sửa với quyền toàn hệ thống');
+    });
+
+    it('Item 1023: update grant without edit-reason still edits non-reason fields', async () => {
+      const h = makeEditHarness();
+      const noReason = {
+        ...h.managerA,
+        permissions: ['attendance-correction:update', 'leave:update'],
+      };
+      const result = await h.controller.updateWorkApprovalRequest(
+        'leave',
+        'leave-1',
+        { leaveTypeId: 'lt-personal', editNote: 'Đổi loại nghỉ' },
+        noReason,
+      );
+      expect(result.leaveTypeId).toBe('lt-personal');
+    });
+
+    it('Item 1023: edit-reason does not bypass status lock (APPROVED stays read-only)', async () => {
+      const h = makeEditHarness();
+      await expect(
+        h.controller.updateWorkApprovalRequest(
+          'correction',
+          'corr-approved',
+          { reason: 'Cố sửa lý do đơn đã duyệt' },
+          h.managerA,
+        ),
+      ).rejects.toThrow();
+    });
+
     it('blocks SELF scope with 403 on all 3 sources', async () => {
       const h = makeEditHarness();
       await expect(

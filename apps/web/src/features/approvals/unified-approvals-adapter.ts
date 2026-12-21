@@ -18,6 +18,7 @@ import {
 } from '@/features/attendance/api';
 import { formatLeaveTypeName, type LeaveRequest } from '@/features/leave/api';
 import { formatVnTime } from '@/lib/vn-time';
+import { formatWorkApprovalCode } from '@nexus/shared';
 
 export type UnifiedApprovalSource = WorkApprovalSource;
 export type UnifiedApprovalCategory = WorkApprovalCategory;
@@ -50,6 +51,8 @@ export const EMPTY_COUNTS_BY_STATUS: WorkApprovalCountsByStatus = {
 export interface UnifiedApprovalItem {
   key: string;
   id: string;
+  /** Mã ngắn hiển thị/sao chép (Item 1023). */
+  code: string;
   source: UnifiedApprovalSource;
   requestType: string;
   category: UnifiedApprovalCategory;
@@ -428,6 +431,7 @@ export function mapUnifiedWorkApprovalItem(
     return {
       key: `leave:${item.id}`,
       id: item.id,
+      code: item.code ?? formatWorkApprovalCode('LEAVE', item.id),
       source: 'LEAVE',
       requestType: 'LEAVE',
       category: 'LEAVE',
@@ -517,6 +521,7 @@ export function mapUnifiedWorkApprovalItem(
     return {
       key: `correction:${item.id}`,
       id: item.id,
+      code: item.code ?? formatWorkApprovalCode('CORRECTION', item.id),
       source: 'CORRECTION',
       requestType: item.requestType,
       category: meta.category,
@@ -643,6 +648,7 @@ export function mapUnifiedWorkApprovalItem(
   return {
     key: `attendance:${item.id}`,
     id: item.id,
+    code: item.code ?? formatWorkApprovalCode('ATTENDANCE', item.id),
     source: 'ATTENDANCE',
     requestType: primaryType,
     category: typeMeta.category,

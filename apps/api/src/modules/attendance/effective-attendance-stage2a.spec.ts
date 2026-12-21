@@ -1139,10 +1139,10 @@ describe('Item 946 Stage 2A — Actual/Effective separation, invariants, evidenc
   });
 
   // =========================================================================
-  // SCENARIO 7: Cutepets-SAPO Integration (GET /integrations/attendance)
+  // SCENARIO 7: Cutepets-SAPO Integration (GET /integrations/attendance & /payroll)
   //             + CheckoutReminderService exclusion for APPROVED MISSED_PUNCH
   // =========================================================================
-  it('Scenario 7: GET /integrations/attendance reflects effective hours & branch from APPROVED requests', async () => {
+  it('Scenario 7: GET /integrations/attendance and GET /integrations/payroll reflect effective hours & branch from APPROVED requests', async () => {
     const workDate = utcDate('2026-12-15');
     const branch1 = { id: 'br-1', code: 'KT', name: 'Khâm Thiên' };
     const branch2 = { id: 'br-2', code: 'CG', name: 'Cầu Giấy' };
@@ -1228,6 +1228,109 @@ describe('Item 946 Stage 2A — Actual/Effective separation, invariants, evidenc
       branchLocation: { findMany: vi.fn(async () => [loc1, loc2]) },
       workSchedule: { findMany: vi.fn(async () => []) },
       branch: { findMany: vi.fn(async () => [branch1, branch2]) },
+      payrollPeriod: {
+        findMany: vi.fn(async () => [
+          {
+            id: 'pp-1',
+            payrollMonth: '2026-12',
+            status: 'OPEN',
+            lockedAt: null,
+            updatedAt: new Date(),
+          },
+        ]),
+      },
+      payslip: {
+        findMany: vi.fn(async () => [
+          {
+            id: 'ps-1',
+            idLabel: 'PS-001',
+            payrollMonth: '2026-12',
+            employeeId: 'emp-sapo',
+            branchId: 'br-1',
+            employeeNoSnapshot: 'NV99',
+            fullNameSnapshot: 'Trần SAPO',
+            employmentTypeSnapshot: 'FULL_TIME',
+            branchNameSnapshot: 'Khâm Thiên',
+            status: 'CONFIRMED',
+            hoursPerWorkUnit: 8,
+            standardWorkUnits: 26,
+            regularHours: 9,
+            overtimeHours: 0,
+            overtimeWeightedHours: 0,
+            totalHours: 9,
+            actualWorkUnits: 1,
+            probationDays: 0,
+            officialDays: 1,
+            probationPay: 0,
+            officialPay: 500000,
+            baseSalary: 10000000,
+            seniorityAllowance: 0,
+            responsibilityAllowance: 0,
+            totalBaseSalary: 10000000,
+            salaryByWorkUnits: 500000,
+            attendanceBonus: 0,
+            pointBonus: 0,
+            salesBonus: 0,
+            spaBonus: 0,
+            hotelBonus: 0,
+            holidayBonus: 0,
+            otherBonus: 0,
+            totalBonus: 0,
+            grossPay: 500000,
+            latePenalty: 0,
+            earlyLeavePenalty: 0,
+            missingPunchPenalty: 0,
+            workPenalty: 0,
+            workCompensationPenalty: 0,
+            otherDeduction: 0,
+            socialInsuranceApplies: false,
+            socialInsuranceSalary: 0,
+            socialInsuranceRate: 0,
+            socialInsuranceDeduction: 0,
+            socialInsuranceEmployerAmount: 0,
+            advanceDeduction: 0,
+            previousDebt: 0,
+            totalDeductions: 0,
+            netPay: 500000,
+            paidAmount: 0,
+            remainingDebtAmount: 0,
+            isPartialPayment: false,
+            paymentMethod: null,
+            paymentNote: null,
+            paidAt: null,
+            confirmedAt: new Date(),
+            calculatedAt: new Date(),
+            updatedAt: new Date(),
+            dailyBreakdown: [
+              {
+                date: '2026-12-15',
+                attendanceId: 'att-sapo-1',
+                workUnits: 1,
+                payableHours: 9,
+                regularHours: 9,
+                overtimeHours: 0,
+                dailyPay: 500000,
+                missingPunch: false,
+                hasApprovedLeave: false,
+                attendanceApprovalStatus: 'APPROVED',
+              },
+            ],
+            policySnapshot: null,
+            branch: branch1,
+            employee: {
+              id: 'emp-sapo',
+              employeeNo: 'NV99',
+              fullName: 'Trần SAPO',
+              jobTitle: 'Nhân viên',
+              primaryBranchId: 'br-1',
+              primaryBranch: branch1,
+              position: { title: 'Nhân viên' },
+              user: { roles: [] },
+            },
+          },
+        ]),
+      },
+      payslipHistory: { findMany: vi.fn(async () => []) },
     } as unknown as PrismaService;
 
     const resolver = new EffectiveAttendanceResolver(prismaMock);
@@ -1246,7 +1349,7 @@ describe('Item 946 Stage 2A — Actual/Effective separation, invariants, evidenc
       id: 'key-1',
       keyPrefix: 'sapo',
       branchIds: [],
-      scopes: ['attendance:read'],
+      scopes: ['attendance:read', 'payroll:read'],
     });
 
     // 7a. GET /integrations/attendance returns effective checkOutAt (17:00) & effective branch (Cầu Giấy)
@@ -1263,6 +1366,15 @@ describe('Item 946 Stage 2A — Actual/Effective separation, invariants, evidenc
     expect(attItem.checkInLocation.branch.id).toBe('br-2');
     expect(attItem.actual.checkOutAt).toBeNull();
     expect(attItem.effective.checkOutAt).toBe(vnTime('2026-12-15', '17:00').toISOString());
+
+    // 7b. GET /integrations/payroll allocates P&L to effective branch Cầu Giấy (br-2) with effective checkout time!
+    const payrollFeed = await integrations.payroll('sapo.secret', { payrollMonth: '2026-12' });
+    expect(payrollFeed.payslips).toHaveLength(1);
+    const psItem = payrollFeed.payslips[0];
+    expect(psItem.dailyAttendance[0].checkOutAt).toBe(vnTime('2026-12-15', '17:00').toISOString());
+    expect(psItem.dailyAttendance[0].branchId).toBe('br-2');
+    expect(psItem.attendanceSummaryByBranch[0].branchId).toBe('br-2');
+    expect(psItem.attendanceSummaryByBranch[0].allocationRatio).toBe(1);
 
     // 7c. CheckoutReminderService skips open actual session when APPROVED MISSED_PUNCH covers checkout
     const dispatchSpy = vi.fn(async () => [{ status: 'sent' }]);

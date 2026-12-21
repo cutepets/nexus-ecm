@@ -776,6 +776,12 @@ export class AttendanceController {
     @Param('id') id: string,
     @CurrentUser() user: RequestUser,
   ) {
+    const item = await this.readWorkApprovalRequestById(source, id, user);
+    const [withCode] = await this.attendance.attachWorkApprovalCodes([item]);
+    return withCode;
+  }
+
+  private async readWorkApprovalRequestById(source: string, id: string, user: RequestUser) {
     const normalized = source.toUpperCase();
     if (normalized === 'CORRECTION') {
       const readScope = this.effectiveScope(user, ['attendance:read', 'attendance:review']);
@@ -1097,6 +1103,17 @@ export class AttendanceController {
     @CurrentUser() user: RequestUser,
   ): Promise<UpdateWorkApprovalRequestResponse> {
     const normalized = source.toUpperCase();
+    const editingReason = dto.reason !== undefined || dto.note !== undefined;
+    const reasonScope = permissionScope(user, 'work-approval:edit-reason');
+    if (
+      editingReason &&
+      !user.isSuperAdmin &&
+      (!user.permissions.includes('work-approval:edit-reason') ||
+        (reasonScope !== 'ALL' && reasonScope !== 'BRANCH'))
+    ) {
+      throw new ForbiddenException('Không có quyền sửa nội dung phiếu duyệt');
+    }
+    const restrictReasonToBranch = editingReason && reasonScope === 'BRANCH';
     if (normalized === 'LEAVE') {
       const scope = permissionScope(user, 'leave:update');
       if (
@@ -1122,7 +1139,7 @@ export class AttendanceController {
           editNote: dto.editNote,
         },
         { actorId: user.id },
-        scope === 'BRANCH'
+        scope === 'BRANCH' || restrictReasonToBranch
           ? {
               resolveBranchIds: (from, to) =>
                 this.resolveManagerBranchIds(user, from.toISOString(), to.toISOString()),
@@ -1155,7 +1172,7 @@ export class AttendanceController {
         id,
         dto,
         { actorId: user.id },
-        scope === 'BRANCH'
+        scope === 'BRANCH' || restrictReasonToBranch
           ? {
               resolveBranchIds: (workDateIso) =>
                 this.resolveManagerBranchIds(user, workDateIso, workDateIso),
@@ -1188,7 +1205,7 @@ export class AttendanceController {
         id,
         dto,
         { actorId: user.id },
-        scope === 'BRANCH'
+        scope === 'BRANCH' || restrictReasonToBranch
           ? {
               resolveBranchIds: (workDateIso) =>
                 this.resolveManagerBranchIds(user, workDateIso, workDateIso),

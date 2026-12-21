@@ -20,6 +20,7 @@ import {
 import type { UpdateWorkApprovalRequestResponse } from '@nexus/shared';
 import { DataTable } from '@/components/shared/data-table';
 import { StatusBadge } from '@/components/shared/status-badge';
+import { CopyCode } from '@/components/shared/copy-code';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -576,6 +577,14 @@ export function UnifiedApprovalsView({
     selectedRaw,
   ]);
 
+  const activeSelectedCode = activeSelectedRaw
+    ? items.find(
+        (item) =>
+          item.raw.kind === activeSelectedRaw.kind &&
+          item.raw.request.id === activeSelectedRaw.request.id,
+      )?.code
+    : undefined;
+
   const handleRequestUpdated = (updated: UpdateWorkApprovalRequestResponse) => {
     const mapped = mapUnifiedWorkApprovalItem(updated, employeeBranchMap);
     setSelectedRaw(mapped.raw);
@@ -658,9 +667,12 @@ export function UnifiedApprovalsView({
         header: 'Loại phiếu',
         size: 140,
         cell: ({ row }) => (
-          <Badge tone={row.original.typeTone} className="whitespace-nowrap">
-            {row.original.typeLabel}
-          </Badge>
+          <div className="flex flex-col items-start gap-0.5">
+            <Badge tone={row.original.typeTone} className="whitespace-nowrap">
+              {row.original.typeLabel}
+            </Badge>
+            <CopyCode code={row.original.code} className="text-ink-muted" />
+          </div>
         ),
       },
       {
@@ -1020,6 +1032,7 @@ export function UnifiedApprovalsView({
                         </p>
                       ) : null}
                     </button>
+                    <CopyCode code={item.code} className="mt-1 text-ink-muted" />
 
                     <div className="mt-3 flex items-center gap-2 border-t border-border pt-2.5">
                       {canDecideItem ? (
@@ -1493,6 +1506,7 @@ export function UnifiedApprovalsView({
       {activeSelectedRaw?.kind === 'LEAVE' ? (
         <LeaveRequestDialog
           open
+          code={activeSelectedCode}
           onOpenChange={handleCloseDetail}
           request={activeSelectedRaw.request}
           onUpdated={handleRequestUpdated}
@@ -1500,6 +1514,7 @@ export function UnifiedApprovalsView({
       ) : activeSelectedRaw?.kind === 'CORRECTION' ? (
         <CorrectionRequestDialog
           open
+          code={activeSelectedCode}
           onOpenChange={handleCloseDetail}
           request={activeSelectedRaw.request}
           onUpdated={handleRequestUpdated}
@@ -1507,6 +1522,7 @@ export function UnifiedApprovalsView({
       ) : activeSelectedRaw?.kind === 'ATTENDANCE' ? (
         <ApprovalRequestDialog
           open
+          code={activeSelectedCode}
           onOpenChange={handleCloseDetail}
           value={activeSelectedRaw}
           onUpdated={handleRequestUpdated}

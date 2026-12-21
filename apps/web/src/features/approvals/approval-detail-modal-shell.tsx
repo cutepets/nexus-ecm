@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { StatusBadge } from '@/components/shared/status-badge';
+import { CopyCode } from '@/components/shared/copy-code';
 import type { CurrentAttendanceDisplay } from '@/features/approvals/correction-request-display';
 import { formatHistoryChangeLine } from '@/features/approvals/work-approval-edit-api';
 import type { WorkApprovalHistoryChange } from '@nexus/shared';
@@ -28,6 +29,8 @@ export interface ApprovalDetailModalShellProps {
   onOpenChange: (open: boolean) => void;
   title?: string;
   typeBadgeLabel?: string;
+  /** Mã ngắn của phiếu, hiển thị kèm icon sao chép (Item 1023). */
+  code?: string;
   srDescription?: string;
   employeeName: string;
   employeeSubtitle: string;
@@ -53,6 +56,7 @@ export function ApprovalDetailModalShell({
   onOpenChange,
   title = 'Chi tiết đơn duyệt công',
   typeBadgeLabel,
+  code,
   srDescription = 'Xem chi tiết, chỉnh sửa, rút đơn hoặc phê duyệt đơn duyệt công.',
   employeeName,
   employeeSubtitle,
@@ -72,6 +76,7 @@ export function ApprovalDetailModalShell({
               <div className="flex flex-wrap items-center gap-2">
                 <DialogTitle>{title}</DialogTitle>
                 {typeBadgeLabel ? <Badge tone="neutral">{typeBadgeLabel}</Badge> : null}
+                {code ? <CopyCode code={code} className="text-ink-muted" /> : null}
               </div>
               <DialogDescription className="sr-only">{srDescription}</DialogDescription>
             </div>
@@ -104,7 +109,10 @@ export function ApprovalDetailModalShell({
             </div>
 
             <section className="rounded-xl border border-border p-4">
-              <h3 className="mb-3 font-medium">Lịch sử thao tác</h3>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-medium">Lịch sử thao tác</h3>
+                {code ? <CopyCode code={code} className="text-ink-muted" /> : null}
+              </div>
               {historyEntries.length > 0 ? (
                 <ol className="space-y-3">
                   {historyEntries.map((entry) => (
