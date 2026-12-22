@@ -1,33 +1,26 @@
 #!/usr/bin/env node
 /**
- * Dev2 Deterministic Git Pre-Commit Guard — Patched with Coordinator Remote Approval
- * PATCH ARTIFACT: C:\Dev2\.reports\remote-approval-patch\pre-commit-guard.mjs
- * (NOT YET APPLIED to C:\Dev2\_workspace\hooks or templates)
+ * Dev2 Deterministic Git Pre-Commit Guard (SSOT: _workspace/templates/quality-gate/hooks)
  *
- * Preserves 100% of existing local Owner Gate behavior (`owner-approve.mjs` / `DEV2_OWNER_APPROVED=1`),
- * AND adds strictly scoped, one-time, audit-hash-chained Coordinator Remote Approval (`action: 'commit'`):
- *   - Can authorize committing approved non-self-protection, non-prod/non-secret Protected Paths
- *     (e.g. `prisma/schema.prisma`, `contracts/**`, `.github/workflows/**`, `auth/**`) once per ticket.
- *   - NEVER bypasses Non-Delegable Hard Blocks even with a valid remote `commit` ticket:
- *       1. Self-protection paths (`_workspace/hooks/**`, `_workspace/templates/quality-gate/hooks/**`,
- *          `scripts/quality-gate/**`, `.husky/**`, `.claude/settings*`, tickets, audit ledger, `deploy-targets.json`)
- *       2. Prod/Secret paths (`docker-compose.prod*`, `compose.prod*`, `.env*` except examples)
- *       3. Mass deletion (`>= 5` staged deletions)
- *       4. Destructive SQL (`DROP`, `TRUNCATE`, `UNQUALIFIED_DELETE`, `prisma migrate reset`, `--force-reset`, `--accept-data-loss`)
- *       5. Merge conflict markers & Secret leaks
+ * Commit KHÔNG còn cần phiếu duyệt (bỏ phiếu commit từ 2026-12-22). Guard vẫn chặn:
+ *   1. File bảo vệ (Protected Paths): hooks, scripts/quality-gate, .husky, .claude/settings*, _workspace,
+ *      SOUL.md/AGENTS.md, .env*, docker-compose.prod*, Dockerfile, deploy/, .github, prisma/schema.prisma,
+ *      migrations, contracts, auth, tenant, .semgrep/.gitleaks.toml/mcp.json
+ *   2. Xóa hàng loạt (>= 5 file staged bị xóa)
+ *   3. SQL phá hủy (DROP, TRUNCATE, DELETE không WHERE, prisma migrate reset, --force-reset, --accept-data-loss)
+ *   4. Dấu xung đột merge, lộ bí mật
+ *   5. File phiếu/cơ chế duyệt (luôn chặn, kể cả khi đã duyệt)
+ * Mở chặn 1-3: chủ nhân duyệt trên item, sau đó bot đặt DEV2_OWNER_APPROVED=1 cho đúng lệnh git commit
+ * (hoặc phiếu cục bộ do chủ nhân tự chạy owner-approve.mjs).
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  getRemoteStoragePaths,
-  isNonDelegableProdOrSecretPath,
-  isNonDelegableRemotePath,
-  isSelfProtectionPath,
-  verifyAndConsumeRemoteTicket,
-} from './remote-approval-lib.mjs';
+
+const OWNER_APPROVAL_HINT =
+  'Cần chủ nhân duyệt trên item; chỉ sau khi đã duyệt, bot mới đặt DEV2_OWNER_APPROVED=1 cho đúng lệnh git commit (vd: DEV2_OWNER_APPROVED=1 git commit -m "...").';
 
 const DEFAULT_MAX_STAGED_DELETES = 5;
 const ENV_ALLOW_RE = /(^|\/)\.env(?:\.[a-z0-9._-]+)?\.(?:example|template|sample)$/i;
@@ -384,18 +377,6 @@ export function isApprovedForGroup(group, env = process.env, context = {}) {
   return true;
 }
 
-function hasReservedCommitRemoteTicket(env) {
-  if (env.DEV2_IGNORE_REMOTE_TICKET === '1') return false;
-  try {
-    const { ticketPath } = getRemoteStoragePaths(env);
-    if (!fs.existsSync(ticketPath)) return false;
-    const raw = JSON.parse(fs.readFileSync(ticketPath, 'utf8'));
-    return raw && raw.action === 'commit' && raw.status === 'reserved';
-  } catch {
-    return false;
-  }
-}
-
 export function runPreCommitGuard(cwd = process.cwd(), env = process.env) {
   const maxDeletesRaw = Number.parseInt(env.DEV2_MAX_STAGED_DELETES || '', 10);
   const maxDeletes =
@@ -439,18 +420,18 @@ export function runPreCommitGuard(cwd = process.cwd(), env = process.env) {
     );
   }
 
-  // 2. Mass file deletion guard (NON-DELEGABLE for remote tickets; only local Owner ticket can override)
+  // 2. Mass file deletion guard
   const deletedFiles = entries.filter((e) => e.status === 'D').map((e) => e.primaryPath);
   if (
     deletedFiles.length >= maxDeletes &&
     !isApprovedForGroup('D-DESTRUCTIVE_FS_GIT', env, { cwd })
   ) {
     errors.push(
-      `[OWNER_GATE_MASS_DELETE] Staged commit deletes ${deletedFiles.length} file(s) (threshold: >= ${maxDeletes}). Non-delegable for remote tickets; archive first or obtain direct Owner Gate approval. Sample: ${deletedFiles.slice(0, 5).join(', ')}`,
+      `[OWNER_GATE_MASS_DELETE] Staged commit deletes ${deletedFiles.length} file(s) (threshold: >= ${maxDeletes}). Archive first. ${OWNER_APPROVAL_HINT} Sample: ${deletedFiles.slice(0, 5).join(', ')}`,
     );
   }
 
-  // 3a. Destructive SQL in staged .sql files (NON-DELEGABLE for remote tickets)
+  // 3a. Destructive SQL in staged .sql files
   const sqlFindings = [];
   for (const entry of entries) {
     if (entry.status === 'D') continue;
@@ -470,7 +451,7 @@ export function runPreCommitGuard(cwd = process.cwd(), env = process.env) {
   if (allSqlFindings.length > 0 && !isApprovedForGroup('C-DESTRUCTIVE_DB', env, { cwd })) {
     const details = allSqlFindings.map((f) => `${f.file}:${f.line} [${f.rule}]`).join(', ');
     errors.push(
-      `[OWNER_GATE_DESTRUCTIVE_DB] Unapproved destructive SQL detected: ${details}. Non-delegable for remote tickets; requires direct Owner Gate approval (+ '-- allow-destructive-migration: <ticket>' for SQL migrations).`,
+      `[OWNER_GATE_DESTRUCTIVE_DB] Unapproved destructive SQL detected: ${details}. ${OWNER_APPROVAL_HINT} SQL migration còn cần dòng '-- allow-destructive-migration: <item>'.`,
     );
   }
 
@@ -488,77 +469,19 @@ export function runPreCommitGuard(cwd = process.cwd(), env = process.env) {
     );
   }
 
-  // 5. Evaluate Protected Paths (Local Owner ticket OR strictly scoped one-time Remote `commit` ticket)
+  // 5. Protected Paths: chặn cứng khi chưa có duyệt của chủ nhân (không còn phiếu commit)
   if (protectedHits.length > 0) {
     const hitPathList = protectedHits.map((h) => h.path);
-    const localApproved = isApprovedForGroup('E-PROTECTED_PATH', env, {
+    const approved = isApprovedForGroup('E-PROTECTED_PATH', env, {
       cwd,
       protectedPaths: hitPathList,
     });
-
-    if (!localApproved) {
-      // Check Non-Delegable Self-Protection, Governance/Workspace & Prod/Secret paths FIRST
-      const selfProtHits = protectedHits.filter((h) => Boolean(isSelfProtectionPath(h.path)));
-      const prodSecretHits = protectedHits.filter((h) => isNonDelegableProdOrSecretPath(h.path));
-      const govWsHits = protectedHits.filter(
-        (h) =>
-          !isSelfProtectionPath(h.path) &&
-          !isNonDelegableProdOrSecretPath(h.path) &&
-          Boolean(isNonDelegableRemotePath(h.path)),
+    if (!approved) {
+      const details = protectedHits.map((h) => `${h.status}:${h.path} (${h.rule})`).join(', ');
+      errors.push(
+        `[OWNER_GATE_PROTECTED_PATH] Staged commit touches Protected Path(s): ${details}. ${OWNER_APPROVAL_HINT}`,
       );
-
-      if (selfProtHits.length > 0) {
-        const details = selfProtHits.map((h) => `${h.status}:${h.path} (${h.rule})`).join(', ');
-        errors.push(
-          `[REMOTE_SELF_PROTECTION_FORBIDDEN] Staged commit modifies hook/quality-gate/approval mechanism path(s): ${details}. Non-delegable even with a remote ticket.`,
-        );
-      } else if (govWsHits.length > 0) {
-        const details = govWsHits.map((h) => `${h.status}:${h.path} (${h.rule})`).join(', ');
-        errors.push(
-          `[OWNER_GATE_PROTECTED_PATH] Staged commit touches non-delegable workspace/governance path(s): ${details}. Remote tickets cannot approve _workspace or SOUL.md changes.`,
-        );
-      } else if (prodSecretHits.length > 0) {
-        const details = prodSecretHits.map((h) => `${h.status}:${h.path} (${h.rule})`).join(', ');
-        errors.push(
-          `[OWNER_GATE_PROTECTED_PATH] Staged commit touches non-delegable PROD/secret path(s): ${details}. Remote tickets cannot approve PROD/secret changes.`,
-        );
-      } else if (errors.length === 0) {
-        // Only consume a remote `commit` ticket when NO non-delegable errors exist
-        const remoteRes = verifyAndConsumeRemoteTicket(
-          {
-            action: 'commit',
-            cwd,
-            protectedPaths: hitPathList,
-            stage: 'pre-commit',
-            mode: 'consume',
-          },
-          { env },
-        );
-        if (!remoteRes.allowed) {
-          const details = protectedHits.map((h) => `${h.status}:${h.path} (${h.rule})`).join(', ');
-          errors.push(
-            `[OWNER_GATE_PROTECTED_PATH] Staged commit touches Protected Path(s): ${details}. Escalate via Owner Gate (\`Needs you\`). [RemoteTicket: ${remoteRes.code} - ${remoteRes.reason}]`,
-          );
-        }
-      } else {
-        const details = protectedHits.map((h) => `${h.status}:${h.path} (${h.rule})`).join(', ');
-        errors.push(
-          `[OWNER_GATE_PROTECTED_PATH] Staged commit touches Protected Path(s): ${details} (blocked alongside non-delegable violation).`,
-        );
-      }
     }
-  } else if (errors.length === 0 && hasReservedCommitRemoteTicket(env)) {
-    // Finalize consumption of a `commit` ticket that was reserved in PreToolUse for a clean commit
-    verifyAndConsumeRemoteTicket(
-      {
-        action: 'commit',
-        cwd,
-        protectedPaths: [],
-        stage: 'pre-commit',
-        mode: 'consume',
-      },
-      { env },
-    );
   }
 
   return {
@@ -586,7 +509,7 @@ export function runCli() {
       console.error(`  - ${err}`);
     }
     console.error(
-      '  -> Route blocked Owner Gate changes via Orca Coordinator (`Needs you`, <=6 lines). Never use `--no-verify`.',
+      '  -> Báo Coordinator để chủ nhân duyệt trên item (`Needs you`). Không bao giờ dùng `--no-verify`.',
     );
     process.exit(1);
   }
