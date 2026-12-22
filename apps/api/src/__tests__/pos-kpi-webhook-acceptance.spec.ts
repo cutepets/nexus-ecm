@@ -1327,7 +1327,7 @@ describe('POS / KPI Integration & Webhook Acceptance (DEV-NEXT)', () => {
       expect(harness.store.webhookDeliveries[0].lastError).toBeNull();
     });
 
-    it('TC-WH-10: moves delivery to DEAD_LETTER after 5 consecutive failures, records audit log, and stops polling', async () => {
+    it('TC-WH-10: moves delivery to DEAD_LETTER after 8 consecutive failures, records audit log, and stops polling', async () => {
       const key = await createScopedApiKey(['kpi-events:write']);
       await createOutboundWebhook();
 
@@ -1352,18 +1352,18 @@ describe('POS / KPI Integration & Webhook Acceptance (DEV-NEXT)', () => {
         },
       });
 
-      const expectedDelaysMs = [60_000, 120_000, 240_000, 480_000];
+      const expectedDelaysMs = [60_000, 120_000, 240_000, 480_000, 960_000, 1_920_000, 3_840_000];
       let nowMs = Date.parse('2026-12-01T14:01:00.000Z');
       vi.useFakeTimers({
         toNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'clearTimeout'],
       });
 
-      for (let attempt = 1; attempt <= 5; attempt++) {
+      for (let attempt = 1; attempt <= 8; attempt++) {
         vi.setSystemTime(nowMs);
         harness.store.webhookDeliveries[0].nextAttemptAt = new Date(nowMs);
         await triggerDueWebhooks();
         expect(harness.store.webhookDeliveries[0].attempts).toBe(attempt);
-        if (attempt < 5) {
+        if (attempt < 8) {
           expect(harness.store.webhookDeliveries[0].status).toBe('PENDING');
           expect(harness.store.webhookDeliveries[0].nextAttemptAt.getTime() - nowMs).toBe(
             expectedDelaysMs[attempt - 1],
@@ -1381,12 +1381,12 @@ describe('POS / KPI Integration & Webhook Acceptance (DEV-NEXT)', () => {
       );
       expect(dlqAudit).toBeDefined();
       expect(dlqAudit?.after).toEqual(
-        expect.objectContaining({ status: 'DEAD_LETTER', attempts: 5 }),
+        expect.objectContaining({ status: 'DEAD_LETTER', attempts: 8 }),
       );
 
       vi.setSystemTime(nowMs + 86_400_000);
       await triggerDueWebhooks();
-      expect(callCount).toBe(5);
+      expect(callCount).toBe(8);
     });
 
     it('TC-WH-11: provides admin API GET /api/v1/integrations/api-keys/webhooks/deliveries?status=DEAD_LETTER without leaking webhook secret', async () => {

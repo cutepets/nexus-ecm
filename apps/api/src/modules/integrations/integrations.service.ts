@@ -109,6 +109,21 @@ interface CredentialCandidate {
 
 const MAX_PAGE_SIZE = 100;
 const WEBHOOK_EVENT_PATTERN = /^[a-z0-9][a-z0-9._-]{1,99}$/i;
+/** Số lần gửi tối đa trước khi chuyển DEAD_LETTER (lỗi tạm thời: mạng, 5xx, 408, 429). */
+const WEBHOOK_MAX_ATTEMPTS = 8;
+/** Trần khoảng chờ giữa hai lần gửi lại (6 giờ). */
+const WEBHOOK_MAX_BACKOFF_MS = 6 * 60 * 60 * 1000;
+
+/** 4xx (trừ 408/429) là lỗi vĩnh viễn phía nhận: gửi lại không có ích. */
+function isPermanentWebhookFailure(statusCode: number | undefined): boolean {
+  return (
+    statusCode !== undefined &&
+    statusCode >= 400 &&
+    statusCode < 500 &&
+    statusCode !== 408 &&
+    statusCode !== 429
+  );
+}
 const INACTIVE_EMPLOYEE_WORK_STATUSES = new Set([
   'INACTIVE',
   'ABANDONED',
@@ -1467,7 +1482,20 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
         orderBy: { nextAttemptAt: 'asc' },
         take: 20,
       });
-      for (const delivery of deliveries) await this.deliverWebhook(delivery);
+      for (const delivery of deliveries) {
+        try {
+          await this.deliverWebhook(delivery);
+        } catch (error) {
+          // Một bản ghi lỗi (vd. lỗi DB khi cập nhật) không được chặn các bản ghi còn lại.
+          this.logger.error(
+            `Webhook delivery ${delivery.id} failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+    } catch (error) {
+      this.logger.error(
+        `Webhook processing failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
     } finally {
       this.processing = false;
     }
@@ -1482,16 +1510,27 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
   }) {
     const timestamp = String(Math.floor(Date.now() / 1000));
     const body = JSON.stringify(delivery.payload);
-    const secret = this.crypto.decrypt(delivery.subscription.secretCiphertext).toString('utf8');
-    const signature = createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10_000);
     let statusCode: number | undefined;
     let errorMessage: string | undefined;
+    let permanent = false;
     try {
+      let secret: string;
+      try {
+        secret = this.crypto.decrypt(delivery.subscription.secretCiphertext).toString('utf8');
+      } catch {
+        // Secret hỏng/sai khoá: gửi lại không bao giờ thành công → dead-letter ngay,
+        // không để bản ghi PENDING kẹt đầu hàng đợi. Không ghi nội dung secret.
+        permanent = true;
+        throw new Error('Không giải mã được secret của đăng ký webhook');
+      }
+      const signature = createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
       const response = await fetch(delivery.subscription.url, {
         method: 'POST',
         signal: controller.signal,
+        // Không đi theo chuyển hướng: URL đích đã được kiểm SSRF, chuyển hướng thì không.
+        redirect: 'manual',
         headers: {
           'content-type': 'application/json',
           'x-nexus-event': delivery.eventType,
@@ -1515,14 +1554,20 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
         });
         return;
       }
-      errorMessage = `HTTP ${statusCode}`;
+      if (statusCode >= 300 && statusCode < 400) {
+        permanent = true;
+        errorMessage = `HTTP ${statusCode} (chuyển hướng bị chặn)`;
+      } else {
+        permanent = isPermanentWebhookFailure(statusCode);
+        errorMessage = `HTTP ${statusCode}`;
+      }
     } catch (error) {
       errorMessage = error instanceof Error ? error.message : 'Webhook delivery failed';
     } finally {
       clearTimeout(timeout);
     }
     const attempts = delivery.attempts + 1;
-    const deadLetter = attempts >= 5;
+    const deadLetter = permanent || attempts >= WEBHOOK_MAX_ATTEMPTS;
     await this.prisma.integrationWebhookDelivery.update({
       where: { id: delivery.id },
       data: {
@@ -1530,7 +1575,9 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
         lastStatusCode: statusCode,
         lastError: errorMessage?.slice(0, 1000),
         status: deadLetter ? 'DEAD_LETTER' : 'PENDING',
-        nextAttemptAt: new Date(Date.now() + 60_000 * 2 ** (attempts - 1)),
+        nextAttemptAt: new Date(
+          Date.now() + Math.min(60_000 * 2 ** (attempts - 1), WEBHOOK_MAX_BACKOFF_MS),
+        ),
       },
     });
     if (deadLetter)
