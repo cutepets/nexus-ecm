@@ -31,7 +31,7 @@ import {
   type AttendanceIncidentAppliesTo,
   type AttendanceIncidentPrefill,
 } from '@/features/attendance/incident-suggestion';
-import { useEmployees } from '@/features/employees/api';
+import { EmployeeCombobox } from '@/features/employees/employee-combobox';
 import {
   formatLeaveTypeName,
   uploadLeaveDoc,
@@ -39,6 +39,7 @@ import {
   useLeaveBalances,
   useLeaveTypes,
 } from '@/features/leave/api';
+import { getLeaveQuotaView } from '@/features/leave/leave-quota';
 import { useAuthStore } from '@/stores/auth-store';
 import { formatVnTime, vnIsoFromWorkDateAndTime, vnTodayIso } from '@/lib/vn-time';
 
@@ -232,7 +233,7 @@ export function WorkApprovalRequestDialog({
   const { data: leaveTypes } = useLeaveTypes(
     open && !isIncidentMode && (canCreateLeave || canReadLeave),
   );
-  const { data: leaveBalances } = useLeaveBalances(
+  const { data: leaveBalances, isLoading: loadingLeaveBalances } = useLeaveBalances(
     open && isLeaveMode && (canCreateLeave || canReadLeave) ? targetEmployeeId : '',
   );
   const { data: schedules } = useManualAttendanceWorkSchedules(
@@ -257,10 +258,6 @@ export function WorkApprovalRequestDialog({
   const { data: dayRecords } = useAttendanceList(
     workDate,
     open && !isLeaveMode && canReadAttendance && Boolean(workDate) && Boolean(targetEmployeeId),
-  );
-  const { data: employees } = useEmployees(
-    { pageSize: 100, sortBy: 'fullName', sortOrder: 'asc' },
-    open && canReadEmployees && canPickEmployee,
   );
 
   const createLeave = useCreateLeave();
@@ -698,14 +695,11 @@ export function WorkApprovalRequestDialog({
 
   // Validation messages & disabled logic
   const leaveDays = isLeaveMode ? inclusiveDays(workDate, endDate) : 0;
-  const leaveRemaining =
-    selectedLeaveType && selectedLeaveType.defaultQuota > 0
-      ? (selectedLeaveBalance?.remaining ?? selectedLeaveType.defaultQuota)
-      : null;
-  const leaveAllocated =
-    selectedLeaveType && selectedLeaveType.defaultQuota > 0
-      ? (selectedLeaveBalance?.allocated ?? selectedLeaveType.defaultQuota)
-      : null;
+  const {
+    remaining: leaveRemaining,
+    allocated: leaveAllocated,
+    missingText: missingLeaveBalanceText,
+  } = getLeaveQuotaView(selectedLeaveType, selectedLeaveBalance, loadingLeaveBalances);
   const leaveExceedsQuota = Boolean(
     isLeaveMode && leaveRemaining !== null && leaveDays > 0 && leaveDays > leaveRemaining,
   );
@@ -1170,19 +1164,12 @@ export function WorkApprovalRequestDialog({
           {canPickEmployee ? (
             <div>
               <Label htmlFor="work-approval-employee">Nhân viên *</Label>
-              <Select
+              <EmployeeCombobox
                 id="work-approval-employee"
                 className="mt-1"
                 value={targetEmployeeId}
-                onChange={(event) => setPickedEmployeeId(event.target.value)}
-              >
-                <option value="">— Chọn nhân viên —</option>
-                {(employees?.items ?? []).map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.fullName} · {emp.employeeNo}
-                  </option>
-                ))}
-              </Select>
+                onChange={(id) => setPickedEmployeeId(id)}
+              />
             </div>
           ) : null}
 
@@ -1416,6 +1403,8 @@ export function WorkApprovalRequestDialog({
                         <span className="ml-1 font-semibold">(Vượt quá quỹ phép còn lại)</span>
                       ) : null}
                     </>
+                  ) : missingLeaveBalanceText ? (
+                    <span> · Quỹ phép: {missingLeaveBalanceText}</span>
                   ) : selectedLeaveType.requiresDoc ? (
                     <span> · Bắt buộc đính kèm giấy khám bệnh / đơn thuốc hoặc ảnh minh chứng</span>
                   ) : (

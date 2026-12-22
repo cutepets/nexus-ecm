@@ -5,6 +5,7 @@ import {
   IsArray,
   IsDateString,
   IsEnum,
+  IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -13,6 +14,34 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
+import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
+
+export const CANDIDATE_SORT_FIELDS = [
+  'fullName',
+  'status',
+  'desiredStartDate',
+  'source',
+  'createdAt',
+  'updatedAt',
+] as const;
+
+export class CandidateQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ description: 'Tìm theo tên, số điện thoại, địa chỉ, nguồn, chi nhánh' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  search?: string;
+
+  @ApiPropertyOptional({ enum: CANDIDATE_SORT_FIELDS, default: 'updatedAt' })
+  @IsOptional()
+  @IsIn(CANDIDATE_SORT_FIELDS)
+  sortBy?: (typeof CANDIDATE_SORT_FIELDS)[number];
+
+  @ApiPropertyOptional({ enum: ['asc', 'desc'], default: 'desc' })
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  sortOrder?: 'asc' | 'desc';
+}
 
 export class CreateCandidateDto {
   @ApiProperty({ example: 'Nguyễn Minh Anh' })

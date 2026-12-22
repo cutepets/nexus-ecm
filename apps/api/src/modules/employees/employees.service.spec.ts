@@ -243,6 +243,46 @@ describe('EmployeesService officialDate lifecycle', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
+  it('emits employee.updated inside the create transaction (D2, also covers Excel import)', async () => {
+    const h = makeLifecycleHarness();
+    const integrations = { emitWebhookEvent: vi.fn().mockResolvedValue(undefined) };
+    const service = new EmployeesService(
+      h.prisma as unknown as PrismaService,
+      {} as never,
+      h.audit as never,
+      { syncEmployee: vi.fn().mockResolvedValue(undefined) } as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      integrations as never,
+    );
+    await service.create(
+      {
+        fullName: 'Nguyen Van A',
+        email: 'a@example.com',
+        username: 'nguyenvana',
+        primaryBranchId: 'branch-1',
+        joinDate: '2026-11-01',
+        workStatus: 'PROBATION',
+      },
+      { actorId: 'admin-1' },
+    );
+    expect(integrations.emitWebhookEvent).toHaveBeenCalledTimes(1);
+    expect(integrations.emitWebhookEvent).toHaveBeenCalledWith(
+      'employee.updated',
+      expect.objectContaining({
+        employeeId: 'emp-created',
+        fullName: 'Nguyen Van A',
+        workStatus: 'PROBATION',
+        previousWorkStatus: null,
+        deletedAt: null,
+        updatedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      }),
+      h.tx,
+    );
+  });
+
   it('auto-populates officialDate on update when transitioning PROBATION -> PERMANENT', async () => {
     const h1 = makeLifecycleHarness();
     await h1.service.update(
@@ -494,6 +534,33 @@ describe('EmployeesService officialDate lifecycle', () => {
     expect((listed.items[0] as Record<string, unknown>).faceProfiles).toBeUndefined();
   });
 
+  it('sắp xếp thêm theo id để trang sau không lặp hoặc sót nhân viên trùng giá trị', async () => {
+    const prisma = {
+      $transaction: vi.fn(async (operations: Promise<unknown>[]) => Promise.all(operations)),
+      employee: {
+        findMany: vi.fn().mockResolvedValue([]),
+        count: vi.fn().mockResolvedValue(45),
+      },
+    };
+    const service = new EmployeesService(
+      prisma as unknown as PrismaService,
+      {} as never,
+      { record: vi.fn() } as never,
+      {} as never,
+    );
+
+    const listed = await service.list({ page: 2, sortBy: 'joinDate', sortOrder: 'desc' });
+
+    expect(prisma.employee.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [{ joinDate: 'desc' }, { id: 'asc' }],
+        skip: 20,
+        take: 20,
+      }),
+    );
+    expect(listed).toMatchObject({ total: 45, page: 2, pageSize: 20 });
+  });
+
   it('allows workScheduleId update when canManageScheduleAssignment = true while still blocking branchIds when canManageAssignments = false', async () => {
     const { service, tx } = makeLifecycleHarness();
     (tx as Record<string, unknown>).workSchedule = {
@@ -678,6 +745,48 @@ describe('EmployeesService outbound webhook emission', () => {
       },
       tx,
     );
+  });
+
+  it('enriches webhook payload with non-sensitive profile fields (D4) and never salary/ID data', async () => {
+    const { service, tx, integrations } = makeWebhookHarness();
+    const employeeDelegate = tx.employee as { findUnique: ReturnType<typeof vi.fn> };
+    employeeDelegate.findUnique.mockImplementation(async (args: { select?: unknown }) =>
+      args?.select && 'department' in (args.select as Record<string, unknown>)
+        ? {
+            email: 'thu@petshop.vn',
+            phone: '0900000001',
+            jobTitle: 'Thu ngân',
+            user: { username: 'thu.hta', email: 'thu.user@petshop.vn' },
+            position: { title: 'Thu ngân' },
+            department: { code: 'SALES', name: 'Bán hàng' },
+            primaryBranch: { code: 'KT202', name: '202 Khâm Thiên' },
+          }
+        : null,
+    );
+
+    await service.update('emp-wh-1', { fullName: 'Hoàng Thị Anh Thư (Mới)' }, { actorId: 'hr-1' });
+
+    const payload = integrations.emitWebhookEvent.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(payload).toMatchObject({
+      employeeId: 'emp-wh-1',
+      username: 'thu.hta',
+      email: 'thu@petshop.vn',
+      phone: '0900000001',
+      jobTitle: 'Thu ngân',
+      position: { title: 'Thu ngân' },
+      department: { code: 'SALES', name: 'Bán hàng' },
+      primaryBranch: { code: 'KT202', name: '202 Khâm Thiên' },
+      primaryBranchCode: 'KT202',
+    });
+    for (const forbidden of [
+      'basicSalary',
+      'identityCode',
+      'salaryBankAccount',
+      'taxCode',
+      'faceProfile',
+    ]) {
+      expect(payload).not.toHaveProperty(forbidden);
+    }
   });
 
   it('emits employee.updated and employee.status_changed with accurate previousWorkStatus when workStatus changes', async () => {

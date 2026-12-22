@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
-import { useEmployees } from '@/features/employees/api';
+import { EmployeeCombobox } from '@/features/employees/employee-combobox';
 import { useProjects } from '@/features/projects/api';
 import { useCreateTask } from './api';
 
@@ -15,7 +15,11 @@ import { useCreateTask } from './api';
 export function TaskCreateDialog({ projectId }: { projectId?: string }) {
   const [open, setOpen] = useState(false);
   const create = useCreateTask();
-  const { data: employees } = useEmployees({ pageSize: 100 });
+  const [assigneeId, setAssigneeId] = useState('');
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) setAssigneeId('');
+  };
   const { data: projects } = useProjects();
 
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -31,12 +35,12 @@ export function TaskCreateDialog({ projectId }: { projectId?: string }) {
         dueDate: String(fd.get('dueDate') || '') || undefined,
         assigneeIds: assignee ? [assignee] : undefined,
       },
-      { onSuccess: () => setOpen(false) },
+      { onSuccess: () => handleOpenChange(false) },
     );
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button>
           <Plus /> Tạo
@@ -86,19 +90,19 @@ export function TaskCreateDialog({ projectId }: { projectId?: string }) {
               <Input name="dueDate" type="date" />
             </div>
             <div>
-              <Label>Người phụ trách</Label>
-              <Select name="assigneeId">
-                <option value="">— Chưa phân công —</option>
-                {employees?.items.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.fullName}
-                  </option>
-                ))}
-              </Select>
+              <Label htmlFor="task-assignee">Người phụ trách</Label>
+              <EmployeeCombobox
+                id="task-assignee"
+                name="assigneeId"
+                value={assigneeId}
+                onChange={(id) => setAssigneeId(id)}
+                placeholder="Chưa phân công"
+                allowClear
+              />
             </div>
           </div>
           <div className="flex justify-end gap-3 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
+            <Button type="button" variant="secondary" onClick={() => handleOpenChange(false)}>
               Hủy
             </Button>
             <Button type="submit" disabled={create.isPending}>

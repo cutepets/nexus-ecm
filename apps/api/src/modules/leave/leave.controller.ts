@@ -31,6 +31,11 @@ import {
   ToggleLeaveTypeDto,
   UpdateLeaveTypeDto,
 } from './dto/leave-types.dto';
+import {
+  PaginationQueryDto,
+  resolvePagination,
+  toPaginated,
+} from '../../common/dto/pagination-query.dto';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 import {
   branchIdsForPeriod,
@@ -122,7 +127,23 @@ export class LeaveController {
   @Get('balances/:employeeId')
   @RequirePermissions('leave:read')
   @ApiOperation({ summary: 'Leave balances for an employee (current year)' })
-  balances(@Param('employeeId') employeeId: string) {
+  balances(@Param('employeeId') employeeId: string, @CurrentUser() user: RequestUser) {
+    const scope = permissionScope(user, 'leave:read');
+    if (scope === 'SELF') return this.leave.balances(user.employeeId ?? '__none__');
+    // Quản lý (có quyền duyệt phép từ mức chi nhánh) xem được số dư của cả người ngoài chi nhánh.
+    // Chỉ áp dụng cho số dư; danh sách, chi tiết và duyệt đơn vẫn theo chi nhánh.
+    const canApproveOthers = ['ALL', 'BRANCH'].includes(permissionScope(user, 'leave:approve'));
+    if (scope === 'BRANCH' && !canApproveOthers) {
+      const from = new Date();
+      from.setDate(1);
+      from.setHours(0, 0, 0, 0);
+      const to = new Date(from.getFullYear(), from.getMonth() + 1, 0, 23, 59, 59, 999);
+      return this.leave.balances(employeeId, {
+        branchIds: branchIdsForPeriod(user, from, to),
+        from,
+        to,
+      });
+    }
     return this.leave.balances(employeeId);
   }
 
@@ -154,17 +175,21 @@ export class LeaveController {
   @Get('requests/inbox')
   @RequirePermissions('leave:approve')
   @ApiOperation({ summary: 'Approval inbox — requests awaiting a decision' })
-  inbox(@CurrentUser() user: RequestUser) {
+  inbox(@Query() query: PaginationQueryDto, @CurrentUser() user: RequestUser) {
     const scope = permissionScope(user, 'leave:approve');
-    if (scope === 'SELF') return [];
+    if (scope === 'SELF') return toPaginated([], 0, resolvePagination(query));
     if (scope === 'BRANCH') {
       const from = new Date();
       from.setDate(1);
       from.setHours(0, 0, 0, 0);
       const to = new Date(from.getFullYear(), from.getMonth() + 1, 0, 23, 59, 59, 999);
-      return this.leave.inbox({ branchIds: branchIdsForPeriod(user, from, to), from, to });
+      return this.leave.inbox(query, {
+        branchIds: branchIdsForPeriod(user, from, to),
+        from,
+        to,
+      });
     }
-    return this.leave.inbox();
+    return this.leave.inbox(query);
   }
 
   @Get('requests/:id')

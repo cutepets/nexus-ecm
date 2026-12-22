@@ -1,6 +1,7 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { PaginatedResult } from '@nexus/shared';
 import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
 
@@ -57,10 +58,26 @@ export type CandidateUpdateInput = Partial<CandidateInput> & { status?: Candidat
 
 const queryKey = ['candidates'] as const;
 
-export function useCandidates() {
+export const CANDIDATE_SORTABLE_COLUMNS = [
+  'fullName',
+  'status',
+  'desiredStartDate',
+  'source',
+  'createdAt',
+] as const;
+
+export function useCandidates(filters: {
+  page: number;
+  pageSize: number;
+  search?: string;
+  sortBy?: string;
+  sortOrder?: 'asc' | 'desc';
+}) {
   return useQuery({
-    queryKey,
-    queryFn: async () => (await api.get<Candidate[]>('/candidates')).data,
+    queryKey: [...queryKey, 'list', filters],
+    queryFn: async () =>
+      (await api.get<PaginatedResult<Candidate>>('/candidates', { params: filters })).data,
+    placeholderData: keepPreviousData,
   });
 }
 

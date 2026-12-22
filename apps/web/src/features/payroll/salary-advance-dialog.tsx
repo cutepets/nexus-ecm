@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { MoneyInput } from '@/components/ui/money-input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { useEmployees } from '@/features/employees/api';
+import { EmployeeCombobox } from '@/features/employees/employee-combobox';
 import {
   formatVnd,
   getPayrollPermissionScope,
@@ -72,15 +72,6 @@ export function SalaryAdvanceDialog({
 
   const isEditing = Boolean(editingAdvance);
   const needsEmployeePicker = !isEditing && !employeeContext;
-
-  const employeesQuery = useEmployees(
-    {
-      pageSize: 200,
-      sortBy: 'fullName',
-      sortOrder: 'asc',
-    },
-    open && needsEmployeePicker,
-  );
 
   const createMutation = useCreateSalaryAdvance();
   const updateMutation = useUpdateSalaryAdvance();
@@ -278,22 +269,16 @@ export function SalaryAdvanceDialog({
               <span className="text-sm font-medium text-ink">
                 {PAYROLL_MESSAGES.salaryAdvance.employeeLabel}
               </span>
-              <Select
+              <EmployeeCombobox
                 required
                 disabled={isPending}
                 value={employeeId}
-                onChange={(event) => {
-                  setEmployeeId(event.target.value);
+                onChange={(id) => {
+                  setEmployeeId(id);
                   if (formError) setFormError(null);
                 }}
-              >
-                <option value="">{PAYROLL_MESSAGES.salaryAdvance.employeePlaceholder}</option>
-                {excludeDirectorCandidates(employeesQuery.data?.items).map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.fullName} ({emp.employeeNo})
-                  </option>
-                ))}
-              </Select>
+                filterItems={(items) => excludeDirectorCandidates(items)}
+              />
             </label>
           )}
 

@@ -1414,7 +1414,7 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
     });
 
     it('forwards entityType=SocialInsuranceSettings and AttendancePenaltySettings in GET /audit-logs', () => {
-      const dashboardService = { auditLogs: vi.fn().mockResolvedValue([]) };
+      const dashboardService = { auditLogsPage: vi.fn().mockResolvedValue({ items: [] }) };
       const dashboardController = new DashboardController(
         dashboardService as unknown as DashboardService,
         {} as never,
@@ -1436,11 +1436,11 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
         'SocialInsuranceSettings',
         undefined,
         undefined,
+        '1',
         '20',
-        '0',
       );
-      expect(dashboardService.auditLogs).toHaveBeenLastCalledWith(
-        expect.objectContaining({ entity: 'SocialInsuranceSettings', limit: 20 }),
+      expect(dashboardService.auditLogsPage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ entity: 'SocialInsuranceSettings', pageSize: 20 }),
       );
 
       dashboardController.auditLogs(
@@ -1449,13 +1449,13 @@ describe('Settings Phase 2 — Stage 4: Social Insurance & Attendance Penalties 
         'AttendancePenaltySettings',
         undefined,
         undefined,
+        '1',
         '20',
-        '0',
       );
-      expect(dashboardService.auditLogs).toHaveBeenLastCalledWith(
+      expect(dashboardService.auditLogsPage).toHaveBeenLastCalledWith(
         expect.objectContaining({
           entity: 'AttendancePenaltySettings',
-          limit: 20,
+          pageSize: 20,
         }),
       );
     });

@@ -30,11 +30,6 @@ export type UnifiedApprovalRaw =
   | { kind: 'LEAVE'; request: LeaveRequest }
   | { kind: 'ATTENDANCE'; request: AttendanceRecord };
 
-export interface EmployeeBranchHint {
-  branchId: string;
-  branchName: string;
-}
-
 export const EMPTY_COUNTS_BY_STATUS: WorkApprovalCountsByStatus = {
   ALL: 0,
   PENDING: 0,
@@ -108,7 +103,7 @@ export interface UnifiedApprovalAdapterOptions {
   search?: string;
   page: number;
   pageSize: number;
-  employeeBranchMap?: Map<string, EmployeeBranchHint>;
+  branchNameById?: Map<string, string>;
 }
 
 export const UNIFIED_CATEGORY_OPTIONS: Array<{
@@ -407,11 +402,11 @@ export function unifiedItemToAttendanceRecord(item: UnifiedWorkApprovalItem): At
 
 export function mapUnifiedWorkApprovalItem(
   item: UnifiedWorkApprovalItem,
-  employeeBranchMap?: Map<string, EmployeeBranchHint>,
+  branchNameById?: Map<string, string>,
 ): UnifiedApprovalItem {
   const empId = item.employee?.id ?? item.employeeId;
-  const branchHint = empId ? employeeBranchMap?.get(empId) : undefined;
-  const primaryBranchId = item.employee?.primaryBranchId ?? branchHint?.branchId ?? null;
+  const primaryBranchId = item.employee?.primaryBranchId ?? null;
+  const primaryBranchName = primaryBranchId ? branchNameById?.get(primaryBranchId) : undefined;
   const workDate = item.workDate.slice(0, 10);
   const startDate = (item.startDate || item.workDate).slice(0, 10);
   const endDate = (item.endDate || item.workDate).slice(0, 10);
@@ -421,7 +416,7 @@ export function mapUnifiedWorkApprovalItem(
     const leaveTypeName = formatLeaveTypeName(item.leaveType?.name) || 'Nghỉ phép';
     const totalDays = Math.max(1, item.totalDays || 1);
     const branchId = item.branchId ?? item.branch?.id ?? primaryBranchId;
-    const branchName = item.branch?.name ?? branchHint?.branchName ?? null;
+    const branchName = item.branch?.name ?? primaryBranchName ?? null;
     const evidenceCount = item.evidencePhotos?.length
       ? item.evidencePhotos.length
       : item.hasEvidencePhoto
@@ -479,7 +474,7 @@ export function mapUnifiedWorkApprovalItem(
     const meta = resolveTypeMeta(item.requestType);
     const branchId = item.branchId ?? item.branch?.id ?? null;
     const secondBranchId = item.secondBranchId ?? item.secondBranch?.id ?? null;
-    const branchName = item.branch?.name ?? branchHint?.branchName ?? null;
+    const branchName = item.branch?.name ?? primaryBranchName ?? null;
     const secondBranchName = item.secondBranch?.name ?? null;
     const isCoverBranch = Boolean(
       primaryBranchId &&
@@ -586,7 +581,7 @@ export function mapUnifiedWorkApprovalItem(
     metaObj?.attendanceBranchName ??
     item.branch?.name ??
     metaObj?.sessions?.[0]?.attendanceBranchName ??
-    branchHint?.branchName ??
+    primaryBranchName ??
     null;
   const branchId = item.branchId ?? item.branch?.id ?? primaryBranchId;
 
@@ -712,7 +707,7 @@ export function useUnifiedApprovalsAdapter({
   search,
   page,
   pageSize,
-  employeeBranchMap,
+  branchNameById,
 }: UnifiedApprovalAdapterOptions) {
   const queryFilters = useMemo<WorkApprovalListFilters>(
     () => ({
@@ -749,8 +744,8 @@ export function useUnifiedApprovalsAdapter({
 
   const items = useMemo<UnifiedApprovalItem[]>(() => {
     const rawItems = summaryQuery.data?.items ?? [];
-    return rawItems.map((entry) => mapUnifiedWorkApprovalItem(entry, employeeBranchMap));
-  }, [employeeBranchMap, summaryQuery.data?.items]);
+    return rawItems.map((entry) => mapUnifiedWorkApprovalItem(entry, branchNameById));
+  }, [branchNameById, summaryQuery.data?.items]);
 
   const countsByStatus = summaryQuery.data?.countsByStatus ?? EMPTY_COUNTS_BY_STATUS;
   const total = summaryQuery.data?.total ?? 0;

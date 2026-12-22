@@ -1,9 +1,10 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, RequestUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 import { CandidatesService } from './candidates.service';
 import {
+  CandidateQueryDto,
   CreateCandidateDto,
   PresignCandidatePhotoDto,
   UpdateCandidateDto,
@@ -18,8 +19,8 @@ export class CandidatesController {
   @Get()
   @RequirePermissions('candidate:read')
   @ApiOperation({ summary: 'List recruitment candidates' })
-  list() {
-    return this.candidates.list();
+  list(@Query() query: CandidateQueryDto) {
+    return this.candidates.list(query);
   }
 
   @Get('options/branches')

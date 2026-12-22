@@ -1,8 +1,7 @@
 'use client';
 
 import { Label } from '@/components/ui/label';
-import { Select } from '@/components/ui/select';
-import { useEmployees } from '@/features/employees/api';
+import { EmployeeCombobox } from '@/features/employees/employee-combobox';
 
 /**
  * Picks which employee the kiosk acts for. In a self-service deployment this
@@ -15,19 +14,10 @@ export function EmployeeSelect({
   value: string;
   onChange: (id: string) => void;
 }) {
-  const { data } = useEmployees({ pageSize: 100, workStatus: undefined });
-
   return (
     <div className="mx-auto max-w-md">
-      <Label>Nhân viên</Label>
-      <Select value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">— Chọn nhân viên —</option>
-        {data?.items.map((e) => (
-          <option key={e.id} value={e.id}>
-            {e.fullName} · {e.employeeNo}
-          </option>
-        ))}
-      </Select>
+      <Label htmlFor="employee-select">Nhân viên</Label>
+      <EmployeeCombobox id="employee-select" value={value} onChange={(id) => onChange(id)} />
     </div>
   );
 }

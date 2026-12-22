@@ -17,6 +17,11 @@ import {
   loadCompanyTimezone,
   workDateFromIsoDate,
 } from '../../common/utils/company-time';
+import {
+  PaginationQueryDto,
+  resolvePagination,
+  toPaginated,
+} from '../../common/dto/pagination-query.dto';
 import { PayslipSyncService } from '../payroll/payslips/payslip-sync.service';
 import { invalidateEffectiveAttendanceCache } from '../attendance/effective-attendance.resolver';
 import {
@@ -124,10 +129,13 @@ export class LeaveService {
     });
   }
 
-  async balances(employeeId: string) {
+  async balances(employeeId: string, branchScope?: { branchIds: string[]; from: Date; to: Date }) {
     const year = new Date().getFullYear();
+    const branchFilter = branchScope
+      ? this.branchEmployeeFilter(branchScope.branchIds, branchScope.from, branchScope.to)
+      : {};
     const balances = await this.prisma.leaveBalance.findMany({
-      where: { employeeId, year },
+      where: { ...(branchScope ? { AND: [branchFilter] } : {}), employeeId, year },
       include: { leaveType: { select: { id: true, name: true } } },
     });
     return balances.map((b) => ({ ...b, remaining: b.allocated - b.used }));
@@ -142,7 +150,7 @@ export class LeaveService {
     branchIds: string[],
     from: Date,
     to: Date,
-  ): Prisma.LeaveRequestWhereInput {
+  ): { employee?: Prisma.EmployeeWhereInput; employeeId?: string } {
     if (!branchIds.length) return { employeeId: '__no_employee__' };
     return {
       employee: {
@@ -166,29 +174,51 @@ export class LeaveService {
     const branchFilter = branchScope
       ? this.branchEmployeeFilter(branchScope.branchIds, branchScope.from, branchScope.to)
       : {};
-    const requests = await this.prisma.leaveRequest.findMany({
-      where: {
-        ...branchFilter,
+    return this.paginateRequests(
+      {
+        // Ghép bằng AND để employeeId từ query không ghi đè giới hạn chi nhánh
+        ...(branchScope ? { AND: [branchFilter] } : {}),
         ...(query.employeeId ? { employeeId: query.employeeId } : {}),
         ...(query.status ? { status: query.status } : { status: { not: 'DELETED' } }),
       },
-      include: REQUEST_INCLUDE,
-      orderBy: { createdAt: 'desc' },
-    });
-    return Promise.all(requests.map((request) => this.withEvidencePhotos(request)));
+      'desc',
+      query,
+    );
+  }
+
+  private async paginateRequests(
+    where: Prisma.LeaveRequestWhereInput,
+    createdAt: Prisma.SortOrder,
+    query: PaginationQueryDto,
+  ) {
+    const pagination = resolvePagination(query);
+    const [requests, total] = await Promise.all([
+      this.prisma.leaveRequest.findMany({
+        where,
+        include: REQUEST_INCLUDE,
+        orderBy: [{ createdAt }, { id: 'asc' }],
+        skip: pagination.skip,
+        take: pagination.take,
+      }),
+      this.prisma.leaveRequest.count({ where }),
+    ]);
+    const items = await Promise.all(requests.map((request) => this.withEvidencePhotos(request)));
+    return toPaginated(items, total, pagination);
   }
 
   /** Manager inbox includes fresh requests and requests awaiting employee supplementation. */
-  async inbox(branchScope?: { branchIds: string[]; from: Date; to: Date }) {
+  async inbox(
+    query: PaginationQueryDto,
+    branchScope?: { branchIds: string[]; from: Date; to: Date },
+  ) {
     const branchFilter = branchScope
       ? this.branchEmployeeFilter(branchScope.branchIds, branchScope.from, branchScope.to)
       : {};
-    const requests = await this.prisma.leaveRequest.findMany({
-      where: { status: { in: ['PENDING', 'NEEDS_MORE_INFO'] }, ...branchFilter },
-      include: REQUEST_INCLUDE,
-      orderBy: { createdAt: 'asc' },
-    });
-    return Promise.all(requests.map((request) => this.withEvidencePhotos(request)));
+    return this.paginateRequests(
+      { status: { in: ['PENDING', 'NEEDS_MORE_INFO'] }, ...branchFilter },
+      'asc',
+      query,
+    );
   }
 
   async getById(

@@ -1,7 +1,8 @@
 'use client';
 
 import axios from 'axios';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { PaginatedResult } from '@nexus/shared';
 import { api } from '@/lib/api-client';
 import {
   isRemovedNotification,
@@ -331,14 +332,19 @@ export function useAuditLogs(
     entity?: string;
     entityType?: string;
     action?: string;
-    limit?: number;
-    offset?: number;
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    sortBy?: string;
+    sortOrder?: 'asc' | 'desc';
   } = {},
   enabled = true,
 ) {
   return useQuery({
     queryKey: ['audit-logs', filters],
-    queryFn: async () => (await api.get<AuditLog[]>('/audit-logs', { params: filters })).data,
+    queryFn: async () =>
+      (await api.get<PaginatedResult<AuditLog>>('/audit-logs', { params: filters })).data,
     enabled,
+    placeholderData: keepPreviousData,
   });
 }

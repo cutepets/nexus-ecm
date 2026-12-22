@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
 import type { Department, EmployeeDetail, EmployeeListItem, Position } from '@nexus/shared';
@@ -37,7 +37,11 @@ export function useEmployeeBranches(enabled = true) {
 
 // ---- Employees ----
 
-export function useEmployees(filters: EmployeeFilters, enabled = true) {
+export function useEmployees(
+  filters: EmployeeFilters,
+  enabled = true,
+  { keepPrevious = false }: { keepPrevious?: boolean } = {},
+) {
   return useQuery({
     queryKey: keys.list(filters),
     queryFn: async () => {
@@ -47,6 +51,7 @@ export function useEmployees(filters: EmployeeFilters, enabled = true) {
       return data;
     },
     enabled,
+    placeholderData: keepPrevious ? keepPreviousData : undefined,
   });
 }
 

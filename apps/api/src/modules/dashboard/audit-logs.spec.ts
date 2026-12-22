@@ -26,7 +26,7 @@ describe('Audit logs controller & service', () => {
 
   it('rejects non-ALL audit:read scope in DashboardController and forwards entityType + pagination', () => {
     const dashboardService = {
-      auditLogs: vi.fn().mockResolvedValue([]),
+      auditLogsPage: vi.fn().mockResolvedValue({ items: [], total: 0 }),
     };
     const controller = new DashboardController(
       dashboardService as unknown as DashboardService,
@@ -36,7 +36,7 @@ describe('Audit logs controller & service', () => {
     );
 
     expect(() => controller.auditLogs(branchAuditUser)).toThrow(ForbiddenException);
-    expect(dashboardService.auditLogs).not.toHaveBeenCalled();
+    expect(dashboardService.auditLogsPage).not.toHaveBeenCalled();
 
     controller.auditLogs(
       adminUser,
@@ -44,16 +44,44 @@ describe('Audit logs controller & service', () => {
       'PayrollSettings,CompanySetting',
       'UPDATE',
       'u1',
+      '3',
       '50',
-      '10',
+      'an',
+      'entity',
+      'asc',
     );
-    expect(dashboardService.auditLogs).toHaveBeenCalledWith({
+    expect(dashboardService.auditLogsPage).toHaveBeenCalledWith({
       entity: 'PayrollSettings,CompanySetting',
       action: 'UPDATE',
       actorId: 'u1',
-      limit: 50,
-      offset: 10,
+      search: 'an',
+      page: 3,
+      pageSize: 50,
+      sortBy: 'entity',
+      sortOrder: 'asc',
     });
+  });
+
+  it('returns one page of 20 by default with the total, searching and sorting in the database', async () => {
+    const findMany = vi.fn().mockResolvedValue([{ id: 'log-1', before: null, after: null }]);
+    const count = vi.fn().mockResolvedValue(431);
+    const service = new DashboardService({
+      auditLog: { findMany, count },
+    } as unknown as PrismaService);
+
+    const first = await service.auditLogsPage({});
+    expect(first).toMatchObject({ total: 431, page: 1, pageSize: 20, totalPages: 22 });
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 20, skip: 0 }));
+
+    await service.auditLogsPage({ page: 22, search: ' An ', sortBy: 'entity', sortOrder: 'asc' });
+    const call = findMany.mock.lastCall![0];
+    expect(call).toMatchObject({
+      take: 20,
+      skip: 420,
+      orderBy: [{ entity: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
+    });
+    expect(call.where.OR).toContainEqual({ entity: { contains: 'An', mode: 'insensitive' } });
+    expect(count).toHaveBeenLastCalledWith({ where: call.where });
   });
 
   it('supports multi-entity filtering, clamps pagination, validates actions, and redacts sensitive fields', async () => {
@@ -92,7 +120,7 @@ describe('Audit logs controller & service', () => {
         action: 'UPDATE',
       },
       include: { actor: { select: { id: true, fullName: true, email: true } } },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 500,
       skip: 0,
     });

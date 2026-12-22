@@ -9,6 +9,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 
 export class CreateLeaveRequestDto {
   @ApiProperty({
@@ -90,7 +91,7 @@ export class DecisionDto {
   comment?: string;
 }
 
-export class LeaveQueryDto {
+export class LeaveQueryDto extends PaginationQueryDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()

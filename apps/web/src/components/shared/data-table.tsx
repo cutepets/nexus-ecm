@@ -84,6 +84,14 @@ export interface DataTableProps<TData, TValue> {
     onPageChange: (page: number) => void;
     onPageSizeChange: (pageSize: number) => void;
   };
+  /** Optional server-side sorting: rows keep the order received, only `sortableIds` can sort. */
+  manualSorting?: {
+    sorting: SortingState;
+    onSortingChange: (sorting: SortingState) => void;
+    sortableIds: readonly string[];
+  };
+  /** Optional server-side search: the search box is controlled and rows are not filtered here. */
+  manualSearch?: { value: string; onChange: (value: string) => void };
 }
 
 function SortableColumnOption({
@@ -150,8 +158,11 @@ export function DataTable<TData, TValue>({
   contentSized = false,
   rowGroup,
   manualPagination,
+  manualSorting,
+  manualSearch,
 }: DataTableProps<TData, TValue>) {
-  const [sorting, setSorting] = React.useState<SortingState>([]);
+  const [clientSorting, setSorting] = React.useState<SortingState>([]);
+  const sorting = manualSorting?.sorting ?? clientSorting;
   const [globalFilter, setGlobalFilter] = React.useState('');
   const [columnSizing, setColumnSizing] = React.useState<ColumnSizingState>({});
   const [columnOrder, setColumnOrder] = React.useState<ColumnOrderState>([]);
@@ -171,6 +182,17 @@ export function DataTable<TData, TValue>({
               : `column-${index}`),
       ),
     [columns],
+  );
+  const sortableIds = manualSorting?.sortableIds;
+  const tableColumns = React.useMemo(
+    () =>
+      sortableIds
+        ? columns.map((column, index) => ({
+            ...column,
+            enableSorting: sortableIds.includes(columnIds[index]),
+          }))
+        : columns,
+    [columnIds, columns, sortableIds],
   );
   const resolvedTableId = tableId ?? columnIds.join('|');
   const preferencesStorageKey = `nexus:data-table:${resolvedTableId}:columns`;
@@ -293,7 +315,7 @@ export function DataTable<TData, TValue>({
 
   const table = useReactTable({
     data,
-    columns,
+    columns: tableColumns,
     state: {
       sorting,
       globalFilter,
@@ -302,7 +324,16 @@ export function DataTable<TData, TValue>({
       columnVisibility,
       pagination: effectivePagination,
     },
-    onSortingChange: setSorting,
+    ...(manualSorting
+      ? {
+          manualSorting: true,
+          enableMultiSort: false,
+          onSortingChange: (updater: React.SetStateAction<SortingState>) =>
+            manualSorting.onSortingChange(
+              typeof updater === 'function' ? updater(manualSorting.sorting) : updater,
+            ),
+        }
+      : { onSortingChange: setSorting }),
     onGlobalFilterChange: setGlobalFilter,
     onColumnSizingChange: handleColumnSizingChange,
     onColumnOrderChange: setColumnOrder,
@@ -393,8 +424,12 @@ export function DataTable<TData, TValue>({
             <div className="flex min-w-52 items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 sm:max-w-xs sm:flex-1">
               <Search className="size-4 text-ink-subtle" />
               <input
-                value={globalFilter}
-                onChange={(e) => setGlobalFilter(e.target.value)}
+                value={manualSearch ? manualSearch.value : globalFilter}
+                onChange={(e) =>
+                  manualSearch
+                    ? manualSearch.onChange(e.target.value)
+                    : setGlobalFilter(e.target.value)
+                }
                 placeholder={searchPlaceholder}
                 className="w-full bg-transparent text-sm outline-none placeholder:text-ink-subtle"
               />

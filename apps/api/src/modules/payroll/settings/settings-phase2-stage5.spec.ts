@@ -909,7 +909,7 @@ describe('Settings Phase 2 — Stage 5: Timesheet Cutoff, Payroll Cutoff, Remind
     it('forwards single and comma-separated entity / entityType filters across all 9 Phase 2 entities', async () => {
       const findMany = vi.fn().mockResolvedValue([]);
       const dashboardService = new DashboardService({
-        auditLog: { findMany },
+        auditLog: { findMany, count: vi.fn().mockResolvedValue(0) },
       } as unknown as PrismaService);
       const controller = new DashboardController(
         dashboardService,

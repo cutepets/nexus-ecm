@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -27,7 +27,8 @@ import {
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { MANUAL_SCHEDULE_OPTION_VALUE } from '@/features/approvals/correction-request-display';
 import { useAuthStore } from '@/stores/auth-store';
-import { useEmployeeBranches, useEmployees } from '@/features/employees/api';
+import { useEmployeeBranches } from '@/features/employees/api';
+import { EmployeeCombobox } from '@/features/employees/employee-combobox';
 import { useBranches, useWorkSchedules } from '@/features/settings/api';
 import {
   useApplyWorkScheduleRange,
@@ -85,10 +86,6 @@ export default function KalenderPage() {
     ? 'ALL'
     : (currentUser?.permissionScopes?.['employee:read'] ?? (canReadEmployees ? 'ALL' : 'NONE'));
   const generate = useGenerateWorkRoster(month);
-  const { data: employees } = useEmployees(
-    { pageSize: 100, sortBy: 'fullName', sortOrder: 'asc' },
-    canReadEmployees,
-  );
   const { data: employeeBranchOptions } = useEmployeeBranches(canReadEmployees);
   const { data: branchOptions } = useBranches(
     (canManage || canReadBranches) && employeeReadScope !== 'BRANCH',
@@ -1146,7 +1143,6 @@ export default function KalenderPage() {
             entry={editing}
             schedules={schedules ?? []}
             branches={branches}
-            employees={employees?.items ?? []}
             pending={updateDay.isPending}
             onSave={(payload) =>
               updateDay.mutate(payload, { onSuccess: () => setEditing(undefined) })
@@ -1422,10 +1418,10 @@ function CreateRangeDialog({
         <label className="block text-sm">
           Nhân viên
           <EmployeeCombobox
+            className="mt-1"
             value={employeeId}
-            branchId={branchId}
-            branchName={selectedBranch?.name}
-            onChange={setEmployeeId}
+            priorityBranch={{ id: branchId, name: selectedBranch?.name }}
+            onChange={(id) => setEmployeeId(id)}
           />
         </label>
         <label className="block text-sm">
@@ -1534,138 +1530,6 @@ function CreateRangeDialog({
         </div>
       </div>
     </DialogContent>
-  );
-}
-
-function EmployeeCombobox({
-  value,
-  branchId,
-  branchName,
-  onChange,
-  allowClear = false,
-}: {
-  value: string;
-  branchId: string;
-  branchName?: string;
-  onChange: (employeeId: string) => void;
-  allowClear?: boolean;
-}) {
-  const [query, setQuery] = useState('');
-  const [open, setOpen] = useState(false);
-  const listboxId = useId();
-  useEffect(() => {
-    if (!value) setQuery('');
-  }, [value]);
-  const searchTerm = value ? query.split(' · ')[0] : query;
-  const { data: employeeResult, isFetching } = useEmployees({
-    pageSize: 100,
-    search: searchTerm,
-    sortBy: 'fullName',
-    sortOrder: 'asc',
-  });
-  const employees = [...(employeeResult?.items ?? [])].sort((a, b) => {
-    const aPriority = a.primaryBranch?.id === branchId ? 0 : 1;
-    const bPriority = b.primaryBranch?.id === branchId ? 0 : 1;
-    return aPriority - bPriority || a.fullName.localeCompare(b.fullName, 'vi');
-  });
-  const preferredEmployees = employees.filter(
-    (employee) => employee.primaryBranch?.id === branchId,
-  );
-  const otherEmployees = employees.filter((employee) => employee.primaryBranch?.id !== branchId);
-  const chooseEmployee = (employee: (typeof employees)[number]) => {
-    onChange(employee.id);
-    setQuery(`${employee.fullName} · ${employee.employeeNo}`);
-    setOpen(false);
-  };
-
-  return (
-    <div
-      className="relative mt-1"
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
-      }}
-    >
-      <input
-        className={`h-9 w-full rounded-xl border border-border bg-card px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-accent-purple/30 ${allowClear && value ? 'pr-10' : ''}`}
-        role="combobox"
-        aria-autocomplete="list"
-        aria-controls={listboxId}
-        aria-expanded={open}
-        autoComplete="off"
-        value={query}
-        placeholder="Chọn hoặc tìm theo tên, mã nhân viên"
-        onFocus={() => setOpen(true)}
-        onChange={(event) => {
-          setQuery(event.target.value);
-          if (value) onChange('');
-          setOpen(true);
-        }}
-      />
-      {allowClear && value && (
-        <button
-          type="button"
-          aria-label="Bỏ lọc nhân viên"
-          title="Bỏ lọc"
-          className="absolute right-2 top-1.5 inline-flex size-6 items-center justify-center rounded-full text-ink-muted hover:bg-canvas hover:text-ink"
-          onClick={() => {
-            onChange('');
-            setOpen(false);
-          }}
-        >
-          <X className="size-4" />
-        </button>
-      )}
-      {open && (
-        <div
-          id={listboxId}
-          role="listbox"
-          className="absolute z-[60] mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-card-hover"
-        >
-          {isFetching && <p className="px-3 py-2 text-xs text-ink-muted">Đang tìm nhân viên…</p>}
-          {!isFetching && employees.length === 0 && (
-            <p className="px-3 py-3 text-sm text-ink-muted">Không tìm thấy nhân viên.</p>
-          )}
-          {preferredEmployees.length > 0 && (
-            <p className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">
-              Chi nhánh {branchName ?? 'đang chọn'}
-            </p>
-          )}
-          {preferredEmployees.map((employee) => (
-            <button
-              key={employee.id}
-              type="button"
-              role="option"
-              aria-selected={value === employee.id}
-              className={`block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-canvas ${value === employee.id ? 'bg-canvas font-medium' : ''}`}
-              onClick={() => chooseEmployee(employee)}
-            >
-              <span className="block text-ink">{employee.fullName}</span>
-              <span className="block text-xs text-ink-muted">{employee.employeeNo}</span>
-            </button>
-          ))}
-          {otherEmployees.length > 0 && (
-            <p className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">
-              Các chi nhánh khác
-            </p>
-          )}
-          {otherEmployees.map((employee) => (
-            <button
-              key={employee.id}
-              type="button"
-              role="option"
-              aria-selected={value === employee.id}
-              className={`block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-canvas ${value === employee.id ? 'bg-canvas font-medium' : ''}`}
-              onClick={() => chooseEmployee(employee)}
-            >
-              <span className="block text-ink">{employee.fullName}</span>
-              <span className="block text-xs text-ink-muted">
-                {employee.primaryBranch?.name ?? 'Chưa gắn chi nhánh'} · {employee.employeeNo}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -1823,10 +1687,10 @@ function AddShiftDialog({
         <label className="block text-sm">
           Nhân viên
           <EmployeeCombobox
+            className="mt-1"
             value={employeeId}
-            branchId={branchId}
-            branchName={selectedBranch?.name}
-            onChange={setEmployeeId}
+            priorityBranch={{ id: branchId, name: selectedBranch?.name }}
+            onChange={(id) => setEmployeeId(id)}
           />
         </label>
         <label className="block text-sm">
@@ -1921,7 +1785,6 @@ function EditDayDialog({
   entry,
   schedules,
   branches,
-  employees,
   pending,
   onSave,
   onClose,
@@ -1936,7 +1799,6 @@ function EditDayDialog({
     secondEndTime?: string | null;
   }>;
   branches: Array<{ id: string; name: string }>;
-  employees: Array<{ id: string; fullName: string }>;
   pending: boolean;
   onSave: (payload: {
     employeeId: string;
@@ -2007,13 +1869,12 @@ function EditDayDialog({
       <div className="mt-4 space-y-3">
         <label className="block text-sm">
           Nhân viên
-          <Select value={employeeId} onChange={(event) => setEmployeeId(event.target.value)}>
-            {employees.map((employee) => (
-              <option key={employee.id} value={employee.id}>
-                {employee.fullName}
-              </option>
-            ))}
-          </Select>
+          <EmployeeCombobox
+            className="mt-1"
+            value={employeeId}
+            selectedLabel={employeeId === entry.employee.id ? entry.employee.fullName : undefined}
+            onChange={(id) => setEmployeeId(id)}
+          />
         </label>
         <label className="block text-sm">
           Mẫu ca

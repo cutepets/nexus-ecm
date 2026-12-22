@@ -38,7 +38,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { api } from '@/lib/api-client';
 import { cn, formatCurrency, formatHours } from '@/lib/utils';
 import { formatVnDate, formatVnDateTime, vnTodayIso } from '@/lib/vn-time';
-import { useEmployees } from '@/features/employees/api';
+import { EmployeeCombobox } from '@/features/employees/employee-combobox';
 import type { AttendanceDetail, AttendanceRecord } from '@/features/attendance/api';
 import { AttendanceDayDialog } from '@/features/attendance/attendance-day-dialog';
 import { HistoryAttendanceView } from '@/features/attendance/history-attendance-view';
@@ -296,10 +296,6 @@ function TimesheetsPageContent() {
       canReadTimesheet &&
       activeView === 'period' &&
       Boolean(selectedPeriodId),
-  );
-  const employeesQuery = useEmployees(
-    { pageSize: 100, sortBy: 'fullName', sortOrder: 'asc' },
-    !shouldRedirectToApprovals && canReadTimesheet && canReadEmployees && activeView === 'period',
   );
 
   const createPeriod = useCreateTimesheetPeriod();
@@ -645,20 +641,15 @@ function TimesheetsPageContent() {
 
                 <label className="min-w-0 flex-1 text-sm font-medium text-ink sm:min-w-[14rem] sm:max-w-[18rem]">
                   Nhân viên
-                  <Select
-                    className="mt-1 min-h-11 w-full"
-                    aria-label="Lọc nhân viên"
+                  <EmployeeCombobox
+                    className="mt-1 min-h-11"
+                    ariaLabel="Lọc nhân viên"
+                    placeholder="Tất cả nhân viên"
+                    allowClear
                     value={employeeId}
-                    onChange={(event) => setEmployeeId(event.target.value)}
+                    onChange={(id) => setEmployeeId(id)}
                     disabled={!selectedPeriodId}
-                  >
-                    <option value="">Tất cả nhân viên</option>
-                    {employeesQuery.data?.items.map((employee) => (
-                      <option key={employee.id} value={employee.id}>
-                        {employee.fullName} · {employee.employeeNo}
-                      </option>
-                    ))}
-                  </Select>
+                  />
                 </label>
               </div>
 
@@ -902,20 +893,15 @@ function TimesheetsPageContent() {
               <div className="mt-4 space-y-3">
                 <label className="block space-y-1 text-xs font-medium text-ink-muted">
                   <span>Nhân viên</span>
-                  <Select
-                    className="min-h-11 w-full"
-                    aria-label="Lọc nhân viên"
+                  <EmployeeCombobox
+                    className="min-h-11"
+                    ariaLabel="Lọc nhân viên"
+                    placeholder="Tất cả nhân viên"
+                    allowClear
                     value={employeeId}
-                    onChange={(event) => setEmployeeId(event.target.value)}
+                    onChange={(id) => setEmployeeId(id)}
                     disabled={!selectedPeriodId}
-                  >
-                    <option value="">Tất cả nhân viên</option>
-                    {employeesQuery.data?.items.map((employee) => (
-                      <option key={employee.id} value={employee.id}>
-                        {employee.fullName} · {employee.employeeNo}
-                      </option>
-                    ))}
-                  </Select>
+                  />
                 </label>
                 <div className="flex items-center justify-end gap-2 pt-2">
                   {employeeId ? (

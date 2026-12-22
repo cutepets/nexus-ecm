@@ -176,6 +176,23 @@ export function useCompensations(employeeId?: string, enabled = true) {
   });
 }
 
+/** Đơn giá giờ hiện hành của các nhân viên đang hiển thị (tối đa 100). */
+export function useCurrentHourlyRates(employeeIds: string[], enabled = true) {
+  const ids = [...employeeIds].sort().join(',');
+  return useQuery({
+    queryKey: ['payroll', 'compensations', 'current-rates', ids],
+    queryFn: async () =>
+      (
+        await api.get<{ employeeId: string; hourlyRate: number }[]>(
+          '/payroll/compensations/current-rates',
+          { params: { employeeIds: ids } },
+        )
+      ).data,
+    enabled: enabled && ids.length > 0,
+    retry: (failureCount, error) => !isForbiddenError(error) && failureCount < 1,
+  });
+}
+
 export function useEffectiveCompensation(employeeId: string, date: string, enabled = true) {
   return useQuery({
     queryKey: ['payroll', 'compensations', 'effective', employeeId, date],

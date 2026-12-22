@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -8,6 +8,8 @@ import { Check, ChevronDown, Filter, Plus, RotateCcw, ScanFace, Search } from 'l
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
 import type { ColumnDef } from '@tanstack/react-table';
 import { DataTable } from '@/components/shared/data-table';
+import { ListPager } from '@/components/shared/list-pager';
+import { useServerPagination, useServerTable } from '@/components/shared/use-server-table';
 import { EmptyState } from '@/components/shared/empty-state';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
@@ -33,7 +35,11 @@ import {
   formatUpcomingExitBadgeLabel,
   hasUpcomingExit,
 } from '@/features/employees/employee-date-marker';
-import { formatVnd, getPayrollPermissionScope, useCompensations } from '@/features/payroll/api';
+import {
+  formatVnd,
+  getPayrollPermissionScope,
+  useCurrentHourlyRates,
+} from '@/features/payroll/api';
 import { vnTodayIso } from '@/lib/vn-time';
 
 const EnrollScanner = dynamic(
@@ -134,6 +140,8 @@ const WORK_STATUS_FILTERS = [
   { value: 'INACTIVE', label: 'Thôi việc' },
   { value: 'ABANDONED', label: 'Bỏ việc' },
 ] as const;
+// Các cột backend sắp xếp được
+const EMPLOYEE_SORTABLE_COLUMNS = ['employeeNo', 'fullName', 'workStatus', 'joinDate'] as const;
 type WorkStatusFilter = (typeof WORK_STATUS_FILTERS)[number]['value'];
 
 export default function KaryawanPage() {
@@ -149,10 +157,7 @@ export default function KaryawanPage() {
   const statusFilter =
     workStatuses.filter((status) => status !== 'UPCOMING_EXIT').join(',') || undefined;
   const [branchId, setBranchId] = useState('');
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const searchComposingRef = useRef(false);
   const [faceEmployee, setFaceEmployee] = useState<EmployeeListItem | null>(null);
   const [faceAppendMode, setFaceAppendMode] = useState(false);
   const [faceDeleteEmployee, setFaceDeleteEmployee] = useState<EmployeeListItem | null>(null);
@@ -175,45 +180,33 @@ export default function KaryawanPage() {
 
   const { data: departments } = useDepartments();
   const { data: branches } = useEmployeeBranches();
-  const { data: compensations } = useCompensations(undefined, canReadPayrollAll);
-  const effectiveHourlyRateByEmployeeId = useMemo(() => {
-    const map = new Map<string, { rate: number; effectiveFrom: string; createdAt: string }>();
-    const today = vnTodayIso();
-    for (const item of compensations ?? []) {
-      const effectiveDay = item.effectiveFrom.slice(0, 10);
-      if (effectiveDay > today) continue;
-      const existing = map.get(item.employeeId);
-      if (
-        !existing ||
-        effectiveDay > existing.effectiveFrom ||
-        (effectiveDay === existing.effectiveFrom && item.createdAt > existing.createdAt)
-      ) {
-        map.set(item.employeeId, {
-          rate: item.hourlyRate,
-          effectiveFrom: effectiveDay,
-          createdAt: item.createdAt,
-        });
-      }
-    }
-    return map;
-  }, [compensations]);
-  const { data, isLoading, isError } = useEmployees({
-    pageSize: 100,
-    departmentId: departmentId || undefined,
-    workStatus: statusFilter,
-    upcomingExit: includesUpcomingExit || undefined,
-    branchId: branchId || undefined,
-  });
-  const filteredEmployees = useMemo(() => {
-    const items = isError ? [] : (data?.items ?? []);
-    const query = search.trim().toLocaleLowerCase('vi-VN');
-    if (!query) return items;
-    return items.filter((employee) =>
-      [employee.fullName, employee.employeeNo, employee.email].some((value) =>
-        value?.toLocaleLowerCase('vi-VN').includes(query),
-      ),
-    );
-  }, [data?.items, isError, search]);
+  const table = useServerTable([departmentId, branchId, ...workStatuses].join('|'));
+  const { data, isLoading, isError, isPlaceholderData } = useEmployees(
+    {
+      ...table.params,
+      departmentId: departmentId || undefined,
+      workStatus: statusFilter,
+      upcomingExit: includesUpcomingExit || undefined,
+      branchId: branchId || undefined,
+    },
+    true,
+    { keepPrevious: true },
+  );
+  const pagination = useServerPagination(table, data, isPlaceholderData);
+  const employees = useMemo(() => (isError ? [] : (data?.items ?? [])), [data?.items, isError]);
+  const { data: hourlyRates } = useCurrentHourlyRates(
+    employees.map((employee) => employee.id),
+    canReadPayrollAll,
+  );
+  const hourlyRateByEmployeeId = useMemo(
+    () => new Map(hourlyRates?.map((item) => [item.employeeId, item.hourlyRate])),
+    [hourlyRates],
+  );
+  const emptyTitle = isError
+    ? 'Không tải được dữ liệu'
+    : table.params.search
+      ? 'Không tìm thấy nhân viên'
+      : 'Chưa có nhân viên';
 
   const columns = useMemo<ColumnDef<EmployeeListItem>[]>(
     () => [
@@ -424,14 +417,14 @@ export default function KaryawanPage() {
                     id: 'hourlyRate',
                     header: 'Đơn giá giờ',
                     accessorFn: (row: EmployeeListItem) => {
-                      const match = effectiveHourlyRateByEmployeeId.get(row.id);
-                      return match ? formatVnd(match.rate) : '';
+                      const match = hourlyRateByEmployeeId.get(row.id);
+                      return match === undefined ? '' : formatVnd(match);
                     },
                     cell: ({ row }: { row: { original: EmployeeListItem } }) => {
-                      const match = effectiveHourlyRateByEmployeeId.get(row.original.id);
+                      const match = hourlyRateByEmployeeId.get(row.original.id);
                       return (
                         <div className="text-right tabular-nums">
-                          {match ? formatVnd(match.rate) : ''}
+                          {match === undefined ? '' : formatVnd(match)}
                         </div>
                       );
                     },
@@ -518,7 +511,7 @@ export default function KaryawanPage() {
           ]
         : []),
     ],
-    [canEnrollFace, canReadPayroll, canReadPayrollAll, effectiveHourlyRateByEmployeeId, purgeFace],
+    [canEnrollFace, canReadPayroll, canReadPayrollAll, hourlyRateByEmployeeId, purgeFace],
   );
 
   const renderFilterControls = () => (
@@ -618,7 +611,7 @@ export default function KaryawanPage() {
     (departmentId ? 1 : 0) + (branchId ? 1 : 0) + (isCustomWorkStatus ? 1 : 0);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 md:gap-6">
+    <div className="flex min-h-0 flex-col gap-4 md:h-full md:gap-6">
       <div className="flex min-w-0 items-center justify-between gap-2">
         <div className="min-w-0">
           <h1 className="truncate text-2xl font-bold tracking-tight text-ink">Nhân viên</h1>
@@ -657,23 +650,8 @@ export default function KaryawanPage() {
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
             <Input
-              value={searchInput}
-              onCompositionStart={() => {
-                searchComposingRef.current = true;
-              }}
-              onCompositionEnd={(event) => {
-                searchComposingRef.current = false;
-                const val = event.currentTarget.value;
-                setSearchInput(val);
-                setSearch(val);
-              }}
-              onChange={(event) => {
-                const val = event.target.value;
-                setSearchInput(val);
-                if (!searchComposingRef.current) {
-                  setSearch(val);
-                }
-              }}
+              value={table.searchInput}
+              onChange={(event) => table.setSearchInput(event.target.value)}
               className="pl-9"
               placeholder="Tên, mã NV, email…"
               aria-label="Tìm nhân viên"
@@ -702,9 +680,9 @@ export default function KaryawanPage() {
               <Skeleton key={index} className="h-24 w-full rounded-card" />
             ))}
           </div>
-        ) : filteredEmployees.length > 0 ? (
+        ) : employees.length > 0 ? (
           <div className="space-y-2.5">
-            {filteredEmployees.map((emp) => {
+            {employees.map((emp) => {
               const marker = employeeDateMarker(emp.joinDate, emp.exitDate);
               const upcoming = hasUpcomingExit(emp.workStatus, emp.exitDate);
               const enrolled = (emp._count?.faceProfiles ?? 0) > 0;
@@ -823,12 +801,10 @@ export default function KaryawanPage() {
                 </div>
               );
             })}
+            <ListPager {...pagination} />
           </div>
         ) : (
-          <EmptyState
-            title={isError ? 'Không tải được dữ liệu' : 'Chưa có nhân viên'}
-            className="border border-border bg-card"
-          />
+          <EmptyState title={emptyTitle} className="border border-border bg-card" />
         )}
       </div>
 
@@ -838,7 +814,13 @@ export default function KaryawanPage() {
           tableId="employee-directory"
           fillAvailableHeight
           columns={columns}
-          data={filteredEmployees}
+          data={employees}
+          manualPagination={pagination}
+          manualSorting={{
+            sorting: table.sorting,
+            onSortingChange: table.setSorting,
+            sortableIds: EMPLOYEE_SORTABLE_COLUMNS,
+          }}
           initialColumnVisibility={EMPLOYEE_HIDDEN_COLUMNS}
           loading={isLoading && !isError}
           searchable={false}
@@ -847,23 +829,8 @@ export default function KaryawanPage() {
               <div className="relative min-w-0 flex-1 sm:min-w-[260px] sm:max-w-md">
                 <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
                 <Input
-                  value={searchInput}
-                  onCompositionStart={() => {
-                    searchComposingRef.current = true;
-                  }}
-                  onCompositionEnd={(event) => {
-                    searchComposingRef.current = false;
-                    const val = event.currentTarget.value;
-                    setSearchInput(val);
-                    setSearch(val);
-                  }}
-                  onChange={(event) => {
-                    const val = event.target.value;
-                    setSearchInput(val);
-                    if (!searchComposingRef.current) {
-                      setSearch(val);
-                    }
-                  }}
+                  value={table.searchInput}
+                  onChange={(event) => table.setSearchInput(event.target.value)}
                   className="pl-9"
                   placeholder="Tìm theo tên, mã NV, email…"
                   aria-label="Tìm nhân viên"
@@ -872,7 +839,7 @@ export default function KaryawanPage() {
               <div className="flex items-center gap-3">{renderFilterControls()}</div>
             </>
           }
-          emptyTitle={isError ? 'Không tải được dữ liệu' : 'Chưa có nhân viên'}
+          emptyTitle={emptyTitle}
           onRowClick={(row) => router.push(`/dashboard/nhan-vien/${row.id}`)}
         />
       </div>

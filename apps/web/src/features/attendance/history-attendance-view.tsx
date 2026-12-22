@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { useAuthStore } from '@/stores/auth-store';
-import { useEmployees } from '@/features/employees/api';
+import { useEmployeeSearch } from '@/features/employees/use-employee-search';
 import {
   useAttendanceDetail,
   useAttendanceHistory,
@@ -101,19 +101,7 @@ export function HistoryAttendanceView({
     [filters],
   );
   const { data: list, isLoading } = useAttendanceHistory(query);
-  const { data: employees } = useEmployees(
-    {
-      pageSize: 100,
-      sortBy: 'fullName',
-      sortOrder: 'asc',
-    },
-    canReadEmployees,
-  );
-  const matchingEmployees = employees?.items.filter((employee) =>
-    `${employee.fullName} ${employee.employeeNo}`
-      .toLocaleLowerCase('vi-VN')
-      .includes(employeeSearch.trim().toLocaleLowerCase('vi-VN')),
-  );
+  const employeeOptions = useEmployeeSearch(employeeSearch, canReadEmployees && employeeFilterOpen);
 
   const overlappingLockedPeriods = useMemo(
     () => findOverlappingLockedPeriods(timesheetPeriods, filters.from, filters.to),
@@ -360,7 +348,7 @@ export function HistoryAttendanceView({
                         >
                           Bỏ chọn tất cả
                         </button>
-                        {matchingEmployees?.map((employee) => (
+                        {employeeOptions.items.map((employee) => (
                           <button
                             key={employee.id}
                             type="button"
@@ -383,9 +371,15 @@ export function HistoryAttendanceView({
                             {employee.fullName} · {employee.employeeNo}
                           </button>
                         ))}
-                        {matchingEmployees?.length === 0 ? (
+                        {employeeOptions.isSearching ? (
+                          <p className="px-3 py-2 text-xs text-ink-muted">Đang tìm nhân viên…</p>
+                        ) : employeeOptions.items.length === 0 ? (
                           <p className="px-3 py-2 text-sm text-ink-muted">
                             Không tìm thấy nhân viên
+                          </p>
+                        ) : employeeOptions.remaining > 0 ? (
+                          <p className="px-3 py-2 text-xs text-ink-muted">
+                            Còn {employeeOptions.remaining} nhân viên khác
                           </p>
                         ) : null}
                       </div>
@@ -557,7 +551,7 @@ export function HistoryAttendanceView({
                     >
                       Bỏ chọn tất cả
                     </button>
-                    {matchingEmployees?.map((employee) => (
+                    {employeeOptions.items.map((employee) => (
                       <button
                         key={employee.id}
                         type="button"
@@ -580,8 +574,14 @@ export function HistoryAttendanceView({
                         {employee.fullName} · {employee.employeeNo}
                       </button>
                     ))}
-                    {matchingEmployees?.length === 0 ? (
+                    {employeeOptions.isSearching ? (
+                      <p className="px-3 py-2 text-xs text-ink-muted">Đang tìm nhân viên…</p>
+                    ) : employeeOptions.items.length === 0 ? (
                       <p className="px-3 py-2 text-sm text-ink-muted">Không tìm thấy nhân viên</p>
+                    ) : employeeOptions.remaining > 0 ? (
+                      <p className="px-3 py-2 text-xs text-ink-muted">
+                        Còn {employeeOptions.remaining} nhân viên khác
+                      </p>
                     ) : null}
                   </div>
                 ) : null}

@@ -1,8 +1,10 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@nexus/database';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { AuditContext, AuditService } from '../../core/audit/audit.service';
-import { CreateCandidateDto, UpdateCandidateDto } from './dto/candidate.dto';
+import { resolvePagination, toPaginated } from '../../common/dto/pagination-query.dto';
+import { CandidateQueryDto, CreateCandidateDto, UpdateCandidateDto } from './dto/candidate.dto';
 
 const CANDIDATE_INCLUDE = {
   desiredBranches: { include: { branch: { select: { id: true, name: true } } } },
@@ -17,12 +19,33 @@ export class CandidatesService {
     private readonly audit: AuditService,
   ) {}
 
-  async list() {
-    const candidates = await this.prisma.candidate.findMany({
-      include: CANDIDATE_INCLUDE,
-      orderBy: { updatedAt: 'desc' },
-    });
-    return Promise.all(candidates.map((candidate) => this.withPhotoUrl(candidate)));
+  async list(query: CandidateQueryDto) {
+    const pagination = resolvePagination(query);
+    const search = query.search?.trim();
+    const contains = { contains: search, mode: 'insensitive' as const };
+    const where: Prisma.CandidateWhereInput = search
+      ? {
+          OR: [
+            { fullName: contains },
+            { phone: contains },
+            { address: contains },
+            { source: contains },
+            { desiredBranches: { some: { branch: { name: contains } } } },
+          ],
+        }
+      : {};
+    const [candidates, total] = await Promise.all([
+      this.prisma.candidate.findMany({
+        where,
+        include: CANDIDATE_INCLUDE,
+        orderBy: [{ [query.sortBy ?? 'updatedAt']: query.sortOrder ?? 'desc' }, { id: 'asc' }],
+        skip: pagination.skip,
+        take: pagination.take,
+      }),
+      this.prisma.candidate.count({ where }),
+    ]);
+    const items = await Promise.all(candidates.map((candidate) => this.withPhotoUrl(candidate)));
+    return toPaginated(items, total, pagination);
   }
 
   async branches() {

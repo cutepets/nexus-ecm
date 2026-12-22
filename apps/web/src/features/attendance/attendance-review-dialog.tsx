@@ -19,7 +19,7 @@ import { Select } from '@/components/ui/select';
 import { TimeInput } from '@/components/ui/time-input';
 import { MANUAL_SCHEDULE_OPTION_VALUE } from '@/features/approvals/correction-request-display';
 import { extractActualPunchTimes } from '@/features/approvals/work-approval-edit-api';
-import { useEmployees } from '@/features/employees/api';
+import { EmployeeCombobox } from '@/features/employees/employee-combobox';
 import { vnIsoFromWorkDateAndTime, vnTodayIso } from '@/lib/vn-time';
 import {
   type AttendanceCheckResult,
@@ -151,10 +151,6 @@ export function AttendanceReviewDialog({
     record.workDate,
   ]);
 
-  const { data: employees } = useEmployees(
-    { pageSize: 100, sortBy: 'fullName', sortOrder: 'asc' },
-    open && reviewReason === 'FACE_UNRECOGNIZED',
-  );
   const selectedEmployeeId = employeeId || record.employee.id;
   const ownEmployeeId = useAuthStore((state) => state.user?.employeeId ?? '');
   const hasPermission = useAuthStore((state) => state.hasPermission);
@@ -432,18 +428,12 @@ export function AttendanceReviewDialog({
           </fieldset>
           {reviewReason === 'FACE_UNRECOGNIZED' ? (
             <div>
-              <Label>Tài khoản cần ghi nhận lượt chấm</Label>
-              <Select
+              <Label htmlFor="review-target-employee">Tài khoản cần ghi nhận lượt chấm</Label>
+              <EmployeeCombobox
+                id="review-target-employee"
                 value={reviewTargetEmployeeId}
-                onChange={(event) => setReviewTargetEmployeeId(event.target.value)}
-              >
-                <option value="">Chọn nhân viên</option>
-                {employees?.items.map((employee) => (
-                  <option key={employee.id} value={employee.id}>
-                    {employee.fullName} · {employee.employeeNo}
-                  </option>
-                ))}
-              </Select>
+                onChange={(id) => setReviewTargetEmployeeId(id)}
+              />
             </div>
           ) : null}
           {reviewReason === 'GPS_UNAVAILABLE' ? (

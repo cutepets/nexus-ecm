@@ -2,7 +2,15 @@ import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@nexus/database';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { resolveSafeTimezone, workDateInTimeZone } from '../../common/utils/company-time';
+import { resolvePagination, toPaginated } from '../../common/dto/pagination-query.dto';
 import { EffectiveAttendanceResolver } from '../attendance/effective-attendance.resolver';
+
+interface AuditLogFilters {
+  entity?: string;
+  action?: string;
+  actorId?: string;
+  search?: string;
+}
 
 const VALID_AUDIT_ACTIONS = new Set([
   'LOGIN',
@@ -143,13 +151,7 @@ export class DashboardService {
   }
 
   /** Audit log viewer with optional filters, pagination, and sensitive-field redaction. */
-  async auditLogs(filters: {
-    entity?: string;
-    action?: string;
-    actorId?: string;
-    limit?: number;
-    offset?: number;
-  }) {
+  private auditLogWhere(filters: AuditLogFilters): Prisma.AuditLogWhereInput {
     const entities = filters.entity
       ? filters.entity
           .split(',')
@@ -160,10 +162,8 @@ export class DashboardService {
     if (normalizedAction && !VALID_AUDIT_ACTIONS.has(normalizedAction)) {
       throw new BadRequestException(`Invalid audit action: ${filters.action}`);
     }
-    const take = Math.min(500, Math.max(1, Math.trunc(filters.limit ?? 200)));
-    const skip = Math.max(0, Math.trunc(filters.offset ?? 0));
-
-    const where: Prisma.AuditLogWhereInput = {
+    const search = filters.search?.trim();
+    return {
       ...(entities.length === 1
         ? { entity: entities[0] }
         : entities.length > 1
@@ -173,11 +173,56 @@ export class DashboardService {
         ? { action: normalizedAction as Prisma.AuditLogWhereInput['action'] }
         : {}),
       ...(filters.actorId?.trim() ? { actorId: filters.actorId.trim() } : {}),
+      ...(search
+        ? {
+            OR: [
+              { entity: { contains: search, mode: 'insensitive' } },
+              { entityId: { contains: search, mode: 'insensitive' } },
+              { actor: { is: { fullName: { contains: search, mode: 'insensitive' } } } },
+              { actor: { is: { email: { contains: search, mode: 'insensitive' } } } },
+            ],
+          }
+        : {}),
     };
+  }
+
+  /** Một trang nhật ký kèm tổng số dòng khớp bộ lọc. */
+  async auditLogsPage(
+    filters: AuditLogFilters & {
+      page?: number;
+      pageSize?: number;
+      sortBy?: string;
+      sortOrder?: string;
+    },
+  ) {
+    const pagination = resolvePagination(filters);
+    const [items, total] = await Promise.all([
+      this.auditLogs({ ...filters, limit: pagination.take, offset: pagination.skip }),
+      this.prisma.auditLog.count({ where: this.auditLogWhere(filters) }),
+    ]);
+    return toPaginated(items, total, pagination);
+  }
+
+  async auditLogs(
+    filters: AuditLogFilters & {
+      limit?: number;
+      offset?: number;
+      sortBy?: string;
+      sortOrder?: string;
+    },
+  ) {
+    const where = this.auditLogWhere(filters);
+    const take = Math.min(500, Math.max(1, Math.trunc(filters.limit ?? 200)));
+    const skip = Math.max(0, Math.trunc(filters.offset ?? 0));
+    const sortOrder = filters.sortOrder === 'asc' ? 'asc' : 'desc';
+    const orderBy: Prisma.AuditLogOrderByWithRelationInput[] =
+      filters.sortBy === 'action' || filters.sortBy === 'entity'
+        ? [{ [filters.sortBy]: sortOrder }, { createdAt: 'desc' }, { id: 'desc' }]
+        : [{ createdAt: sortOrder }, { id: sortOrder }];
     const rows = await this.prisma.auditLog.findMany({
       where,
       include: { actor: { select: { id: true, fullName: true, email: true } } },
-      orderBy: { createdAt: 'desc' },
+      orderBy,
       take,
       skip,
     });

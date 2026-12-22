@@ -42,6 +42,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useEmployeeBranches, useEmployees } from '@/features/employees/api';
+import { EmployeeCombobox } from '@/features/employees/employee-combobox';
 import {
   formatPayrollNumber,
   formatSignedVnd,
@@ -675,6 +676,11 @@ export function PayrollBoard({
   const [month, setMonth] = useState(() => vnCurrentPayrollMonth());
   const [branchId, setBranchId] = useState('');
   const [employeeId, setEmployeeId] = useState('');
+  const [pickedEmployee, setPickedEmployee] = useState<{
+    id: string;
+    fullName: string;
+    employeeNo: string;
+  }>();
   const [statusFilter, setStatusFilter] = useState<PayslipStatus | ''>('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
@@ -804,15 +810,6 @@ export function PayrollBoard({
 
   const branchOptions = useMemo(() => branchesQuery.data ?? [], [branchesQuery.data]);
 
-  const employeeOptions = useMemo(() => {
-    if (isSelfScope) return [];
-    return excludeDirectorCandidates(employeesQuery.data?.items).map((emp) => ({
-      id: emp.id,
-      fullName: emp.fullName,
-      employeeNo: emp.employeeNo,
-    }));
-  }, [employeesQuery.data?.items, isSelfScope]);
-
   useEffect(() => {
     setSelectedRowIds(new Set());
   }, [month, branchId, employeeId, statusFilter, page, pageSize]);
@@ -878,7 +875,7 @@ export function PayrollBoard({
     if (selectedBranchName) parts.push(selectedBranchName);
     if (employeeId) {
       const found =
-        employeeOptions.find((emp) => emp.id === employeeId) ??
+        (pickedEmployee?.id === employeeId ? pickedEmployee : undefined) ??
         items.find((item) => item.employeeId === employeeId);
       if (found) {
         parts.push(PAYROLL_MESSAGES.filters.employeePrefix(found.fullName, found.employeeNo));
@@ -892,7 +889,7 @@ export function PayrollBoard({
       );
     }
     return parts.length ? parts.join(' · ') : PAYROLL_MESSAGES.filters.allBranchesAndStatuses;
-  }, [employeeId, employeeOptions, items, selectedBranchName, statusConfigOverrides, statusFilter]);
+  }, [employeeId, pickedEmployee, items, selectedBranchName, statusConfigOverrides, statusFilter]);
 
   const isAnyBatchActionBusy =
     isRecalculatingBatch ||
@@ -1884,22 +1881,20 @@ export function PayrollBoard({
               ) : null}
 
               {!isSelfScope ? (
-                <Select
+                <EmployeeCombobox
                   value={employeeId}
-                  onChange={(event) => {
-                    setEmployeeId(event.target.value);
+                  onChange={(id, employee) => {
+                    setEmployeeId(id);
+                    setPickedEmployee(employee);
                     setPage(1);
                   }}
-                  aria-label={PAYROLL_MESSAGES.filters.employeeAria}
-                  className="w-full sm:w-52"
-                >
-                  <option value="">{PAYROLL_MESSAGES.filters.employeeAll}</option>
-                  {employeeOptions.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.fullName} ({emp.employeeNo})
-                    </option>
-                  ))}
-                </Select>
+                  ariaLabel={PAYROLL_MESSAGES.filters.employeeAria}
+                  placeholder={PAYROLL_MESSAGES.filters.employeeAll}
+                  allowClear
+                  branchId={branchId}
+                  filterItems={(items) => excludeDirectorCandidates(items)}
+                  className="sm:w-52"
+                />
               ) : null}
 
               <Select
@@ -2532,22 +2527,19 @@ export function PayrollBoard({
                     <span className="text-xs font-medium text-ink-muted">
                       {PAYROLL_MESSAGES.columns.fullName}
                     </span>
-                    <Select
+                    <EmployeeCombobox
                       value={employeeId}
-                      onChange={(event) => {
-                        setEmployeeId(event.target.value);
+                      onChange={(id, employee) => {
+                        setEmployeeId(id);
+                        setPickedEmployee(employee);
                         setPage(1);
                       }}
-                      aria-label={PAYROLL_MESSAGES.filters.employeeAria}
-                      className="w-full"
-                    >
-                      <option value="">{PAYROLL_MESSAGES.filters.employeeAll}</option>
-                      {employeeOptions.map((emp) => (
-                        <option key={emp.id} value={emp.id}>
-                          {emp.fullName} ({emp.employeeNo})
-                        </option>
-                      ))}
-                    </Select>
+                      ariaLabel={PAYROLL_MESSAGES.filters.employeeAria}
+                      placeholder={PAYROLL_MESSAGES.filters.employeeAll}
+                      allowClear
+                      branchId={branchId}
+                      filterItems={(items) => excludeDirectorCandidates(items)}
+                    />
                   </label>
                 ) : null}
 

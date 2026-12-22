@@ -51,7 +51,7 @@ export default function NewLeavePage() {
   const [evidencePhotos, setEvidencePhotos] = useState<string[]>([]);
   const [compressingPhotos, setCompressingPhotos] = useState(false);
 
-  const { data: balances } = useLeaveBalances(employeeId);
+  const { data: balances, isLoading: loadingBalances } = useLeaveBalances(employeeId);
   const selectedType = types?.find((t) => t.id === leaveTypeId);
 
   const balanceByTypeId = useMemo(() => {
@@ -71,14 +71,11 @@ export default function NewLeavePage() {
 
   const leaveDays = inclusiveDays(startDate, endDate);
   const selectedBalance = selectedType ? balanceByTypeId.get(selectedType.id) : undefined;
-  const remainingDays =
-    selectedType && selectedType.defaultQuota > 0
-      ? (selectedBalance?.remaining ?? selectedType.defaultQuota)
-      : null;
-  const allocatedDays =
-    selectedType && selectedType.defaultQuota > 0
-      ? (selectedBalance?.allocated ?? selectedType.defaultQuota)
-      : null;
+  // Không có số dư (hoặc không được xem) thì để trống, không lấy hạn mức mặc định thay thế.
+  const hasQuota = Boolean(selectedType && selectedType.defaultQuota > 0);
+  const remainingDays = hasQuota ? (selectedBalance?.remaining ?? null) : null;
+  const allocatedDays = hasQuota ? (selectedBalance?.allocated ?? null) : null;
+  const missingBalanceText = loadingBalances ? 'đang tải số dư' : 'chưa có số dư';
   const exceedsQuota = Boolean(
     remainingDays !== null && leaveDays > 0 && leaveDays > remainingDays,
   );
@@ -170,7 +167,9 @@ export default function NewLeavePage() {
                 {types?.map((t) => {
                   const bal = balanceByTypeId.get(t.id);
                   const quotaSuffix =
-                    t.defaultQuota > 0 ? ` (còn ${bal ? bal.remaining : t.defaultQuota} ngày)` : '';
+                    t.defaultQuota > 0
+                      ? ` (${bal ? `còn ${bal.remaining} ngày` : missingBalanceText})`
+                      : '';
                   return (
                     <option key={t.id} value={t.id}>
                       {formatLeaveTypeName(t.name)}
@@ -229,6 +228,8 @@ export default function NewLeavePage() {
                       <span className="ml-1 font-semibold">(Vượt quá quỹ phép còn lại)</span>
                     ) : null}
                   </>
+                ) : hasQuota ? (
+                  <span> · Quỹ phép: {missingBalanceText}</span>
                 ) : selectedType.requiresDoc ? (
                   <span> · Bắt buộc đính kèm giấy khám bệnh / đơn thuốc hoặc ảnh minh chứng</span>
                 ) : (

@@ -165,7 +165,45 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
     tx?: Prisma.TransactionClient,
   ): Promise<void> {
     if (!this.integrations) return;
-    await this.integrations.emitWebhookEvent(eventType, payload, tx);
+    const profile = await this.loadEmployeeWebhookProfile(payload.employeeId, tx);
+    await this.integrations.emitWebhookEvent(eventType, { ...payload, ...profile }, tx);
+  }
+
+  /**
+   * Hồ sơ không nhạy cảm gửi kèm webhook nhân viên (D4): tài khoản, liên hệ, chức danh,
+   * phòng ban, chi nhánh. Không bao giờ gửi lương, CCCD, sinh trắc/khuôn mặt.
+   * Nhân viên đã bị xoá hẳn thì trả về rỗng (payload gốc vẫn đủ để bên nhận xử lý).
+   */
+  private async loadEmployeeWebhookProfile(
+    employeeId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<Record<string, unknown>> {
+    const db = tx ?? this.prisma;
+    if (typeof db.employee?.findUnique !== 'function') return {};
+    const row = await db.employee.findUnique({
+      where: { id: employeeId },
+      select: {
+        email: true,
+        phone: true,
+        jobTitle: true,
+        user: { select: { username: true, email: true } },
+        position: { select: { title: true } },
+        department: { select: { code: true, name: true } },
+        primaryBranch: { select: { code: true, name: true } },
+      },
+    });
+    if (!row) return {};
+    return {
+      username: row.user?.username ?? null,
+      email: row.email ?? row.user?.email ?? null,
+      phone: row.phone ?? null,
+      jobTitle: row.jobTitle ?? null,
+      position: row.position ? { title: row.position.title } : null,
+      department: row.department ? { code: row.department.code, name: row.department.name } : null,
+      primaryBranch: row.primaryBranch
+        ? { code: row.primaryBranch.code, name: row.primaryBranch.name }
+        : null,
+    };
   }
 
   private async loadPasswordPolicy(): Promise<PasswordPolicyConfig> {
@@ -451,7 +489,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
   async list(query: EmployeeQueryDto, includeCompensation = false, access?: EmployeeReadScope) {
     await this.reconcileDueScheduledExits();
     const page = Math.max(1, query.page ?? 1);
-    const pageSize = Math.min(100, Math.max(1, query.pageSize ?? 10));
+    const pageSize = Math.min(100, Math.max(1, query.pageSize ?? 20));
     const sortBy = SORTABLE.has(query.sortBy ?? '') ? query.sortBy! : 'createdAt';
     const sortOrder = query.sortOrder === 'asc' ? 'asc' : 'desc';
     const today = query.upcomingExit ? vietnamTodayUtcDate() : undefined;
@@ -507,7 +545,7 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
       this.prisma.employee.findMany({
         where,
         select,
-        orderBy: { [sortBy]: sortOrder },
+        orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -966,6 +1004,22 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
           createdById: ctx.actorId,
         },
       });
+      // D2: nhân viên mới (kể cả nhập Excel) cũng phát employee.updated để bên nhận
+      // tạo/ghép tài khoản ngay, không phải chờ đối soát định kỳ.
+      await this.emitEmployeeWebhook(
+        'employee.updated',
+        {
+          employeeId: employee.id,
+          employeeNo: employee.employeeNo,
+          fullName: employee.fullName,
+          workStatus: employee.workStatus,
+          previousWorkStatus: null,
+          primaryBranchCode: employee.primaryBranch?.code ?? null,
+          updatedAt: new Date().toISOString(),
+          deletedAt: null,
+        },
+        tx,
+      );
       return employee;
     });
 

@@ -22,6 +22,7 @@ import { CompensationService } from './compensation.service';
 import {
   CompensationQueryDto,
   CreateCompensationDto,
+  CurrentRatesQueryDto,
   EffectiveCompensationQueryDto,
   UpdateCompensationDto,
 } from './dto/compensation.dto';
@@ -38,6 +39,18 @@ export class CompensationController {
   list(@Query() query: CompensationQueryDto, @CurrentUser() user: RequestUser) {
     const employeeId = this.resolveReadableEmployeeId(user, query.employeeId);
     return this.compensations.list(employeeId);
+  }
+
+  @Get('current-rates')
+  @RequirePermissions('payroll:read')
+  @ApiOperation({
+    summary: 'Current hourly rate for a page of employees (company-wide scope only)',
+  })
+  currentRates(@Query() query: CurrentRatesQueryDto, @CurrentUser() user: RequestUser) {
+    if (permissionScope(user, 'payroll:read') !== 'ALL') {
+      throw new ForbiddenException('Cần quyền payroll:read phạm vi toàn công ty để xem mức lương');
+    }
+    return this.compensations.currentRates(query.employeeIds);
   }
 
   @Get('effective')

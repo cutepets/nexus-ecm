@@ -638,7 +638,7 @@ describe('Settings Phase 2 Stage 3 — PayrollSettingsService Policies & 2-way A
       },
     ]);
     const dashboardService = new DashboardService({
-      auditLog: { findMany },
+      auditLog: { findMany, count: vi.fn().mockResolvedValue(1) },
     } as unknown as PrismaService);
     const controller = new DashboardController(
       dashboardService,
@@ -656,7 +656,7 @@ describe('Settings Phase 2 Stage 3 — PayrollSettingsService Policies & 2-way A
       isSuperAdmin: true,
     };
 
-    const rows = await controller.auditLogs(admin, undefined, 'PayrollPolicySettings');
+    const { items: rows } = await controller.auditLogs(admin, undefined, 'PayrollPolicySettings');
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { entity: 'PayrollPolicySettings' },

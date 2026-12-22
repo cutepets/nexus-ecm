@@ -360,6 +360,23 @@ export class CompensationService {
     return afterSerialized;
   }
 
+  /** Mức lương giờ đang hiệu lực của từng nhân viên, không trả lịch sử lương. */
+  async currentRates(
+    employeeIds: string[],
+  ): Promise<Array<{ employeeId: string; hourlyRate: number }>> {
+    const today = workDateInTimeZone(new Date(), await loadCompanyTimezone(this.prisma));
+    const records = await this.prisma.employeeCompensation.findMany({
+      where: { employeeId: { in: employeeIds }, effectiveFrom: { lte: today } },
+      select: { employeeId: true, hourlyRate: true },
+      orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
+      distinct: ['employeeId'],
+    });
+    return records.map((record) => ({
+      employeeId: record.employeeId,
+      hourlyRate: Number(record.hourlyRate),
+    }));
+  }
+
   async getEffective(
     employeeId: string,
     date?: string,

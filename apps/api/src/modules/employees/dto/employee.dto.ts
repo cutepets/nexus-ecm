@@ -19,6 +19,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
+import { DEFAULT_PAGE_SIZE } from '../../../common/dto/pagination-query.dto';
 
 const WORK_STATUS = ['PROBATION', 'PERMANENT', 'ON_LEAVE', 'INACTIVE', 'ABANDONED'] as const;
 type WorkStatus = (typeof WORK_STATUS)[number];
@@ -407,11 +408,11 @@ export class EmployeeQueryDto {
   @IsInt()
   page?: number;
 
-  @ApiProperty({ required: false, default: 10 })
+  @ApiProperty({ required: false, default: DEFAULT_PAGE_SIZE })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
-  pageSize?: number;
+  pageSize?: number = DEFAULT_PAGE_SIZE;
 
   @ApiProperty({ required: false, description: 'Search by name, employee no, or email' })
   @IsOptional()

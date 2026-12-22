@@ -74,22 +74,28 @@ export class DashboardController {
     @Query('entityType') entityType?: string,
     @Query('action') action?: string,
     @Query('actorId') actorId?: string,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('search') search?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: string,
   ) {
     if (permissionScope(user, 'audit:read') !== 'ALL') {
       throw new ForbiddenException(
         'Cần quyền audit:read phạm vi toàn công ty để xem lịch sử thao tác',
       );
     }
-    const parsedLimit = limit !== undefined && limit !== '' ? Number(limit) : undefined;
-    const parsedOffset = offset !== undefined && offset !== '' ? Number(offset) : undefined;
-    return this.dashboard.auditLogs({
+    const parsedPage = page ? Number(page) : undefined;
+    const parsedPageSize = pageSize ? Number(pageSize) : undefined;
+    return this.dashboard.auditLogsPage({
       entity: entity?.trim() || entityType?.trim(),
       action,
       actorId,
-      limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
-      offset: Number.isFinite(parsedOffset) ? parsedOffset : undefined,
+      search,
+      page: Number.isFinite(parsedPage) ? parsedPage : undefined,
+      pageSize: Number.isFinite(parsedPageSize) ? parsedPageSize : undefined,
+      sortBy,
+      sortOrder,
     });
   }
 

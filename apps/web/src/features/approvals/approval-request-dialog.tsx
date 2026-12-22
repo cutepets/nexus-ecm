@@ -41,7 +41,7 @@ import {
   useReviewAttendanceApproval,
   useWithdrawAttendanceApprovalRequest,
 } from '@/features/attendance/api';
-import { useEmployees } from '@/features/employees/api';
+import { EmployeeCombobox } from '@/features/employees/employee-combobox';
 import type { LeaveRequest, LeaveRequestEvent } from '@/features/leave/api';
 import {
   formatLeaveTypeName,
@@ -494,10 +494,6 @@ export function ApprovalRequestDialog({
       ['GPS_UNAVAILABLE', 'GPS_PERMISSION_DENIED', 'OUTSIDE_GEOFENCE'].includes(requestType)
       ? displayAttendance.employee.id
       : '',
-  );
-  const { data: employees } = useEmployees(
-    { pageSize: 100, sortBy: 'fullName', sortOrder: 'asc' },
-    Boolean(open && (editing || managerEditing) && requestType === 'FACE_UNRECOGNIZED'),
   );
   const canEditInOut = canProposeInOutForType(requestType);
   const isManualWrongSchedule =
@@ -1933,19 +1929,12 @@ export function ApprovalRequestDialog({
                   {requestType === 'FACE_UNRECOGNIZED' ? (
                     <div>
                       <Label htmlFor="att-mgr-target-emp">Nhân viên cần gắn lượt chấm</Label>
-                      <Select
+                      <EmployeeCombobox
                         id="att-mgr-target-emp"
                         className="mt-1"
                         value={targetEmployeeId}
-                        onChange={(event) => setTargetEmployeeId(event.target.value)}
-                      >
-                        <option value="">— Chọn nhân viên —</option>
-                        {(employees?.items ?? []).map((employee) => (
-                          <option key={employee.id} value={employee.id}>
-                            {employee.fullName} · {employee.employeeNo}
-                          </option>
-                        ))}
-                      </Select>
+                        onChange={(id) => setTargetEmployeeId(id)}
+                      />
                     </div>
                   ) : null}
 
@@ -2555,18 +2544,11 @@ export function ApprovalRequestDialog({
                   {requestType === 'FACE_UNRECOGNIZED' ? (
                     <label className="block text-sm">
                       Nhân viên cần gắn lượt chấm
-                      <Select
-                        className="mt-1 bg-white"
+                      <EmployeeCombobox
+                        className="mt-1"
                         value={targetEmployeeId}
-                        onChange={(event) => setTargetEmployeeId(event.target.value)}
-                      >
-                        <option value="">Chọn nhân viên</option>
-                        {(employees?.items ?? []).map((employee) => (
-                          <option key={employee.id} value={employee.id}>
-                            {employee.fullName} · {employee.employeeNo}
-                          </option>
-                        ))}
-                      </Select>
+                        onChange={(id) => setTargetEmployeeId(id)}
+                      />
                     </label>
                   ) : null}
                   {requestType === 'OVERTIME' ? (

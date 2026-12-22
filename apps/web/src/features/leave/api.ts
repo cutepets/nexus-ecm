@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import type { PaginatedResult } from '@nexus/shared';
 import { api, resolveClientUrl } from '@/lib/api-client';
 import { compressImageToFile } from '@/lib/image-upload';
 
@@ -64,8 +65,8 @@ export interface LeaveRequest {
 const keys = {
   types: ['leave', 'types'] as const,
   balances: (id: string) => ['leave', 'balances', id] as const,
-  requests: (f: Record<string, string | undefined>) => ['leave', 'requests', f] as const,
-  inbox: ['leave', 'inbox'] as const,
+  requests: (f: object) => ['leave', 'requests', f] as const,
+  inbox: (f: object) => ['leave', 'inbox', f] as const,
   detail: (id: string) => ['leave', 'detail', id] as const,
 };
 
@@ -86,21 +87,23 @@ export function useLeaveBalances(employeeId: string) {
 }
 
 export function useLeaveRequests(
-  filters: { employeeId?: string; status?: string } = {},
+  filters: { employeeId?: string; status?: string; page?: number; pageSize?: number } = {},
   enabled = true,
 ) {
   return useQuery({
     queryKey: keys.requests(filters),
     queryFn: async () =>
-      (await api.get<LeaveRequest[]>('/leave/requests', { params: filters })).data,
+      (await api.get<PaginatedResult<LeaveRequest>>('/leave/requests', { params: filters })).data,
     enabled,
   });
 }
 
-export function useLeaveInbox(enabled = true) {
+export function useLeaveInbox(filters: { page?: number; pageSize?: number } = {}, enabled = true) {
   return useQuery({
-    queryKey: keys.inbox,
-    queryFn: async () => (await api.get<LeaveRequest[]>('/leave/requests/inbox')).data,
+    queryKey: keys.inbox(filters),
+    queryFn: async () =>
+      (await api.get<PaginatedResult<LeaveRequest>>('/leave/requests/inbox', { params: filters }))
+        .data,
     enabled,
   });
 }

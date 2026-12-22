@@ -1,5 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  IsArray,
   IsBoolean,
   IsNotEmpty,
   IsNumber,
@@ -19,6 +23,21 @@ export class CompensationQueryDto {
   @IsString()
   @IsNotEmpty()
   employeeId?: string;
+}
+
+export class CurrentRatesQueryDto {
+  @ApiProperty({ description: 'Danh sách ID nhân viên của trang đang mở, cách nhau bằng dấu phẩy' })
+  @Transform(({ value }) =>
+    (Array.isArray(value) ? value : [value])
+      .flatMap((item) => String(item ?? '').split(','))
+      .map((item) => item.trim())
+      .filter(Boolean),
+  )
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  employeeIds!: string[];
 }
 
 export class EffectiveCompensationQueryDto {

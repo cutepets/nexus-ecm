@@ -21,7 +21,7 @@ import {
   type ApprovalRequest,
 } from '@/features/approvals/approval-request-dialog';
 import { CorrectionRequestDialog } from '@/features/approvals/correction-request-dialog';
-import { useEmployees } from '@/features/employees/api';
+import { EmployeeCombobox } from '@/features/employees/employee-combobox';
 import {
   applyUpdatedSessionToRecord,
   attendanceDateTimeToIso,
@@ -781,11 +781,6 @@ function ApprovalItemsReviewer({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const { data: schedules } = useManualAttendanceWorkSchedules();
   const { data: locations } = useEligibleLocations(record.employee.id);
-  const { data: employees } = useEmployees({
-    pageSize: 100,
-    sortBy: 'fullName',
-    sortOrder: 'asc',
-  });
   type ReviewItem = NonNullable<AttendanceRecord['approvalItems']>[number] & {
     proposedCheckIn?: string;
     proposedCheckOut?: string;
@@ -1032,21 +1027,13 @@ function ApprovalItemsReviewer({
               </Select>
             ) : null}
             {item.type === 'FACE_UNRECOGNIZED' ? (
-              <Select
+              <EmployeeCombobox
                 value={item.targetEmployeeId ?? ''}
-                onChange={(event) =>
-                  updateItem({
-                    targetEmployeeId: event.target.value,
-                  })
-                }
-              >
-                <option value="">Giữ tài khoản nhân viên đã chọn</option>
-                {employees?.items.map((employee) => (
-                  <option key={employee.id} value={employee.id}>
-                    {employee.fullName} · {employee.employeeNo}
-                  </option>
-                ))}
-              </Select>
+                onChange={(id) => updateItem({ targetEmployeeId: id })}
+                ariaLabel="Nhân viên cần gắn lượt chấm"
+                placeholder="Giữ tài khoản nhân viên đã chọn"
+                allowClear
+              />
             ) : null}
             {item.type === 'OVERTIME' && !item.manualScheduleTimes ? (
               <label className="block text-sm font-medium">

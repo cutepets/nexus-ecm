@@ -29,7 +29,7 @@ import { Select } from '@/components/ui/select';
 import { useAuthStore } from '@/stores/auth-store';
 import { cn } from '@/lib/utils';
 import { formatVnDate } from '@/lib/vn-time';
-import { useEmployees } from '@/features/employees/api';
+import { useEmployeeSearch } from '@/features/employees/use-employee-search';
 import {
   useAttendanceBranchOptions,
   useAttendanceCorrectionDetail,
@@ -75,7 +75,6 @@ import {
   UNIFIED_CATEGORY_OPTIONS,
   mapUnifiedWorkApprovalItem,
   useUnifiedApprovalsAdapter,
-  type EmployeeBranchHint,
   type UnifiedApprovalCategory,
   type UnifiedApprovalItem,
   type UnifiedApprovalRaw,
@@ -292,27 +291,15 @@ export function UnifiedApprovalsView({
   }, [employeeFilterOpen]);
 
   const { data: branches } = useAttendanceBranchOptions(canReadAttendance);
-  const { data: employees } = useEmployees(
-    {
-      pageSize: 100,
-      sortBy: 'fullName',
-      sortOrder: 'asc',
-    },
-    canFilterEmployees,
+  const employeeOptions = useEmployeeSearch(
+    employeeSearch,
+    canFilterEmployees && employeeFilterOpen,
   );
 
-  const employeeBranchMap = useMemo(() => {
-    const map = new Map<string, EmployeeBranchHint>();
-    for (const emp of employees?.items ?? []) {
-      if (emp.primaryBranch) {
-        map.set(emp.id, {
-          branchId: emp.primaryBranch.id,
-          branchName: emp.primaryBranch.name,
-        });
-      }
-    }
-    return map;
-  }, [employees?.items]);
+  const branchNameById = useMemo(
+    () => new Map((branches ?? []).map((branch) => [branch.id, branch.name])),
+    [branches],
+  );
 
   const {
     items,
@@ -334,7 +321,7 @@ export function UnifiedApprovalsView({
     search: debouncedSearch || undefined,
     page,
     pageSize,
-    employeeBranchMap,
+    branchNameById,
   });
 
   // Reset to page 1 when filters or view change
@@ -403,16 +390,16 @@ export function UnifiedApprovalsView({
   const fallbackAttendanceMapped = useMemo(
     () =>
       fallbackAttendanceQuery.data
-        ? mapUnifiedWorkApprovalItem(fallbackAttendanceQuery.data, employeeBranchMap)
+        ? mapUnifiedWorkApprovalItem(fallbackAttendanceQuery.data, branchNameById)
         : null,
-    [employeeBranchMap, fallbackAttendanceQuery.data],
+    [branchNameById, fallbackAttendanceQuery.data],
   );
   const fallbackLeaveMapped = useMemo(
     () =>
       fallbackLeaveQuery.data
-        ? mapUnifiedWorkApprovalItem(fallbackLeaveQuery.data, employeeBranchMap)
+        ? mapUnifiedWorkApprovalItem(fallbackLeaveQuery.data, branchNameById)
         : null,
-    [employeeBranchMap, fallbackLeaveQuery.data],
+    [branchNameById, fallbackLeaveQuery.data],
   );
 
   // Branch filter options (from attendance branches API + any branches seen on current page)
@@ -433,16 +420,6 @@ export function UnifiedApprovalsView({
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name, 'vi-VN'));
   }, [branches, items]);
-
-  const matchingEmployees = useMemo(
-    () =>
-      employees?.items.filter((employee) =>
-        `${employee.fullName} ${employee.employeeNo}`
-          .toLocaleLowerCase('vi-VN')
-          .includes(employeeSearch.trim().toLocaleLowerCase('vi-VN')),
-      ),
-    [employeeSearch, employees?.items],
-  );
 
   const isNonDefaultStatus =
     activeViewMode === 'actionable'
@@ -586,7 +563,7 @@ export function UnifiedApprovalsView({
     : undefined;
 
   const handleRequestUpdated = (updated: UpdateWorkApprovalRequestResponse) => {
-    const mapped = mapUnifiedWorkApprovalItem(updated, employeeBranchMap);
+    const mapped = mapUnifiedWorkApprovalItem(updated, branchNameById);
     setSelectedRaw(mapped.raw);
     if (
       updated.source === 'ATTENDANCE' &&
@@ -773,7 +750,7 @@ export function UnifiedApprovalsView({
       >
         Bỏ chọn tất cả
       </button>
-      {matchingEmployees?.map((employee) => {
+      {employeeOptions.items.map((employee) => {
         const isSelected = filters.employeeIds.includes(employee.id);
         return (
           <button
@@ -799,8 +776,14 @@ export function UnifiedApprovalsView({
           </button>
         );
       })}
-      {matchingEmployees?.length === 0 ? (
+      {employeeOptions.isSearching ? (
+        <p className="px-3 py-2 text-xs text-ink-muted">Đang tìm nhân viên…</p>
+      ) : employeeOptions.items.length === 0 ? (
         <p className="px-3 py-2 text-sm text-ink-muted">Không tìm thấy nhân viên</p>
+      ) : employeeOptions.remaining > 0 ? (
+        <p className="px-3 py-2 text-xs text-ink-muted">
+          Còn {employeeOptions.remaining} nhân viên khác
+        </p>
       ) : null}
     </div>
   );

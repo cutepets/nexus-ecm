@@ -12,6 +12,7 @@ import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { DataTable } from '@/components/shared/data-table';
+import { useServerPagination, useServerTable } from '@/components/shared/use-server-table';
 import { PageHeader } from '@/components/shared/page-header';
 import { ConfirmDeleteDialog } from '@/components/shared/confirm-delete-dialog';
 import { useAuthStore } from '@/stores/auth-store';
@@ -25,6 +26,7 @@ import {
   type Candidate,
   type CandidateInput,
   type CandidateStatus,
+  CANDIDATE_SORTABLE_COLUMNS,
   CANDIDATE_STATUS_OPTIONS,
 } from '@/features/candidates/api';
 
@@ -53,7 +55,9 @@ function formatDateTime(value: string) {
 
 export default function CandidatesPage() {
   const hasPermission = useAuthStore((state) => state.hasPermission);
-  const { data: candidates = [], isLoading, isError } = useCandidates();
+  const table = useServerTable();
+  const { data, isLoading, isError, isPlaceholderData } = useCandidates(table.params);
+  const pagination = useServerPagination(table, data, isPlaceholderData);
   const { data: branches = [] } = useCandidateBranches();
   const createCandidate = useCreateCandidate();
   const updateCandidate = useUpdateCandidate();
@@ -291,14 +295,30 @@ export default function CandidatesPage() {
       <DataTable
         tableId="candidate-list"
         columns={columns}
-        data={isError ? [] : candidates}
+        data={isError ? [] : (data?.items ?? [])}
         loading={isLoading}
-        pageSize={25}
+        manualPagination={pagination}
+        manualSorting={{
+          sorting: table.sorting,
+          onSortingChange: table.setSorting,
+          sortableIds: CANDIDATE_SORTABLE_COLUMNS,
+        }}
+        manualSearch={{ value: table.searchInput, onChange: table.setSearchInput }}
         minTableWidth={1500}
         searchPlaceholder="Tìm theo tên, số điện thoại, địa chỉ, nguồn tuyển..."
-        emptyTitle={isError ? 'Không tải được danh sách ứng viên' : 'Chưa có ứng viên'}
+        emptyTitle={
+          isError
+            ? 'Không tải được danh sách ứng viên'
+            : table.params.search
+              ? 'Không tìm thấy ứng viên'
+              : 'Chưa có ứng viên'
+        }
         emptyDescription={
-          isError ? 'Kiểm tra kết nối rồi thử tải lại.' : 'Thêm ứng viên để bắt đầu theo dõi.'
+          isError
+            ? 'Kiểm tra kết nối rồi thử tải lại.'
+            : table.params.search
+              ? undefined
+              : 'Thêm ứng viên để bắt đầu theo dõi.'
         }
       />
 

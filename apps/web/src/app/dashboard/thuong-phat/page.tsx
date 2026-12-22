@@ -33,7 +33,8 @@ import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth-store';
-import { useEmployeeBranches, useEmployees } from '@/features/employees/api';
+import { useEmployeeBranches } from '@/features/employees/api';
+import { EmployeeCombobox } from '@/features/employees/employee-combobox';
 import { isForbiddenError, useRewardPenaltySlips } from '@/features/reward-penalty/api';
 import {
   REWARD_PENALTY_DISPLAY_STATUS_TONES,
@@ -163,10 +164,6 @@ function RewardPenaltyListPageContent() {
   );
 
   const branchesQuery = useEmployeeBranches();
-  const employeesQuery = useEmployees(
-    { pageSize: 100, sortBy: 'fullName', sortOrder: 'asc' },
-    canRead && !isSelfScope,
-  );
 
   const slips = useMemo(() => slipsQuery.data?.items ?? [], [slipsQuery.data?.items]);
 
@@ -174,14 +171,6 @@ function RewardPenaltyListPageContent() {
     () => (branchesQuery.data ?? []).map((branch) => ({ id: branch.id, name: branch.name })),
     [branchesQuery.data],
   );
-
-  const employeeOptions = useMemo(() => {
-    if (isSelfScope) return [];
-    return (employeesQuery.data?.items ?? []).map((emp) => ({
-      id: emp.id,
-      label: `${emp.fullName} (${emp.employeeNo})`,
-    }));
-  }, [employeesQuery.data?.items, isSelfScope]);
 
   const activeSheetFilterCount =
     (payrollMonth ? 1 : 0) +
@@ -504,22 +493,17 @@ function RewardPenaltyListPageContent() {
                   </Select>
 
                   {!isSelfScope ? (
-                    <Select
+                    <EmployeeCombobox
                       value={employeeId}
-                      onChange={(event) => {
-                        setEmployeeId(event.target.value);
+                      onChange={(id) => {
+                        setEmployeeId(id);
                         setPage(1);
                       }}
-                      aria-label="Nhân viên"
+                      ariaLabel="Nhân viên"
+                      placeholder="Tất cả nhân viên"
+                      allowClear
                       className="w-48"
-                    >
-                      <option value="">Tất cả nhân viên</option>
-                      {employeeOptions.map((emp) => (
-                        <option key={emp.id} value={emp.id}>
-                          {emp.label}
-                        </option>
-                      ))}
-                    </Select>
+                    />
                   ) : null}
 
                   <Select
@@ -619,22 +603,16 @@ function RewardPenaltyListPageContent() {
               ))}
             </Select>
             {!isSelfScope ? (
-              <Select
+              <EmployeeCombobox
                 value={employeeId}
-                onChange={(event) => {
-                  setEmployeeId(event.target.value);
+                onChange={(id) => {
+                  setEmployeeId(id);
                   setPage(1);
                 }}
-                aria-label="Nhân viên"
-                className="w-full"
-              >
-                <option value="">Tất cả nhân viên</option>
-                {employeeOptions.map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.label}
-                  </option>
-                ))}
-              </Select>
+                ariaLabel="Nhân viên"
+                placeholder="Tất cả nhân viên"
+                allowClear
+              />
             ) : null}
             <Select
               value={type}
