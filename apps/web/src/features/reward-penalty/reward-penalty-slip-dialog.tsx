@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ShieldAlert } from 'lucide-react';
 import {
   PAYROLL_ADJUSTMENT_PERMISSIONS,
+  isRewardPenaltySlipEditable,
   type RewardPenaltySlipDetailResponse,
 } from '@nexus/shared';
 import { Button } from '@/components/ui/button';
@@ -35,10 +36,7 @@ export function RewardPenaltySlipDialog({
   const readScope = getPayrollAdjustmentScope(user, PAYROLL_ADJUSTMENT_PERMISSIONS.READ);
   const isSelfScope = readScope === 'SELF';
   const canCreate = hasPermission(PAYROLL_ADJUSTMENT_PERMISSIONS.CREATE) && !isSelfScope;
-  const canEdit =
-    (hasPermission(PAYROLL_ADJUSTMENT_PERMISSIONS.UPDATE) ||
-      hasPermission(PAYROLL_ADJUSTMENT_PERMISSIONS.CREATE)) &&
-    !isSelfScope;
+  const canEdit = hasPermission(PAYROLL_ADJUSTMENT_PERMISSIONS.UPDATE) && !isSelfScope;
 
   const isEditMode = mode === 'edit' && Boolean(editSlipId);
   const allowed = isEditMode ? canEdit : canCreate;
@@ -145,10 +143,10 @@ export function RewardPenaltySlipDialog({
                 <div className="rounded-card border border-border bg-canvas/50 p-6 text-sm text-ink-muted">
                   Không tìm thấy phiếu thưởng phạt để sửa.
                 </div>
-              ) : slip.status !== 'DRAFT' ? (
+              ) : !isRewardPenaltySlipEditable(slip.status, slip.handling, slip.lines) ? (
                 <div className="flex items-center gap-3 rounded-card border border-amber-200 bg-amber-50/70 p-4 text-sm text-amber-900">
                   <ShieldAlert className="size-5 shrink-0" />
-                  <span>Chỉ có thể sửa phiếu ở trạng thái Nháp.</span>
+                  <span>Không sửa được phiếu đã hủy, chờ thu hoặc đã tất toán.</span>
                 </div>
               ) : (
                 <RewardPenaltySlipForm

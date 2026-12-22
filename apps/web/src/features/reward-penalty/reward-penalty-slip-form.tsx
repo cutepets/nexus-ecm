@@ -5,13 +5,11 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
-  ChevronDown,
   Eye,
   ImagePlus,
   Loader2,
   Save,
   Send,
-  SlidersHorizontal,
   Trash2,
   UserPlus,
   X,
@@ -47,7 +45,8 @@ import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { TimeInput } from '@/components/ui/time-input';
 import { useAuthStore } from '@/stores/auth-store';
-import { useEmployeeBranches, useEmployees } from '@/features/employees/api';
+import { useEmployeeBranches } from '@/features/employees/api';
+import { useEmployeeSearch } from '@/features/employees/use-employee-search';
 import {
   getRewardPenaltyErrorMessage,
   uploadRewardPenaltyAttachmentFile,
@@ -66,8 +65,14 @@ import {
   vnDateInputFromIso,
   vnTimeInputFromIso,
 } from './helpers';
+import { toggleEmployeePicks } from './employee-picks';
 import { MonthSelectPicker } from './month-select-picker';
-import { groupAmounts, pickNewEmployeeIds, type GroupAmountMode } from './group-amounts';
+import {
+  describeGroupAmounts,
+  groupAmounts,
+  pickNewEmployeeIds,
+  type GroupAmountMode,
+} from './group-amounts';
 
 interface DraftLine {
   localKey: string;
@@ -81,7 +86,6 @@ interface DraftLine {
   type: RewardPenaltyType | '';
   handling: RewardPenaltyHandling | '';
   note: string;
-  showOverrides: boolean;
 }
 
 interface DraftAttachment {
@@ -133,7 +137,6 @@ function toInitialLines(slip?: RewardPenaltySlipDetailFull): DraftLine[] {
     type: line.type ?? '',
     handling: line.handling ?? '',
     note: line.note ?? '',
-    showOverrides: Boolean(line.type || line.handling || line.note),
   }));
 }
 
@@ -178,6 +181,8 @@ export function RewardPenaltySlipForm({
   const initialReason: string = initialSlip?.reason ?? '';
 
   const [savedDraftId, setSavedDraftId] = useState<string | null>(initialSlip?.id ?? null);
+  // Phiếu đã gửi kiểm tra hoặc đã duyệt: chỉ lưu thay đổi, không gửi lại.
+  const isPendingEdit = Boolean(initialSlip && initialSlip.status !== 'DRAFT');
   const [branchId, setBranchId] = useState(initialSlip?.branch.id ?? '');
   const [occurredDate, setOccurredDate] = useState(() =>
     vnDateInputFromIso(initialSlip?.occurredAt),
@@ -203,7 +208,8 @@ export function RewardPenaltySlipForm({
   const [employeeSearch, setEmployeeSearch] = useState('');
   const [pickedEmployeeIds, setPickedEmployeeIds] = useState<string[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [filterByBranch, setFilterByBranch] = useState(isBranchScoped);
+  // Mặc định chỉ lọc NV theo chi nhánh của phiếu; nút All bật tìm toàn bộ.
+  const [filterByBranch, setFilterByBranch] = useState(true);
   const [groupAmount, setGroupAmount] = useState('');
   const [groupMode, setGroupMode] = useState<GroupAmountMode>('split');
   // localKey các dòng thuộc nhóm áp tiền, theo thứ tự chọn (quyết định ai nhận dư 1đ).
@@ -217,6 +223,7 @@ export function RewardPenaltySlipForm({
 
   const submitLockRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const baselineBranchIdRef = useRef<string>(initialSlip?.branch.id ?? '');
   const initialOccurredDateRef = useRef(occurredDate);
@@ -337,12 +344,6 @@ export function RewardPenaltySlipForm({
   }, [isDirty, onDirtyChange]);
 
   useEffect(() => {
-    if (isBranchScoped) {
-      setFilterByBranch(true);
-    }
-  }, [isBranchScoped]);
-
-  useEffect(() => {
     const urls = objectUrlsRef.current;
     return () => {
       urls.forEach((url) => URL.revokeObjectURL(url));
@@ -350,47 +351,54 @@ export function RewardPenaltySlipForm({
     };
   }, []);
 
-  const employeesQuery = useEmployees(
-    {
-      pageSize: 100,
-      branchId: isBranchScoped ? branchId || undefined : undefined,
-      sortBy: 'fullName',
-      sortOrder: 'asc',
-    },
-    !isBranchScoped || Boolean(branchId),
-  );
+  const pickerEnabled = !isBranchScoped || Boolean(branchId);
+  const pickerOptions = {
+    branchId: isBranchScoped || filterByBranch ? branchId : undefined,
+    pageSize: 100,
+  };
+  // Danh sách gốc (chưa gõ tìm) dùng để biết đã tải đủ nhân viên của chi nhánh hay chưa
+  const baseEmployees = useEmployeeSearch('', pickerEnabled, pickerOptions);
+  const employeeOptions = useEmployeeSearch(employeeSearch, pickerEnabled, pickerOptions);
+  const baseItems = baseEmployees.items;
+  const foundItems = employeeOptions.items;
 
-  const allEmployees = useMemo(
-    () => employeesQuery.data?.items ?? [],
-    [employeesQuery.data?.items],
-  );
+  // Giữ lại nhân viên đã thấy để người đã tích không mất khi đổi từ khóa
+  const [seenEmployees, setSeenEmployees] = useState<Map<string, EmployeeListItem>>(new Map());
+  useEffect(() => {
+    setSeenEmployees((current) => {
+      const incoming = [...baseItems, ...foundItems].filter((emp) => current.get(emp.id) !== emp);
+      return incoming.length
+        ? new Map([...current, ...incoming.map((emp) => [emp.id, emp] as const)])
+        : current;
+    });
+  }, [baseItems, foundItems]);
 
   const addedEmployeeIds = useMemo(() => new Set(lines.map((line) => line.employeeId)), [lines]);
 
   const availableEmployees = useMemo(() => {
-    const q = employeeSearch.trim().toLowerCase();
-    return allEmployees.filter((emp) => {
+    return foundItems.filter((emp) => {
       if (addedEmployeeIds.has(emp.id)) return false;
       if ((isBranchScoped || filterByBranch) && branchId) {
         if (!employeeBelongsToBranch(emp, branchId)) return false;
       }
-      if (q) {
-        const text = `${emp.fullName} ${emp.employeeNo}`.toLowerCase();
-        if (!text.includes(q)) return false;
-      }
       return true;
     });
-  }, [addedEmployeeIds, allEmployees, branchId, employeeSearch, filterByBranch, isBranchScoped]);
+  }, [addedEmployeeIds, branchId, filterByBranch, foundItems, isBranchScoped]);
 
+  const branchListComplete =
+    !baseEmployees.isSearching && baseEmployees.total > 0 && baseEmployees.remaining === 0;
   const outOfBranchLineIds = useMemo(() => {
-    if (!isBranchScoped || !branchId || allEmployees.length === 0) return new Set<string>();
-    const validIds = new Set(
-      allEmployees.filter((emp) => employeeBelongsToBranch(emp, branchId)).map((emp) => emp.id),
-    );
+    if (!isBranchScoped || !branchId) return new Set<string>();
     return new Set(
-      lines.filter((line) => !validIds.has(line.employeeId)).map((line) => line.employeeId),
+      lines
+        .filter((line) => {
+          const employee = seenEmployees.get(line.employeeId);
+          if (employee) return !employeeBelongsToBranch(employee, branchId);
+          return branchListComplete;
+        })
+        .map((line) => line.employeeId),
     );
-  }, [allEmployees, branchId, isBranchScoped, lines]);
+  }, [branchId, branchListComplete, isBranchScoped, lines, seenEmployees]);
 
   const inactiveLines = useMemo(
     () => lines.filter((line) => isInactiveStatus(line.workStatus)),
@@ -426,15 +434,48 @@ export function RewardPenaltySlipForm({
     return groupKeys.filter((key) => existing.has(key));
   }, [groupKeys, lines]);
 
-  const groupPreviewTotal = useMemo(() => {
-    const parsed = Number(groupAmount);
-    if (!Number.isSafeInteger(parsed) || parsed <= 0) return 0;
-    return groupMode === 'split' ? parsed : parsed * groupLineKeys.length;
-  }, [groupAmount, groupLineKeys.length, groupMode]);
+  // Mô tả chia tiền cho nhóm đang tích (nếu có), nếu không thì cho nhóm vừa thêm.
+  const groupPreviewCount = pickedEmployeeIds.length || groupLineKeys.length;
+  const groupPreview = useMemo(
+    () =>
+      describeGroupAmounts(groupPreviewCount, Number(groupAmount), groupMode, (value) =>
+        formatRewardPenaltyVnd(value),
+      ),
+    [groupAmount, groupMode, groupPreviewCount],
+  );
+
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (!pickerRef.current?.contains(event.target as Node)) setPickerOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => document.removeEventListener('mousedown', handlePointerDown);
+  }, [pickerOpen]);
 
   const togglePickedEmployee = (empId: string) => {
-    setPickedEmployeeIds((prev) =>
-      prev.includes(empId) ? prev.filter((id) => id !== empId) : [...prev, empId],
+    setPickedEmployeeIds((prev) => toggleEmployeePicks(prev, [empId], employeeOptions.isStale));
+  };
+
+  const allAvailablePicked =
+    availableEmployees.length > 0 &&
+    availableEmployees.every((emp) => pickedEmployeeIds.includes(emp.id));
+
+  const toggleAllAvailable = () => {
+    const visibleIds = availableEmployees.map((emp) => emp.id);
+    setPickedEmployeeIds((prev) => toggleEmployeePicks(prev, visibleIds, employeeOptions.isStale));
+  };
+
+  /** Áp số tiền chung cho nhóm vừa thêm khi đổi số tiền hoặc cách chia. */
+  const reapplyGroupAmount = (amountText: string, mode: GroupAmountMode) => {
+    if (groupLineKeys.length === 0 || !amountText) return;
+    const amounts = groupAmounts(groupLineKeys, Number(amountText), mode);
+    if (!amounts) return;
+    setLines((prev) =>
+      prev.map((line) => {
+        const next = amounts.get(line.localKey);
+        return next === undefined ? line : { ...line, amount: next };
+      }),
     );
   };
 
@@ -443,9 +484,8 @@ export function RewardPenaltySlipForm({
     if (newIds.length < pickedEmployeeIds.length) {
       toast.warning('Đã bỏ qua nhân viên đã có trong danh sách');
     }
-    const employeeById = new Map(allEmployees.map((emp) => [emp.id, emp]));
     const newLines: DraftLine[] = newIds.flatMap((id) => {
-      const employee = employeeById.get(id);
+      const employee = seenEmployees.get(id);
       if (!employee) return [];
       return [
         {
@@ -458,45 +498,32 @@ export function RewardPenaltySlipForm({
           type: '',
           handling: '',
           note: '',
-          showOverrides: false,
         },
       ];
     });
+    if (newLines.length > 0 && groupAmount) {
+      const amounts = groupAmounts(
+        newLines.map((line) => line.localKey),
+        Number(groupAmount),
+        groupMode,
+      );
+      if (!amounts) {
+        toast.error(
+          groupMode === 'split'
+            ? `Tổng tiền chia đều phải từ ${newLines.length}đ trở lên (mỗi người ít nhất 1đ)`
+            : 'Nhập số tiền lớn hơn 0đ cho mỗi người',
+        );
+        return;
+      }
+      for (const line of newLines) line.amount = amounts.get(line.localKey) ?? '';
+    }
     setPickedEmployeeIds([]);
+    setEmployeeSearch('');
     setPickerOpen(false);
     if (newLines.length === 0) return;
     setLines((prev) => [...prev, ...newLines]);
-    // Nhóm áp tiền = các NV vừa thêm, theo thứ tự tích.
+    // Nhóm áp tiền = các NV vừa thêm, theo thứ tự tích (quyết định ai nhận dư 1đ).
     setGroupKeys(newLines.map((line) => line.localKey));
-    setFormError(null);
-  };
-
-  const toggleGroupLine = (localKey: string) => {
-    setGroupKeys((prev) =>
-      prev.includes(localKey) ? prev.filter((key) => key !== localKey) : [...prev, localKey],
-    );
-  };
-
-  const handleApplyGroupAmount = () => {
-    if (groupLineKeys.length === 0) {
-      toast.error('Chưa chọn nhân viên nào trong nhóm áp tiền');
-      return;
-    }
-    const amounts = groupAmounts(groupLineKeys, Number(groupAmount), groupMode);
-    if (!amounts) {
-      toast.error(
-        groupMode === 'split'
-          ? `Tổng tiền chia đều phải từ ${groupLineKeys.length}đ trở lên (mỗi người ít nhất 1đ)`
-          : 'Nhập số tiền lớn hơn 0đ cho mỗi người',
-      );
-      return;
-    }
-    setLines((prev) =>
-      prev.map((line) => {
-        const next = amounts.get(line.localKey);
-        return next === undefined ? line : { ...line, amount: next };
-      }),
-    );
     setFormError(null);
   };
 
@@ -504,6 +531,10 @@ export function RewardPenaltySlipForm({
     setLines((prev) =>
       prev.map((line) => (line.localKey === localKey ? { ...line, ...patch } : line)),
     );
+    // Sửa tay số tiền dòng nào thì dòng đó thôi chịu số tiền chung.
+    if (patch.amount !== undefined) {
+      setGroupKeys((prev) => prev.filter((key) => key !== localKey));
+    }
   };
 
   const handleRemoveLine = (localKey: string) => {
@@ -759,7 +790,11 @@ export function RewardPenaltySlipForm({
       }
 
       toast.success(
-        targetId ? `Đã cập nhật phiếu nháp ${saved.code}` : `Đã lưu nháp phiếu ${saved.code}`,
+        isPendingEdit
+          ? `Đã cập nhật phiếu ${saved.code}`
+          : targetId
+            ? `Đã cập nhật phiếu nháp ${saved.code}`
+            : `Đã lưu nháp phiếu ${saved.code}`,
       );
       onDirtyChange?.(false);
       if (onSuccess) {
@@ -1008,144 +1043,188 @@ export function RewardPenaltySlipForm({
 
       {/* Danh sách nhân viên & số tiền */}
       <section className="space-y-4 rounded-card border border-border bg-card p-5 shadow-card">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <h2 className="text-base font-semibold text-ink">Nhân viên & số tiền</h2>
-            <Badge tone="neutral">{lines.length} NV</Badge>
-          </div>
+        <div className="flex items-center gap-2">
+          <h2 className="text-base font-semibold text-ink">Nhân viên & số tiền</h2>
+          <Badge tone="neutral">{lines.length} NV</Badge>
+        </div>
 
+        {/* Hàng thêm nhân viên: chọn/tìm → Thêm → All → số tiền → cách chia */}
+        <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <Select
-              aria-label="Cách áp số tiền chung"
-              value={groupMode}
-              onChange={(event) => setGroupMode(event.target.value as GroupAmountMode)}
-              className="h-9 w-36 text-sm"
-            >
-              <option value="split">Chia đều</option>
-              <option value="bulk">Hàng loạt</option>
-            </Select>
-            <div className="w-40">
-              <MoneyInput
-                aria-label="Số tiền áp chung"
-                placeholder={groupMode === 'split' ? 'Tổng tiền (VND)' : 'Mỗi người (VND)'}
-                value={groupAmount}
-                onValueChange={setGroupAmount}
+            <div ref={pickerRef} className="relative min-w-56 flex-1">
+              <Input
+                role="combobox"
+                aria-label="Chọn hoặc tìm nhân viên"
+                aria-haspopup="listbox"
+                aria-expanded={pickerOpen}
+                aria-controls="rp-employee-listbox"
+                value={employeeSearch}
+                onFocus={() => setPickerOpen(true)}
+                onClick={() => setPickerOpen(true)}
+                onChange={(event) => {
+                  setEmployeeSearch(event.target.value);
+                  setPickerOpen(true);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') setPickerOpen(false);
+                }}
+                placeholder={
+                  baseEmployees.isSearching && baseItems.length === 0
+                    ? 'Đang tải nhân viên…'
+                    : pickedEmployeeIds.length > 0
+                      ? `Đã tích ${pickedEmployeeIds.length} NV · gõ để tìm thêm`
+                      : 'Chọn hoặc gõ tên, mã NV…'
+                }
               />
+              {pickerOpen ? (
+                <div
+                  id="rp-employee-listbox"
+                  role="listbox"
+                  aria-multiselectable="true"
+                  aria-label="Danh sách nhân viên có thể thêm"
+                  aria-busy={employeeOptions.isStale}
+                  className={`absolute left-0 right-0 z-20 mt-1 max-h-72 overflow-y-auto rounded-xl border border-border bg-card p-1.5 shadow-card-hover ${
+                    employeeOptions.isStale ? '[&_label]:cursor-default [&_label]:opacity-50' : ''
+                  }`}
+                >
+                  {availableEmployees.length === 0 ? (
+                    <div className="px-2.5 py-2 text-sm text-ink-muted">
+                      {employeeOptions.isSearching
+                        ? 'Đang tìm nhân viên…'
+                        : employeeOptions.isError
+                          ? 'Không tải được danh sách nhân viên.'
+                          : 'Không còn nhân viên phù hợp'}
+                    </div>
+                  ) : (
+                    <>
+                      <label className="flex cursor-pointer items-center gap-2 border-b border-border px-2.5 py-1.5 text-sm font-medium text-ink hover:bg-canvas">
+                        <input
+                          type="checkbox"
+                          checked={allAvailablePicked}
+                          disabled={employeeOptions.isStale}
+                          onChange={toggleAllAvailable}
+                          className="size-4 accent-emerald-600"
+                        />
+                        <span className="flex-1">Chọn tất cả</span>
+                        <span className="text-xs tabular-nums text-ink-subtle">
+                          {availableEmployees.length}
+                        </span>
+                      </label>
+                      {availableEmployees.map((emp) => {
+                        const order = pickedEmployeeIds.indexOf(emp.id);
+                        return (
+                          <label
+                            key={emp.id}
+                            className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm text-ink hover:bg-canvas"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={order >= 0}
+                              disabled={employeeOptions.isStale}
+                              onChange={() => togglePickedEmployee(emp.id)}
+                              className="size-4 accent-emerald-600"
+                            />
+                            <span className="flex-1 truncate">
+                              {emp.fullName} ({emp.employeeNo})
+                              {isInactiveStatus(emp.workStatus) ? ' · Đã nghỉ' : ''}
+                            </span>
+                            {order >= 0 ? (
+                              <span className="text-xs tabular-nums text-ink-subtle">
+                                #{order + 1}
+                              </span>
+                            ) : null}
+                          </label>
+                        );
+                      })}
+                      {employeeOptions.remaining > 0 ? (
+                        <p className="px-2.5 py-2 text-xs text-ink-muted">
+                          Còn {employeeOptions.remaining} nhân viên khác
+                        </p>
+                      ) : null}
+                    </>
+                  )}
+                </div>
+              ) : null}
             </div>
+
             <Button
               type="button"
               variant="secondary"
-              size="sm"
-              title="Áp số tiền cho các nhân viên đã chọn trong nhóm"
-              aria-label="Áp số tiền cho nhóm đã chọn"
-              onClick={handleApplyGroupAmount}
-              disabled={groupLineKeys.length === 0}
+              onClick={handleAddEmployees}
+              disabled={pickedEmployeeIds.length === 0}
             >
-              Áp cho {groupLineKeys.length} NV đã chọn
+              <UserPlus className="size-4" /> Thêm
+              {pickedEmployeeIds.length > 0 ? ` ${pickedEmployeeIds.length}` : ''}
             </Button>
-          </div>
-        </div>
 
-        {groupLineKeys.length > 0 && groupPreviewTotal > 0 ? (
-          <p className="text-xs text-ink-muted" data-testid="rp-group-preview">
-            {groupMode === 'split'
-              ? `Chia đều tổng ${formatRewardPenaltyVnd(groupPreviewTotal)} cho ${groupLineKeys.length} NV (dư chia 1đ lần lượt theo thứ tự chọn).`
-              : `Mỗi NV nhận ${formatRewardPenaltyVnd(Number(groupAmount))} · tổng ${formatRewardPenaltyVnd(groupPreviewTotal)} cho ${groupLineKeys.length} NV.`}{' '}
-            Các dòng không chọn giữ nguyên.
-          </p>
-        ) : null}
-
-        {/* Bộ chọn thêm nhân viên */}
-        <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-border bg-canvas/50 p-3">
-          <Input
-            value={employeeSearch}
-            onChange={(event) => setEmployeeSearch(event.target.value)}
-            placeholder="Tìm tên hoặc mã NV…"
-            aria-label="Tìm nhân viên để thêm"
-            className="w-full sm:w-48"
-          />
-
-          <div className="relative min-w-52 flex-1">
-            <button
-              type="button"
-              aria-label="Chọn nhân viên"
-              aria-haspopup="listbox"
-              aria-expanded={pickerOpen}
-              onClick={() => setPickerOpen((open) => !open)}
-              className="flex h-10 w-full items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 text-left text-sm text-ink"
-            >
-              <span className="truncate">
-                {employeesQuery.isLoading
-                  ? 'Đang tải danh sách nhân viên…'
-                  : pickedEmployeeIds.length > 0
-                    ? `Đã tích ${pickedEmployeeIds.length} nhân viên`
-                    : availableEmployees.length > 0
-                      ? `Chọn nhân viên (${availableEmployees.length})`
-                      : 'Không còn nhân viên phù hợp'}
-              </span>
-              <ChevronDown className="size-4 shrink-0 text-ink-subtle" />
-            </button>
-            {pickerOpen ? (
-              <div
-                role="listbox"
-                aria-multiselectable="true"
-                aria-label="Danh sách nhân viên có thể thêm"
-                className="absolute left-0 right-0 z-20 mt-1 max-h-72 overflow-y-auto rounded-xl border border-border bg-card p-1.5 shadow-card-hover"
+            {!isBranchScoped ? (
+              <Button
+                type="button"
+                variant={filterByBranch ? 'secondary' : 'accent'}
+                aria-pressed={!filterByBranch}
+                title={
+                  filterByBranch
+                    ? 'Đang lọc theo chi nhánh của phiếu. Bấm để tìm tất cả nhân viên'
+                    : 'Đang tìm tất cả nhân viên. Bấm để chỉ lọc theo chi nhánh của phiếu'
+                }
+                onClick={() => setFilterByBranch((value) => !value)}
               >
-                {availableEmployees.length === 0 ? (
-                  <div className="px-2.5 py-2 text-sm text-ink-muted">
-                    Không còn nhân viên phù hợp
-                  </div>
-                ) : (
-                  availableEmployees.map((emp) => {
-                    const order = pickedEmployeeIds.indexOf(emp.id);
-                    return (
-                      <label
-                        key={emp.id}
-                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm text-ink hover:bg-canvas"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={order >= 0}
-                          onChange={() => togglePickedEmployee(emp.id)}
-                          className="size-4 accent-emerald-600"
-                        />
-                        <span className="flex-1 truncate">
-                          {emp.fullName} ({emp.employeeNo})
-                          {isInactiveStatus(emp.workStatus) ? ' · Đã nghỉ' : ''}
-                        </span>
-                        {order >= 0 ? (
-                          <span className="text-xs tabular-nums text-ink-subtle">#{order + 1}</span>
-                        ) : null}
-                      </label>
-                    );
-                  })
-                )}
-              </div>
+                All
+              </Button>
             ) : null}
+
+            <div className="w-40">
+              <MoneyInput
+                aria-label={groupMode === 'split' ? 'Tổng tiền chia đều' : 'Số tiền mỗi người'}
+                placeholder={groupMode === 'split' ? 'Tổng tiền (VND)' : 'Mỗi người (VND)'}
+                value={groupAmount}
+                onValueChange={(value) => {
+                  setGroupAmount(value);
+                  reapplyGroupAmount(value, groupMode);
+                }}
+                className="text-right tabular-nums"
+              />
+            </div>
+
+            <div
+              role="radiogroup"
+              aria-label="Cách áp số tiền"
+              className="inline-flex h-10 items-center rounded-xl border border-border bg-canvas/50 p-0.5"
+            >
+              {(
+                [
+                  ['split', 'Chia đều'],
+                  ['bulk', 'Từng người'],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={groupMode === value}
+                  onClick={() => {
+                    setGroupMode(value);
+                    reapplyGroupAmount(groupAmount, value);
+                  }}
+                  className={`h-full rounded-[10px] px-3 text-sm font-medium transition-colors ${
+                    groupMode === value
+                      ? 'bg-card text-ink shadow-card'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={handleAddEmployees}
-            disabled={pickedEmployeeIds.length === 0}
-          >
-            <UserPlus className="size-4" /> Thêm{' '}
-            {pickedEmployeeIds.length > 0 ? `${pickedEmployeeIds.length} ` : ''}NV
-          </Button>
-
-          {!isBranchScoped ? (
-            <label className="ml-auto flex cursor-pointer items-center gap-2 text-xs text-ink-muted">
-              <input
-                type="checkbox"
-                checked={filterByBranch}
-                onChange={(event) => setFilterByBranch(event.target.checked)}
-                className="size-4 accent-emerald-600"
-              />
-              <span>Chỉ chi nhánh đang chọn</span>
-            </label>
-          ) : null}
+          <p className="text-xs text-ink-muted" data-testid="rp-group-preview">
+            {groupPreview ??
+              (filterByBranch || isBranchScoped
+                ? 'Đang lọc nhân viên theo chi nhánh của phiếu.'
+                : 'Đang tìm trong tất cả nhân viên.')}
+            {groupPreview && groupMode === 'split' ? ' Dư chia 1đ cộng cho người chọn trước.' : ''}
+          </p>
         </div>
 
         {/* Bảng các dòng */}
@@ -1154,41 +1233,20 @@ export function RewardPenaltySlipForm({
             <table className="w-full min-w-[34rem] text-sm">
               <thead>
                 <tr className="border-b border-border bg-canvas/50 text-left text-xs text-ink-subtle">
-                  <th className="w-10 px-3 py-2.5 font-medium">
-                    <input
-                      type="checkbox"
-                      aria-label="Chọn tất cả vào nhóm áp tiền"
-                      checked={groupLineKeys.length === lines.length}
-                      onChange={(event) =>
-                        setGroupKeys(event.target.checked ? lines.map((line) => line.localKey) : [])
-                      }
-                      className="size-4 accent-emerald-600"
-                    />
-                  </th>
                   <th className="px-3 py-2.5 font-medium">Nhân viên</th>
                   <th className="w-48 px-3 py-2.5 font-medium">Số tiền (VND) *</th>
-                  <th className="px-3 py-2.5 font-medium">Ghi chú / Tùy chỉnh</th>
+                  <th className="px-3 py-2.5 font-medium">Ghi chú</th>
                   <th className="w-20 px-3 py-2.5 text-right font-medium">Xóa</th>
                 </tr>
               </thead>
               <tbody>
                 {lines.map((line) => {
-                  const effectiveLineType = line.type || type;
                   const outOfBranch = outOfBranchLineIds.has(line.employeeId);
                   return (
                     <tr
                       key={line.localKey}
                       className="border-b border-border align-top last:border-0"
                     >
-                      <td className="px-3 py-3">
-                        <input
-                          type="checkbox"
-                          aria-label={`Chọn ${line.fullName} vào nhóm áp tiền`}
-                          checked={groupLineKeys.includes(line.localKey)}
-                          onChange={() => toggleGroupLine(line.localKey)}
-                          className="size-4 accent-emerald-600"
-                        />
-                      </td>
                       <td className="px-3 py-2.5">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-medium text-ink">{line.fullName}</span>
@@ -1219,80 +1277,16 @@ export function RewardPenaltySlipForm({
                       </td>
 
                       <td className="px-3 py-2.5">
-                        <div className="space-y-2">
-                          <div className="flex items-center gap-2">
-                            <Input
-                              aria-label={`Ghi chú của ${line.fullName}`}
-                              value={line.note}
-                              onChange={(event) =>
-                                handleUpdateLine(line.localKey, { note: event.target.value })
-                              }
-                              placeholder="Ghi chú dòng (tùy chọn)"
-                              maxLength={500}
-                              className="h-8 text-xs"
-                            />
-                            <Button
-                              type="button"
-                              variant={line.showOverrides ? 'accent' : 'ghost'}
-                              size="icon"
-                              className="h-8 w-8 shrink-0"
-                              title="Tùy chỉnh loại / cách xử lý riêng cho dòng"
-                              aria-label={`Tùy chỉnh riêng cho ${line.fullName}`}
-                              onClick={() =>
-                                handleUpdateLine(line.localKey, {
-                                  showOverrides: !line.showOverrides,
-                                })
-                              }
-                            >
-                              <SlidersHorizontal className="size-3.5" />
-                            </Button>
-                          </div>
-
-                          {line.showOverrides ? (
-                            <div className="grid gap-2 sm:grid-cols-2">
-                              <Select
-                                aria-label={`Loại riêng của ${line.fullName}`}
-                                value={line.type}
-                                onChange={(event) =>
-                                  handleUpdateLine(line.localKey, {
-                                    type: event.target.value as RewardPenaltyType | '',
-                                  })
-                                }
-                                className="h-8 text-xs"
-                              >
-                                <option value="">
-                                  Loại: theo phiếu ({REWARD_PENALTY_TYPE_LABELS[type]})
-                                </option>
-                                {REWARD_PENALTY_TYPES.map((itemType) => (
-                                  <option key={itemType} value={itemType}>
-                                    {REWARD_PENALTY_TYPE_LABELS[itemType]}
-                                  </option>
-                                ))}
-                              </Select>
-
-                              <Select
-                                aria-label={`Cách xử lý riêng của ${line.fullName}`}
-                                value={line.handling}
-                                onChange={(event) =>
-                                  handleUpdateLine(line.localKey, {
-                                    handling: event.target.value as RewardPenaltyHandling | '',
-                                  })
-                                }
-                                className="h-8 text-xs"
-                              >
-                                <option value="">
-                                  Xử lý: theo phiếu (
-                                  {getRewardPenaltyHandlingLabel(handling, effectiveLineType)})
-                                </option>
-                                {REWARD_PENALTY_HANDLINGS.map((itemHandling) => (
-                                  <option key={itemHandling} value={itemHandling}>
-                                    {getRewardPenaltyHandlingLabel(itemHandling, effectiveLineType)}
-                                  </option>
-                                ))}
-                              </Select>
-                            </div>
-                          ) : null}
-                        </div>
+                        <Input
+                          aria-label={`Ghi chú của ${line.fullName}`}
+                          value={line.note}
+                          onChange={(event) =>
+                            handleUpdateLine(line.localKey, { note: event.target.value })
+                          }
+                          placeholder="Ghi chú dòng (tùy chọn)"
+                          maxLength={500}
+                          className="h-9 text-sm"
+                        />
                       </td>
 
                       <td className="px-3 py-2.5 text-right">
@@ -1447,23 +1441,25 @@ export function RewardPenaltySlipForm({
           ) : (
             <Save className="size-4" />
           )}
-          Lưu nháp
+          {isPendingEdit ? 'Lưu' : 'Lưu nháp'}
         </Button>
 
-        <Button
-          type="button"
-          title="Lưu và gửi kiểm tra"
-          aria-label="Lưu và gửi kiểm tra"
-          disabled={isBusy || uploadingCount > 0}
-          onClick={() => void handleSave('submit')}
-        >
-          {submittingAction === 'submit' ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <Send className="size-4" />
-          )}
-          Gửi kiểm tra
-        </Button>
+        {isPendingEdit ? null : (
+          <Button
+            type="button"
+            title="Lưu và gửi kiểm tra"
+            aria-label="Lưu và gửi kiểm tra"
+            disabled={isBusy || uploadingCount > 0}
+            onClick={() => void handleSave('submit')}
+          >
+            {submittingAction === 'submit' ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Send className="size-4" />
+            )}
+            Gửi kiểm tra
+          </Button>
+        )}
       </div>
 
       {/* Hộp thoại xem lớn ảnh */}

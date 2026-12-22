@@ -220,6 +220,7 @@ function createHarness() {
       update: vi.fn(),
       create: vi.fn(),
       updateMany: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     rewardPenaltyAttachment: {
       deleteMany: vi.fn(),
@@ -467,14 +468,159 @@ describe('RewardPenaltyService', () => {
     });
   });
 
-  describe('update (DRAFT only)', () => {
-    it('rejects editing non-DRAFT slip (APPROVED) with 409 Conflict', async () => {
-      const { service, tx } = createHarness();
+  describe('update (editable unless canceled, pending collection or settled)', () => {
+    it('allows editing PENDING_REVIEW slip and keeps its status', async () => {
+      const { service, prisma, tx } = createHarness();
+      tx.rewardPenaltySlip.findUnique.mockResolvedValue(
+        makeSlipRecord({ status: 'PENDING_REVIEW' }),
+      );
+      tx.employee.findMany.mockResolvedValue(
+        ['emp-1', 'emp-2'].map((id) => ({
+          id,
+          employeeNo: id,
+          fullName: id,
+          workStatus: 'PERMANENT',
+          primaryBranchId: 'branch-a',
+          branchAssignments: [],
+        })),
+      );
+      tx.rewardPenaltySlip.updateMany.mockResolvedValue({ count: 1 });
+      prisma.rewardPenaltySlip.findUnique.mockResolvedValue(
+        makeSlipRecord({ status: 'PENDING_REVIEW', reason: 'Sửa khi chờ duyệt' }),
+      );
+
+      const updated = await service.update(
+        'slip-1',
+        { reason: 'Sửa khi chờ duyệt' },
+        hrUser,
+        auditCtx,
+      );
+
+      expect(tx.rewardPenaltySlip.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'slip-1', status: 'PENDING_REVIEW' } }),
+      );
+      expect(tx.rewardPenaltySlipEvent.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            fromStatus: 'PENDING_REVIEW',
+            toStatus: 'PENDING_REVIEW',
+          }),
+        }),
+      );
+      expect(updated.status).toBe('PENDING_REVIEW');
+    });
+
+    it('allows Quản lý trở lên (scope ALL) to edit an APPROVED slip, re-normalizes settlement and recalcs payslip', async () => {
+      const { service, prisma, tx, payslipSync } = createHarness();
       tx.rewardPenaltySlip.findUnique.mockResolvedValue(makeSlipRecord({ status: 'APPROVED' }));
+      tx.rewardPenaltySlip.updateMany.mockResolvedValue({ count: 1 });
+      tx.employee.findMany.mockResolvedValue(
+        ['emp-1', 'emp-2'].map((id) => ({
+          id,
+          employeeNo: id,
+          fullName: id,
+          workStatus: 'PERMANENT',
+          primaryBranchId: 'branch-a',
+          branchAssignments: [],
+        })),
+      );
+      tx.rewardPenaltyLine.findMany.mockResolvedValue([
+        { id: 'line-1', handling: null },
+        { id: 'line-2', handling: 'CASH_SETTLEMENT' },
+      ]);
+      prisma.rewardPenaltySlip.findUnique.mockResolvedValue(
+        makeSlipRecord({ status: 'APPROVED', reason: 'Sửa sau duyệt' }),
+      );
+
+      const updated = await service.update('slip-1', { reason: 'Sửa sau duyệt' }, hrUser, auditCtx);
+
+      expect(updated.status).toBe('APPROVED');
+      expect(tx.rewardPenaltySlip.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'slip-1', status: 'APPROVED' } }),
+      );
+      expect(payslipSync.assertPayrollMonthEditableForEmployees).toHaveBeenCalled();
+      expect(tx.rewardPenaltyLine.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: { in: ['line-2'] }, slipId: 'slip-1' },
+          data: expect.objectContaining({ settlementStatus: 'PENDING_COLLECTION' }),
+        }),
+      );
+      expect(payslipSync.markNeedsRecalc).toHaveBeenCalledWith(
+        expect.arrayContaining(['emp-1']),
+        ['2026-12'],
+        'reward-penalty:update-approved',
+      );
+    });
+
+    it('allows a branch manager (scope BRANCH) to edit an APPROVED slip of their branch', async () => {
+      const { service, prisma, tx } = createHarness();
+      tx.rewardPenaltySlip.findUnique.mockResolvedValue(makeSlipRecord({ status: 'APPROVED' }));
+      tx.rewardPenaltySlip.updateMany.mockResolvedValue({ count: 1 });
+      tx.employee.findMany.mockResolvedValue(
+        ['emp-1', 'emp-2'].map((id) => ({
+          id,
+          employeeNo: id,
+          fullName: id,
+          workStatus: 'PERMANENT',
+          primaryBranchId: 'branch-a',
+          branchAssignments: [],
+        })),
+      );
+      prisma.rewardPenaltySlip.findUnique.mockResolvedValue(makeSlipRecord({ status: 'APPROVED' }));
 
       await expect(
-        service.update('slip-1', { reason: 'Sửa sau duyệt' }, hrUser, auditCtx),
-      ).rejects.toThrow(ConflictException);
+        service.update('slip-1', { reason: 'Quản lý CN sửa' }, managerBranchA, auditCtx),
+      ).resolves.toMatchObject({ status: 'APPROVED' });
+    });
+
+    it.each([
+      ['CANCELED', makeSlipRecord({ status: 'CANCELED' })],
+      [
+        'PENDING_COLLECTION',
+        makeSlipRecord({
+          status: 'APPROVED',
+          handling: 'CASH_SETTLEMENT',
+          lines: makeSlipRecord().lines.map((line) => ({
+            ...line,
+            settlementStatus: 'PENDING_COLLECTION',
+          })),
+        }),
+      ],
+      [
+        'SETTLED',
+        makeSlipRecord({
+          status: 'APPROVED',
+          handling: 'CASH_SETTLEMENT',
+          lines: makeSlipRecord().lines.map((line) => ({ ...line, settlementStatus: 'SETTLED' })),
+        }),
+      ],
+    ])('rejects editing a %s slip with 409 Conflict', async (_label, record) => {
+      const { service, tx } = createHarness();
+      tx.rewardPenaltySlip.findUnique.mockResolvedValue(record);
+
+      await expect(service.update('slip-1', { reason: 'Sửa' }, hrUser, auditCtx)).rejects.toThrow(
+        ConflictException,
+      );
+      expect(tx.rewardPenaltySlip.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('rejects update for a lower role (read-only) and a user without payroll-adjustment permission', async () => {
+      const { service, tx } = createHarness();
+      const noPermissionUser: RequestUser = {
+        id: 'user-none',
+        email: 'none@demo.local',
+        roles: ['employee'],
+        permissions: [],
+        employeeId: 'emp-none',
+      };
+
+      await expect(
+        service.update('slip-1', { reason: 'Sửa' }, employeeSelfUser, auditCtx),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.update('slip-1', { reason: 'Sửa' }, noPermissionUser, auditCtx),
+      ).rejects.toThrow(ForbiddenException);
+      expect(tx.rewardPenaltySlip.findUnique).not.toHaveBeenCalled();
     });
 
     it('rejects changing employeeId on an existing line id with 400 BadRequest', async () => {

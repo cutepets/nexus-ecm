@@ -51,7 +51,8 @@ const PERMISSION_DESCRIPTIONS: Record<string, string> = {
   'leave:update': 'Chỉnh sửa nội dung đơn nghỉ phép của nhân viên',
   'payroll-adjustment:read': 'Xem phiếu thưởng phạt',
   'payroll-adjustment:create': 'Tạo phiếu thưởng phạt, tải ảnh và gửi kiểm tra',
-  'payroll-adjustment:update': 'Chỉnh sửa phiếu thưởng phạt ở trạng thái Nháp',
+  'payroll-adjustment:update':
+    'Chỉnh sửa phiếu thưởng phạt chưa hủy, chưa chờ thu và chưa tất toán',
   'payroll-adjustment:review': 'Kiểm tra và trả lại phiếu thưởng phạt',
   'payroll-adjustment:approve': 'Duyệt phiếu thưởng phạt và hủy phiếu đã duyệt',
   'payroll-adjustment:collect': 'Đánh dấu đã thu/chi tiền mặt cho dòng thưởng phạt',

@@ -106,6 +106,29 @@ export function computeRewardPenaltyDisplayStatus(
 
   return 'APPROVED';
 }
+/**
+ * Phiếu còn sửa được không: chặn Hủy, Chờ thu, Đã tất toán (kể cả khi đã thu một phần).
+ * Các trạng thái còn lại (Nháp, Chờ kiểm tra, Đã duyệt) sửa được nếu có quyền.
+ */
+export function isRewardPenaltySlipEditable(
+  status: RewardPenaltySlipStatus,
+  slipHandling: RewardPenaltyHandling,
+  lines: ReadonlyArray<{
+    handling?: RewardPenaltyHandling | null;
+    settlementStatus: RewardPenaltySettlementStatus;
+  }>,
+): boolean {
+  if (status === 'CANCELED') return false;
+  if (lines.some((line) => line.settlementStatus === 'SETTLED')) return false;
+  const displayStatus = computeRewardPenaltyDisplayStatus(
+    status,
+    lines.map((line) => ({
+      effectiveHandling: line.handling ?? slipHandling,
+      settlementStatus: line.settlementStatus,
+    })),
+  );
+  return displayStatus !== 'PENDING_COLLECTION' && displayStatus !== 'SETTLED';
+}
 
 export interface RewardPenaltyActorRef {
   id: string;

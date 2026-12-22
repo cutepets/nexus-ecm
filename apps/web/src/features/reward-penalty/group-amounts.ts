@@ -32,3 +32,27 @@ export function pickNewEmployeeIds(pickedIds: string[], existingIds: Iterable<st
   }
   return result;
 }
+
+/**
+ * Mô tả cách chia để hiện cạnh ô số tiền, vd "Chia 100.000đ cho 3 NV: 33.334đ × 1, 33.333đ × 2".
+ * Trả về null nếu chưa đủ dữ kiện hoặc số tiền không hợp lệ.
+ */
+export function describeGroupAmounts(
+  count: number,
+  amount: number,
+  mode: GroupAmountMode,
+  formatVnd: (value: number) => string,
+): string | null {
+  if (count <= 0 || !Number.isSafeInteger(amount) || amount <= 0) return null;
+  if (mode === 'bulk') {
+    return `Mỗi NV ${formatVnd(amount)} · tổng ${formatVnd(amount * count)} cho ${count} NV`;
+  }
+  if (amount < count) return `Tổng phải từ ${formatVnd(count)} để mỗi NV ít nhất 1đ`;
+  const base = Math.floor(amount / count);
+  const remainder = amount % count;
+  const parts =
+    remainder === 0
+      ? `${formatVnd(base)} × ${count}`
+      : `${formatVnd(base + 1)} × ${remainder}, ${formatVnd(base)} × ${count - remainder}`;
+  return `Chia ${formatVnd(amount)} cho ${count} NV: ${parts}`;
+}

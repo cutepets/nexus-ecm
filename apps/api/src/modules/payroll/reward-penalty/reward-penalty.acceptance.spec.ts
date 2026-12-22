@@ -1544,9 +1544,14 @@ describe('RewardPenalty GĐ2 Acceptance Tests (Mục 10)', () => {
 
       // --- State: PENDING_REVIEW ---
       await service.submit(draft.id, {}, hrUser, ctxFor(hrUser));
-      await expect(
-        service.update(draft.id, { reason: 'Sửa khi chờ duyệt' }, hrUser, ctxFor(hrUser)),
-      ).rejects.toThrow(ConflictException);
+      const editedPending = await service.update(
+        draft.id,
+        { reason: 'Sửa khi chờ duyệt' },
+        hrUser,
+        ctxFor(hrUser),
+      );
+      expect(editedPending.status).toBe('PENDING_REVIEW');
+      expect(editedPending.reason).toBe('Sửa khi chờ duyệt');
       await expect(service.submit(draft.id, {}, hrUser, ctxFor(hrUser))).rejects.toThrow(
         ConflictException,
       );

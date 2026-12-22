@@ -65,6 +65,7 @@ import {
   UpsertRewardPenaltyLineDto,
   computeRewardPenaltyDisplayStatus,
   isRewardPenaltyBonusType,
+  isRewardPenaltySlipEditable,
 } from './dto';
 
 const VIETNAM_TIMEZONE = 'Asia/Ho_Chi_Minh' as const;
@@ -606,6 +607,7 @@ export class RewardPenaltyService {
       before: Record<string, unknown>;
       warnings: RewardPenaltyWarning[];
       removedAttachmentKeys: string[];
+      recalc: { employeeIds: string[]; payrollMonths: string[] };
     };
     try {
       txResult = await this.prisma.$transaction(async (tx) => {
@@ -640,8 +642,16 @@ export class RewardPenaltyService {
           }
         }
 
-        if (existing.status !== 'DRAFT') {
-          throw new ConflictException('Chỉ được chỉnh sửa phiếu ở trạng thái Nháp');
+        if (!isRewardPenaltySlipEditable(existing.status, existing.handling, existing.lines)) {
+          throw new ConflictException('Không được sửa phiếu đã hủy, đang chờ thu hoặc đã tất toán');
+        }
+        const isApproved = existing.status === 'APPROVED';
+        // Phiếu đã duyệt đã vào lương: tháng lương cũ cũng phải còn mở.
+        const previousPayrollEmployeeIds = isApproved
+          ? this.extractPayrollAdjustmentEmployeeIds(existing.handling, existing.lines)
+          : [];
+        if (previousPayrollEmployeeIds.length > 0) {
+          await this.assertPayrollMonthOpen(existing.payrollMonth, previousPayrollEmployeeIds, tx);
         }
 
         if (dto.branchId !== undefined && dto.branchId !== existing.branchId) {
@@ -720,7 +730,7 @@ export class RewardPenaltyService {
         }
 
         const updatedSlip = await tx.rewardPenaltySlip.updateMany({
-          where: { id, status: 'DRAFT' },
+          where: { id, status: existing.status },
           data: {
             ...(dto.branchId !== undefined ? { branchId: dto.branchId } : {}),
             ...(parsedOccurredAt !== undefined ? { occurredAt: parsedOccurredAt } : {}),
@@ -823,12 +833,38 @@ export class RewardPenaltyService {
           }
         }
 
+        if (isApproved) {
+          // Giữ quy tắc như lúc duyệt: dòng thu/chi tiền mặt về Chờ thu, dòng khác NONE.
+          const finalLines = await tx.rewardPenaltyLine.findMany({
+            where: { slipId: id },
+            select: { id: true, handling: true },
+          });
+          const cashIds = finalLines
+            .filter((line) => (line.handling ?? nextHandling) === 'CASH_SETTLEMENT')
+            .map((line) => line.id);
+          const nonCashIds = finalLines
+            .filter((line) => !cashIds.includes(line.id))
+            .map((line) => line.id);
+          if (cashIds.length > 0) {
+            await tx.rewardPenaltyLine.updateMany({
+              where: { id: { in: cashIds }, slipId: id },
+              data: { settlementStatus: 'PENDING_COLLECTION', updatedAt: now },
+            });
+          }
+          if (nonCashIds.length > 0) {
+            await tx.rewardPenaltyLine.updateMany({
+              where: { id: { in: nonCashIds }, slipId: id },
+              data: { settlementStatus: 'NONE', updatedAt: now },
+            });
+          }
+        }
+
         await tx.rewardPenaltySlipEvent.create({
           data: {
             slipId: id,
             action: 'UPDATED',
-            fromStatus: 'DRAFT',
-            toStatus: 'DRAFT',
+            fromStatus: existing.status,
+            toStatus: existing.status,
             actorId: user.id,
             metadata: {
               payrollMonth: dto.payrollMonth ?? existing.payrollMonth,
@@ -849,6 +885,12 @@ export class RewardPenaltyService {
           },
           warnings: this.buildInactiveEmployeeWarnings(employeesForWarnings),
           removedAttachmentKeys,
+          recalc: {
+            employeeIds: isApproved
+              ? [...new Set([...previousPayrollEmployeeIds, ...nextPayrollAdjustmentEmployeeIds])]
+              : [],
+            payrollMonths: [...new Set([existing.payrollMonth, nextPayrollMonth])],
+          },
         };
       });
     } catch (error) {
@@ -875,6 +917,13 @@ export class RewardPenaltyService {
       after: this.auditSlipSnapshot(detail),
       ctx,
     });
+    if (txResult.recalc.employeeIds.length > 0) {
+      await this.safeMarkPayslipNeedsRecalc(
+        txResult.recalc.employeeIds,
+        txResult.recalc.payrollMonths,
+        'reward-penalty:update-approved',
+      );
+    }
     return detail;
   }
 

@@ -22,6 +22,7 @@ import {
 import { toast } from 'sonner';
 import {
   PAYROLL_ADJUSTMENT_PERMISSIONS,
+  isRewardPenaltySlipEditable,
   REWARD_PENALTY_DISPLAY_STATUS_LABELS,
   REWARD_PENALTY_SETTLEMENT_STATUS_LABELS,
   REWARD_PENALTY_TYPE_LABELS,
@@ -96,7 +97,8 @@ export function RewardPenaltyDetailView({
 
   const hasSettledLine = slip.lines.some((line) => line.settlementStatus === 'SETTLED');
 
-  const showEditButton = slip.status === 'DRAFT' && canUpdate;
+  const showEditButton =
+    canUpdate && isRewardPenaltySlipEditable(slip.status, slip.handling, slip.lines);
   const showSubmitButton = slip.status === 'DRAFT' && (canCreate || canUpdate);
   const showReturnButton = slip.status === 'PENDING_REVIEW' && canReview;
   const showApproveButton = slip.status === 'PENDING_REVIEW' && canApprove;

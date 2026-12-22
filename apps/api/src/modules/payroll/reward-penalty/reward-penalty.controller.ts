@@ -78,7 +78,8 @@ export class RewardPenaltyController {
   @Put(':id')
   @RequirePermissions(PAYROLL_ADJUSTMENT_PERMISSIONS.UPDATE)
   @ApiOperation({
-    summary: 'Update a DRAFT reward/penalty slip (content, lines, attachments)',
+    summary:
+      'Update a DRAFT/PENDING_REVIEW/APPROVED reward/penalty slip that is not canceled, awaiting collection or settled',
   })
   update(
     @Param('id') id: string,

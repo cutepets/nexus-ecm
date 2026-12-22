@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
-import { groupAmounts, pickNewEmployeeIds } from './group-amounts';
+import { describeGroupAmounts, groupAmounts, pickNewEmployeeIds } from './group-amounts';
 
 describe('groupAmounts', () => {
   it('Chia đều: số nhập là tổng, chia đồng nguyên', () => {
@@ -58,5 +58,36 @@ describe('groupAmounts', () => {
 describe('pickNewEmployeeIds', () => {
   it('giữ thứ tự tích, bỏ trùng và bỏ NV đã có dòng', () => {
     assert.deepEqual(pickNewEmployeeIds(['e3', 'e1', 'e3', 'e2', ''], ['e1']), ['e3', 'e2']);
+  });
+});
+
+describe('describeGroupAmounts', () => {
+  const fmt = (value: number) => `${value}đ`;
+
+  it('Chia đều 100k cho 5 người: mỗi người 20k', () => {
+    assert.equal(
+      describeGroupAmounts(5, 100_000, 'split', fmt),
+      'Chia 100000đ cho 5 NV: 20000đ × 5',
+    );
+  });
+
+  it('Chia đều có dư: nêu rõ ai nhận thêm 1đ', () => {
+    assert.equal(
+      describeGroupAmounts(3, 100_000, 'split', fmt),
+      'Chia 100000đ cho 3 NV: 33334đ × 1, 33333đ × 2',
+    );
+  });
+
+  it('Từng người: mỗi người nhận đủ số nhập', () => {
+    assert.equal(
+      describeGroupAmounts(4, 50_000, 'bulk', fmt),
+      'Mỗi NV 50000đ · tổng 200000đ cho 4 NV',
+    );
+  });
+
+  it('Chưa có NV hoặc số tiền không hợp lệ thì không mô tả; tổng quá nhỏ thì cảnh báo', () => {
+    assert.equal(describeGroupAmounts(0, 100, 'split', fmt), null);
+    assert.equal(describeGroupAmounts(2, 0, 'bulk', fmt), null);
+    assert.equal(describeGroupAmounts(5, 3, 'split', fmt), 'Tổng phải từ 5đ để mỗi NV ít nhất 1đ');
   });
 });
