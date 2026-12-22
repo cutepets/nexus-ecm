@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   INTEGRATION_API_KEY_SCOPES,
@@ -1025,7 +1025,7 @@ export function useUpdateTimesheetCutoffSettings() {
 export const securityPhase3Keys = {
   sessionSettings: ['security', 'session-settings'] as const,
   sessionsAll: ['security', 'sessions'] as const,
-  sessions: (params?: { search?: string; userId?: string; limit?: number }) =>
+  sessions: (params?: { search?: string; userId?: string; page?: number; pageSize?: number }) =>
     ['security', 'sessions', params ?? {}] as const,
   passwordPolicy: ['security', 'password-policy'] as const,
   passwordRequirements: ['auth', 'password-requirements'] as const,
@@ -1061,16 +1061,18 @@ export function useUpdateSessionSettings() {
 }
 
 export function useActiveSessions(
-  params?: { search?: string; userId?: string; limit?: number },
+  params?: { search?: string; userId?: string; page?: number; pageSize?: number },
   enabled = true,
 ) {
   const normalizedParams = {
     search: params?.search?.trim() || undefined,
     userId: params?.userId?.trim() || undefined,
-    limit: params?.limit ?? 100,
+    page: params?.page ?? 1,
+    pageSize: params?.pageSize ?? 20,
   };
   return useQuery({
     queryKey: securityPhase3Keys.sessions(normalizedParams),
+    placeholderData: keepPreviousData,
     queryFn: async () =>
       (
         await api.get<ActiveSessionsListResponse>('/security/sessions', {

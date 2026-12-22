@@ -1067,7 +1067,7 @@ export function NotificationChannelsSettingsSection({
                   />
                   <SettingsSwitchRow
                     label="Gửi qua Email"
-                    description={
+                    warning={
                       !form.emailEnabled ? 'Kênh Email toàn hệ thống hiện đang tắt.' : undefined
                     }
                     checked={templateForm.emailEnabled}

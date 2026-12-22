@@ -34,7 +34,6 @@ export function extractApiErrorMessage(error: unknown, fallback: string): string
 
 export function SettingsCard({
   title,
-  subtitle,
   badge,
   action,
   danger,
@@ -42,6 +41,7 @@ export function SettingsCard({
   children,
 }: {
   title: string;
+  /** Không hiển thị (đã bỏ chú thích); giữ để tương thích. */
   subtitle?: string;
   badge?: React.ReactNode;
   action?: React.ReactNode;
@@ -57,20 +57,17 @@ export function SettingsCard({
         className,
       )}
     >
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2
-              className={cn(
-                'text-sm font-semibold sm:text-base',
-                danger ? 'text-red-700' : 'text-ink',
-              )}
-            >
-              {title}
-            </h2>
-            {badge}
-          </div>
-          {subtitle ? <p className="mt-0.5 text-xs text-ink-muted sm:text-sm">{subtitle}</p> : null}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h2
+            className={cn(
+              'text-sm font-semibold sm:text-base',
+              danger ? 'text-red-700' : 'text-ink',
+            )}
+          >
+            {title}
+          </h2>
+          {badge}
         </div>
         {action ? <div className="shrink-0">{action}</div> : null}
       </div>
@@ -81,12 +78,15 @@ export function SettingsCard({
 
 export function SettingsField({
   label,
-  hint,
+  warning,
   className,
   children,
 }: {
   label: string;
+  /** Không hiển thị (đã bỏ chú thích); giữ để tương thích. */
   hint?: string;
+  /** Cảnh báo quan trọng — luôn hiển thị. */
+  warning?: string;
   className?: string;
   children: React.ReactNode;
 }) {
@@ -94,21 +94,24 @@ export function SettingsField({
     <label className={cn('block space-y-1.5', className)}>
       <span className="block text-sm font-medium text-ink">{label}</span>
       {children}
-      {hint ? <span className="block text-xs text-ink-subtle">{hint}</span> : null}
+      {warning ? <span className="block text-xs text-amber-800">{warning}</span> : null}
     </label>
   );
 }
 
 export function SettingsSwitchRow({
   label,
-  description,
+  warning,
   checked,
   disabled,
   onCheckedChange,
   badge,
 }: {
   label: string;
+  /** Không hiển thị (đã bỏ chú thích); giữ để tương thích. */
   description?: string;
+  /** Cảnh báo quan trọng — luôn hiển thị. */
+  warning?: string;
   checked: boolean;
   disabled?: boolean;
   onCheckedChange: (next: boolean) => void;
@@ -117,7 +120,7 @@ export function SettingsSwitchRow({
   return (
     <div
       className={cn(
-        'flex items-start justify-between gap-3 rounded-xl border border-border/80 bg-canvas/50 px-3.5 py-3',
+        'flex min-h-11 items-center justify-between gap-3 border-b border-border py-2.5 last:border-b-0',
         disabled && 'opacity-75',
       )}
     >
@@ -126,7 +129,7 @@ export function SettingsSwitchRow({
           <span className="text-sm font-medium text-ink">{label}</span>
           {badge}
         </div>
-        {description ? <p className="mt-0.5 text-xs text-ink-muted">{description}</p> : null}
+        {warning ? <p className="mt-0.5 text-xs text-amber-800">{warning}</p> : null}
       </div>
       <button
         type="button"
@@ -137,7 +140,7 @@ export function SettingsSwitchRow({
           if (!disabled) onCheckedChange(!checked);
         }}
         className={cn(
-          'relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-purple/40 disabled:cursor-not-allowed',
+          'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-purple/40 disabled:cursor-not-allowed',
           checked ? 'bg-ink' : 'bg-border',
         )}
       >

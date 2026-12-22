@@ -40,7 +40,9 @@ export interface ActiveUserSessionDto {
 export interface ActiveSessionsListResponse {
   items: ActiveUserSessionDto[];
   total: number;
-  limit: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
 }
 
 export interface RevokeSessionResponse {

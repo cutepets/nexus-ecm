@@ -13,10 +13,11 @@ import { RewardPenaltyReasonSettings } from '@/features/reward-penalty/reward-pe
 import { BranchSettings } from './branch-settings';
 import {
   SETTINGS_GROUPS,
-  filterSettingsItems,
+  filterSettingsEntries,
   getSettingsItemById,
-  getVisibleSettingsItems,
+  getVisibleSettingsEntries,
   resolveSettingsSection,
+  type SettingsEntryId,
   type SettingsSectionId,
 } from './config';
 import { EmployeeStructureSettings } from './employee-structure-settings';
@@ -48,9 +49,11 @@ import { PasswordPolicySettingsSection } from './password-policy-settings';
 import { SecurityAccessSettings } from './security-access-settings';
 import { SecuritySessionsSettingsSection } from './security-sessions-settings';
 import { StorageSettings } from './storage-settings';
-import { ReadOnlyBanner, type SettingsFormRegistration } from './ui';
+import { PillTabs, ReadOnlyBanner, type SettingsFormRegistration } from './ui';
 
-type PendingNavigation = { type: 'section'; sectionId: SettingsSectionId } | { type: 'back' };
+type PendingNavigation =
+  | { type: 'section'; entryId: SettingsEntryId; tab?: SettingsSectionId }
+  | { type: 'back' };
 
 interface FormBarState {
   hasSaveBar: boolean;
@@ -71,40 +74,48 @@ export function SettingsShell() {
   const formActionsRef = useRef<{ save: () => void; reset: () => void } | null>(null);
   const [pendingNavigation, setPendingNavigation] = useState<PendingNavigation | null>(null);
 
-  const visibleItems = useMemo(() => getVisibleSettingsItems(user), [user]);
-  const filteredItems = useMemo(
-    () => filterSettingsItems(visibleItems, searchQuery),
-    [visibleItems, searchQuery],
+  const visibleEntries = useMemo(() => getVisibleSettingsEntries(user), [user]);
+  const filteredEntries = useMemo(
+    () => filterSettingsEntries(visibleEntries, searchQuery),
+    [visibleEntries, searchQuery],
   );
 
-  const rawSectionParam = searchParams.get('section') ?? searchParams.get('tab');
+  // ?section=<mục>&tab=<tab con>; link cũ chỉ có ?tab=<mục> vẫn được hiểu là mục.
+  const sectionParam = searchParams.get('section');
+  const tabParam = searchParams.get('tab');
+  const rawSectionParam = sectionParam ?? tabParam;
   const normalizedRawParam = rawSectionParam?.trim().toLowerCase() ?? '';
   const isLegacySoundAlias =
     normalizedRawParam === 'notifications' || normalizedRawParam === 'notification-sound';
-  const resolvedParamSection = resolveSettingsSection(rawSectionParam);
+  const target = resolveSettingsSection(rawSectionParam);
+  const paramEntry = target
+    ? (visibleEntries.find((entry) => entry.id === target.entryId) ?? null)
+    : null;
 
-  const isParamVisible = Boolean(
-    resolvedParamSection && visibleItems.some((item) => item.id === resolvedParamSection),
-  );
+  const explicitEntry =
+    paramEntry ?? (isLegacySoundAlias && visibleEntries.length > 0 ? visibleEntries[0] : null);
+  const hasExplicitSection = Boolean(explicitEntry);
+  const activeEntry = explicitEntry ?? visibleEntries[0] ?? null;
 
-  const explicitSection: SettingsSectionId | null = isParamVisible
-    ? resolvedParamSection
-    : isLegacySoundAlias && visibleItems.length > 0
-      ? visibleItems[0].id
-      : null;
-
-  const fallbackSection: SettingsSectionId | null = visibleItems[0]?.id ?? null;
-  const activeSectionId: SettingsSectionId | null = explicitSection ?? fallbackSection;
+  const requestedTab = sectionParam && tabParam ? tabParam.trim().toLowerCase() : target?.tab;
+  const activeSectionId: SettingsSectionId | null = activeEntry
+    ? (activeEntry.visibleTabs.find((tab) => tab.id === requestedTab)?.id ??
+      activeEntry.visibleTabs[0].id)
+    : null;
 
   const activeMeta = activeSectionId ? getSettingsItemById(activeSectionId) : null;
   const activeCanRead = Boolean(activeMeta?.canRead(user));
   const activeCanUpdate = Boolean(activeMeta?.canUpdate(user));
 
-  // Reset form bridge when active section changes
-  useEffect(() => {
-    setFormState(null);
-    formActionsRef.current = null;
-  }, [activeSectionId]);
+  // Reset form bridge when active section changes. Dùng cleanup để chạy trước khi tab mới
+  // đăng ký form; nếu không, đăng ký của tab có dữ liệu cache sẽ bị xóa.
+  useEffect(
+    () => () => {
+      setFormState(null);
+      formActionsRef.current = null;
+    },
+    [activeSectionId],
+  );
 
   const registerForm = useCallback((registration: SettingsFormRegistration | null) => {
     if (!registration) {
@@ -139,9 +150,9 @@ export function SettingsShell() {
     () =>
       SETTINGS_GROUPS.map((group) => ({
         group,
-        items: filteredItems.filter((item) => item.groupId === group.id),
-      })).filter((entry) => entry.items.length > 0),
-    [filteredItems],
+        items: filteredEntries.filter((entry) => entry.groupId === group.id),
+      })).filter((group) => group.items.length > 0),
+    [filteredEntries],
   );
 
   // Shortcut "/" on PC to focus search input
@@ -165,8 +176,9 @@ export function SettingsShell() {
   }, []);
 
   const navigateToSection = useCallback(
-    (sectionId: SettingsSectionId) => {
-      router.replace(`/dashboard/cai-dat?section=${sectionId}`, {
+    (entryId: SettingsEntryId, tab?: SettingsSectionId) => {
+      const tabQuery = tab ? `&tab=${tab}` : '';
+      router.replace(`/dashboard/cai-dat?section=${entryId}${tabQuery}`, {
         scroll: false,
       });
     },
@@ -179,15 +191,19 @@ export function SettingsShell() {
 
   const executeNavigation = (action: PendingNavigation) => {
     if (action.type === 'section') {
-      navigateToSection(action.sectionId);
+      navigateToSection(action.entryId, action.tab);
       return;
     }
     navigateBackToMobileList();
   };
 
   const guardAndRun = (action: PendingNavigation) => {
-    if (action.type === 'section' && action.sectionId === activeSectionId) {
-      if (!explicitSection) navigateToSection(action.sectionId);
+    if (
+      action.type === 'section' &&
+      action.entryId === activeEntry?.id &&
+      (action.tab ?? activeSectionId) === activeSectionId
+    ) {
+      if (!hasExplicitSection) navigateToSection(action.entryId, action.tab);
       return;
     }
     if (formState?.isDirty) {
@@ -205,7 +221,7 @@ export function SettingsShell() {
     executeNavigation(nextAction);
   };
 
-  if (!activeSectionId || !activeMeta) {
+  if (!activeEntry || !activeSectionId || !activeMeta) {
     return (
       <div className="mx-auto max-w-xl rounded-card border border-border bg-card p-6 text-center shadow-card sm:p-8">
         <div className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-canvas text-ink-muted">
@@ -221,7 +237,6 @@ export function SettingsShell() {
     );
   }
 
-  const ActiveIcon = activeMeta.icon;
   const currentDirty = Boolean(formState?.isDirty);
   const currentSaving = Boolean(formState?.isSaving);
   const showSaveBar = Boolean(formState?.hasSaveBar && activeCanUpdate);
@@ -248,7 +263,9 @@ export function SettingsShell() {
       case 'branches':
         return <BranchSettings embedded />;
       case 'departments':
-        return <EmployeeStructureSettings />;
+        return <EmployeeStructureSettings tab="departments" />;
+      case 'positions':
+        return <EmployeeStructureSettings tab="positions" />;
       case 'leave-types':
         return (
           <LeaveTypesSettingsSection
@@ -320,7 +337,7 @@ export function SettingsShell() {
       case 'roles':
         return <RolePermissionsSettings registerForm={registerForm} />;
       case 'ip-security':
-        return <SecurityAccessSettings />;
+        return <SecurityAccessSettings registerForm={registerForm} />;
       case 'sessions':
         return (
           <SecuritySessionsSettingsSection
@@ -413,14 +430,10 @@ export function SettingsShell() {
             </div>
           </div>
 
-          <nav className="flex-1 space-y-4 overflow-y-auto p-3">
+          <nav className="flex-1 space-y-3 overflow-y-auto p-3">
             {groupedFiltered.length === 0 ? (
               <div className="rounded-xl border border-dashed border-border bg-canvas/50 p-4 text-center">
                 <p className="text-sm font-medium text-ink">Không tìm thấy mục phù hợp</p>
-                <p className="mt-1 text-xs text-ink-muted">
-                  Thử từ khóa khác như &ldquo;bhxh&rdquo;, &ldquo;tăng ca&rdquo;, &ldquo;ip&rdquo;
-                  hoặc &ldquo;drive&rdquo;.
-                </p>
                 <Button
                   type="button"
                   variant="secondary"
@@ -440,16 +453,16 @@ export function SettingsShell() {
                   <div className="space-y-0.5">
                     {items.map((item) => {
                       const Icon = item.icon;
-                      const active = item.id === activeSectionId;
+                      const active = item.id === activeEntry.id;
                       const dirty = active && currentDirty;
                       return (
                         <button
                           key={item.id}
                           type="button"
                           aria-current={active ? 'page' : undefined}
-                          onClick={() => guardAndRun({ type: 'section', sectionId: item.id })}
+                          onClick={() => guardAndRun({ type: 'section', entryId: item.id })}
                           className={cn(
-                            'relative flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium transition-colors',
+                            'relative flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-sm font-medium transition-colors',
                             active
                               ? 'bg-accent-purple/12 text-purple-900'
                               : 'text-ink-muted hover:bg-canvas hover:text-ink',
@@ -468,11 +481,6 @@ export function SettingsShell() {
                             )}
                           />
                           <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                          {item.comingSoon ? (
-                            <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
-                              Sắp có
-                            </span>
-                          ) : null}
                           {dirty ? (
                             <span
                               title="Chưa lưu thay đổi"
@@ -490,7 +498,7 @@ export function SettingsShell() {
         </aside>
 
         {/* Mobile Screen 1: Master List (< 1024px when no explicit ?section=) */}
-        <div className={cn('space-y-4 lg:hidden', explicitSection ? 'hidden' : 'block')}>
+        <div className={cn('space-y-4 lg:hidden', hasExplicitSection ? 'hidden' : 'block')}>
           <div className="sticky top-0 z-10 -mx-4 space-y-2.5 border-b border-border/80 bg-canvas/95 px-4 pb-3 pt-1 backdrop-blur sm:-mx-6 sm:px-6">
             <h1 className="text-xl font-bold tracking-tight text-ink">Cài đặt</h1>
             <div className="relative">
@@ -518,10 +526,6 @@ export function SettingsShell() {
           {groupedFiltered.length === 0 ? (
             <div className="rounded-card border border-dashed border-border bg-card p-6 text-center shadow-card">
               <p className="text-sm font-semibold text-ink">Không có mục cài đặt phù hợp</p>
-              <p className="mt-1 text-xs text-ink-muted">
-                Thử tìm &ldquo;bhxh&rdquo;, &ldquo;phạt&rdquo;, &ldquo;tăng ca&rdquo; hoặc
-                &ldquo;ip&rdquo;.
-              </p>
               <Button
                 type="button"
                 variant="secondary"
@@ -542,29 +546,19 @@ export function SettingsShell() {
                   <div className="divide-y divide-border overflow-hidden rounded-card border border-border bg-card shadow-card">
                     {items.map((item) => {
                       const Icon = item.icon;
-                      const itemCanUpdate = item.canUpdate(user);
                       return (
                         <button
                           key={item.id}
                           type="button"
                           onClick={() => navigateToSection(item.id)}
-                          className="flex min-h-[56px] w-full items-center gap-3 px-4 py-3 text-left transition-colors active:bg-canvas"
+                          className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors active:bg-canvas"
                         >
                           <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-canvas text-ink">
                             <Icon className="size-4" />
                           </span>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-sm font-semibold text-ink">{item.label}</span>
-                              {item.comingSoon ? (
-                                <Badge tone="amber">Sắp có</Badge>
-                              ) : !itemCanUpdate ? (
-                                <Badge tone="neutral">Chỉ đọc</Badge>
-                              ) : null}
-                            </div>
-                            <p className="mt-0.5 line-clamp-1 text-xs text-ink-muted">
-                              {item.description}
-                            </p>
+                          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-semibold text-ink">{item.label}</span>
+                            {item.readOnly ? <Badge tone="neutral">Chỉ đọc</Badge> : null}
                           </div>
                           <ChevronRight className="size-4 shrink-0 text-ink-subtle" />
                         </button>
@@ -577,8 +571,8 @@ export function SettingsShell() {
           )}
         </div>
 
-        {/* Right Column (PC always visible) / Mobile Screen 2 (visible when explicitSection) */}
-        <div className={cn('min-w-0', explicitSection ? 'block' : 'hidden lg:block')}>
+        {/* Right Column (PC always visible) / Mobile Screen 2 (visible when hasExplicitSection) */}
+        <div className={cn('min-w-0', hasExplicitSection ? 'block' : 'hidden lg:block')}>
           <div
             className={cn(
               'space-y-4',
@@ -600,40 +594,40 @@ export function SettingsShell() {
                 </Button>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <h1 className="truncate text-base font-bold text-ink">{activeMeta.label}</h1>
+                    <h1 className="truncate text-base font-bold text-ink">{activeEntry.label}</h1>
                     {activeMeta.comingSoon ? <Badge tone="amber">Sắp có</Badge> : null}
                     {showReadOnlyState ? <Badge tone="neutral">Chỉ đọc</Badge> : null}
                   </div>
                 </div>
               </div>
-              <p className="mt-1 text-xs text-ink-muted">{activeMeta.description}</p>
             </div>
 
-            {/* PC Section Header */}
-            <header className="hidden rounded-card border border-border bg-card p-5 shadow-card lg:block">
-              <div className="flex items-start gap-3.5">
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent-purple/15 text-purple-700">
-                  <ActiveIcon className="size-5" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="text-xl font-bold tracking-tight text-ink">
-                      {activeMeta.label}
-                    </h1>
-                    {activeMeta.comingSoon ? <Badge tone="amber">Sắp có</Badge> : null}
-                    {showReadOnlyState ? <Badge tone="neutral">Chỉ đọc</Badge> : null}
-                  </div>
-                  <p className="mt-1 text-sm text-ink-muted">{activeMeta.description}</p>
-                </div>
+            {/* PC Section Header: một dòng tiêu đề */}
+            <div className="hidden flex-wrap items-center gap-2 lg:flex">
+              <h1 className="text-xl font-bold tracking-tight text-ink">{activeEntry.label}</h1>
+              {activeMeta.comingSoon ? <Badge tone="amber">Sắp có</Badge> : null}
+              {showReadOnlyState ? <Badge tone="neutral">Chỉ đọc</Badge> : null}
+            </div>
+
+            {/* Tab con của mục gộp (lưu trên URL ?tab=) */}
+            {activeEntry.visibleTabs.length > 1 ? (
+              <div className="overflow-x-auto">
+                <PillTabs
+                  value={activeSectionId}
+                  onChange={(tab) => guardAndRun({ type: 'section', entryId: activeEntry.id, tab })}
+                  options={activeEntry.visibleTabs.map((tab) => ({
+                    value: tab.id,
+                    label: tab.label,
+                  }))}
+                />
               </div>
-            </header>
+            ) : null}
 
             {/* Legacy ?section=notifications / notification-sound info notice */}
             {isLegacySoundAlias ? (
               <div className="rounded-xl border border-cyan-200 bg-accent-cyan/15 px-3.5 py-2.5 text-xs text-cyan-950 sm:text-sm">
-                Cài đặt <strong>Âm thanh thông báo cá nhân</strong> đã được chuyển sang{' '}
-                <strong>menu ô hồ sơ góc trên bên phải</strong> để mọi tài khoản tự tùy chỉnh theo
-                thiết bị.
+                Âm thanh thông báo cá nhân đã chuyển sang <strong>menu hồ sơ</strong> góc trên bên
+                phải.
               </div>
             ) : null}
 
@@ -726,7 +720,7 @@ export function SettingsShell() {
           <DialogTitle>Chưa lưu thay đổi</DialogTitle>
           <DialogDescription>
             Bạn đang có chỉnh sửa chưa lưu ở mục{' '}
-            <strong className="text-ink">{activeMeta.label}</strong>. Bạn muốn ở lại lưu hay bỏ các
+            <strong className="text-ink">{activeEntry.label}</strong>. Bạn muốn ở lại lưu hay bỏ các
             thay đổi này?
           </DialogDescription>
           <div className="mt-5 flex flex-wrap justify-end gap-2">

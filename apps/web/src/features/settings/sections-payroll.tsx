@@ -1403,7 +1403,7 @@ export function SocialInsuranceSettingsSection({
             <div className="grid gap-4 sm:grid-cols-2">
               <SettingsField
                 label="Tỷ lệ nhân viên đóng (%)"
-                hint="Từ 0 đến 100% — trừ trực tiếp vào thực lĩnh."
+                warning="Trừ trực tiếp vào thực lĩnh."
               >
                 <Input
                   type="number"
@@ -1422,7 +1422,7 @@ export function SocialInsuranceSettingsSection({
 
               <SettingsField
                 label="Tỷ lệ doanh nghiệp đóng (%)"
-                hint="Từ 0 đến 100% — chỉ thống kê chi phí doanh nghiệp, không trừ lương nhân viên."
+                warning="Chỉ thống kê chi phí, không trừ lương nhân viên."
               >
                 <Input
                   type="number"
@@ -1492,7 +1492,7 @@ export function SocialInsuranceSettingsSection({
 
             <SettingsSwitchRow
               label="Đóng BHXH trong thời gian thử việc"
-              description="Tắt = miễn BHXH nếu nhân viên thử việc trọn tháng."
+              warning="Tắt = miễn BHXH nếu nhân viên thử việc trọn tháng."
               checked={branch.socialInsuranceApplyProbation}
               disabled={disabled}
               onCheckedChange={(checked) =>

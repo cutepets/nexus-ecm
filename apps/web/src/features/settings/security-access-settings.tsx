@@ -1,19 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Globe2, Plus, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { SECURITY_PERMISSIONS } from '@nexus/shared';
 import { api } from '@/lib/api-client';
 import { useAuthStore } from '@/stores/auth-store';
-import {
-  type GeoIpStatusDto,
-  type UpdateIpSecuritySettingsPayload,
-  useIpSecuritySettings,
-  useUpdateIpSecuritySettings,
-} from './api';
+import { type GeoIpStatusDto, useIpSecuritySettings, useUpdateIpSecuritySettings } from './api';
 import { hasScopeAll } from './permissions';
+import { formatTimeHHMM, type RegisterSettingsForm } from './ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -75,7 +71,7 @@ function parseIntegerInRange(raw: string, min: number, max: number): number | nu
   return num;
 }
 
-export function SecurityAccessSettings() {
+export function SecurityAccessSettings({ registerForm }: { registerForm: RegisterSettingsForm }) {
   const user = useAuthStore((state) => state.user);
   const canReadSettings = hasScopeAll(user, SECURITY_PERMISSIONS.READ);
   const canUpdateSettings = hasScopeAll(user, SECURITY_PERMISSIONS.UPDATE);
@@ -87,6 +83,7 @@ export function SecurityAccessSettings() {
   );
   const [durationInput, setDurationInput] = useState(String(DEFAULT_AUTO_UNBLOCK_MINUTES));
   const [ipSettingsError, setIpSettingsError] = useState('');
+  const [savedAt, setSavedAt] = useState<string | null>(null);
   const [newIp, setNewIp] = useState('');
   const [permanent, setPermanent] = useState(false);
 
@@ -117,15 +114,110 @@ export function SecurityAccessSettings() {
     refetchInterval: 15_000,
   });
 
-  useEffect(() => {
-    if (!settings.data) return;
-    setMaxFailedInput(String(settings.data.maxFailedAttempts ?? DEFAULT_MAX_FAILED_ATTEMPTS));
-    setFailureWindowInput(
-      String(settings.data.failureWindowMinutes ?? DEFAULT_FAILURE_WINDOW_MINUTES),
-    );
-    setDurationInput(String(settings.data.autoUnblockMinutes ?? DEFAULT_AUTO_UNBLOCK_MINUTES));
+  const { mutate: updateSettings, isPending: isSavingSettings } = updateSettingsMutation;
+  const settingsReady = Boolean(settings.data);
+  const savedMaxFailed = settings.data?.maxFailedAttempts ?? DEFAULT_MAX_FAILED_ATTEMPTS;
+  const savedFailureWindow = settings.data?.failureWindowMinutes ?? DEFAULT_FAILURE_WINDOW_MINUTES;
+  const savedAutoUnblock = settings.data?.autoUnblockMinutes ?? DEFAULT_AUTO_UNBLOCK_MINUTES;
+
+  const handleResetThresholds = useCallback(() => {
+    setMaxFailedInput(String(savedMaxFailed));
+    setFailureWindowInput(String(savedFailureWindow));
+    setDurationInput(String(savedAutoUnblock));
     setIpSettingsError('');
-  }, [settings.data]);
+  }, [savedMaxFailed, savedFailureWindow, savedAutoUnblock]);
+
+  // Chỉ nạp lại khi chính các ngưỡng đã lưu đổi, để bật/tắt nghiêm ngặt không xóa phần đang sửa.
+  useEffect(() => {
+    handleResetThresholds();
+  }, [handleResetThresholds]);
+
+  const isThresholdDirty =
+    maxFailedInput.trim() !== String(savedMaxFailed) ||
+    failureWindowInput.trim() !== String(savedFailureWindow) ||
+    durationInput.trim() !== String(savedAutoUnblock);
+
+  const handleSaveThresholds = useCallback(() => {
+    if (!canUpdateSettings || !settingsReady || isSavingSettings) return;
+
+    const fail = (msg: string) => {
+      setIpSettingsError(msg);
+      toast.error(msg);
+    };
+    const maxFailedAttempts = parseIntegerInRange(maxFailedInput, 3, 50);
+    if (maxFailedAttempts === null) {
+      fail('Số lần sai tối đa phải là số nguyên từ 3 đến 50 lần.');
+      return;
+    }
+    const failureWindowMinutes = parseIntegerInRange(failureWindowInput, 5, 1440);
+    if (failureWindowMinutes === null) {
+      fail('Cửa sổ đếm phải là số nguyên từ 5 đến 1440 phút.');
+      return;
+    }
+    const autoUnblockMinutes = parseIntegerInRange(durationInput, 5, 10080);
+    if (autoUnblockMinutes === null) {
+      fail('Thời gian tự mở chặn phải là số nguyên từ 5 đến 10080 phút.');
+      return;
+    }
+
+    setIpSettingsError('');
+    updateSettings(
+      { maxFailedAttempts, failureWindowMinutes, autoUnblockMinutes },
+      {
+        onSuccess: (updated) => {
+          setMaxFailedInput(String(updated.maxFailedAttempts ?? maxFailedAttempts));
+          setFailureWindowInput(String(updated.failureWindowMinutes ?? failureWindowMinutes));
+          setDurationInput(String(updated.autoUnblockMinutes ?? autoUnblockMinutes));
+          setSavedAt(formatTimeHHMM(new Date()));
+          toast.success('Đã lưu cấu hình chặn IP.');
+        },
+        onError: (error) => fail(getApiErrorMessage(error, 'Không thể lưu cài đặt IP.')),
+      },
+    );
+  }, [
+    canUpdateSettings,
+    durationInput,
+    failureWindowInput,
+    isSavingSettings,
+    maxFailedInput,
+    settingsReady,
+    updateSettings,
+  ]);
+
+  useEffect(() => {
+    registerForm({
+      hasSaveBar: canUpdateSettings && settingsReady,
+      isDirty: canUpdateSettings && settingsReady && isThresholdDirty,
+      isSaving: isSavingSettings,
+      savedAt,
+      save: handleSaveThresholds,
+      reset: handleResetThresholds,
+    });
+  }, [
+    canUpdateSettings,
+    handleResetThresholds,
+    handleSaveThresholds,
+    isSavingSettings,
+    isThresholdDirty,
+    registerForm,
+    savedAt,
+    settingsReady,
+  ]);
+
+  const handleToggleStrict = (allowlistOnly: boolean) => {
+    updateSettings(
+      { allowlistOnly },
+      {
+        onSuccess: () =>
+          toast.success(
+            allowlistOnly
+              ? 'Đã bật chế độ Nghiêm ngặt (chỉ cho phép IP trong danh sách trắng).'
+              : 'Đã tắt chế độ Nghiêm ngặt.',
+          ),
+        onError: (error) => toast.error(getApiErrorMessage(error, 'Không thể lưu cài đặt IP.')),
+      },
+    );
+  };
 
   const refreshIpData = () => {
     void queryClient.invalidateQueries({ queryKey: ['security', 'ip-blocks'] });
@@ -133,31 +225,6 @@ export function SecurityAccessSettings() {
     void queryClient.invalidateQueries({ queryKey: ['security', 'ip-settings'] });
     void queryClient.invalidateQueries({ queryKey: ['security', 'ip-allowlist'] });
     void queryClient.invalidateQueries({ queryKey: ['security', 'current-ip'] });
-  };
-
-  const handleUpdateIpSettings = (
-    payload: UpdateIpSecuritySettingsPayload,
-    mode: 'thresholds' | 'strict',
-  ) => {
-    updateSettingsMutation.mutate(payload, {
-      onSuccess: () => {
-        setIpSettingsError('');
-        if (mode === 'strict' && payload.allowlistOnly !== undefined) {
-          toast.success(
-            payload.allowlistOnly
-              ? 'Đã bật chế độ Nghiêm ngặt (chỉ cho phép IP trong danh sách trắng).'
-              : 'Đã tắt chế độ Nghiêm ngặt.',
-          );
-        } else {
-          toast.success('Đã lưu cấu hình chặn IP.');
-        }
-      },
-      onError: (error) => {
-        const msg = getApiErrorMessage(error, 'Không thể lưu cài đặt IP.');
-        if (mode === 'thresholds') setIpSettingsError(msg);
-        toast.error(msg);
-      },
-    });
   };
 
   const addAllowlist = useMutation({
@@ -220,66 +287,9 @@ export function SecurityAccessSettings() {
     currentIp && allowlist.data?.some((entry) => entry.cidrOrIp === currentIp),
   );
   const geoIp: GeoIpStatusDto = settings.data?.geoIp ?? DEFAULT_GEO_IP_STATUS;
-  const savedMaxFailed = settings.data?.maxFailedAttempts ?? DEFAULT_MAX_FAILED_ATTEMPTS;
-  const savedFailureWindow = settings.data?.failureWindowMinutes ?? DEFAULT_FAILURE_WINDOW_MINUTES;
-  const savedAutoUnblock = settings.data?.autoUnblockMinutes ?? DEFAULT_AUTO_UNBLOCK_MINUTES;
-
   const displayMaxFailed = parseIntegerInRange(maxFailedInput, 3, 50) ?? savedMaxFailed;
   const displayFailureWindow =
     parseIntegerInRange(failureWindowInput, 5, 1440) ?? savedFailureWindow;
-  const isThresholdDirty =
-    maxFailedInput.trim() !== String(savedMaxFailed) ||
-    failureWindowInput.trim() !== String(savedFailureWindow) ||
-    durationInput.trim() !== String(savedAutoUnblock);
-
-  const handleSaveThresholds = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!canUpdateSettings || settings.isLoading || updateSettingsMutation.isPending) {
-      return;
-    }
-
-    const maxFailedAttempts = parseIntegerInRange(maxFailedInput, 3, 50);
-    if (maxFailedAttempts === null) {
-      const msg = 'Số lần sai tối đa phải là số nguyên từ 3 đến 50 lần.';
-      setIpSettingsError(msg);
-      toast.error(msg);
-      return;
-    }
-
-    const failureWindowMinutes = parseIntegerInRange(failureWindowInput, 5, 1440);
-    if (failureWindowMinutes === null) {
-      const msg = 'Cửa sổ đếm phải là số nguyên từ 5 đến 1440 phút.';
-      setIpSettingsError(msg);
-      toast.error(msg);
-      return;
-    }
-
-    const autoUnblockMinutes = parseIntegerInRange(durationInput, 5, 10080);
-    if (autoUnblockMinutes === null) {
-      const msg = 'Thời gian tự mở chặn phải là số nguyên từ 5 đến 10080 phút.';
-      setIpSettingsError(msg);
-      toast.error(msg);
-      return;
-    }
-
-    setIpSettingsError('');
-    handleUpdateIpSettings(
-      {
-        maxFailedAttempts,
-        failureWindowMinutes,
-        autoUnblockMinutes,
-      },
-      'thresholds',
-    );
-  };
-
-  const handleResetThresholds = () => {
-    setMaxFailedInput(String(savedMaxFailed));
-    setFailureWindowInput(String(savedFailureWindow));
-    setDurationInput(String(savedAutoUnblock));
-    setIpSettingsError('');
-  };
-
   return (
     <div className="space-y-5">
       {/* Khối 1: Danh sách trắng IP & chế độ Nghiêm ngặt */}
@@ -358,7 +368,6 @@ export function SecurityAccessSettings() {
               <Button type="submit" disabled={addAllowlist.isPending}>
                 <Plus className="size-4" /> Thêm
               </Button>
-              <p className="text-xs text-ink-muted">Hỗ trợ IPv4, IPv6, CIDR (cấm /0).</p>
             </form>
           ) : null}
 
@@ -371,9 +380,7 @@ export function SecurityAccessSettings() {
                   size="sm"
                   variant={strictEnabled ? 'secondary' : 'danger'}
                   disabled={updateSettingsMutation.isPending || settings.isLoading}
-                  onClick={() =>
-                    handleUpdateIpSettings({ allowlistOnly: !strictEnabled }, 'strict')
-                  }
+                  onClick={() => handleToggleStrict(!strictEnabled)}
                 >
                   {strictEnabled ? 'Tắt nghiêm ngặt' : 'Bật nghiêm ngặt'}
                 </Button>
@@ -457,7 +464,10 @@ export function SecurityAccessSettings() {
         <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
           <form
             className="space-y-3 rounded-xl border border-border p-4"
-            onSubmit={handleSaveThresholds}
+            onSubmit={(event) => {
+              event.preventDefault();
+              handleSaveThresholds();
+            }}
           >
             {ipSettingsError ? (
               <div
@@ -468,7 +478,7 @@ export function SecurityAccessSettings() {
               </div>
             ) : null}
             <fieldset
-              disabled={!canUpdateSettings || settings.isLoading}
+              disabled={!canUpdateSettings || !settingsReady}
               className="grid gap-3 sm:grid-cols-3"
             >
               <label className="block space-y-1.5 text-sm font-medium">
@@ -529,26 +539,6 @@ export function SecurityAccessSettings() {
               </label>
             </fieldset>
 
-            {canUpdateSettings ? (
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <Button
-                  type="submit"
-                  disabled={updateSettingsMutation.isPending || settings.isLoading}
-                >
-                  Lưu
-                </Button>
-                {isThresholdDirty ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={updateSettingsMutation.isPending}
-                    onClick={handleResetThresholds}
-                  >
-                    Đặt lại
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
             <p className="text-xs text-ink-muted">
               Khóa tạm tài khoản sau {displayMaxFailed} lần sai trong {displayFailureWindow} phút;
               áp dụng tự mở khóa/chặn IP khi có từ 20 tài khoản cùng sai.

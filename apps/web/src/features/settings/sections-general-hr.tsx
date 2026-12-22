@@ -674,7 +674,7 @@ export function CompanySettingsSection({
 
               <SettingsField
                 label="Múi giờ"
-                hint="Đổi múi giờ sẽ tự đánh dấu tính lại các phiếu lương nháp."
+                warning="Đổi múi giờ sẽ tự đánh dấu tính lại các phiếu lương nháp."
               >
                 <div className="relative flex items-center">
                   <Globe2

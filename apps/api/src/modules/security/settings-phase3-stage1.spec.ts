@@ -20,7 +20,11 @@ import {
   ResetUserPasswordDto,
 } from '../users/dto/user-account.dto';
 import { ResolvedUser, UsersService } from '../users/users.service';
-import { UpdatePasswordPolicyDto, UpdateSessionPolicySettingsDto } from './dto/security-policy.dto';
+import {
+  ListActiveSessionsQueryDto,
+  UpdatePasswordPolicyDto,
+  UpdateSessionPolicySettingsDto,
+} from './dto/security-policy.dto';
 import {
   assertValidPassword,
   DEFAULT_PASSWORD_POLICY,
@@ -125,7 +129,9 @@ describe('Settings Phase 3 Stage 1 — SecurityController RBAC & Scope ALL', () 
       getSessionSettings: vi.fn().mockResolvedValue({ ...DEFAULT_SESSION_POLICY }),
       updateSessionSettings: vi.fn().mockResolvedValue({ ...DEFAULT_SESSION_POLICY }),
       resolveCurrentSessionId: vi.fn(async (sid?: string | null) => sid ?? null),
-      listActiveSessions: vi.fn().mockResolvedValue({ items: [], total: 0, limit: 100 }),
+      listActiveSessions: vi
+        .fn()
+        .mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20, totalPages: 0 }),
       revokeSession: vi.fn().mockResolvedValue({ success: true, id: 's1', alreadyRevoked: false }),
       revokeAllSessions: vi.fn().mockResolvedValue({ success: true, revokedCount: 2 }),
       getPasswordPolicy: vi.fn().mockResolvedValue({ ...DEFAULT_PASSWORD_POLICY }),
@@ -309,13 +315,18 @@ describe('Settings Phase 3 Stage 1 — SecurityPolicyService (Sessions & Passwor
       },
       refreshToken: {
         count: vi.fn(async () => sessions.filter((s) => !s.revokedAt).length),
-        findMany: vi.fn(async ({ distinct }: { distinct?: string[] } = {}) => {
-          const active = sessions.filter((s) => !s.revokedAt);
-          if (distinct?.includes('userId')) {
-            return [...new Set(active.map((s) => s.userId))].map((userId) => ({ userId }));
-          }
-          return active.map(({ tokenHash: _omit, ...safe }) => safe);
-        }),
+        findMany: vi.fn(
+          async (args: { distinct?: string[]; skip?: number; take?: number } = {}) => {
+            const { distinct, skip = 0, take } = args;
+            const active = sessions.filter((s) => !s.revokedAt);
+            if (distinct?.includes('userId')) {
+              return [...new Set(active.map((s) => s.userId))].map((userId) => ({ userId }));
+            }
+            return active
+              .slice(skip, take === undefined ? undefined : skip + take)
+              .map(({ tokenHash: _omit, ...safe }) => safe);
+          },
+        ),
         findUnique: vi.fn(async ({ where }: { where: { id?: string; tokenHash?: string } }) => {
           if (where.id) return sessions.find((s) => s.id === where.id) ?? null;
           if (where.tokenHash) return sessions.find((s) => s.tokenHash === where.tokenHash) ?? null;
@@ -467,6 +478,55 @@ describe('Settings Phase 3 Stage 1 — SecurityPolicyService (Sessions & Passwor
     expect(revokeAllRes).toEqual({ success: true, revokedCount: 1 });
     expect(sessions[0].revokedAt).toBeNull(); // Admin's current session preserved!
     expect(sessions[1].revokedAt).not.toBeNull(); // Employee session revoked
+  });
+
+  it('paginates active sessions with default page size 20, total count, stable order and the same filter', async () => {
+    const { service, prisma, sessions } = createHarness();
+    const template = sessions[1];
+    for (let i = 2; i <= 44; i += 1) {
+      sessions.push({ ...template, id: `sess-emp-${i}`, tokenHash: `secret-hash-emp-${i}` });
+    }
+
+    const first = await service.listActiveSessions({}, 'sess-admin-current');
+    expect(first).toMatchObject({ total: 45, page: 1, pageSize: 20, totalPages: 3 });
+    expect(first.items).toHaveLength(20);
+
+    const second = await service.listActiveSessions({ page: 2 });
+    const third = await service.listActiveSessions({ page: 3 });
+    expect(third.items).toHaveLength(5);
+    const ids = [first, second, third].flatMap((res) => res.items.map((item) => item.id));
+    expect(new Set(ids).size).toBe(45);
+
+    const beyond = await service.listActiveSessions({ page: 4 });
+    expect(beyond).toMatchObject({ items: [], total: 45, page: 4, totalPages: 3 });
+
+    await service.listActiveSessions({ page: 2, pageSize: 10, search: 'safari', userId: 'u-emp' });
+    const args = prisma.refreshToken.findMany.mock.lastCall?.[0] as unknown as {
+      where: Record<string, unknown>;
+      orderBy: unknown[];
+    };
+    expect(args).toMatchObject({ skip: 10, take: 10, where: { userId: 'u-emp', revokedAt: null } });
+    expect(args.where.OR).toEqual(
+      expect.arrayContaining([{ deviceInfo: { contains: 'safari', mode: 'insensitive' } }]),
+    );
+    expect(args.orderBy.at(-1)).toEqual({ id: 'desc' });
+    expect(prisma.refreshToken.count).toHaveBeenLastCalledWith({ where: args.where });
+  });
+
+  it('validates page and pageSize query params', async () => {
+    const check = (query: Record<string, string>) =>
+      validate(plainToInstance(ListActiveSessionsQueryDto, query));
+    expect(await check({})).toHaveLength(0);
+    expect(await check({ page: '2', pageSize: '100' })).toHaveLength(0);
+    const invalid: Record<string, string>[] = [
+      { page: '0' },
+      { page: 'x' },
+      { pageSize: '0' },
+      { pageSize: '101' },
+    ];
+    for (const bad of invalid) {
+      expect(await check(bad)).toHaveLength(1);
+    }
   });
 
   it('updates password policy partially, audits only on real change, and exposes public-to-auth requirements', async () => {

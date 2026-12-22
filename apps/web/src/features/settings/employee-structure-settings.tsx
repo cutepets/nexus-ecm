@@ -25,38 +25,13 @@ import {
   useUpdatePosition,
 } from '@/features/employees/api';
 import { hasScopeAll } from './permissions';
-import { PillTabs, SettingsCard } from './ui';
+import { SettingsCard } from './ui';
 
-type StructureTab = 'departments' | 'positions';
+export type StructureTab = 'departments' | 'positions';
 
-export function EmployeeStructureSettings() {
-  const [tab, setTab] = useState<StructureTab>('departments');
-  const { data: departments } = useDepartments();
-  const { data: positions } = usePositions();
-
+export function EmployeeStructureSettings({ tab }: { tab: StructureTab }) {
   return (
-    <SettingsCard
-      title="Danh mục phòng ban & chức vụ"
-      subtitle="Phân chia phòng ban và cấp bậc chức vụ dùng trong hồ sơ nhân viên."
-    >
-      <div className="mb-5">
-        <PillTabs
-          value={tab}
-          onChange={setTab}
-          options={[
-            {
-              value: 'departments',
-              label: 'Phòng ban',
-              count: departments?.length,
-            },
-            {
-              value: 'positions',
-              label: 'Chức vụ',
-              count: positions?.length,
-            },
-          ]}
-        />
-      </div>
+    <SettingsCard title={tab === 'departments' ? 'Danh sách phòng ban' : 'Danh sách chức vụ'}>
       {tab === 'departments' ? <DepartmentPanel /> : <PositionPanel />}
     </SettingsCard>
   );
@@ -150,7 +125,7 @@ function DepartmentPanel() {
       {isLoading ? (
         <p className="text-sm text-ink-muted">Đang tải phòng ban…</p>
       ) : departments?.length ? (
-        <div className="divide-y divide-border rounded-xl border border-border">
+        <div className="divide-y divide-border border-y border-border">
           {departments.map((department) => (
             <div key={department.id} className="flex items-center justify-between gap-3 px-3 py-3">
               <div className="min-w-0">
@@ -328,7 +303,7 @@ function PositionPanel() {
       {isLoading ? (
         <p className="text-sm text-ink-muted">Đang tải chức vụ…</p>
       ) : positions?.length ? (
-        <div className="divide-y divide-border rounded-xl border border-border">
+        <div className="divide-y divide-border border-y border-border">
           {positions.map((position) => (
             <div key={position.id} className="flex items-center justify-between gap-3 px-3 py-3">
               <div className="min-w-0">

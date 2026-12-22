@@ -4,9 +4,12 @@ import { useMemo, useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Eye } from 'lucide-react';
 import { DataTable } from '@/components/shared/data-table';
+import { ListPager } from '@/components/shared/list-pager';
+import { useServerPagination, useServerTable } from '@/components/shared/use-server-table';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { useAuditLogs, type AuditLog } from '@/features/dashboard/api';
 import { formatDate } from '@/lib/utils';
@@ -93,6 +96,8 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   EXPORT: 'Xuất dữ liệu',
 };
 
+const AUDIT_SORTABLE_COLUMNS = ['action', 'entity', 'when'] as const;
+
 function formatJsonBlock(value: unknown): string {
   if (value === null || value === undefined) return '—';
   try {
@@ -107,14 +112,23 @@ export function AuditLogSettingsSection({ canRead }: { canRead: boolean }) {
   const [action, setAction] = useState('');
   const [detailLog, setDetailLog] = useState<AuditLog | null>(null);
 
-  const { data: logs, isLoading } = useAuditLogs(
+  const table = useServerTable(`${entityType}|${action}`);
+  const { data, isLoading, isError, isPlaceholderData } = useAuditLogs(
     {
       entityType: entityType || undefined,
       action: action || undefined,
-      limit: 200,
+      ...table.params,
+      sortBy: table.params.sortBy === 'when' ? 'createdAt' : table.params.sortBy,
     },
     canRead,
   );
+  const pagination = useServerPagination(table, data, isPlaceholderData);
+  const logs = isError ? [] : (data?.items ?? []);
+  const emptyTitle = isError
+    ? 'Không tải được nhật ký'
+    : table.params.search
+      ? 'Không tìm thấy nhật ký'
+      : 'Chưa có nhật ký kiểm toán';
 
   const columns = useMemo<ColumnDef<AuditLog>[]>(
     () => [
@@ -135,6 +149,7 @@ export function AuditLogSettingsSection({ canRead }: { canRead: boolean }) {
       },
       {
         id: 'when',
+        accessorKey: 'createdAt',
         header: 'Thời gian',
         cell: ({ row }) => formatDate(row.original.createdAt),
       },
@@ -194,11 +209,17 @@ export function AuditLogSettingsSection({ canRead }: { canRead: boolean }) {
 
       {/* Mobile card list */}
       <div className="space-y-2.5 sm:hidden">
+        <Input
+          value={table.searchInput}
+          onChange={(event) => table.setSearchInput(event.target.value)}
+          placeholder="Tìm trong nhật ký…"
+          aria-label="Tìm trong nhật ký"
+        />
         {isLoading ? (
           <p className="text-sm text-ink-muted">Đang tải nhật ký…</p>
-        ) : !logs?.length ? (
+        ) : logs.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border p-5 text-center text-sm text-ink-muted">
-            Chưa có nhật ký kiểm toán.
+            {emptyTitle}
           </p>
         ) : (
           logs.map((item) => (
@@ -228,6 +249,7 @@ export function AuditLogSettingsSection({ canRead }: { canRead: boolean }) {
             </div>
           ))
         )}
+        {isError ? null : <ListPager {...pagination} />}
       </div>
 
       {/* Desktop DataTable */}
@@ -235,10 +257,17 @@ export function AuditLogSettingsSection({ canRead }: { canRead: boolean }) {
         <DataTable
           tableId="audit-log"
           columns={columns}
-          data={logs ?? []}
+          data={logs}
           loading={isLoading}
           searchPlaceholder="Tìm trong nhật ký…"
-          emptyTitle="Chưa có nhật ký kiểm toán"
+          manualSearch={{ value: table.searchInput, onChange: table.setSearchInput }}
+          manualPagination={pagination}
+          manualSorting={{
+            sorting: table.sorting,
+            onSortingChange: table.setSorting,
+            sortableIds: AUDIT_SORTABLE_COLUMNS,
+          }}
+          emptyTitle={emptyTitle}
         />
       </div>
 

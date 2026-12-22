@@ -462,9 +462,6 @@ export function HolidaysSettingsSection({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="text-sm font-medium text-ink">Ngày làm việc chuẩn</p>
-                      <p className="text-xs text-ink-muted">
-                        Chọn các thứ làm việc tiêu chuẩn trong tuần (bắt buộc ít nhất 1 ngày).
-                      </p>
                     </div>
                     <span className="text-xs font-medium tabular-nums text-ink-muted">
                       {calendarForm.standardWorkWeekdays.length} ngày/tuần
@@ -500,9 +497,6 @@ export function HolidaysSettingsSection({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="text-sm font-medium text-ink">Ngày cuối tuần</p>
-                      <p className="text-xs text-ink-muted">
-                        Dùng để tính hệ số tăng ca cuối tuần và điều kiện chuyên cần cuối tuần.
-                      </p>
                     </div>
                     <span className="text-xs font-medium tabular-nums text-ink-muted">
                       {calendarForm.weekendDays.length > 0

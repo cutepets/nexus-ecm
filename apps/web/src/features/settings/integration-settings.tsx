@@ -816,7 +816,7 @@ export function IntegrationSettingsSection({
 
                 <SettingsSwitchRow
                   label="Bật API tích hợp POS"
-                  description="Khi tắt, mọi yêu cầu tích hợp POS từ bên ngoài sẽ bị từ chối."
+                  warning="Khi tắt, mọi yêu cầu tích hợp POS từ bên ngoài sẽ bị từ chối."
                   checked={generalForm.integrationApiEnabled}
                   disabled={generalDisabled}
                   onCheckedChange={(checked) => {
@@ -892,9 +892,6 @@ export function IntegrationSettingsSection({
             <div className="rounded-xl border border-dashed border-border p-6 text-center">
               <KeyRound className="mx-auto size-6 text-ink-subtle" />
               <p className="mt-2 text-sm font-medium text-ink">Chưa có API Key nào</p>
-              <p className="mt-0.5 text-xs text-ink-muted">
-                Tạo khóa mới để cấp quyền cho hệ thống POS hoặc phần mềm bên ngoài kết nối.
-              </p>
             </div>
           ) : (
             <>
@@ -1053,9 +1050,6 @@ export function IntegrationSettingsSection({
               <div className="rounded-xl border border-dashed border-border p-6 text-center">
                 <Webhook className="mx-auto size-6 text-ink-subtle" />
                 <p className="mt-2 text-sm font-medium text-ink">Chưa có webhook nào</p>
-                <p className="mt-0.5 text-xs text-ink-muted">
-                  Thêm endpoint HTTPS công khai để hệ thống tự động đẩy sự kiện khi có dữ liệu mới.
-                </p>
               </div>
             ) : (
               <>
@@ -1460,9 +1454,6 @@ export function IntegrationSettingsSection({
             <div className="rounded-xl border border-dashed border-border p-6 text-center">
               <SlidersHorizontal className="mx-auto size-6 text-ink-subtle" />
               <p className="mt-2 text-sm font-medium text-ink">Chưa có trường KPI nào</p>
-              <p className="mt-0.5 text-xs text-ink-muted">
-                Thêm trường KPI để chuẩn hóa dữ liệu bổ sung khi POS gửi sự kiện về hệ thống.
-              </p>
             </div>
           ) : (
             <>
@@ -1791,7 +1782,7 @@ export function IntegrationSettingsSection({
 
             <SettingsField
               label="URL đích (HTTPS công khai)"
-              hint="Bắt buộc dùng HTTPS công khai; hệ thống tự chặn địa chỉ mạng nội bộ."
+              warning="Bắt buộc dùng HTTPS công khai; hệ thống tự chặn địa chỉ mạng nội bộ."
             >
               <Input
                 type="url"

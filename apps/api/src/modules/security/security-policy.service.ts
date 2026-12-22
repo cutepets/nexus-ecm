@@ -241,7 +241,8 @@ export class SecurityPolicyService {
     currentSessionId?: string | null,
   ): Promise<ActiveSessionsListResponse> {
     const now = new Date();
-    const limit = Math.min(500, Math.max(1, Math.trunc(query.limit ?? 100)));
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 20;
     const search = query.search?.trim();
     const userId = query.userId?.trim();
 
@@ -283,8 +284,14 @@ export class SecurityPolicyService {
     const [rows, total] = await Promise.all([
       this.prisma.refreshToken.findMany({
         where,
-        orderBy: [{ lastActivityAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
-        take: limit,
+        // id chốt thứ tự để phiên trùng thời điểm không lặp hoặc sót giữa các trang.
+        orderBy: [
+          { lastActivityAt: { sort: 'desc', nulls: 'last' } },
+          { createdAt: 'desc' },
+          { id: 'desc' },
+        ],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
         select: {
           id: true,
           userId: true,
@@ -334,7 +341,7 @@ export class SecurityPolicyService {
       isCurrentSession: Boolean(currentSessionId && row.id === currentSessionId),
     }));
 
-    return { items, total, limit };
+    return { items, total, page, pageSize, totalPages: Math.ceil(total / pageSize) };
   }
 
   async revokeSession(sessionId: string, ctx: AuditContext): Promise<RevokeSessionResponse> {

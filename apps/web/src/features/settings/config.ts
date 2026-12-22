@@ -47,20 +47,14 @@ import {
   isAdminUser,
 } from './permissions';
 
-export type SettingsGroupId =
-  | 'general'
-  | 'hr'
-  | 'attendance'
-  | 'payroll'
-  | 'security'
-  | 'notifications'
-  | 'system';
+export type SettingsGroupId = 'organization' | 'attendance' | 'payroll' | 'security' | 'system';
 
 export type SettingsSectionId =
   | 'company'
   | 'holidays'
   | 'branches'
   | 'departments'
+  | 'positions'
   | 'leave-types'
   | 'schedules'
   | 'attendance-verify'
@@ -100,12 +94,10 @@ export interface SettingsItemDef {
 }
 
 export const SETTINGS_GROUPS: SettingsGroupDef[] = [
-  { id: 'general', label: 'Chung' },
-  { id: 'hr', label: 'Nhân sự' },
+  { id: 'organization', label: 'Tổ chức' },
   { id: 'attendance', label: 'Chấm công' },
   { id: 'payroll', label: 'Lương thưởng' },
   { id: 'security', label: 'Bảo mật' },
-  { id: 'notifications', label: 'Thông báo' },
   { id: 'system', label: 'Hệ thống' },
 ];
 
@@ -113,7 +105,7 @@ export const SETTINGS_ITEMS: SettingsItemDef[] = [
   // 1. CHUNG
   {
     id: 'company',
-    groupId: 'general',
+    groupId: 'organization',
     label: 'Công ty',
     description: 'Cập nhật tên, logo, thông tin pháp lý, múi giờ và hiển thị trên phiếu lương.',
     icon: Building2,
@@ -148,7 +140,7 @@ export const SETTINGS_ITEMS: SettingsItemDef[] = [
   },
   {
     id: 'holidays',
-    groupId: 'general',
+    groupId: 'organization',
     label: 'Ngày nghỉ lễ',
     description:
       'Quản lý lịch nghỉ lễ theo năm, hệ số thưởng (%) và ngày làm việc chuẩn trong tuần.',
@@ -174,7 +166,7 @@ export const SETTINGS_ITEMS: SettingsItemDef[] = [
   // 2. NHÂN SỰ
   {
     id: 'branches',
-    groupId: 'hr',
+    groupId: 'organization',
     label: 'Chi nhánh',
     description: 'Thiết lập danh sách chi nhánh, tọa độ GPS và bán kính chấm công.',
     icon: MapPin,
@@ -187,17 +179,27 @@ export const SETTINGS_ITEMS: SettingsItemDef[] = [
   },
   {
     id: 'departments',
-    groupId: 'hr',
+    groupId: 'organization',
     label: 'Phòng ban',
     description: 'Quản lý danh mục phòng ban và chức vụ áp dụng cho hồ sơ nhân viên.',
     icon: Network,
-    keywords: ['phòng ban', 'chức vụ', 'bộ phận', 'cấp bậc', 'cơ cấu', 'nhân sự', 'tổ chức'],
+    keywords: ['phòng ban', 'bộ phận', 'cơ cấu', 'nhân sự', 'tổ chức'],
+    canRead: (user) => canReadDepartmentsSection(user),
+    canUpdate: (user) => canUpdateDepartmentsSection(user),
+  },
+  {
+    id: 'positions',
+    groupId: 'organization',
+    label: 'Chức vụ',
+    description: 'Quản lý danh mục chức vụ áp dụng cho hồ sơ nhân viên.',
+    icon: Network,
+    keywords: ['chức vụ', 'chuc vu', 'cấp bậc', 'vị trí', 'nhân sự', 'tổ chức'],
     canRead: (user) => canReadDepartmentsSection(user),
     canUpdate: (user) => canUpdateDepartmentsSection(user),
   },
   {
     id: 'leave-types',
-    groupId: 'hr',
+    groupId: 'organization',
     label: 'Loại nghỉ phép',
     description:
       'Cấu hình danh mục loại nghỉ phép, định mức phép năm, yêu cầu chứng từ và số ngày thử việc mặc định.',
@@ -601,7 +603,7 @@ export const SETTINGS_ITEMS: SettingsItemDef[] = [
   // 6. THÔNG BÁO
   {
     id: 'notification-channels',
-    groupId: 'notifications',
+    groupId: 'system',
     label: 'Kênh & mẫu',
     description:
       'Cấu hình kênh gửi thông báo hệ thống, máy chủ Email SMTP và mẫu nội dung theo sự kiện.',
@@ -727,43 +729,220 @@ export const SETTINGS_ITEMS: SettingsItemDef[] = [
   },
 ];
 
-export const SECTION_ALIASES: Record<string, SettingsSectionId> = {
-  company: 'company',
-  holidays: 'holidays',
-  organization: 'branches',
-  branches: 'branches',
-  departments: 'departments',
-  'leave-types': 'leave-types',
-  attendance: 'attendance-verify',
-  schedules: 'schedules',
-  'attendance-verify': 'attendance-verify',
-  'attendance-rules': 'attendance-rules',
-  'timesheet-cutoff': 'timesheet-cutoff',
-  payroll: 'payroll-params',
-  'payroll-params': 'payroll-params',
-  'social-insurance': 'social-insurance',
-  bhxh: 'social-insurance',
-  'attendance-penalties': 'attendance-penalties',
-  penalties: 'attendance-penalties',
-  'reward-penalty': 'reward-penalty-reasons',
-  'reward-penalty-reasons': 'reward-penalty-reasons',
-  'payroll-cutoff': 'payroll-cutoff',
-  roles: 'roles',
-  security: 'ip-security',
-  'ip-security': 'ip-security',
-  sessions: 'sessions',
-  'password-policy': 'password-policy',
-  notifications: 'notification-channels',
-  'notification-sound': 'notification-channels',
-  'notification-channels': 'notification-channels',
-  integration: 'integration',
-  storage: 'storage',
-  'backup-maintenance': 'backup-maintenance',
-  history: 'audit-log',
-  'audit-log': 'audit-log',
+export type SettingsEntryId =
+  | 'company'
+  | 'organization'
+  | 'time-off'
+  | 'schedules'
+  | 'attendance-verify'
+  | 'attendance-rules'
+  | 'timesheet-cutoff'
+  | 'payroll-params'
+  | 'attendance-penalties'
+  | 'reward-penalty-reasons'
+  | 'payroll-cutoff'
+  | 'roles'
+  | 'access'
+  | 'notification-channels'
+  | 'integration'
+  | 'storage-backup'
+  | 'audit-log';
+
+/** Mục trên menu trái; mục gộp có nhiều tab con (mỗi tab = một mục lá). */
+export interface SettingsEntryDef {
+  id: SettingsEntryId;
+  groupId: SettingsGroupId;
+  label: string;
+  icon: LucideIcon;
+  tabs: { id: SettingsSectionId; label: string }[];
+}
+
+export const SETTINGS_ENTRIES: SettingsEntryDef[] = [
+  {
+    id: 'company',
+    groupId: 'organization',
+    label: 'Công ty',
+    icon: Building2,
+    tabs: [{ id: 'company', label: 'Công ty' }],
+  },
+  {
+    id: 'organization',
+    groupId: 'organization',
+    label: 'Chi nhánh & phòng ban',
+    icon: MapPin,
+    tabs: [
+      { id: 'branches', label: 'Chi nhánh' },
+      { id: 'departments', label: 'Phòng ban' },
+      { id: 'positions', label: 'Chức vụ' },
+    ],
+  },
+  {
+    id: 'time-off',
+    groupId: 'organization',
+    label: 'Ngày lễ & nghỉ phép',
+    icon: CalendarDays,
+    tabs: [
+      { id: 'holidays', label: 'Ngày lễ' },
+      { id: 'leave-types', label: 'Loại nghỉ phép' },
+    ],
+  },
+  {
+    id: 'schedules',
+    groupId: 'attendance',
+    label: 'Ca làm',
+    icon: Clock,
+    tabs: [{ id: 'schedules', label: 'Ca làm' }],
+  },
+  {
+    id: 'attendance-verify',
+    groupId: 'attendance',
+    label: 'Xác thực',
+    icon: ScanFace,
+    tabs: [{ id: 'attendance-verify', label: 'Xác thực' }],
+  },
+  {
+    id: 'attendance-rules',
+    groupId: 'attendance',
+    label: 'Quy tắc công',
+    icon: SlidersHorizontal,
+    tabs: [{ id: 'attendance-rules', label: 'Quy tắc công' }],
+  },
+  {
+    id: 'timesheet-cutoff',
+    groupId: 'attendance',
+    label: 'Chốt công',
+    icon: CalendarCheck,
+    tabs: [{ id: 'timesheet-cutoff', label: 'Chốt công' }],
+  },
+  {
+    id: 'payroll-params',
+    groupId: 'payroll',
+    label: 'Tham số lương',
+    icon: Wallet,
+    tabs: [
+      { id: 'payroll-params', label: 'Tham số' },
+      { id: 'social-insurance', label: 'BHXH' },
+    ],
+  },
+  {
+    id: 'attendance-penalties',
+    groupId: 'payroll',
+    label: 'Phạt chấm công',
+    icon: AlertOctagon,
+    tabs: [{ id: 'attendance-penalties', label: 'Phạt chấm công' }],
+  },
+  {
+    id: 'reward-penalty-reasons',
+    groupId: 'payroll',
+    label: 'Lý do mẫu',
+    icon: Award,
+    tabs: [{ id: 'reward-penalty-reasons', label: 'Lý do mẫu' }],
+  },
+  {
+    id: 'payroll-cutoff',
+    groupId: 'payroll',
+    label: 'Chốt lương',
+    icon: Receipt,
+    tabs: [{ id: 'payroll-cutoff', label: 'Chốt lương' }],
+  },
+  {
+    id: 'roles',
+    groupId: 'security',
+    label: 'Vai trò',
+    icon: UserCog,
+    tabs: [{ id: 'roles', label: 'Vai trò' }],
+  },
+  {
+    id: 'access',
+    groupId: 'security',
+    label: 'Truy cập',
+    icon: ShieldAlert,
+    tabs: [
+      { id: 'ip-security', label: 'IP' },
+      { id: 'sessions', label: 'Phiên' },
+      { id: 'password-policy', label: 'Mật khẩu' },
+    ],
+  },
+  {
+    id: 'notification-channels',
+    groupId: 'system',
+    label: 'Thông báo',
+    icon: Mail,
+    tabs: [{ id: 'notification-channels', label: 'Thông báo' }],
+  },
+  {
+    id: 'integration',
+    groupId: 'system',
+    label: 'Tích hợp',
+    icon: Plug,
+    tabs: [{ id: 'integration', label: 'Tích hợp' }],
+  },
+  {
+    id: 'storage-backup',
+    groupId: 'system',
+    label: 'Lưu trữ & sao lưu',
+    icon: HardDrive,
+    tabs: [
+      { id: 'storage', label: 'Lưu trữ' },
+      { id: 'backup-maintenance', label: 'Sao lưu' },
+    ],
+  },
+  {
+    id: 'audit-log',
+    groupId: 'system',
+    label: 'Lịch sử',
+    icon: History,
+    tabs: [{ id: 'audit-log', label: 'Lịch sử' }],
+  },
+];
+
+export interface SettingsTarget {
+  entryId: SettingsEntryId;
+  tab: SettingsSectionId | null;
+}
+
+/** Alias URL cũ (?section=) → mục mới + tab con. */
+export const SECTION_ALIASES: Record<string, SettingsTarget> = {
+  company: { entryId: 'company', tab: null },
+  organization: { entryId: 'organization', tab: null },
+  branches: { entryId: 'organization', tab: 'branches' },
+  departments: { entryId: 'organization', tab: 'departments' },
+  positions: { entryId: 'organization', tab: 'positions' },
+  'time-off': { entryId: 'time-off', tab: null },
+  holidays: { entryId: 'time-off', tab: 'holidays' },
+  'leave-types': { entryId: 'time-off', tab: 'leave-types' },
+  attendance: { entryId: 'attendance-verify', tab: null },
+  schedules: { entryId: 'schedules', tab: null },
+  'attendance-verify': { entryId: 'attendance-verify', tab: null },
+  'attendance-rules': { entryId: 'attendance-rules', tab: null },
+  'timesheet-cutoff': { entryId: 'timesheet-cutoff', tab: null },
+  payroll: { entryId: 'payroll-params', tab: 'payroll-params' },
+  'payroll-params': { entryId: 'payroll-params', tab: 'payroll-params' },
+  'social-insurance': { entryId: 'payroll-params', tab: 'social-insurance' },
+  bhxh: { entryId: 'payroll-params', tab: 'social-insurance' },
+  'attendance-penalties': { entryId: 'attendance-penalties', tab: null },
+  penalties: { entryId: 'attendance-penalties', tab: null },
+  'reward-penalty': { entryId: 'reward-penalty-reasons', tab: null },
+  'reward-penalty-reasons': { entryId: 'reward-penalty-reasons', tab: null },
+  'payroll-cutoff': { entryId: 'payroll-cutoff', tab: null },
+  roles: { entryId: 'roles', tab: null },
+  access: { entryId: 'access', tab: null },
+  security: { entryId: 'access', tab: 'ip-security' },
+  'ip-security': { entryId: 'access', tab: 'ip-security' },
+  sessions: { entryId: 'access', tab: 'sessions' },
+  'password-policy': { entryId: 'access', tab: 'password-policy' },
+  notifications: { entryId: 'notification-channels', tab: null },
+  'notification-sound': { entryId: 'notification-channels', tab: null },
+  'notification-channels': { entryId: 'notification-channels', tab: null },
+  integration: { entryId: 'integration', tab: null },
+  'storage-backup': { entryId: 'storage-backup', tab: null },
+  storage: { entryId: 'storage-backup', tab: 'storage' },
+  'backup-maintenance': { entryId: 'storage-backup', tab: 'backup-maintenance' },
+  history: { entryId: 'audit-log', tab: null },
+  'audit-log': { entryId: 'audit-log', tab: null },
 };
 
-export function resolveSettingsSection(raw: string | null | undefined): SettingsSectionId | null {
+export function resolveSettingsSection(raw: string | null | undefined): SettingsTarget | null {
   if (!raw) return null;
   const key = raw.trim().toLowerCase();
   return SECTION_ALIASES[key] ?? null;
@@ -783,21 +962,54 @@ export function getVisibleSettingsItems(user: AuthUser | null | undefined): Sett
   return SETTINGS_ITEMS.filter((item) => item.canRead(user));
 }
 
-export function filterSettingsItems(items: SettingsItemDef[], query: string): SettingsItemDef[] {
-  const normalizedQuery = normalizeViText(query);
-  if (!normalizedQuery) return items;
+export function getSettingsItemById(id: SettingsSectionId): SettingsItemDef {
+  return SETTINGS_ITEMS.find((item) => item.id === id) ?? SETTINGS_ITEMS[0];
+}
 
-  const groupLabelById = new Map(SETTINGS_GROUPS.map((group) => [group.id, group.label]));
+export function getSettingsEntryById(id: SettingsEntryId): SettingsEntryDef {
+  return SETTINGS_ENTRIES.find((entry) => entry.id === id) ?? SETTINGS_ENTRIES[0];
+}
 
-  return items.filter((item) => {
-    const groupLabel = groupLabelById.get(item.groupId) ?? '';
-    const haystack = normalizeViText(
-      [item.label, item.description, groupLabel, ...item.keywords].join(' '),
-    );
-    return haystack.includes(normalizedQuery);
+export interface VisibleSettingsEntry extends SettingsEntryDef {
+  /** Tab con người dùng được xem (theo canRead của mục lá). */
+  visibleTabs: { id: SettingsSectionId; label: string }[];
+  readOnly: boolean;
+}
+
+export function getVisibleSettingsEntries(
+  user: AuthUser | null | undefined,
+): VisibleSettingsEntry[] {
+  return SETTINGS_ENTRIES.flatMap((entry) => {
+    const leaves = entry.tabs.map((tab) => ({ tab, meta: getSettingsItemById(tab.id) }));
+    const visible = leaves.filter(({ meta }) => meta.canRead(user));
+    if (visible.length === 0) return [];
+    return [
+      {
+        ...entry,
+        visibleTabs: visible.map(({ tab }) => tab),
+        readOnly: visible.every(({ meta }) => !meta.comingSoon && !meta.canUpdate(user)),
+      },
+    ];
   });
 }
 
-export function getSettingsItemById(id: SettingsSectionId): SettingsItemDef {
-  return SETTINGS_ITEMS.find((item) => item.id === id) ?? SETTINGS_ITEMS[0];
+export function filterSettingsEntries(
+  entries: VisibleSettingsEntry[],
+  query: string,
+): VisibleSettingsEntry[] {
+  const normalizedQuery = normalizeViText(query);
+  if (!normalizedQuery) return entries;
+
+  const groupLabelById = new Map(SETTINGS_GROUPS.map((group) => [group.id, group.label]));
+
+  return entries.filter((entry) => {
+    const leafText = entry.visibleTabs.flatMap((tab) => {
+      const meta = getSettingsItemById(tab.id);
+      return [tab.label, meta.label, meta.description, ...meta.keywords];
+    });
+    const haystack = normalizeViText(
+      [entry.label, groupLabelById.get(entry.groupId) ?? '', ...leafText].join(' '),
+    );
+    return haystack.includes(normalizedQuery);
+  });
 }

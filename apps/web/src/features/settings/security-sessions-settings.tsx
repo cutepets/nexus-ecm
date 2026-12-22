@@ -1,8 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LogOut, MonitorSmartphone, RefreshCw, Search, ShieldAlert, Users, X } from 'lucide-react';
+import type { ColumnDef } from '@tanstack/react-table';
+import {
+  ChevronLeft,
+  ChevronRight,
+  LogOut,
+  MonitorSmartphone,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  Users,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
+import { DataTable } from '@/components/shared/data-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -179,18 +191,31 @@ export function SecuritySessionsSettingsSection({
 
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedSearch(searchInput.trim());
+      setPage(1);
     }, 250);
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
   const sessionsQuery = useActiveSessions(
-    { search: debouncedSearch || undefined, limit: 100 },
+    { search: debouncedSearch || undefined, page, pageSize },
     canRead,
   );
+  const total = sessionsQuery.data?.total ?? 0;
+  const totalPages = Math.max(1, sessionsQuery.data?.totalPages ?? 1);
+
+  // Thu hồi hết phiên ở trang cuối thì lùi về trang còn dữ liệu.
+  useEffect(() => {
+    if (sessionsQuery.data && !sessionsQuery.isPlaceholderData && page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [page, sessionsQuery.data, sessionsQuery.isPlaceholderData, totalPages]);
+
   const revokeSession = useRevokeSession();
   const revokeAllSessions = useRevokeAllSessions();
 
@@ -251,6 +276,95 @@ export function SecuritySessionsSettingsSection({
     setValidationError('');
   }, [savedForm]);
 
+  const revokePending = revokeSession.isPending;
+  const columns = useMemo<ColumnDef<ActiveUserSessionDto>[]>(
+    () => [
+      {
+        id: 'employee',
+        header: 'Nhân viên',
+        enableSorting: false,
+        cell: ({ row: { original: session } }) => (
+          <>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-medium text-ink">{session.employeeName}</span>
+              {session.isCurrentSession ? <Badge tone="mint">Phiên này</Badge> : null}
+            </div>
+            <div className="mt-0.5 text-xs text-ink-muted">
+              {[session.employeeCode, `@${session.username}`].filter(Boolean).join(' · ')}
+            </div>
+            {session.roles.length > 0 ? (
+              <div className="mt-1 flex flex-wrap gap-1">
+                {session.roles.map((role) => (
+                  <Badge key={role} tone="neutral">
+                    {formatRoleLabel(role)}
+                  </Badge>
+                ))}
+              </div>
+            ) : null}
+          </>
+        ),
+      },
+      {
+        id: 'device',
+        header: 'Thiết bị',
+        enableSorting: false,
+        cell: ({ row: { original: session } }) => (
+          <span
+            className="line-clamp-2 max-w-56 whitespace-normal break-words text-xs text-ink"
+            title={session.deviceInfo ?? undefined}
+          >
+            {session.deviceInfo || 'Không xác định'}
+          </span>
+        ),
+      },
+      {
+        id: 'ip',
+        header: 'IP',
+        enableSorting: false,
+        cell: ({ row: { original: session } }) => (
+          <span className="font-mono text-xs text-ink">{session.ip || '—'}</span>
+        ),
+      },
+      {
+        id: 'activity',
+        header: 'Hoạt động cuối / Hết hạn',
+        enableSorting: false,
+        cell: ({ row: { original: session } }) => (
+          <div className="text-xs tabular-nums">
+            <div className="text-ink">
+              {formatSessionDateTime(session.lastActivityAt ?? session.createdAt)}
+            </div>
+            <div className="mt-0.5 text-ink-subtle">
+              Hết hạn: {formatSessionDateTime(session.expiresAt)}
+            </div>
+          </div>
+        ),
+      },
+      ...(canUpdate
+        ? [
+            {
+              id: 'actions',
+              header: 'Thao tác',
+              enableSorting: false,
+              cell: ({ row: { original: session } }) => (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                  disabled={revokePending}
+                  onClick={() => setRevokeTarget(session)}
+                >
+                  <LogOut className="size-3.5" /> Thu hồi
+                </Button>
+              ),
+            } satisfies ColumnDef<ActiveUserSessionDto>,
+          ]
+        : []),
+    ],
+    [canUpdate, revokePending],
+  );
+
   const isForbidden = getSettingsErrorStatus(settingsQuery.error) === 403;
   const isError = settingsQuery.isError && !isForbidden;
 
@@ -288,6 +402,9 @@ export function SecuritySessionsSettingsSection({
     settingsQuery.data?.activeSessionCount ?? sessionsQuery.data?.total ?? 0;
   const activeUserCount = settingsQuery.data?.activeUserCount ?? 0;
   const sessions = sessionsQuery.data?.items ?? [];
+  const emptyTitle = debouncedSearch
+    ? 'Không tìm thấy phiên đăng nhập khớp từ khóa.'
+    : 'Hiện không có phiên đăng nhập nào đang hoạt động.';
 
   const updateField = (patch: Partial<SessionPolicyFormState>) => {
     setValidationError('');
@@ -338,6 +455,45 @@ export function SecuritySessionsSettingsSection({
       },
     );
   };
+
+  const toolbar = (
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+      <div className="relative min-w-0 flex-1 sm:max-w-sm">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
+        <Input
+          type="text"
+          value={searchInput}
+          onChange={(event) => setSearchInput(event.target.value)}
+          placeholder="Tìm tên, username, IP hoặc thiết bị…"
+          className="pl-9 pr-8"
+          aria-label="Tìm phiên đăng nhập"
+        />
+        {searchInput ? (
+          <button
+            type="button"
+            aria-label="Xóa tìm kiếm"
+            onClick={() => setSearchInput('')}
+            className="absolute right-2 top-1/2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-ink-muted hover:bg-canvas hover:text-ink"
+          >
+            <X className="size-3.5" />
+          </button>
+        ) : null}
+      </div>
+
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        disabled={sessionsQuery.isFetching}
+        onClick={() => {
+          void Promise.all([sessionsQuery.refetch(), settingsQuery.refetch()]);
+        }}
+      >
+        <RefreshCw className={sessionsQuery.isFetching ? 'size-3.5 animate-spin' : 'size-3.5'} />
+        Làm mới
+      </Button>
+    </div>
+  );
 
   return (
     <div className="space-y-4">
@@ -438,7 +594,7 @@ export function SecuritySessionsSettingsSection({
 
               <SettingsField
                 label="Thiết bị đăng nhập tối đa"
-                hint="Đặt 0 để không giới hạn (1–20); vượt hạn hệ thống tự thu hồi phiên cũ nhất."
+                warning="0 = không giới hạn; vượt hạn sẽ tự thu hồi phiên cũ nhất."
               >
                 <Input
                   type="number"
@@ -481,199 +637,140 @@ export function SecuritySessionsSettingsSection({
           ) : null
         }
       >
-        <div className="mb-4 flex flex-wrap items-center gap-2">
-          <div className="relative min-w-0 flex-1 sm:max-w-sm">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
-            <Input
-              type="text"
-              value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
-              placeholder="Tìm tên, username, IP hoặc thiết bị…"
-              className="pl-9 pr-8"
-              aria-label="Tìm phiên đăng nhập"
-            />
-            {searchInput ? (
-              <button
-                type="button"
-                aria-label="Xóa tìm kiếm"
-                onClick={() => setSearchInput('')}
-                className="absolute right-2 top-1/2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-ink-muted hover:bg-canvas hover:text-ink"
-              >
-                <X className="size-3.5" />
-              </button>
-            ) : null}
+        {sessionsQuery.isError ? (
+          <div className="space-y-4">
+            {toolbar}
+            <p className="rounded-xl border border-red-200 bg-red-50/70 p-4 text-sm text-red-700">
+              Không thể tải danh sách phiên đang hoạt động.
+            </p>
           </div>
-
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            disabled={sessionsQuery.isFetching}
-            onClick={() => {
-              void Promise.all([sessionsQuery.refetch(), settingsQuery.refetch()]);
-            }}
-          >
-            <RefreshCw
-              className={sessionsQuery.isFetching ? 'size-3.5 animate-spin' : 'size-3.5'}
-            />
-            Làm mới
-          </Button>
-        </div>
-
-        {sessionsQuery.isLoading ? (
-          <p className="text-sm text-ink-muted">Đang tải danh sách phiên…</p>
-        ) : sessionsQuery.isError ? (
-          <p className="rounded-xl border border-red-200 bg-red-50/70 p-4 text-sm text-red-700">
-            Không thể tải danh sách phiên đang hoạt động.
-          </p>
-        ) : sessions.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-border p-5 text-center text-sm text-ink-muted">
-            {debouncedSearch
-              ? 'Không tìm thấy phiên đăng nhập khớp từ khóa.'
-              : 'Hiện không có phiên đăng nhập nào đang hoạt động.'}
-          </p>
         ) : (
           <>
             {/* Mobile card list */}
             <div className="space-y-2.5 sm:hidden">
-              {sessions.map((session) => (
-                <div
-                  key={session.id}
-                  className="space-y-2.5 rounded-xl border border-border bg-canvas/40 p-3.5 text-sm"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate font-semibold text-ink">
-                          {session.employeeName}
-                        </span>
-                        {session.isCurrentSession ? <Badge tone="mint">Phiên này</Badge> : null}
+              {toolbar}
+              {sessionsQuery.isLoading ? (
+                <p className="text-sm text-ink-muted">Đang tải danh sách phiên…</p>
+              ) : sessions.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-border p-5 text-center text-sm text-ink-muted">
+                  {emptyTitle}
+                </p>
+              ) : (
+                sessions.map((session) => (
+                  <div
+                    key={session.id}
+                    className="space-y-2.5 rounded-xl border border-border bg-canvas/40 p-3.5 text-sm"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate font-semibold text-ink">
+                            {session.employeeName}
+                          </span>
+                          {session.isCurrentSession ? <Badge tone="mint">Phiên này</Badge> : null}
+                        </div>
+                        <p className="mt-0.5 truncate text-xs text-ink-muted">
+                          {[
+                            session.employeeCode,
+                            `@${session.username}`,
+                            session.roles.map(formatRoleLabel).join(', '),
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
                       </div>
-                      <p className="mt-0.5 truncate text-xs text-ink-muted">
-                        {[
-                          session.employeeCode,
-                          `@${session.username}`,
-                          session.roles.map(formatRoleLabel).join(', '),
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
+                    </div>
+
+                    <div className="space-y-1 text-xs text-ink-muted">
+                      <p className="truncate">
+                        <span className="text-ink-subtle">Thiết bị: </span>
+                        <span className="text-ink">{session.deviceInfo || 'Không xác định'}</span>
+                      </p>
+                      <p>
+                        <span className="text-ink-subtle">IP: </span>
+                        <span className="font-mono text-ink">{session.ip || '—'}</span>
+                      </p>
+                      <p>
+                        <span className="text-ink-subtle">Hoạt động cuối: </span>
+                        <span className="tabular-nums text-ink">
+                          {formatSessionDateTime(session.lastActivityAt ?? session.createdAt)}
+                        </span>
+                      </p>
+                      <p>
+                        <span className="text-ink-subtle">Hết hạn: </span>
+                        <span className="tabular-nums text-ink">
+                          {formatSessionDateTime(session.expiresAt)}
+                        </span>
                       </p>
                     </div>
-                  </div>
 
-                  <div className="space-y-1 text-xs text-ink-muted">
-                    <p className="truncate">
-                      <span className="text-ink-subtle">Thiết bị: </span>
-                      <span className="text-ink">{session.deviceInfo || 'Không xác định'}</span>
-                    </p>
-                    <p>
-                      <span className="text-ink-subtle">IP: </span>
-                      <span className="font-mono text-ink">{session.ip || '—'}</span>
-                    </p>
-                    <p>
-                      <span className="text-ink-subtle">Hoạt động cuối: </span>
-                      <span className="tabular-nums text-ink">
-                        {formatSessionDateTime(session.lastActivityAt ?? session.createdAt)}
-                      </span>
-                    </p>
-                    <p>
-                      <span className="text-ink-subtle">Hết hạn: </span>
-                      <span className="tabular-nums text-ink">
-                        {formatSessionDateTime(session.expiresAt)}
-                      </span>
-                    </p>
+                    {canUpdate ? (
+                      <div className="flex justify-end pt-1">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                          disabled={revokeSession.isPending}
+                          onClick={() => setRevokeTarget(session)}
+                        >
+                          <LogOut className="size-3.5" /> Thu hồi
+                        </Button>
+                      </div>
+                    ) : null}
                   </div>
-
-                  {canUpdate ? (
-                    <div className="flex justify-end pt-1">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                        disabled={revokeSession.isPending}
-                        onClick={() => setRevokeTarget(session)}
-                      >
-                        <LogOut className="size-3.5" /> Thu hồi
-                      </Button>
-                    </div>
-                  ) : null}
+                ))
+              )}
+              {totalPages > 1 ? (
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={page <= 1}
+                    onClick={() => setPage(page - 1)}
+                  >
+                    <ChevronLeft className="size-4" /> Trước
+                  </Button>
+                  <span className="whitespace-nowrap text-xs font-medium tabular-nums text-ink-muted">
+                    Trang {page}/{totalPages}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={page >= totalPages}
+                    onClick={() => setPage(page + 1)}
+                  >
+                    Sau <ChevronRight className="size-4" />
+                  </Button>
                 </div>
-              ))}
+              ) : null}
             </div>
 
             {/* Desktop table */}
-            <div className="hidden overflow-x-auto rounded-xl border border-border sm:block">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-canvas text-xs font-medium text-ink-muted">
-                  <tr>
-                    <th className="p-3">Nhân viên</th>
-                    <th className="p-3">Thiết bị</th>
-                    <th className="p-3">IP</th>
-                    <th className="p-3">Hoạt động cuối / Hết hạn</th>
-                    {canUpdate ? <th className="p-3 text-right">Thao tác</th> : null}
-                  </tr>
-                </thead>
-                <tbody>
-                  {sessions.map((session) => (
-                    <tr key={session.id} className="border-t border-border align-top">
-                      <td className="p-3">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-medium text-ink">{session.employeeName}</span>
-                          {session.isCurrentSession ? <Badge tone="mint">Phiên này</Badge> : null}
-                        </div>
-                        <div className="mt-0.5 text-xs text-ink-muted">
-                          {[session.employeeCode, `@${session.username}`]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </div>
-                        {session.roles.length > 0 ? (
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {session.roles.map((role) => (
-                              <Badge key={role} tone="neutral">
-                                {formatRoleLabel(role)}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : null}
-                      </td>
-                      <td className="max-w-56 p-3 text-xs text-ink-muted">
-                        <span
-                          className="line-clamp-2 break-words text-ink"
-                          title={session.deviceInfo ?? undefined}
-                        >
-                          {session.deviceInfo || 'Không xác định'}
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap p-3 font-mono text-xs text-ink">
-                        {session.ip || '—'}
-                      </td>
-                      <td className="whitespace-nowrap p-3 text-xs tabular-nums">
-                        <div className="text-ink">
-                          {formatSessionDateTime(session.lastActivityAt ?? session.createdAt)}
-                        </div>
-                        <div className="mt-0.5 text-ink-subtle">
-                          Hết hạn: {formatSessionDateTime(session.expiresAt)}
-                        </div>
-                      </td>
-                      {canUpdate ? (
-                        <td className="whitespace-nowrap p-3 text-right">
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                            disabled={revokeSession.isPending}
-                            onClick={() => setRevokeTarget(session)}
-                          >
-                            <LogOut className="size-3.5" /> Thu hồi
-                          </Button>
-                        </td>
-                      ) : null}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="hidden sm:block">
+              <DataTable
+                tableId="active-sessions"
+                contentSized
+                searchable={false}
+                columns={columns}
+                data={sessions}
+                loading={sessionsQuery.isLoading}
+                emptyTitle={emptyTitle}
+                toolbarContent={toolbar}
+                manualPagination={{
+                  page,
+                  pageSize,
+                  total,
+                  totalPages,
+                  onPageChange: setPage,
+                  onPageSizeChange: (nextSize) => {
+                    setPageSize(nextSize);
+                    setPage(1);
+                  },
+                }}
+              />
             </div>
           </>
         )}

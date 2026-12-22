@@ -745,10 +745,6 @@ export function BackupMaintenanceSection({
                 </span>
                 <div className="space-y-0.5">
                   <p className="text-sm font-medium text-ink">Chọn tệp cấu hình sao lưu (.json)</p>
-                  <p className="text-xs text-ink-muted">
-                    Hệ thống sẽ tự động đối chiếu thay đổi trước khi áp dụng (chưa ghi dữ liệu ở
-                    bước này).
-                  </p>
                 </div>
                 <Button
                   type="button"
