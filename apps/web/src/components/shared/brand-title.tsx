@@ -36,11 +36,12 @@ export function BrandTitle() {
   const pathname = usePathname();
 
   useEffect(() => {
+    // Keep the server-rendered company title until branding arrives; overwriting it
+    // with the "Nexus ECM" fallback made the company name flicker or stick when slow.
+    if (!branding) return;
     const normalized = normalizePwaBranding(branding);
     const section = findNavItemForPath(pathname)?.label;
     document.title = section ? `${section} - ${normalized.companyName}` : normalized.companyName;
-
-    if (!branding) return;
 
     const pwaUrls = buildPwaAssetUrls(normalized.version);
     upsertMeta('apple-mobile-web-app-title', normalized.shortName);

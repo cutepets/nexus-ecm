@@ -4,7 +4,9 @@
  *
  * Caching strategy:
  * - Cache-First: /_next/static/*, /models/v1/*, /icons/*, fonts, manifest
- * - Stale-While-Revalidate: branding & public read-mostly APIs
+ * - Network-First (cache fallback offline): branding — its logoUrl is a
+ *   time-limited signed link, so serving a stale copy showed a broken logo
+ * - Stale-While-Revalidate: other public read-mostly APIs
  * - Network-First (3.5s timeout): HTML page navigations
  *
  * Apple WebKit rule (iOS/iPadOS >= 16.4): every `push` event MUST display a
@@ -16,7 +18,9 @@
 const CACHE_VERSION = 'v1';
 const STATIC_CACHE = `nexus-static-${CACHE_VERSION}`;
 const MODELS_CACHE = `nexus-models-${CACHE_VERSION}`;
-const API_SWR_CACHE = `nexus-api-swr-${CACHE_VERSION}`;
+// v2 drops old SWR copies of /settings/branding that hold expired signed logo URLs.
+const API_SWR_VERSION = 'v2';
+const API_SWR_CACHE = `nexus-api-swr-${API_SWR_VERSION}`;
 const PAGES_CACHE = `nexus-pages-${CACHE_VERSION}`;
 const ACTIVE_CACHES = new Set([STATIC_CACHE, MODELS_CACHE, API_SWR_CACHE, PAGES_CACHE]);
 
@@ -81,10 +85,12 @@ function isFaceModelAsset(pathname) {
   return pathname.startsWith('/models/v1/');
 }
 
+function isBrandingEndpoint(pathname) {
+  return pathname === '/api/v1/settings/branding' || pathname === '/backend/settings/branding';
+}
+
 function isSwrEndpoint(pathname) {
   return (
-    pathname === '/api/v1/settings/branding' ||
-    pathname === '/backend/settings/branding' ||
     pathname === '/api/v1/settings/public' ||
     pathname === '/backend/settings/public' ||
     pathname.startsWith('/_next/image')
@@ -123,6 +129,21 @@ async function staleWhileRevalidate(request, cacheName) {
   const fresh = await networkPromise;
   if (fresh) return fresh;
   return new Response('', { status: 503, statusText: 'Service Unavailable' });
+}
+
+async function networkFirst(request, cacheName) {
+  const cache = await caches.open(cacheName);
+  try {
+    const response = await fetch(request);
+    if (response?.ok && response.status === 200) {
+      cache.put(request, response.clone()).catch(() => undefined);
+    }
+    return response;
+  } catch {
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    return new Response('', { status: 503, statusText: 'Service Unavailable' });
+  }
 }
 
 function fetchWithTimeout(request, timeoutMs) {
@@ -177,6 +198,11 @@ self.addEventListener('fetch', (event) => {
 
   if (isCacheFirstAsset(url.pathname)) {
     event.respondWith(cacheFirst(request, STATIC_CACHE));
+    return;
+  }
+
+  if (isBrandingEndpoint(url.pathname)) {
+    event.respondWith(networkFirst(request, API_SWR_CACHE));
     return;
   }
 
