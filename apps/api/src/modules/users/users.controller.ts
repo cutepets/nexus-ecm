@@ -1,4 +1,16 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  ForbiddenException,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Query,
+  Req,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { AuditContext } from '../../core/audit/audit.service';
@@ -16,6 +28,7 @@ import {
   UpdateUserAccountDto,
   UserAccountQueryDto,
 } from './dto/user-account.dto';
+import { isRealAdmin } from '../rbac/role-preview.guard';
 import { UsersService } from './users.service';
 
 @ApiTags('users')
@@ -66,6 +79,15 @@ export class UsersController {
   @ApiOperation({ summary: 'List login accounts' })
   list(@Query() query: UserAccountQueryDto) {
     return this.users.listAccounts(query);
+  }
+
+  @Get('role-preview/accounts')
+  @ApiOperation({ summary: 'List accounts a real Admin can view as' })
+  listRolePreviewAccounts(@CurrentUser() user: RequestUser) {
+    if (!isRealAdmin(user)) {
+      throw new ForbiddenException('Chỉ quản trị viên được dùng Xem quyền.');
+    }
+    return this.users.listRolePreviewAccounts();
   }
 
   @Get('roles/options')

@@ -92,16 +92,19 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   const viewAsRole = useAuthStore((s) => s.viewAsRole);
   const viewAsBranchId = useAuthStore((s) => s.viewAsBranchId);
   const viewAsBranchName = useAuthStore((s) => s.viewAsBranchName);
+  const viewAsAccount = useAuthStore((s) => s.viewAsAccount);
   const setAuth = useAuthStore((s) => s.setAuth);
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const canPreviewRole = isRealAdminUser(realUser);
   const isRolePreviewActive = canPreviewRole && viewAsRole !== 'ADMIN';
   const previewRoleLabel = getRolePreviewLabel(viewAsRole);
-  const previewBadgeLabel = viewAsBranchName
-    ? `${previewRoleLabel} · ${viewAsBranchName}`
-    : viewAsRole === 'MANAGER'
-      ? `${previewRoleLabel} · Tất cả chi nhánh`
-      : previewRoleLabel;
+  const previewBadgeLabel = viewAsAccount
+    ? viewAsAccount.fullName
+    : viewAsBranchName
+      ? `${previewRoleLabel} · ${viewAsBranchName}`
+      : viewAsRole === 'MANAGER'
+        ? `${previewRoleLabel} · Tất cả chi nhánh`
+        : previewRoleLabel;
   const canReadNotifications = hasPermission('notification:read');
   const settingsRoute = findNavItemForPath('/dashboard/cai-dat');
   const canOpenSettings = Boolean(

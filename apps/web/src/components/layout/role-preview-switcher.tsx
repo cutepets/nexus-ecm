@@ -2,9 +2,13 @@
 
 import { useContext, useEffect, useMemo } from 'react';
 import { QueryClientContext, type QueryClient } from '@tanstack/react-query';
-import { Building2, Eye } from 'lucide-react';
+import { Eye } from 'lucide-react';
 import { Select } from '@/components/ui/select';
 import { useRolePreviewBranches } from '@/features/settings/api';
+import {
+  useRolePreviewAccounts,
+  useRolePreviewOwner,
+} from '@/features/users/role-preview-accounts';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth-store';
 import { isRealAdminUser, ROLE_PREVIEW_OPTIONS, type RolePreviewMode } from '@/stores/role-preview';
@@ -44,7 +48,12 @@ export function RolePreviewSwitcher({
   const setViewAsRole = useAuthStore((state) => state.setViewAsRole);
   const setViewAsBranch = useAuthStore((state) => state.setViewAsBranch);
 
+  const viewAsAccount = useAuthStore((state) => state.viewAsAccount);
+  const setViewAsAccount = useAuthStore((state) => state.setViewAsAccount);
+
   const canPreview = isRealAdminUser(realUser);
+  const { data: profile } = useRolePreviewOwner(canPreview);
+  const { data: accounts } = useRolePreviewAccounts(canPreview);
   const { data: branches, isLoading: isLoadingBranches } = useRolePreviewBranches(canPreview);
 
   const availableBranches = useMemo(() => {
@@ -53,7 +62,18 @@ export function RolePreviewSwitcher({
     return activeOnly.length > 0 ? activeOnly : list;
   }, [branches]);
 
+  // Keep the viewed person's grants current; leave the preview if the account is gone.
   useEffect(() => {
+    if (!canPreview || !viewAsAccount || !accounts) return;
+    const latest = accounts.find((account) => account.id === viewAsAccount.id);
+    if (latest && JSON.stringify(latest) === JSON.stringify(viewAsAccount)) return;
+    if (latest) setViewAsAccount(latest);
+    else setViewAsRole('ADMIN');
+    invalidatePreviewScopedQueries(queryClient);
+  }, [accounts, canPreview, queryClient, setViewAsAccount, setViewAsRole, viewAsAccount]);
+
+  useEffect(() => {
+    if (viewAsAccount) return;
     if (!canPreview || viewAsRole === 'ADMIN' || availableBranches.length === 0) return;
 
     if (viewAsRole === 'MANAGER') {
@@ -89,6 +109,7 @@ export function RolePreviewSwitcher({
     canPreview,
     queryClient,
     setViewAsBranch,
+    viewAsAccount,
     viewAsBranchId,
     viewAsBranchName,
     viewAsRole,
@@ -96,15 +117,21 @@ export function RolePreviewSwitcher({
 
   if (!canPreview) return null;
 
-  const isBranchPreviewActive = viewAsRole === 'MANAGER' || viewAsRole === 'STAFF';
+  const isBranchPreviewActive =
+    !viewAsAccount && (viewAsRole === 'MANAGER' || viewAsRole === 'STAFF');
+  const accountOptions = accounts ?? (viewAsAccount ? [viewAsAccount] : []);
   const effectiveSelectedBranchId =
-    viewAsRole === 'MANAGER'
+    viewAsRole !== 'STAFF'
       ? viewAsBranchId && availableBranches.some((b) => b.id === viewAsBranchId)
         ? viewAsBranchId
         : ''
       : viewAsBranchId && availableBranches.some((b) => b.id === viewAsBranchId)
         ? viewAsBranchId
         : (availableBranches[0]?.id ?? '');
+
+  const defaultAccountLabel = `${realUser?.fullName} (${
+    profile?.username ? `Mặc định · @${profile.username}` : 'Mặc định'
+  })`;
 
   const handleSelectRole = (role: RolePreviewMode) => {
     if (role === 'ADMIN') {
@@ -138,6 +165,16 @@ export function RolePreviewSwitcher({
     onSelectRole?.(role);
   };
 
+  const handleSelectAccount = (value: string) => {
+    const account = accountOptions.find((item) => item.id === value);
+    if (!account) {
+      handleSelectRole(value as RolePreviewMode);
+      return;
+    }
+    setViewAsAccount(account);
+    invalidatePreviewScopedQueries(queryClient);
+  };
+
   const handleSelectBranch = (nextBranchId: string) => {
     if (!nextBranchId && viewAsRole === 'MANAGER') {
       setViewAsBranch(null);
@@ -159,57 +196,67 @@ export function RolePreviewSwitcher({
       data-active-branch-id={viewAsBranchId ?? undefined}
       className={cn('px-2 py-1.5', className)}
     >
-      <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-ink-muted">
-        <Eye className="size-3.5 shrink-0 text-purple-700" aria-hidden="true" />
+      <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-purple-500/10 text-purple-700">
+          <Eye className="size-4" aria-hidden="true" />
+        </span>
         <span>Xem quyền</span>
       </div>
-      <fieldset aria-label="Xem quyền" className="grid grid-cols-3 gap-1 rounded-xl bg-canvas p-1">
-        {ROLE_PREVIEW_OPTIONS.map((option) => {
-          const active = viewAsRole === option.value;
-          return (
-            <button
-              key={option.value}
-              type="button"
-              aria-pressed={active}
-              data-role-preview-option={option.value}
-              onClick={() => handleSelectRole(option.value)}
-              className={cn(
-                'min-h-9 rounded-lg px-1.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/40',
-                active
-                  ? 'bg-purple-700 text-white shadow-xs'
-                  : 'text-ink-muted hover:bg-card hover:text-ink',
-              )}
-            >
-              {option.label}
-            </button>
-          );
-        })}
-      </fieldset>
+      <div className="space-y-2">
+        <div className="space-y-1">
+          <label
+            htmlFor="role-preview-account-select"
+            className="block text-[13px] font-medium text-ink-muted"
+          >
+            Tài khoản
+          </label>
+          <Select
+            id="role-preview-account-select"
+            data-role-preview-account-select
+            value={viewAsAccount?.id ?? viewAsRole}
+            onKeyDown={(event) => event.stopPropagation()}
+            onChange={(event) => handleSelectAccount(event.target.value)}
+            className="h-11 md:h-9 md:text-[13px]"
+          >
+            {ROLE_PREVIEW_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.value === 'ADMIN' ? defaultAccountLabel : `Vai trò: ${option.label}`}
+              </option>
+            ))}
+            {accountOptions.map((account) => (
+              <option key={account.id} value={account.id}>
+                {`${account.fullName} (${[...account.roleNames, `@${account.username}`].join(' · ')})`}
+              </option>
+            ))}
+          </Select>
+        </div>
 
-      {isBranchPreviewActive ? (
-        <div data-role-preview-branch-picker className="mt-2 space-y-1">
+        <div data-role-preview-branch-picker className="space-y-1">
           <label
             htmlFor="role-preview-branch-select"
-            className="flex items-center gap-1.5 text-xs font-medium text-ink-muted"
+            className="block text-[13px] font-medium text-ink-muted"
           >
-            <Building2 className="size-3.5 shrink-0 text-ink-subtle" aria-hidden="true" />
-            <span>Chi nhánh</span>
+            Chi nhánh
           </label>
           <Select
             id="role-preview-branch-select"
-            aria-label="Chi nhánh xem quyền"
             data-role-preview-branch-select
             value={effectiveSelectedBranchId}
-            disabled={isLoadingBranches || availableBranches.length === 0}
+            disabled={!isBranchPreviewActive || isLoadingBranches || availableBranches.length === 0}
             onKeyDown={(event) => event.stopPropagation()}
             onChange={(event) => handleSelectBranch(event.target.value)}
-            className="h-9 text-[13px]"
+            className="h-11 md:h-9 md:text-[13px]"
           >
-            {availableBranches.length === 0 ? (
+            {viewAsAccount ? (
+              <option value="">
+                {viewAsAccount.branches.map((branch) => branch.name).join(', ') ||
+                  'Chưa có chi nhánh'}
+              </option>
+            ) : isBranchPreviewActive && availableBranches.length === 0 ? (
               <option value="">{isLoadingBranches ? 'Đang tải…' : 'Chưa có chi nhánh'}</option>
             ) : (
               <>
-                {viewAsRole === 'MANAGER' ? <option value="">Tất cả chi nhánh</option> : null}
+                {viewAsRole !== 'STAFF' ? <option value="">Tất cả chi nhánh</option> : null}
                 {availableBranches.map((branch) => (
                   <option key={branch.id} value={branch.id}>
                     {branch.name}
@@ -219,7 +266,7 @@ export function RolePreviewSwitcher({
             )}
           </Select>
         </div>
-      ) : null}
+      </div>
     </div>
   );
 }

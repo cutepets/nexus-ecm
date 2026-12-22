@@ -1,12 +1,22 @@
-import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import type { RequestUser } from '../../common/decorators/current-user.decorator';
 import { PrismaService } from '../../core/prisma/prisma.service';
+import { isActiveWorkStatus, isDueEffectiveDateVn } from '../../common/utils/scheduled-exit.util';
+import { UsersService } from '../users/users.service';
 import { isDirectorEmployee, normalizeVietnameseText } from '../payroll/payroll-director.util';
 
 export type RolePreviewTarget = 'MANAGER' | 'STAFF';
 
 export const ROLE_PREVIEW_ROLE_HEADER = 'x-view-as-role';
 export const ROLE_PREVIEW_BRANCH_HEADER = 'x-view-as-branch-id';
+export const ROLE_PREVIEW_USER_HEADER = 'x-view-as-user-id';
+
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export function isRealAdmin(user: { isSuperAdmin?: boolean; roles?: string[] }): boolean {
+  if (user.isSuperAdmin === true) return true;
+  return Boolean(user.roles?.some((role) => role.trim().toLowerCase() === 'admin'));
+}
 
 /**
  * Downgraded permission set when an Admin previews the application as a
@@ -118,17 +128,23 @@ interface BranchEmployeeCandidate {
  *
  * When a real Admin sends `X-View-As-Role: MANAGER | STAFF` (and optionally
  * `X-View-As-Branch-Id`), this guard replaces `req.user` with a downgraded
- * branch/self context matching that role and branch. Non-admin users' headers
- * are ignored completely (zero privilege escalation).
+ * branch/self context matching that role and branch. `X-View-As-User-Id` takes
+ * precedence and replaces `req.user` with that account's real identity and
+ * grants. Every write is rejected while a preview is active. Non-admin users'
+ * headers are ignored completely (zero privilege escalation).
  */
 @Injectable()
 export class RolePreviewGuard implements CanActivate {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly users: UsersService,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     if (context.getType() !== 'http') return true;
 
     const req = context.switchToHttp().getRequest<{
+      method?: string;
       headers?: Record<string, string | string[] | undefined>;
       user?: RequestUser;
     }>();
@@ -136,14 +152,28 @@ export class RolePreviewGuard implements CanActivate {
     if (!user) return true;
 
     // Strict downgrade-only check: only real Admins may preview lower roles.
-    if (!this.isRealAdmin(user)) {
+    if (!isRealAdmin(user)) {
       return true;
     }
 
     const previewRole = this.parsePreviewRole(req.headers?.[ROLE_PREVIEW_ROLE_HEADER]);
-    if (!previewRole) {
+    const previewUserId = this.readHeader(req.headers?.[ROLE_PREVIEW_USER_HEADER]);
+    if (!previewRole && !previewUserId) {
       return true;
     }
+
+    if (req.method && !READ_METHODS.has(req.method.toUpperCase())) {
+      throw this.forbidden(
+        'ROLE_PREVIEW_WRITE_FORBIDDEN',
+        'Đang xem quyền nên không thể thay đổi dữ liệu. Vui lòng chọn lại tài khoản mặc định trước khi thực hiện.',
+      );
+    }
+
+    if (previewUserId) {
+      req.user = await this.resolvePreviewUser(previewUserId, user.id);
+      return true;
+    }
+    if (!previewRole) return true;
 
     const rawRequestedBranchId = this.readHeader(req.headers?.[ROLE_PREVIEW_BRANCH_HEADER]);
     const isAllBranchesRequested =
@@ -204,9 +234,43 @@ export class RolePreviewGuard implements CanActivate {
     return true;
   }
 
-  private isRealAdmin(user: RequestUser): boolean {
-    if (user.isSuperAdmin === true) return true;
-    return Boolean(user.roles?.some((role) => role.trim().toLowerCase() === 'admin'));
+  private forbidden(errorCode: string, message: string): ForbiddenException {
+    return new ForbiddenException({
+      statusCode: 403,
+      code: errorCode,
+      errorCode,
+      error: 'Forbidden',
+      message,
+    });
+  }
+
+  /** Same account checks and mapping as `JwtStrategy`; other Admins cannot be viewed. */
+  private async resolvePreviewUser(userId: string, previewActorId: string): Promise<RequestUser> {
+    const target = await this.users.findById(userId);
+    const hasLeft = Boolean(
+      target?.employeeExitDate &&
+        isActiveWorkStatus(target.employeeWorkStatus) &&
+        isDueEffectiveDateVn(target.employeeExitDate),
+    );
+    if (!target?.isActive || hasLeft || isRealAdmin(target)) {
+      throw this.forbidden(
+        'ROLE_PREVIEW_USER_UNAVAILABLE',
+        'Không thể xem quyền của tài khoản này. Vui lòng chọn tài khoản khác.',
+      );
+    }
+    return {
+      id: target.id,
+      email: target.email,
+      roles: target.roles,
+      permissions: target.permissions,
+      permissionScopes: target.permissionScopes,
+      branchAssignments: target.branchAssignments,
+      primaryBranchId: target.primaryBranchId,
+      employeeId: target.employeeId,
+      isSuperAdmin: false,
+      sessionId: null,
+      previewActorId,
+    };
   }
 
   private readHeader(raw: string | string[] | undefined): string | null {

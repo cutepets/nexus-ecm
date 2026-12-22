@@ -115,6 +115,7 @@ async function bootstrap() {
       'X-Request-Id',
       'X-View-As-Role',
       'X-View-As-Branch-Id',
+      'X-View-As-User-Id',
     ],
     credentials: true,
   });

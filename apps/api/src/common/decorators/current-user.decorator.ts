@@ -11,6 +11,8 @@ export interface RequestUser {
   branchId?: string | null;
   employeeId?: string | null;
   isSuperAdmin?: boolean;
+  /** Real Admin's user id while viewing as a specific account (audit attribution). */
+  previewActorId?: string;
   sessionId?: string | null;
 }
 

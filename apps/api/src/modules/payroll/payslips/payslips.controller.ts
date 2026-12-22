@@ -738,7 +738,7 @@ export class PayslipsController {
   private auditContext(user: RequestUser, req?: Request): AuditContext {
     const ua = req?.headers?.['user-agent'];
     return {
-      actorId: user.id,
+      actorId: user.previewActorId ?? user.id,
       ip: req?.ip,
       ua: Array.isArray(ua) ? ua[0] : ua,
     };

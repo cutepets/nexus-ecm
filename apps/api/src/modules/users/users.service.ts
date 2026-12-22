@@ -390,6 +390,62 @@ export class UsersService {
     };
   }
 
+  /** Active non-admin accounts with their real grants, for the Admin "Xem quyền" picker. */
+  async listRolePreviewAccounts() {
+    const [users, roles, branches] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { deletedAt: null, isActive: true },
+        include: userWithRoles,
+        orderBy: { fullName: 'asc' },
+      }),
+      this.prisma.role.findMany({ select: { code: true, name: true } }),
+      this.prisma.branch.findMany({ select: { id: true, name: true } }),
+    ]);
+    const roleNames = new Map(roles.map((role) => [role.code, role.name]));
+    const branchNames = new Map(branches.map((branch) => [branch.id, branch.name]));
+    const now = new Date();
+
+    // Skip due exits before resolve(), which would otherwise apply them from this read.
+    const candidates = users.filter(
+      ({ employee }) =>
+        !(
+          employee?.exitDate &&
+          isActiveWorkStatus(employee.workStatus) &&
+          isDueEffectiveDateVn(employee.exitDate)
+        ),
+    );
+    const accounts = await Promise.all(
+      candidates.map(async (user) => {
+        const account = await this.resolve(user);
+        const branchIds = new Set(
+          account.branchAssignments
+            .filter((a) => a.effectiveFrom <= now && (!a.effectiveTo || a.effectiveTo >= now))
+            .map((a) => a.branchId),
+        );
+        if (account.primaryBranchId) branchIds.add(account.primaryBranchId);
+        return {
+          id: account.id,
+          username: user.username,
+          fullName: account.fullName,
+          email: account.email,
+          avatarUrl: account.avatarUrl,
+          avatarPortraitUrl: account.avatarPortraitUrl ?? null,
+          avatarCropUrl: account.avatarCropUrl ?? null,
+          employeeId: account.employeeId,
+          roles: account.roles,
+          roleNames: account.roles.map((code) => roleNames.get(code) ?? code),
+          branches: [...branchIds].map((id) => ({ id, name: branchNames.get(id) ?? id })),
+          permissions: account.permissions,
+          permissionScopes: account.permissionScopes,
+          isSuperAdmin: account.isSuperAdmin,
+        };
+      }),
+    );
+    return accounts
+      .filter((a) => !a.isSuperAdmin && !a.roles.some((r) => r.trim().toLowerCase() === 'admin'))
+      .map(({ isSuperAdmin: _isSuperAdmin, ...account }) => account);
+  }
+
   async getAccount(id: string) {
     return this.toAccount(await this.requireAccount(id));
   }

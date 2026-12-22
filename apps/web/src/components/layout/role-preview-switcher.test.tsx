@@ -9,6 +9,22 @@ import type { AuthUser } from '@nexus/shared';
 
 let mockPathname = '/dashboard';
 
+const previewAccount = {
+  id: 'user-lan',
+  username: 'lan',
+  fullName: 'Trần Lan',
+  email: 'lan@nexus.local',
+  avatarUrl: null,
+  avatarPortraitUrl: null,
+  avatarCropUrl: null,
+  employeeId: 'emp-lan',
+  roles: ['employee'],
+  roleNames: ['Nhân viên'],
+  branches: [{ id: 'br-hn', name: 'CN Hà Nội' }],
+  permissions: ['dashboard:read', 'attendance:read'],
+  permissionScopes: { 'dashboard:read': 'SELF' as const, 'attendance:read': 'SELF' as const },
+};
+
 vi.mock('next/navigation', () => ({
   usePathname: () => mockPathname,
   useRouter: () => ({
@@ -68,7 +84,12 @@ vi.mock('@/features/auth/api', () => ({
 }));
 
 vi.mock('@/features/users/self-profile', () => ({
-  useMyProfile: () => ({ data: undefined }),
+  useMyProfile: () => ({ data: { username: 'admin' } }),
+}));
+
+vi.mock('@/features/users/role-preview-accounts', () => ({
+  useRolePreviewOwner: () => ({ data: { username: 'admin' } }),
+  useRolePreviewAccounts: () => ({ data: [previewAccount] }),
 }));
 
 vi.mock('@/features/settings/api', () => ({
@@ -258,10 +279,17 @@ describe('RolePreviewSwitcher & RBAC role preview', () => {
     assert.match(adminHtml, /data-role-preview-switcher/);
     assert.match(adminHtml, /data-active-role="ADMIN"/);
     assert.match(adminHtml, /Xem quyền/);
-    assert.match(adminHtml, /aria-pressed="true" data-role-preview-option="ADMIN"/);
-    assert.match(adminHtml, /Quản lý/);
-    assert.match(adminHtml, /Nhân viên/);
-    assert.doesNotMatch(adminHtml, /data-role-preview-branch-picker/);
+    // Bố cục 2 ô: Tài khoản (mặc định là chính admin) và Chi nhánh (khóa ở Tất cả chi nhánh)
+    assert.match(adminHtml, /<label for="role-preview-account-select"[^>]*>Tài khoản<\/label>/);
+    assert.match(
+      adminHtml,
+      /<option value="ADMIN" selected="">Chủ cửa hàng \(Mặc định · @admin\)<\/option>/,
+    );
+    assert.match(adminHtml, /<option value="MANAGER">Vai trò: Quản lý<\/option>/);
+    assert.match(adminHtml, /<option value="STAFF">Vai trò: Nhân viên<\/option>/);
+    assert.match(adminHtml, /<label for="role-preview-branch-select"[^>]*>Chi nhánh<\/label>/);
+    assert.match(adminHtml, /<select [^>]*id="role-preview-branch-select"[^>]*disabled=""/);
+    assert.match(adminHtml, /<option value="" selected="">Tất cả chi nhánh<\/option>/);
 
     // Chuyển sang Quản lý mặc định — giữ Tất cả chi nhánh (viewAsBranchId = null) và có option Tất cả chi nhánh ở đầu danh sách
     useAuthStore.getState().setViewAsRole('MANAGER');
@@ -269,7 +297,7 @@ describe('RolePreviewSwitcher & RBAC role preview', () => {
     assert.match(managerAllHtml, /data-role-preview-switcher/);
     assert.match(managerAllHtml, /data-active-role="MANAGER"/);
     assert.doesNotMatch(managerAllHtml, /data-active-branch-id=/);
-    assert.match(managerAllHtml, /aria-pressed="true" data-role-preview-option="MANAGER"/);
+    assert.match(managerAllHtml, /<option value="MANAGER" selected="">Vai trò: Quản lý<\/option>/);
     assert.match(managerAllHtml, /data-role-preview-branch-picker/);
     assert.match(managerAllHtml, /<option value="" selected="">Tất cả chi nhánh<\/option>/);
     assert.match(managerAllHtml, /CN Hà Nội/);
@@ -281,7 +309,7 @@ describe('RolePreviewSwitcher & RBAC role preview', () => {
     assert.match(managerHtml, /data-role-preview-switcher/);
     assert.match(managerHtml, /data-active-role="MANAGER"/);
     assert.match(managerHtml, /data-active-branch-id="br-hn"/);
-    assert.match(managerHtml, /aria-pressed="true" data-role-preview-option="MANAGER"/);
+    assert.match(managerHtml, /<option value="MANAGER" selected="">Vai trò: Quản lý<\/option>/);
     assert.match(managerHtml, /data-role-preview-branch-picker/);
     assert.match(managerHtml, /<option value="">Tất cả chi nhánh<\/option>/);
     assert.match(managerHtml, /CN Hà Nội/);
@@ -293,7 +321,7 @@ describe('RolePreviewSwitcher & RBAC role preview', () => {
     assert.match(staffHtml, /data-role-preview-switcher/);
     assert.match(staffHtml, /data-active-role="STAFF"/);
     assert.match(staffHtml, /data-active-branch-id="br-hcm"/);
-    assert.match(staffHtml, /aria-pressed="true" data-role-preview-option="STAFF"/);
+    assert.match(staffHtml, /<option value="STAFF" selected="">Vai trò: Nhân viên<\/option>/);
     assert.match(staffHtml, /data-role-preview-branch-picker/);
     assert.doesNotMatch(staffHtml, /Tất cả chi nhánh/);
   });
@@ -650,5 +678,53 @@ describe('RolePreviewSwitcher & RBAC role preview', () => {
     assert.equal(filterArg.predicate({ queryKey: ['system', 'database-health'] } as never), false);
     assert.equal(filterArg.predicate({ queryKey: ['settings', 'branding'] } as never), false);
     assert.equal(filterArg.predicate({ queryKey: ['role-preview', 'branches'] } as never), false);
+  });
+
+  it('xem đúng quyền của một tài khoản cụ thể và quay lại tài khoản mặc định', () => {
+    const admin = makeAdminUser();
+    const session = { user: admin, accessToken: 'token-acc', refreshToken: 'refresh-acc' };
+    const request = (extra: Partial<InternalAxiosRequestConfig> = {}) =>
+      applyRequestAuthHeaders({ url: '/employees', headers: new AxiosHeaders(), ...extra }).headers;
+    useAuthStore.getState().setAuth(session);
+    useAuthStore.getState().setViewAsAccount(previewAccount);
+
+    const state = useAuthStore.getState();
+    assert.equal(state.user?.id, 'user-lan');
+    assert.deepEqual(state.user?.permissions, previewAccount.permissions);
+    assert.equal(state.user?.isSuperAdmin, false);
+    assert.equal(state.realUser?.id, admin.id);
+
+    // Chỉ gửi header tài khoản; request của Admin thật không gửi
+    assert.equal(request()[ROLE_PREVIEW_HEADERS.USER_ID], 'user-lan');
+    assert.equal(request()[ROLE_PREVIEW_HEADERS.ROLE], undefined);
+    assert.equal(request({ skipRolePreview: true })[ROLE_PREVIEW_HEADERS.USER_ID], undefined);
+
+    const html = renderToStaticMarkup(React.createElement(RolePreviewSwitcher));
+    assert.match(html, /<option value="user-lan" selected="">Trần Lan \(Nhân viên · @lan\)/);
+    assert.match(html, /CN Hà Nội/);
+    assert.match(
+      renderToStaticMarkup(React.createElement(Topbar)),
+      /aria-label="Đang xem quyền Trần Lan"/,
+    );
+    const sidebar = renderToStaticMarkup(React.createElement(Sidebar, { open: true }));
+    assert.doesNotMatch(sidebar, /href="\/dashboard\/nhan-vien"/);
+
+    // Đồng bộ lại phiên Admin (/auth/me) và tải lại trang vẫn giữ người đang xem
+    useAuthStore.getState().setAuth(session);
+    assert.equal(useAuthStore.getState().user?.id, 'user-lan');
+    assert.equal(readStoredRolePreviewState(admin.id).account?.id, 'user-lan');
+
+    useAuthStore.getState().setViewAsRole('ADMIN');
+    assert.equal(useAuthStore.getState().viewAsAccount, null);
+    assert.equal(useAuthStore.getState().user?.id, admin.id);
+    assert.equal(request()[ROLE_PREVIEW_HEADERS.USER_ID], undefined);
+  });
+
+  it('tài khoản thường không thể xem quyền người khác', () => {
+    const staff = makeAdminUser({ id: 'user-staff', roles: ['employee'], isSuperAdmin: false });
+    useAuthStore.getState().setAuth({ user: staff, accessToken: 't', refreshToken: 'r' });
+    useAuthStore.getState().setViewAsAccount(previewAccount);
+    assert.equal(useAuthStore.getState().viewAsAccount, null);
+    assert.equal(useAuthStore.getState().user?.id, 'user-staff');
   });
 });

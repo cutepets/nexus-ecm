@@ -11,10 +11,28 @@ export interface RolePreviewBranch {
   name?: string | null;
 }
 
+/** A specific person an Admin can view as (`GET /users/role-preview/accounts`). */
+export interface RolePreviewAccount {
+  id: string;
+  username: string;
+  fullName: string;
+  email: string;
+  avatarUrl: string | null;
+  avatarPortraitUrl: string | null;
+  avatarCropUrl: string | null;
+  employeeId: string | null;
+  roles: string[];
+  roleNames: string[];
+  branches: Array<{ id: string; name: string }>;
+  permissions: string[];
+  permissionScopes: Record<string, 'ALL' | 'BRANCH' | 'SELF'>;
+}
+
 export interface RolePreviewSelection {
   role: RolePreviewMode;
   branchId: string | null;
   branchName: string | null;
+  account?: RolePreviewAccount;
 }
 
 export const ROLE_PREVIEW_STORAGE_KEY = 'nexus-role-preview';
@@ -22,6 +40,7 @@ export const ROLE_PREVIEW_STORAGE_KEY = 'nexus-role-preview';
 export const ROLE_PREVIEW_HEADERS = {
   ROLE: 'X-View-As-Role',
   BRANCH_ID: 'X-View-As-Branch-Id',
+  USER_ID: 'X-View-As-User-Id',
 } as const;
 
 export const ROLE_PREVIEW_OPTIONS: ReadonlyArray<{
@@ -35,6 +54,11 @@ export const ROLE_PREVIEW_OPTIONS: ReadonlyArray<{
 
 export function getRolePreviewLabel(mode: RolePreviewMode): string {
   return ROLE_PREVIEW_OPTIONS.find((option) => option.value === mode)?.label ?? 'Admin';
+}
+
+/** Role bucket shown while viewing a specific account; grants always come from the account. */
+export function getAccountPreviewRole(account: RolePreviewAccount): 'MANAGER' | 'STAFF' {
+  return account.roles.includes('manager') ? 'MANAGER' : 'STAFF';
 }
 
 export function isRealAdminUser(user: AuthUser | null | undefined): boolean {
@@ -135,10 +159,28 @@ export function buildEffectiveAuthUser(
   realUser: EffectiveAuthUser | null,
   viewAsRole: RolePreviewMode,
   viewAsBranchId?: string | null,
+  viewAsAccount?: RolePreviewAccount | null,
 ): EffectiveAuthUser | null {
   if (!realUser) return null;
   if (viewAsRole === 'ADMIN' || !isRealAdminUser(realUser)) {
     return realUser;
+  }
+
+  if (viewAsAccount) {
+    return {
+      id: viewAsAccount.id,
+      email: viewAsAccount.email,
+      fullName: viewAsAccount.fullName,
+      avatarUrl: viewAsAccount.avatarPortraitUrl ?? viewAsAccount.avatarUrl,
+      avatarPortraitUrl: viewAsAccount.avatarPortraitUrl,
+      avatarCropUrl: viewAsAccount.avatarCropUrl,
+      employeeId: viewAsAccount.employeeId,
+      roles: viewAsAccount.roles,
+      permissions: viewAsAccount.permissions,
+      permissionScopes: viewAsAccount.permissionScopes,
+      isSuperAdmin: false,
+      sessionPolicy: realUser.sessionPolicy,
+    };
   }
 
   const normalizedBranchId = normalizeNullableString(viewAsBranchId);
@@ -172,10 +214,13 @@ export function getRolePreviewHeaders(state: {
   user?: AuthUser | null;
   viewAsRole: RolePreviewMode;
   viewAsBranchId: string | null;
+  viewAsAccount?: RolePreviewAccount | null;
 }): Record<string, string> {
   const baseRealUser = state.realUser ?? state.user;
   if (!isRealAdminUser(baseRealUser)) return {};
   if (state.viewAsRole !== 'MANAGER' && state.viewAsRole !== 'STAFF') return {};
+
+  if (state.viewAsAccount) return { [ROLE_PREVIEW_HEADERS.USER_ID]: state.viewAsAccount.id };
 
   const headers: Record<string, string> = {
     [ROLE_PREVIEW_HEADERS.ROLE]: state.viewAsRole,
@@ -206,12 +251,14 @@ export function readStoredRolePreviewState(
       role?: unknown;
       branchId?: unknown;
       branchName?: unknown;
+      account?: RolePreviewAccount;
     };
     if (parsed.userId === userId && isRolePreviewMode(parsed.role) && parsed.role !== 'ADMIN') {
       return {
         role: parsed.role,
         branchId: normalizeNullableString(parsed.branchId),
         branchName: normalizeNullableString(parsed.branchName),
+        ...(parsed.account?.id ? { account: parsed.account } : {}),
       };
     }
     return fallback;
@@ -228,6 +275,7 @@ export function writeStoredRolePreview(
   userId: string | null | undefined,
   role: RolePreviewMode,
   branch?: RolePreviewBranch | null,
+  account?: RolePreviewAccount | null,
 ): void {
   if (typeof window === 'undefined' || typeof window.sessionStorage === 'undefined') return;
   try {
@@ -239,7 +287,7 @@ export function writeStoredRolePreview(
     const branchName = branchId ? normalizeNullableString(branch?.name) : null;
     window.sessionStorage.setItem(
       ROLE_PREVIEW_STORAGE_KEY,
-      JSON.stringify({ userId, role, branchId, branchName }),
+      JSON.stringify({ userId, role, branchId, branchName, ...(account ? { account } : {}) }),
     );
   } catch {
     // Ignore storage quota / private mode failures.

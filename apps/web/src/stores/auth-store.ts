@@ -6,10 +6,12 @@ import type { AuthUser } from '@nexus/shared';
 import {
   buildEffectiveAuthUser,
   clearStoredRolePreview,
+  getAccountPreviewRole,
   isRealAdminUser,
   readStoredRolePreviewState,
   writeStoredRolePreview,
   type EffectiveAuthUser,
+  type RolePreviewAccount,
   type RolePreviewBranch,
   type RolePreviewMode,
 } from '@/stores/role-preview';
@@ -75,6 +77,8 @@ interface AuthState {
   viewAsBranchId: string | null;
   /** Selected branch display name when previewing MANAGER / STAFF. */
   viewAsBranchName: string | null;
+  /** Specific person being viewed; null when previewing a generic role. */
+  viewAsAccount: RolePreviewAccount | null;
   accessToken: string | null;
   refreshToken: string | null;
   rememberMe: boolean;
@@ -86,6 +90,7 @@ interface AuthState {
   setMustChangePassword: (required: boolean) => void;
   setViewAsRole: (role: RolePreviewMode, branch?: RolePreviewBranch | null) => void;
   setViewAsBranch: (branch: RolePreviewBranch | null) => void;
+  setViewAsAccount: (account: RolePreviewAccount) => void;
   resetViewAsRole: () => void;
   clear: () => void;
   hasPermission: (permission: string) => boolean;
@@ -115,6 +120,7 @@ export const useAuthStore = create<AuthState>()(
       viewAsRole: 'ADMIN',
       viewAsBranchId: null,
       viewAsBranchName: null,
+      viewAsAccount: null,
       accessToken: null,
       refreshToken: null,
       rememberMe: false,
@@ -128,21 +134,30 @@ export const useAuthStore = create<AuthState>()(
           !isNewSession && isRealAdminUser(user) ? current.viewAsRole : 'ADMIN';
         const nextBranchId = nextViewAsRole === 'ADMIN' ? null : current.viewAsBranchId;
         const nextBranchName = nextViewAsRole === 'ADMIN' ? null : current.viewAsBranchName;
+        const nextAccount = nextViewAsRole === 'ADMIN' ? null : current.viewAsAccount;
 
         if (nextViewAsRole === 'ADMIN') {
           clearStoredRolePreview();
         } else {
-          writeStoredRolePreview(user.id, nextViewAsRole, {
-            id: nextBranchId,
-            name: nextBranchName,
-          });
+          writeStoredRolePreview(
+            user.id,
+            nextViewAsRole,
+            { id: nextBranchId, name: nextBranchName },
+            nextAccount,
+          );
         }
-        const effectiveUser = buildEffectiveAuthUser(user, nextViewAsRole, nextBranchId);
+        const effectiveUser = buildEffectiveAuthUser(
+          user,
+          nextViewAsRole,
+          nextBranchId,
+          nextAccount,
+        );
         set({
           realUser: user,
           viewAsRole: nextViewAsRole,
           viewAsBranchId: nextBranchId,
           viewAsBranchName: nextBranchName,
+          viewAsAccount: nextAccount,
           user: effectiveUser,
           accessToken,
           refreshToken,
@@ -169,7 +184,12 @@ export const useAuthStore = create<AuthState>()(
           };
           return {
             realUser: nextRealUser,
-            user: buildEffectiveAuthUser(nextRealUser, state.viewAsRole, state.viewAsBranchId),
+            user: buildEffectiveAuthUser(
+              nextRealUser,
+              state.viewAsRole,
+              state.viewAsBranchId,
+              state.viewAsAccount,
+            ),
             hasPermission: createStoreHasPermission(),
           };
         }),
@@ -187,6 +207,7 @@ export const useAuthStore = create<AuthState>()(
               viewAsRole: 'ADMIN',
               viewAsBranchId: null,
               viewAsBranchName: null,
+              viewAsAccount: null,
               hasPermission: createStoreHasPermission(),
             });
           }
@@ -199,6 +220,7 @@ export const useAuthStore = create<AuthState>()(
             viewAsRole: 'ADMIN',
             viewAsBranchId: null,
             viewAsBranchName: null,
+            viewAsAccount: null,
             user: buildEffectiveAuthUser(baseRealUser, 'ADMIN', null),
             hasPermission: createStoreHasPermission(),
           });
@@ -218,6 +240,7 @@ export const useAuthStore = create<AuthState>()(
           viewAsRole: role,
           viewAsBranchId: resolvedBranch.id,
           viewAsBranchName: resolvedBranch.name,
+          viewAsAccount: null,
           user: buildEffectiveAuthUser(baseRealUser, role, resolvedBranch.id),
           hasPermission: createStoreHasPermission(),
         });
@@ -225,7 +248,12 @@ export const useAuthStore = create<AuthState>()(
       setViewAsBranch: (branch) => {
         const current = get();
         const baseRealUser = current.realUser ?? current.user;
-        if (!isRealAdminUser(baseRealUser) || current.viewAsRole === 'ADMIN') return;
+        if (
+          !isRealAdminUser(baseRealUser) ||
+          current.viewAsRole === 'ADMIN' ||
+          current.viewAsAccount
+        )
+          return;
 
         const resolvedBranch = normalizeBranch(branch);
         writeStoredRolePreview(baseRealUser?.id, current.viewAsRole, resolvedBranch);
@@ -234,6 +262,22 @@ export const useAuthStore = create<AuthState>()(
           viewAsBranchId: resolvedBranch.id,
           viewAsBranchName: resolvedBranch.name,
           user: buildEffectiveAuthUser(baseRealUser, current.viewAsRole, resolvedBranch.id),
+          hasPermission: createStoreHasPermission(),
+        });
+      },
+      setViewAsAccount: (account) => {
+        const current = get();
+        const baseRealUser = current.realUser ?? current.user;
+        if (!isRealAdminUser(baseRealUser)) return;
+        const role = getAccountPreviewRole(account);
+        writeStoredRolePreview(baseRealUser?.id, role, null, account);
+        set({
+          realUser: baseRealUser,
+          viewAsRole: role,
+          viewAsBranchId: null,
+          viewAsBranchName: null,
+          viewAsAccount: account,
+          user: buildEffectiveAuthUser(baseRealUser, role, null, account),
           hasPermission: createStoreHasPermission(),
         });
       },
@@ -248,6 +292,7 @@ export const useAuthStore = create<AuthState>()(
           viewAsRole: 'ADMIN',
           viewAsBranchId: null,
           viewAsBranchName: null,
+          viewAsAccount: null,
           accessToken: null,
           refreshToken: null,
           rememberMe: false,
@@ -275,7 +320,7 @@ export const useAuthStore = create<AuthState>()(
         const persistedRealUser = persisted.user ?? null;
         const restored = isRealAdminUser(persistedRealUser)
           ? readStoredRolePreviewState(persistedRealUser?.id)
-          : { role: 'ADMIN' as const, branchId: null, branchName: null };
+          : { role: 'ADMIN' as const, branchId: null, branchName: null, account: undefined };
         return {
           ...currentState,
           accessToken: persisted.accessToken ?? null,
@@ -285,7 +330,13 @@ export const useAuthStore = create<AuthState>()(
           viewAsRole: restored.role,
           viewAsBranchId: restored.branchId,
           viewAsBranchName: restored.branchName,
-          user: buildEffectiveAuthUser(persistedRealUser, restored.role, restored.branchId),
+          viewAsAccount: restored.account ?? null,
+          user: buildEffectiveAuthUser(
+            persistedRealUser,
+            restored.role,
+            restored.branchId,
+            restored.account,
+          ),
           hasPermission: createStoreHasPermission(),
         };
       },
@@ -308,6 +359,7 @@ getAuthChannel()?.addEventListener('message', (event: MessageEvent<AuthSyncMessa
     viewAsRole: 'ADMIN',
     viewAsBranchId: null,
     viewAsBranchName: null,
+    viewAsAccount: null,
     accessToken: null,
     refreshToken: null,
     rememberMe: false,

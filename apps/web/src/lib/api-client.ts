@@ -1,6 +1,7 @@
 'use client';
 
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
+import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/auth-store';
 import { getRolePreviewHeaders, ROLE_PREVIEW_HEADERS } from '@/stores/role-preview';
 
@@ -157,6 +158,20 @@ function localizeApiError(error: AxiosError) {
     : localizeApiMessage(body.message);
 }
 
+/** Many mutations ignore errors, so a write blocked by role preview is always announced here. */
+export function notifyRolePreviewWriteBlocked(error: AxiosError) {
+  const body = error.response?.data as { message?: string; errorCode?: string } | undefined;
+  const message = body?.message;
+  if (body?.errorCode !== 'ROLE_PREVIEW_WRITE_FORBIDDEN' || !message) return;
+  // Wait for the caller's own toast to render so the same message is not shown twice.
+  // Sonner's getToasts() keeps expired toasts, so check what is really on screen.
+  setTimeout(() => {
+    const visible = [...document.querySelectorAll('[data-sonner-toast]')];
+    if (visible.some((item) => item.textContent?.includes(message))) return;
+    toast.error(message, { id: 'role-preview-write-blocked' });
+  }, 100);
+}
+
 // Attach the access token and optional admin role-preview headers to every request.
 export function applyRequestAuthHeaders(
   config: InternalAxiosRequestConfig,
@@ -170,6 +185,7 @@ export function applyRequestAuthHeaders(
   if (config.skipRolePreview || isAuthRoute) {
     delete config.headers[ROLE_PREVIEW_HEADERS.ROLE];
     delete config.headers[ROLE_PREVIEW_HEADERS.BRANCH_ID];
+    delete config.headers[ROLE_PREVIEW_HEADERS.USER_ID];
     return config;
   }
 
@@ -183,6 +199,11 @@ export function applyRequestAuthHeaders(
     config.headers[ROLE_PREVIEW_HEADERS.BRANCH_ID] = previewHeaders[ROLE_PREVIEW_HEADERS.BRANCH_ID];
   } else {
     delete config.headers[ROLE_PREVIEW_HEADERS.BRANCH_ID];
+  }
+  if (previewHeaders[ROLE_PREVIEW_HEADERS.USER_ID]) {
+    config.headers[ROLE_PREVIEW_HEADERS.USER_ID] = previewHeaders[ROLE_PREVIEW_HEADERS.USER_ID];
+  } else {
+    delete config.headers[ROLE_PREVIEW_HEADERS.USER_ID];
   }
   return config;
 }
@@ -278,6 +299,7 @@ api.interceptors.response.use(
   (res) => res,
   async (error: AxiosError) => {
     localizeApiError(error);
+    notifyRolePreviewWriteBlocked(error);
     const original = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
     const { refreshToken, clear } = useAuthStore.getState();
 
