@@ -54,6 +54,8 @@ services:
     build:
       context: ..
       dockerfile: docker/api.Dockerfile
+      args:
+        GIT_SHA: ${GIT_SHA:-dev}
     image: nexus-ecm-api:local
     restart: "no"
     environment:
@@ -73,6 +75,8 @@ services:
     build:
       context: ..
       dockerfile: docker/api.Dockerfile
+      args:
+        GIT_SHA: ${GIT_SHA:-dev}
     image: nexus-ecm-api:local
     restart: unless-stopped
     env_file:
@@ -118,6 +122,7 @@ services:
       args:
         API_URL: http://api:4000
         NEXT_PUBLIC_API_URL: http://localhost:${API_PORT:-4100}/api/v1
+        GIT_SHA: ${GIT_SHA:-dev}
     image: nexus-ecm-web:local
     restart: unless-stopped
     environment:

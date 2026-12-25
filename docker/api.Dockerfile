@@ -21,6 +21,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-cert
 RUN corepack enable
 WORKDIR /app
 ENV NODE_ENV=production
+ARG GIT_SHA=dev
+ENV GIT_SHA=$GIT_SHA
 
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/apps/api/node_modules ./apps/api/node_modules

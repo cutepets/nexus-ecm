@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Toaster } from 'sonner';
 import { useAuthStore } from '@/stores/auth-store';
+import '@/lib/api-client';
+import { installGlobalErrorCapture } from '@/lib/error-report';
 import {
   clearPersistedQueryCache,
   hydratePersistedQueryCache,
@@ -27,6 +29,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
   );
 
   const userId = useAuthStore((state) => (state.realUser ?? state.user)?.id ?? null);
+
+  useEffect(() => installGlobalErrorCapture(), []);
 
   useEffect(() => {
     if (!userId) {

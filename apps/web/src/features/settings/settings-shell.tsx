@@ -21,6 +21,7 @@ import {
   type SettingsSectionId,
 } from './config';
 import { EmployeeStructureSettings } from './employee-structure-settings';
+import { ErrorLogSettingsSection } from './error-log-settings';
 import { isAdminUser } from './permissions';
 import {
   AttendanceRulesSettingsSection,
@@ -389,6 +390,8 @@ export function SettingsShell() {
         );
       case 'audit-log':
         return <AuditLogSettingsSection canRead={activeCanRead} />;
+      case 'error-log':
+        return <ErrorLogSettingsSection />;
       default:
         return null;
     }

@@ -2,6 +2,14 @@
 
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { toast } from 'sonner';
+import {
+  addStep,
+  clientContextHeaders,
+  flushErrorReports,
+  reportWebError,
+  routePattern,
+  setErrorReportSender,
+} from '@/lib/error-report';
 import { useAuthStore } from '@/stores/auth-store';
 import { getRolePreviewHeaders, ROLE_PREVIEW_HEADERS } from '@/stores/role-preview';
 
@@ -209,6 +217,50 @@ export function applyRequestAuthHeaders(
 }
 
 api.interceptors.request.use(applyRequestAuthHeaders);
+
+// --- Log lỗi: mã yêu cầu, ngữ cảnh màn/thao tác, lỗi mạng ---
+const ERROR_LOG_PATH = '/error-logs';
+setErrorReportSender(async (body) => {
+  if (!useAuthStore.getState().accessToken) return;
+  await api.post(`${ERROR_LOG_PATH}/web`, body, { skipRolePreview: true });
+});
+
+api.interceptors.request.use((config) => {
+  if (config.url?.startsWith(ERROR_LOG_PATH)) return config;
+  config.headers['X-Request-Id'] = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-web`;
+  Object.assign(config.headers, clientContextHeaders());
+  addStep(`${(config.method ?? 'get').toUpperCase()} ${routePattern(config.url ?? '')}`);
+  return config;
+});
+
+/** API trả 5xx đã được server ghi; web chỉ ghi lỗi mạng và lỗi cổng (không tới được API). */
+function captureRequestFailure(error: AxiosError) {
+  const config = error.config;
+  if (!config || error.code === 'ERR_CANCELED' || config.url?.startsWith(ERROR_LOG_PATH)) return;
+  const status = error.response?.status;
+  if (status && ![502, 503, 504].includes(status)) return;
+  const requestId = config.headers['X-Request-Id'];
+  reportWebError({
+    kind: status ? 'gateway' : 'network',
+    message: error.message,
+    errorName: error.code,
+    requestId: typeof requestId === 'string' ? requestId : undefined,
+    method: (config.method ?? 'get').toUpperCase(),
+    path: routePattern(config.url ?? ''),
+    httpStatus: status,
+  });
+}
+
+api.interceptors.response.use(
+  (res) => {
+    if (!res.config.url?.startsWith(ERROR_LOG_PATH)) void flushErrorReports();
+    return res;
+  },
+  (error: AxiosError) => {
+    captureRequestFailure(error);
+    return Promise.reject(error);
+  },
+);
 
 // --- Refresh-token rotation on 401 ---
 let isRefreshing = false;

@@ -6,6 +6,8 @@ ARG API_URL=http://localhost:4100
 ARG NEXT_PUBLIC_API_URL=http://localhost:4100/api/v1
 ENV API_URL=${API_URL}
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+ARG GIT_SHA=dev
+ENV GIT_SHA=${GIT_SHA}
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
 COPY packages ./packages

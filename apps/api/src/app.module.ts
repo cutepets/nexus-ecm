@@ -30,6 +30,7 @@ import { CandidatesModule } from './modules/candidates/candidates.module';
 import { SecurityModule } from './modules/security/security.module';
 import { PushModule } from './modules/push/push.module';
 import { AppVersionModule } from './modules/app-version/app-version.module';
+import { ErrorLogModule } from './modules/error-log/error-log.module';
 import { IpSecurityGuard } from './modules/security/ip-security.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolePreviewGuard } from './modules/rbac/role-preview.guard';
@@ -76,6 +77,7 @@ import { PermissionsGuard } from './common/guards/permissions.guard';
     SecurityModule,
     PushModule,
     AppVersionModule,
+    ErrorLogModule,
   ],
   providers: [
     // Order matters: throttle → authenticate → role-preview (downgrade-only) → authorize.

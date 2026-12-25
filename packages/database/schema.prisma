@@ -2727,3 +2727,63 @@ model Announcement {
 
   @@map("announcements")
 }
+
+// =============================================================================
+// Log lỗi (item 1118): nhóm lỗi trùng fingerprint + tối đa 20 lần chi tiết
+// =============================================================================
+
+model ErrorGroup {
+  id             String    @id @default(cuid())
+  fingerprint    String    @unique
+  source         String
+  level          String
+  errorCode      String
+  message        String
+  location       String
+  count          Int       @default(1)
+  userIds        String[]  @default([])
+  firstSeenAt    DateTime  @default(now())
+  lastSeenAt     DateTime  @default(now())
+  recurred       Boolean   @default(false)
+  resolvedAt     DateTime?
+  resolvedById   String?
+  resolvedByName String?
+  resolutionNote String?
+
+  events ErrorEvent[]
+
+  @@index([lastSeenAt])
+  @@map("error_groups")
+}
+
+model ErrorEvent {
+  id          String   @id @default(cuid())
+  groupId     String
+  occurredAt  DateTime @default(now())
+  requestId   String?
+  jobName     String?
+  apiRelease  String?
+  webRelease  String?
+  userId      String?
+  role        String?
+  branchId    String?
+  branchName  String?
+  device      String?
+  screen      String?
+  action      String?
+  steps       String[] @default([])
+  method      String?
+  path        String?
+  httpStatus  Int?
+  durationMs  Int?
+  errorName   String?
+  message     String
+  stack       String?
+  input       String?
+
+  group ErrorGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId, occurredAt])
+  @@index([requestId])
+  @@map("error_events")
+}

@@ -1,5 +1,6 @@
 import type { NextConfig } from 'next';
 import path from 'node:path';
+import { version } from './package.json';
 
 const apiUrl = new URL(
   process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4100',
@@ -7,6 +8,10 @@ const apiUrl = new URL(
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  env: {
+    NEXT_PUBLIC_APP_VERSION: version,
+    NEXT_PUBLIC_GIT_SHA: process.env.GIT_SHA || 'dev',
+  },
   transpilePackages: ['@nexus/shared'],
   // Render generateMetadata() synchronously inside <head> for all clients
   // (including iOS Safari Add to Home Screen) instead of streaming into <body>.

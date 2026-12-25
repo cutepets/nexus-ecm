@@ -22,6 +22,7 @@ import {
   SlidersHorizontal,
   UserCog,
   Wallet,
+  Bug,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -73,7 +74,8 @@ export type SettingsSectionId =
   | 'integration'
   | 'storage'
   | 'backup-maintenance'
-  | 'audit-log';
+  | 'audit-log'
+  | 'error-log';
 
 export interface SettingsGroupDef {
   id: SettingsGroupId;
@@ -727,6 +729,17 @@ export const SETTINGS_ITEMS: SettingsItemDef[] = [
     canRead: (user) => hasScopeAll(user, AUDIT_PERMISSIONS.READ),
     canUpdate: () => false,
   },
+  {
+    id: 'error-log',
+    groupId: 'system',
+    label: 'Log lỗi',
+    description: 'Lỗi web, API, job nền gộp theo nhóm; sao chép cho AI và đánh dấu đã xử lý.',
+    icon: Bug,
+    wideLayout: true,
+    keywords: ['log lỗi', 'log', 'lỗi', 'sự cố', 'error', 'bug', 'sao chép cho ai'],
+    canRead: (user) => isAdminUser(user),
+    canUpdate: (user) => isAdminUser(user),
+  },
 ];
 
 export type SettingsEntryId =
@@ -746,7 +759,8 @@ export type SettingsEntryId =
   | 'notification-channels'
   | 'integration'
   | 'storage-backup'
-  | 'audit-log';
+  | 'audit-log'
+  | 'error-log';
 
 /** Mục trên menu trái; mục gộp có nhiều tab con (mỗi tab = một mục lá). */
 export interface SettingsEntryDef {
@@ -894,6 +908,13 @@ export const SETTINGS_ENTRIES: SettingsEntryDef[] = [
     icon: History,
     tabs: [{ id: 'audit-log', label: 'Lịch sử' }],
   },
+  {
+    id: 'error-log',
+    groupId: 'system',
+    label: 'Log lỗi',
+    icon: Bug,
+    tabs: [{ id: 'error-log', label: 'Log lỗi' }],
+  },
 ];
 
 export interface SettingsTarget {
@@ -940,6 +961,7 @@ export const SECTION_ALIASES: Record<string, SettingsTarget> = {
   'backup-maintenance': { entryId: 'storage-backup', tab: 'backup-maintenance' },
   history: { entryId: 'audit-log', tab: null },
   'audit-log': { entryId: 'audit-log', tab: null },
+  'error-log': { entryId: 'error-log', tab: null },
 };
 
 export function resolveSettingsSection(raw: string | null | undefined): SettingsTarget | null {

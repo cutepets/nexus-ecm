@@ -63,6 +63,8 @@ services:
     build:
       context: ..
       dockerfile: docker/api.Dockerfile
+      args:
+        GIT_SHA: ${GIT_SHA:-dev}
     restart: always
     env_file: ../.env
     environment:
@@ -99,6 +101,7 @@ services:
       args:
         API_URL: ${API_URL:?Set API_URL to the public HTTPS origin}
         NEXT_PUBLIC_API_URL: ${API_URL}/api/v1
+        GIT_SHA: ${GIT_SHA:-dev}
     restart: always
     environment:
       NODE_ENV: production
