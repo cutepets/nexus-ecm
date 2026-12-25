@@ -55,7 +55,6 @@ export function useServerPagination(
   const overflow = Boolean(result) && !isPlaceholderData && page > totalPages;
   useEffect(() => {
     if (overflow) setPage(totalPages);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- setPage đổi theo mỗi lần render
   }, [overflow, totalPages]);
   return {
     page,
