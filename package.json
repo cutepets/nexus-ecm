@@ -43,5 +43,39 @@
     "typescript-eslint": "8.75.0",
     "unplugin-swc": "2.0.0",
     "vitest": "5.1.2"
+  },
+  "pnpm": {
+    "overrides": {
+      "ajv@^8": "^8.18.0",
+      "axios@^1": "^1.22.0",
+      "baseline-browser-mapping@^2": "^2.11.0",
+      "body-parser@^1": "^1.20.9",
+      "brace-expansion@^1": "^1.1.21",
+      "brace-expansion@^2": "^2.1.7",
+      "browserslist@^4": "^4.28.7",
+      "cross-spawn@^7": "^7.1.1",
+      "engine.io@^6": "^6.6.13",
+      "esbuild@<0.28.1": "^0.28.1",
+      "fast-uri@^3": "^3.1.9",
+      "fast-xml-parser@^5": "^5.12.1",
+      "follow-redirects@^1": "^1.16.2",
+      "form-data@^4": "^4.0.6",
+      "js-yaml@^4": "^4.3.2",
+      "lodash@^4": "^4.18.0",
+      "multer@^2": "^2.5.0",
+      "nanoid@^3": "^3.3.18",
+      "picomatch@^4": "^4.0.4",
+      "postcss-selector-parser@^6": "^6.1.6",
+      "postcss@^8": "^8.5.23",
+      "proxy-addr@^2": "^2.0.8",
+      "qs@^6": "^6.16.1",
+      "socket.io-parser@^4": "^4.2.7",
+      "source-map-js@^1": "^1.2.2",
+      "terser@^5": "^5.51.3",
+      "tmp@<0.2.6": "^0.2.6",
+      "unzipper@<0.12.5": "^0.12.5",
+      "webpack@^5": "^5.104.1",
+      "ws@^8": "^8.23.0"
+    }
   }
 }
