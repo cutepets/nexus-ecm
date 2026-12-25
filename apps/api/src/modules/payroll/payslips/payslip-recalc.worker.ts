@@ -11,6 +11,7 @@ import { buildExcludeDirectorEmployeeWhere } from '../payroll-director.util';
 import { PayslipCalculationEngine } from './payslip-calculation.engine';
 import type { PayslipCalculationResult } from './payslip-engine.types';
 import { PayslipSyncService } from './payslip-sync.service';
+import { applySpaRevenue } from './spa-revenue.util';
 
 const DEFAULT_INTERVAL_MS = 30_000;
 const DEBOUNCE_MS = 30_000;
@@ -18,7 +19,6 @@ const ANTI_STARVATION_MS = 2 * 60_000;
 const LOCK_TIMEOUT_MS = 5 * 60_000;
 const DEFAULT_BATCH_LIMIT = 20;
 const NIGHTLY_SWEEP_HOUR_VN = 1;
-const PREVIOUS_MONTH_GRACE_DAY = 5;
 
 export interface ProcessOnceOptions {
   limit?: number;
@@ -206,6 +206,8 @@ export class PayslipRecalcWorkerService implements OnModuleInit, OnModuleDestroy
         const claimedVersion = candidate.recalcVersion;
 
         try {
+          // Phiếu mới tạo nhận doanh số Spa đã đến trước đó.
+          await applySpaRevenue(this.prisma, candidate.employeeId, candidate.payrollMonth);
           const result = await this.engine.calculateForEmployeeMonth(
             candidate.employeeId,
             candidate.payrollMonth,
@@ -320,7 +322,7 @@ export class PayslipRecalcWorkerService implements OnModuleInit, OnModuleDestroy
 
   /**
    * Nightly reconciliation sweep at >= 01:00 Asia/Ho_Chi_Minh (at most once per VN day).
-   * - Scans current month (plus previous month during days 01..05) for employees
+   * - Scans current month (plus previous month until its payroll period is locked) for employees
    *   with attendance (`checkInAt != null` or `approvalStatus = 'APPROVED'`) who
    *   do not yet have a payslip, calling `ensureDraft`.
    * - Then triggers recalculation for dirty DRAFT payslips.
@@ -342,11 +344,13 @@ export class PayslipRecalcWorkerService implements OnModuleInit, OnModuleDestroy
     try {
       const currentMonth = `${year}-${String(month).padStart(2, '0')}`;
       const months = [currentMonth];
-      if (day >= 1 && day <= PREVIOUS_MONTH_GRACE_DAY) {
-        const prevDate = new Date(Date.UTC(year, month - 2, 1));
-        const prevMonth = `${prevDate.getUTCFullYear()}-${String(prevDate.getUTCMonth() + 1).padStart(2, '0')}`;
-        months.push(prevMonth);
-      }
+      const prevDate = new Date(Date.UTC(year, month - 2, 1));
+      const prevMonth = `${prevDate.getUTCFullYear()}-${String(prevDate.getUTCMonth() + 1).padStart(2, '0')}`;
+      const prevPeriod = await this.prisma.payrollPeriod.findUnique({
+        where: { payrollMonth: prevMonth },
+        select: { status: true },
+      });
+      if (prevPeriod?.status !== 'LOCKED') months.push(prevMonth);
 
       let ensured = 0;
 

@@ -122,6 +122,7 @@ import type {
 } from './payslip-engine.types';
 import { PayslipPdfService } from './payslip-pdf.service';
 import { PayslipSyncService } from './payslip-sync.service';
+import { applySpaRevenue, loadSpaLedger } from './spa-revenue.util';
 
 const PAYROLL_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const ISO_DATE_PATTERN = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -1730,6 +1731,17 @@ export class PayslipsService {
     return this.buildDetailResponse(record);
   }
 
+  /** Doanh số Spa SAPO đã gửi cho phiếu này, kèm danh sách phiếu dịch vụ. */
+  async getSpaRevenue(id: string, user: RequestUser) {
+    const target = await this.loadDetailOrThrow(id);
+    this.assertCanRead(target, user);
+    const entries = await loadSpaLedger(this.prisma, target.payrollMonth, target.employeeId);
+    return {
+      total: entries.length ? entries.reduce((sum, e) => sum + e.salesAmount, 0) : null,
+      tickets: entries.flatMap((e) => e.tickets),
+    };
+  }
+
   /**
    * Returns append-only PayslipHistory entries (newest first) with actor names.
    */
@@ -1791,6 +1803,7 @@ export class PayslipsService {
       existing.employeeId,
       existing.payrollMonth,
     );
+    await applySpaRevenue(this.prisma, existing.employeeId, existing.payrollMonth);
 
     const result = await this.engine.calculateForEmployeeMonth(
       existing.employeeId,

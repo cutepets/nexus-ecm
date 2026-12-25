@@ -523,6 +523,13 @@ export class PayslipsController {
     return this.payslips.getHistory(id, user);
   }
 
+  @Get(':id/spa-revenue')
+  @RequirePermissions(PAYSLIP_PERMISSIONS.READ)
+  @ApiOperation({ summary: 'Spa revenue received from SAPO for this payslip' })
+  getSpaRevenue(@Param('id') id: string, @CurrentUser() user: RequestUser) {
+    return this.payslips.getSpaRevenue(id, user);
+  }
+
   @Post(':id/recalculate')
   @RequirePermissions(PAYSLIP_PERMISSIONS.UPDATE)
   @ApiOperation({

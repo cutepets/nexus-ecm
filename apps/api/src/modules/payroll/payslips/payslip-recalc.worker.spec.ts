@@ -122,6 +122,9 @@ function createHarness() {
     attendance: {
       findMany: vi.fn().mockResolvedValue([]),
     },
+    payrollPeriod: {
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
   };
 
   const engine = {
@@ -129,9 +132,11 @@ function createHarness() {
   };
 
   const payslipSync = {
-    ensureDraft: vi
-      .fn()
-      .mockResolvedValue({ created: true, payslipId: 'ps-new', markedDirty: true }),
+    ensureDraft: vi.fn().mockResolvedValue({
+      created: true,
+      payslipId: 'ps-new',
+      markedDirty: true,
+    }),
   };
 
   const worker = new PayslipRecalcWorkerService(
@@ -344,7 +349,7 @@ describe('PayslipRecalcWorkerService', () => {
       expect(payslipSync.ensureDraft).not.toHaveBeenCalled();
     });
 
-    it('runs once per VN day at >= 01:00, scans current + previous month during days 01..05, and skips repeat runs on same day', async () => {
+    it('runs once per VN day at >= 01:00, scans current + previous month until its payroll period is locked, and skips repeat runs on same day', async () => {
       const { worker, prisma, payslipSync } = createHarness();
 
       // Day 05 at 01:05 VN == 2026-12-04T18:05:00Z
@@ -388,13 +393,15 @@ describe('PayslipRecalcWorkerService', () => {
       expect(repeatSameDay.ran).toBe(false);
       expect(payslipSync.ensureDraft).toHaveBeenCalledTimes(2);
 
-      // Next VN day (day 06) at 01:05 VN -> runs again, scans ONLY current month (day > 5)
-      prisma.attendance.findMany.mockResolvedValueOnce([]);
-      prisma.payslip.findMany.mockResolvedValueOnce([]);
-      const nextDayRun = await worker.maybeRunNightlySweep(new Date('2026-12-05T18:05:00.000Z'));
+      // Qua ngày 5 mà chưa khóa kỳ lương thì vẫn quét tháng trước
+      const nextDayRun = await worker.maybeRunNightlySweep(new Date('2026-12-09T18:05:00.000Z'));
       expect(nextDayRun.ran).toBe(true);
-      expect(nextDayRun.dateKey).toBe('2026-12-06');
-      expect(nextDayRun.months).toEqual(['2026-12']);
+      expect(nextDayRun.dateKey).toBe('2026-12-10');
+      expect(nextDayRun.months).toEqual(['2026-12', '2026-11']);
+
+      prisma.payrollPeriod.findUnique.mockResolvedValue({ status: 'LOCKED' });
+      const lockedRun = await worker.maybeRunNightlySweep(new Date('2026-12-10T18:05:00.000Z'));
+      expect(lockedRun.months).toEqual(['2026-12']);
     });
   });
 });

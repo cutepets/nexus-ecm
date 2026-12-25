@@ -434,6 +434,7 @@ describe('Settings Phase 2 Stage 2 — Safe timezone helpers & dynamic worker ti
       payslip: {
         findMany: vi.fn().mockResolvedValue([]),
       },
+      payrollPeriod: { findUnique: vi.fn().mockResolvedValue(null) },
     };
     const worker = new PayslipRecalcWorkerService(prisma as never, {} as never, {} as never);
 

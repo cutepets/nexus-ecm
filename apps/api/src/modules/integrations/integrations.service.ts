@@ -61,6 +61,13 @@ import {
   type UpdateIntegrationWebhookDto,
   type VerifyIntegrationAuthDto,
 } from './dto/integration.dto';
+import {
+  applySpaRevenue,
+  isSpaMonthLocked,
+  loadSpaLedger,
+  SPA_FIRST_MONTH,
+  SPA_MONTHLY_TYPE,
+} from '../payroll/payslips/spa-revenue.util';
 
 export interface IntegrationEmployeesQueryOptions {
   includeInactive?: boolean | 'true' | 'false';
@@ -1334,7 +1341,9 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     const key = await this.authenticate(rawKey, 'kpi-events:write');
     if (key.branchIds.length && !key.branchIds.includes(dto.branchId))
       throw new ForbiddenException('API key không có quyền ghi cho chi nhánh này');
-    await this.assertKpiPayload(dto.payload);
+    const spaMonth = this.assertSpaPayload(dto);
+    // Gói Spa có khuôn riêng, không chịu các chỉ số KPI tùy chỉnh bắt buộc.
+    if (!spaMonth) await this.assertKpiPayload(dto.payload);
     const requestHash = this.hash(this.canonicalJson(dto));
     const previous = await this.prisma.integrationIdempotencyRecord.findUnique({
       where: {
@@ -1348,6 +1357,8 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     if (previous) {
       if (previous.requestHash !== requestHash)
         throw new BadRequestException('Idempotency-Key đã được dùng với dữ liệu khác');
+      // Lần trước có thể đã lưu nhưng chưa kịp ghi phiếu; ghi lại không đổi kết quả.
+      if (spaMonth) await applySpaRevenue(this.prisma, dto.employeeId, spaMonth);
       return previous.response;
     }
 
@@ -1421,6 +1432,7 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
       }
       throw error;
     }
+    if (spaMonth) await applySpaRevenue(this.prisma, dto.employeeId, spaMonth);
     await this.audit.record({
       action: 'CREATE',
       entity: 'IntegrationKpiEvent',
@@ -1776,6 +1788,74 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
 
   private hash(value: string) {
     return createHash('sha256').update(value).digest('hex');
+  }
+
+  private assertSpaPayload(dto: CreateKpiEventDto): string | null {
+    if (dto.payload?.type !== SPA_MONTHLY_TYPE) return null;
+    const month = dto.payload.month;
+    if (
+      typeof month !== 'string' ||
+      !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ||
+      month < SPA_FIRST_MONTH
+    )
+      throw new BadRequestException(`Tháng doanh số Spa phải từ ${SPA_FIRST_MONTH}, dạng YYYY-MM`);
+    if (!Number.isInteger(dto.salesAmount) || Number(dto.salesAmount) < 0)
+      throw new BadRequestException('Doanh số Spa phải là số nguyên không âm');
+    if (typeof dto.payload.version !== 'number' || !Array.isArray(dto.payload.tickets))
+      throw new BadRequestException('Gói doanh số Spa thiếu version hoặc danh sách phiếu');
+    return month;
+  }
+
+  /** Đối chiếu doanh số Spa: HR đang giữ gì và phiếu lương đang hiện gì. */
+  async spaRevenue(rawKey: string | undefined, month: string | undefined) {
+    const key = await this.authenticate(rawKey, 'kpi-events:write');
+    if (!month || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
+      throw new BadRequestException('month phải có dạng YYYY-MM');
+    const items = (await loadSpaLedger(this.prisma, month)).filter(
+      (item) => !key.branchIds.length || key.branchIds.includes(item.branchId),
+    );
+    const employeeIds = [...new Set(items.map((item) => item.employeeId))];
+    const [employees, payslips, locked] = await Promise.all([
+      this.prisma.employee.findMany({
+        where: { id: { in: employeeIds } },
+        select: { id: true, fullName: true, employeeNo: true },
+      }),
+      this.prisma.payslip.findMany({
+        where: { payrollMonth: month, employeeId: { in: employeeIds } },
+        select: {
+          employeeId: true,
+          status: true,
+          spaRevenue: true,
+          inputs: {
+            where: { fieldKey: 'spaRevenue' },
+            select: { source: true, numericValue: true },
+          },
+        },
+      }),
+      isSpaMonthLocked(this.prisma, month),
+    ]);
+    const payslipByEmployee = new Map(payslips.map((p) => [p.employeeId, p]));
+    return {
+      month,
+      items,
+      employees: employees.map((employee) => {
+        const payslip = payslipByEmployee.get(employee.id);
+        const input = payslip?.inputs[0];
+        return {
+          employeeId: employee.id,
+          employeeName: employee.fullName,
+          employeeCode: employee.employeeNo,
+          received: items
+            .filter((item) => item.employeeId === employee.id)
+            .reduce((sum, item) => sum + item.salesAmount, 0),
+          // Ô nhập có ngay; cột trên phiếu chờ lượt tính lại.
+          onPayslip: payslip ? Number(input?.numericValue ?? payslip.spaRevenue) : null,
+          source: input?.source ?? null,
+          payslipStatus: payslip?.status ?? null,
+          locked: Boolean(payslip) && (locked || payslip?.status !== 'DRAFT'),
+        };
+      }),
+    };
   }
 
   private async assertKpiPayload(payload: Record<string, unknown> | undefined) {

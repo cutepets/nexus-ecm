@@ -312,6 +312,15 @@ export class IntegrationDataController {
     });
   }
 
+  @Get('spa-revenue')
+  @ApiHeader({ name: 'x-api-key', required: true })
+  @ApiOperation({
+    summary: 'Spa revenue held by HR for one month, per employee and branch (kpi-events:write)',
+  })
+  spaRevenue(@Headers('x-api-key') key: string | undefined, @Query('month') month?: string) {
+    return this.integrations.spaRevenue(key, month);
+  }
+
   @Post('kpi-events')
   @ApiHeader({ name: 'x-api-key', required: true })
   @ApiHeader({ name: 'idempotency-key', required: true })

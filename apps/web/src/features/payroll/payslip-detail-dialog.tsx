@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -33,6 +33,7 @@ import {
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { SpaRevenueSource } from './spa-revenue-source';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { MoneyInput } from '@/components/ui/money-input';
@@ -1015,6 +1016,7 @@ export function PayslipDetailDialog({
     sublabel?: string;
     editableField?: PayslipEditableField;
     emphasis?: 'normal' | 'subtotal' | 'deduction' | 'bonus';
+    extra?: ReactNode;
   }) => {
     if (!payslip) return null;
     const field = opts.editableField;
@@ -1080,6 +1082,8 @@ export function PayslipDetailDialog({
             ) : null}
           </div>
         </div>
+
+        {opts.extra}
 
         {isEditing && field ? (
           <div className="mt-2.5 space-y-2.5 rounded-xl border border-purple-200 bg-accent-purple/5 p-3">
@@ -2030,7 +2034,15 @@ export function PayslipDetailDialog({
                     {renderRow({
                       label: 'Doanh số SPA',
                       value: formatVnd(payslip.spaRevenue),
-                      editableField: 'spaRevenue',
+                      // App Spa đã gửi số thì ẩn nhập tay (item 1117).
+                      editableField:
+                        payslip.fieldSources?.spaRevenue === 'API' ? undefined : 'spaRevenue',
+                      extra: (
+                        <SpaRevenueSource
+                          payslipId={payslip.id}
+                          source={payslip.fieldSources?.spaRevenue}
+                        />
+                      ),
                     })}
                     {renderRow({
                       label: `Thưởng SPA (${formatPayrollNumber(payslip.spaBonusRate)}%)`,
