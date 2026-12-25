@@ -111,6 +111,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Prisma client generate
+        run: pnpm --filter ./packages/database run generate
       - name: Run Vitest workspace suite
         env:
           DATABASE_URL: postgresql://postgres:test_password@localhost:5432/test_db
