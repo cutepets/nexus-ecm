@@ -105,3 +105,47 @@ describe('phân loại lỗi', () => {
     ).resolves.toBeUndefined();
   });
 });
+
+describe('báo cáo gửi trễ', () => {
+  const run = async (occurredAt?: Date) => {
+    const prisma = {
+      errorGroup: {
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        upsert: vi.fn().mockResolvedValue({ id: 'g1' }),
+      },
+      errorEvent: {
+        create: vi.fn().mockResolvedValue({}),
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+    };
+    await new ErrorLogService(prisma as never).record({
+      source: 'web',
+      level: 'warn',
+      errorCode: 'E',
+      message: 'm',
+      location: 'l',
+      occurredAt,
+    });
+    return prisma;
+  };
+
+  it('giữ giờ lỗi thật, không kéo lùi lần gặp cuối, không mở lại lỗi xử lý sau đó', async () => {
+    const at = new Date(Date.now() - 6_000_000);
+    const prisma = await run(at);
+    expect(prisma.errorEvent.create.mock.calls[0][0].data.occurredAt).toBe(at);
+    expect(prisma.errorGroup.upsert.mock.calls[0][0].create).toMatchObject({ lastSeenAt: at });
+    expect(prisma.errorGroup.upsert.mock.calls[0][0].update).not.toHaveProperty('lastSeenAt');
+    expect(prisma.errorGroup.updateMany.mock.calls[0][0].where.resolvedAt).toEqual({ lt: at });
+    expect(prisma.errorGroup.updateMany.mock.calls[1][0]).toEqual({
+      where: { id: 'g1', lastSeenAt: { lt: at } },
+      data: { lastSeenAt: at },
+    });
+  });
+
+  it('không có giờ riêng thì lấy giờ ghi', async () => {
+    const before = Date.now();
+    const prisma = await run();
+    const { occurredAt } = prisma.errorEvent.create.mock.calls[0][0].data;
+    expect(occurredAt.getTime()).toBeGreaterThanOrEqual(before);
+  });
+});

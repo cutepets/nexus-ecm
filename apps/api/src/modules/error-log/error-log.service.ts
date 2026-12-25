@@ -26,6 +26,8 @@ export interface ErrorRecord {
   screen?: string;
   action?: string;
   steps?: string[];
+  /** Giờ lỗi thật khi báo cáo gửi trễ; bỏ trống là lúc ghi. */
+  occurredAt?: Date;
 }
 
 export const RETENTION_DAYS = 30;
@@ -73,10 +75,11 @@ export class ErrorLogService implements OnModuleInit, OnModuleDestroy {
       const location = maskText(record.location, 300);
       const fingerprint = fingerprintOf({ ...record, message, location });
       const userId = req?.user?.id;
+      const occurredAt = record.occurredAt ?? now;
 
       // Lỗi đã xử lý mà xảy ra lại thì tự mở lại, gắn "Tái phát".
       await this.prisma.errorGroup.updateMany({
-        where: { fingerprint, resolvedAt: { not: null } },
+        where: { fingerprint, resolvedAt: { lt: occurredAt } },
         data: {
           resolvedAt: null,
           resolvedById: null,
@@ -95,11 +98,21 @@ export class ErrorLogService implements OnModuleInit, OnModuleDestroy {
           message,
           location,
           userIds: userId ? [userId] : [],
-          firstSeenAt: now,
-          lastSeenAt: now,
+          firstSeenAt: occurredAt,
+          lastSeenAt: occurredAt,
         },
-        update: { count: { increment: 1 }, lastSeenAt: now, message },
+        // Nhóm mở bằng cảnh báo mà sau đó có lỗi thật thì nâng lên lỗi.
+        update: {
+          count: { increment: 1 },
+          message,
+          ...(record.level === 'error' && { level: record.level }),
+        },
         select: { id: true },
+      });
+      // Báo cáo gửi trễ không được kéo lùi lần gặp cuối.
+      await this.prisma.errorGroup.updateMany({
+        where: { id: group.id, lastSeenAt: { lt: occurredAt } },
+        data: { lastSeenAt: occurredAt },
       });
       if (userId) {
         await this.prisma.errorGroup.updateMany({
@@ -111,7 +124,7 @@ export class ErrorLogService implements OnModuleInit, OnModuleDestroy {
       await this.prisma.errorEvent.create({
         data: {
           groupId: group.id,
-          occurredAt: now,
+          occurredAt,
           requestId: record.requestId ?? req?.requestId,
           jobName: record.jobName,
           apiRelease: API_RELEASE,

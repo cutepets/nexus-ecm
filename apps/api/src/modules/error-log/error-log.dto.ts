@@ -34,6 +34,11 @@ export class ReportWebErrorDto {
   @IsString({ each: true })
   @MaxLength(200, { each: true })
   steps?: string[];
+
+  @IsOptional() @IsIn(['warn']) level?: 'warn';
+
+  /** Số mili giây từ lúc lỗi xảy ra tới lúc gửi (báo cáo nằm chờ khi mất mạng). */
+  @IsOptional() @IsInt() @Min(0) @Max(2_592_000_000) ageMs?: number;
 }
 
 export class ListErrorLogsDto {

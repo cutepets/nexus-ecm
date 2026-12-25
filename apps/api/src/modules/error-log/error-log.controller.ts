@@ -44,14 +44,15 @@ export class ErrorLogController {
   @HttpCode(204)
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   async report(@Body() dto: ReportWebErrorDto, @Req() req: ErrorRequest) {
-    const { kind, ...rest } = dto;
+    const { kind, level, ageMs, ...rest } = dto;
     const path = dto.path ? pathPattern(dto.path) : undefined;
     const apiCall = dto.method && path ? `${dto.method} ${path}` : undefined;
     await this.errorLog.record(
       {
         ...rest,
         source: 'web',
-        level: 'error',
+        level: level ?? 'error',
+        occurredAt: ageMs ? new Date(Date.now() - ageMs) : undefined,
         errorCode: KIND_CODE[kind],
         location: apiCall ?? dto.screen ?? '?',
         path,

@@ -6,6 +6,7 @@ import {
   addStep,
   clientContextHeaders,
   flushErrorReports,
+  isPageAway,
   reportWebError,
   routePattern,
   setErrorReportSender,
@@ -237,6 +238,8 @@ api.interceptors.request.use((config) => {
 function captureRequestFailure(error: AxiosError) {
   const config = error.config;
   if (!config || error.code === 'ERR_CANCELED' || config.url?.startsWith(ERROR_LOG_PATH)) return;
+  // Trình duyệt tự hủy (rời trang, tải lại). Quá thời gian chờ cũng là ECONNABORTED nên so cả nội dung.
+  if (error.code === 'ECONNABORTED' && error.message === 'Request aborted') return;
   const status = error.response?.status;
   if (status && ![502, 503, 504].includes(status)) return;
   const requestId = config.headers['X-Request-Id'];
@@ -248,6 +251,7 @@ function captureRequestFailure(error: AxiosError) {
     method: (config.method ?? 'get').toUpperCase(),
     path: routePattern(config.url ?? ''),
     httpStatus: status,
+    ...(error.code === 'ERR_NETWORK' && isPageAway() && { level: 'warn' as const }),
   });
 }
 

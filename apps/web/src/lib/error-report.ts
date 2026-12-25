@@ -9,6 +9,7 @@ export interface WebErrorReport {
   method?: string;
   path?: string;
   httpStatus?: number;
+  level?: 'warn';
 }
 
 type Sender = (body: Record<string, unknown>) => Promise<unknown>;
@@ -19,8 +20,11 @@ const MAX_STEPS = 10;
 const MAX_PER_MINUTE = 10;
 const steps: string[] = [];
 const recent = new Map<string, number>();
-const pending: Record<string, unknown>[] = [];
+const pending: { body: Record<string, unknown>; at: number }[] = [];
+/** Giới hạn tuổi báo cáo server nhận, bằng thời gian lưu log (30 ngày). */
+const MAX_AGE_MS = 30 * 86_400_000;
 let action = '';
+let pageLeft = false;
 let sender: Sender | undefined;
 
 export function setErrorReportSender(next: Sender) {
@@ -54,6 +58,15 @@ function encodedSteps(): string {
   return '';
 }
 
+/** Trang đang ẩn, đã rời hoặc máy mất mạng: lỗi mạng lúc này thường do phía người dùng. */
+export function isPageAway(): boolean {
+  return (
+    pageLeft ||
+    (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+    (typeof navigator !== 'undefined' && navigator.onLine === false)
+  );
+}
+
 /** Header gửi kèm mọi request để lỗi phía API biết màn và thao tác. */
 export function clientContextHeaders(): Record<string, string> {
   const screen = currentScreen();
@@ -72,7 +85,7 @@ export function reportWebError(report: WebErrorReport) {
   for (const [entry, at] of recent) if (now - at > 60_000) recent.delete(entry);
   if (recent.has(key) || recent.size >= MAX_PER_MINUTE) return;
   recent.set(key, now);
-  pending.push({
+  const body = {
     ...report,
     message: report.message.slice(0, 2000) || 'Lỗi không rõ',
     errorName: report.errorName?.slice(0, 100),
@@ -81,7 +94,8 @@ export function reportWebError(report: WebErrorReport) {
     action: action || undefined,
     webRelease: WEB_RELEASE,
     steps: [...steps],
-  });
+  };
+  pending.push({ body, at: now });
   if (pending.length > 5) pending.shift();
   void flushErrorReports();
 }
@@ -89,11 +103,13 @@ export function reportWebError(report: WebErrorReport) {
 /** Lỗi gửi chưa được (mất mạng) được gửi lại khi có request thành công. */
 export async function flushErrorReports() {
   if (!sender) return;
-  for (const body of pending.splice(0)) {
+  for (const entry of pending.splice(0)) {
     try {
-      await sender(body);
+      // Gửi tuổi của lỗi thay vì giờ máy: server tự trừ, không lệ thuộc đồng hồ máy người dùng.
+      const ageMs = Math.min(Math.max(Date.now() - entry.at, 0), MAX_AGE_MS);
+      await sender({ ...entry.body, ageMs });
     } catch {
-      pending.push(body);
+      pending.push(entry);
       return;
     }
   }
@@ -125,10 +141,20 @@ export function installGlobalErrorCapture(): () => void {
     const label = (button.getAttribute('aria-label') ?? button.textContent ?? '').trim();
     action = label.length <= 30 && !/\d/.test(label) ? label : '';
   };
+  const onPageHide = () => {
+    pageLeft = true;
+  };
+  const onPageShow = () => {
+    pageLeft = false;
+  };
+  window.addEventListener('pagehide', onPageHide);
+  window.addEventListener('pageshow', onPageShow);
   window.addEventListener('error', onError);
   window.addEventListener('unhandledrejection', onRejection);
   window.addEventListener('click', onClick, true);
   return () => {
+    window.removeEventListener('pagehide', onPageHide);
+    window.removeEventListener('pageshow', onPageShow);
     window.removeEventListener('error', onError);
     window.removeEventListener('unhandledrejection', onRejection);
     window.removeEventListener('click', onClick, true);
