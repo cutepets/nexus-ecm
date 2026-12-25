@@ -15,8 +15,12 @@ tags = ["secret", "jwt"]
 [[rules]]
 id = "dev2-postgres-connection-string"
 description = "PostgreSQL connection URI with embedded credentials"
-regex = '''postgres(?:ql)?://[^:\s'"`]+:[^@\s'"`]+@(?!localhost|127\.0\.0\.1|postgres|db)[^\s'"`]+'''
+regex = '''postgres(?:ql)?://[^:\s'"`]+:[^@\s'"`]+@[^\s'"`]+'''
 tags = ["secret", "database"]
+  [rules.allowlist]
+  regexes = [
+    '''@(?:localhost|127\.0\.0\.1|postgres|db)(?:[:/\s'"`]|$)''',
+  ]
 
 [allowlist]
 description = "Ignore lockfiles, example env files, and explicit test fixtures"
