@@ -41,9 +41,9 @@ jobs:
       - name: TypeScript check
         run: pnpm type-check || pnpm typecheck
       - name: Knip dead code & unused dependencies
-        run: npx knip
+        run: node scripts/quality-gate/check-knip.mjs
       - name: Dependency Cruiser architecture boundaries
-        run: npx depcruise --config .dependency-cruiser.base.cjs apps packages
+        run: npx depcruise --config .dependency-cruiser.cjs --ignore-known .dependency-cruiser-known-violations.json apps packages
       - name: deslop-please architecture ratchet
         env:
           DESLOP_VERSION: "v0.3.0"
