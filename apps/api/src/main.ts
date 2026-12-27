@@ -1,3 +1,4 @@
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -15,10 +16,12 @@ import {
 
 async function bootstrap() {
   assertProductionSecurityConfig();
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: false,
     bodyParser: false,
   });
+  // Preserve Express 4 array and nested query parameters.
+  app.set('query parser', 'extended');
   // Audit photos are captured at a reviewable resolution. Keep a bounded
   // payload limit rather than the default Express limit, which is too small
   // for those JPEG data URLs.

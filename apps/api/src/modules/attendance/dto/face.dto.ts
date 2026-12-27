@@ -7,7 +7,8 @@ export class EnrollFaceDto {
   employeeId!: string;
 
   @ApiPropertyOptional({
-    type: [[Number]],
+    type: 'array',
+    items: { type: 'array', items: { type: 'number' } },
     description:
       'Optional precomputed descriptors (legacy/testing); server extracts 512-d ArcFace when images are sent',
   })
