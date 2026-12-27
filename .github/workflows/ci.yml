@@ -29,6 +29,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Prisma client generate
+        run: pnpm --filter ./packages/database run generate
       - name: Biome check (format + core lint + noFloatingPromises)
         run: npx biome check .
       - name: Thin ESLint (Next.js App Router only)
@@ -131,6 +133,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Prisma client generate
+        run: pnpm --filter ./packages/database run generate
       - name: Build all apps & packages
         run: pnpm build
       - name: Playwright E2E smoke (main PRs / UI changes)
