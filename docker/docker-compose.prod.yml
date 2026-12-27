@@ -1,6 +1,6 @@
 # =========================================================================
 # Nexus ECM — Production stack
-# Usage: docker compose -f docker/docker-compose.prod.yml --env-file .env up -d --build --force-recreate migrate api web
+# Usage: docker compose -f docker/docker-compose.prod.yml --env-file .env up -d --no-build --no-deps --force-recreate api web
 # Existing VPS Caddy terminates TLS; this stack joins its external Docker network.
 # PostgreSQL persists data across stack renames via explicit volume names.
 # Redis is shared with n8n on DB index 1; n8n uses its own default DB index.
@@ -76,6 +76,12 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
       REDIS_URL: redis://n8n-redis:6379/1
       MINIO_ENDPOINT: minio
+      FIREBASE_SERVICE_ACCOUNT_PATH: ${FIREBASE_SERVICE_ACCOUNT_PATH:-/run/secrets/firebase/cutepets-hr-firebase-adminsdk-fbsvc-d475167170.json}
+      FIREBASE_SECRETS_DIR: /run/secrets/firebase
+      APP_VERSION_META_DIR: /app/downloads
+    volumes:
+      - /opt/nexus-ecm/secrets/firebase:/run/secrets/firebase:ro
+      - /opt/nexus-ecm/downloads:/app/downloads:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -102,6 +108,7 @@ services:
       retries: 5
 
   web:
+    image: nexus-ecm-web:latest
     build:
       context: ..
       dockerfile: docker/web.Dockerfile
@@ -112,7 +119,11 @@ services:
     restart: always
     environment:
       NODE_ENV: production
+      API_URL: ${API_URL}
       NEXT_PUBLIC_API_URL: ${API_URL}/api/v1
+      APP_DOWNLOAD_DIR: ${APP_DOWNLOAD_DIR:-/app/downloads}
+    volumes:
+      - /opt/nexus-ecm/downloads:/app/downloads:ro
     depends_on:
       - api
     networks:
