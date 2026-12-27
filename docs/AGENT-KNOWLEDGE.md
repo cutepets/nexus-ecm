@@ -14,7 +14,7 @@ Nơi cô đọng tri thức riêng của dự án `nexus-ecm` khi tạm đóng c
   - Toàn bộ stack: `docker compose -p nexus-ecm -f docker/docker-compose.yml up -d --build`
   - Rebuild lẻ web hoặc api (không kéo lại DB/Redis): `docker compose -p nexus-ecm -f docker/docker-compose.yml up -d --build --no-deps web` (hoặc `api`)
   - Mở khóa IP khẩn cấp qua CLI: `pnpm admin:unblock-ip --list` / `pnpm admin:unblock-ip <ip>`
-- **Production VPS**: `160.191.89.92` (`https://hr.petshophanoi.com`), `/opt/nexus-ecm`, `docker/docker-compose.prod.yml`, DB `nexus-ecm-postgres`, RustFS `1.0.7`, Redis dùng chung `n8n-redis` DB index `1`. Chi tiết deploy 5 bước (luôn dump PostgreSQL trước migration) xem `C:\Dev2\_workspace\docs\NEXUS_ECM_ARCHITECTURE_AND_OPS.md` và `C:\Dev2\docs\ops\VPS_CONFIG.md`.
+- **Production VPS**: `160.191.89.92` (`https://hr.petshophanoi.com`), `/opt/nexus-ecm`, `docker/docker-compose.prod.yml`, DB `nexus-ecm-postgres`, RustFS `1.0.7`, Redis dùng chung `n8n-redis` DB index `1`. Quy trình deploy: `C:\Dev2\_workspace\rules\deploy-vps.md`; hạ tầng xem `C:\Dev2\_workspace\docs\NEXUS_ECM_ARCHITECTURE_AND_OPS.md` và `C:\Dev2\docs\ops\VPS_CONFIG.md`.
 - **Kho lưu trữ kép Google Drive ↔ MinIO**: chỉ dùng OAuth tài khoản Google cá nhân (`In production`), fallback tự động sang MinIO/RustFS, giữ cố định `FACE_ENCRYPTION_KEY`. Xem `docs/GOOGLE_DRIVE_OAUTH_PERSONAL_SETUP.md` & `docs/GOOGLE_DRIVE_VPS_SETUP.md`.
 
 ## 2. Quy ước kỹ thuật & phân vai
@@ -45,6 +45,6 @@ Nơi cô đọng tri thức riêng của dự án `nexus-ecm` khi tạm đóng c
 
 ## 5. Việc còn mở (khi quay lại dự án)
 
-- **Push & Deploy VPS**: các commit từ sau `898e765` (`ede1b61`..`8060a9b`, gồm migration `#105`–`#110` và model ONNX ArcFace) đang ở `main` local; chờ chủ nhân duyệt để push `github/main` và deploy VPS theo quy trình 5 bước (dump PostgreSQL trước khi chạy migration).
+- **Push & Deploy VPS**: các commit từ sau `898e765` (`ede1b61`..`8060a9b`, gồm migration `#105`–`#110` và model ONNX ArcFace) đang ở `main` local; chờ chủ nhân duyệt để push `github/main` và deploy VPS theo `C:\Dev2\_workspace\rules\deploy-vps.md` (dump PostgreSQL trước khi chạy migration).
 - **Kiểm thử người thật & Pilot (`docs/DEV-NEXT.md`)**: chủ nhân tự kiểm tra luồng bảng lương mới, chấm công ArcFace, mở khóa đăng nhập; hoàn tất bằng chứng pilot & tích hợp POS/KPI qua `C:\Dev2\contracts\nexus-integrations.md`.
 - **Dữ liệu test local & GeoIP**: DB local còn bộ dữ liệu QA cô lập `qa_test_*` tháng `2026-08`/`2026-09` (`qa.*@nexus.test`); `GEOIP_COUNTRY_FILTER_ENABLED` trên VPS đang tạm tắt chờ cấp phép GeoLite2 Country `.mmdb`.

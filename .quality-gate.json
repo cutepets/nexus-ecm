@@ -2,7 +2,7 @@
   "template": "dev2-team-quality-gate",
   "templateVersion": "1.0.0",
   "profile": "monorepo-nest-next",
-  "syncedAt": "2026-12-08",
+  "syncedAt": "2026-12-09",
   "protectedPaths": [
     "prisma/schema.prisma",
     "**/migrations/**",
@@ -39,9 +39,6 @@
     ".semgrep/prisma-tenant.yml",
     ".semgrep/nest-guards.yml",
     "playwright.base.config.ts",
-    ".husky/pre-commit",
-    "scripts/quality-gate/pre-commit-guard.mjs",
-    "scripts/quality-gate/remote-approval-lib.mjs",
     ".github/workflows/ci.yml",
     "scripts/quality-gate/gate-runner.mjs",
     "scripts/quality-gate/qg-audit-migrations.mjs",

@@ -14,7 +14,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nexus_password}
       POSTGRES_DB: ${POSTGRES_DB:-nexus_ecm}
     ports:
-      - "${POSTGRES_PORT:-5440}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5440}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -27,12 +27,20 @@ services:
     image: redis:7-alpine
     container_name: nexus-redis
     restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:-nexus_redis_dev}
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-nexus_redis_dev}
     ports:
-      - "${REDIS_PORT:-6381}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6381}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
       interval: 10s
       timeout: 5s
       retries: 5
@@ -45,8 +53,8 @@ services:
     restart: unless-stopped
     command: server -s3 -s3.port=9000 -dir=/data
     ports:
-      - "9000:9000" # S3 API
-      - "9333:9333" # Admin UI
+      - "127.0.0.1:9000:9000" # S3 API
+      - "127.0.0.1:9333:9333" # Admin UI
     volumes:
       - minio_data:/data
 
@@ -54,6 +62,8 @@ services:
     build:
       context: ..
       dockerfile: docker/api.Dockerfile
+      labels:
+        dev2.project: nexus-ecm
       args:
         GIT_SHA: ${GIT_SHA:-dev}
     image: nexus-ecm-api:local
@@ -75,6 +85,8 @@ services:
     build:
       context: ..
       dockerfile: docker/api.Dockerfile
+      labels:
+        dev2.project: nexus-ecm
       args:
         GIT_SHA: ${GIT_SHA:-dev}
     image: nexus-ecm-api:local
@@ -91,7 +103,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-nexus}:${POSTGRES_PASSWORD:-nexus_password}@postgres:5432/${POSTGRES_DB:-nexus_ecm}?schema=public
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      REDIS_URL: redis://redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-nexus_redis_dev}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-nexus_redis_dev}@redis:6379
       MINIO_ENDPOINT: minio
       MINIO_PORT: 9000
       SMTP_HOST: mailhog
@@ -100,7 +113,7 @@ services:
     volumes:
       - ${FIREBASE_SECRETS_HOST_DIR:-C:/Dev2/_secrets/firebase}:/run/secrets/firebase:ro
     ports:
-      - "${API_PORT:-4100}:4000"
+      - "${BIND_HOST:-127.0.0.1}:${API_PORT:-4100}:4000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -119,6 +132,8 @@ services:
     build:
       context: ..
       dockerfile: docker/web.Dockerfile
+      labels:
+        dev2.project: nexus-ecm
       args:
         API_URL: http://api:4000
         NEXT_PUBLIC_API_URL: http://localhost:${API_PORT:-4100}/api/v1
@@ -130,7 +145,7 @@ services:
       API_URL: http://api:4000
       NEXT_PUBLIC_API_URL: http://localhost:${API_PORT:-4100}/api/v1
     ports:
-      - "${WEB_PORT:-3100}:3000"
+      - "${BIND_HOST:-127.0.0.1}:${WEB_PORT:-3100}:3000"
     depends_on:
       api:
         condition: service_healthy
@@ -146,8 +161,8 @@ services:
     container_name: nexus-mailhog
     restart: unless-stopped
     ports:
-      - "1025:1025" # SMTP
-      - "8025:8025" # Web UI
+      - "127.0.0.1:1025:1025" # SMTP
+      - "127.0.0.1:8025:8025" # Web UI
 
 volumes:
   postgres_data:

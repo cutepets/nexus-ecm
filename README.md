@@ -162,6 +162,8 @@ pnpm --filter @nexus/api test     # unit tests (jest)
 
 ## 📦 Deployment
 
+> Production VPS (hr.petshophanoi.com): follow `C:\Dev2\_workspace\rules\deploy-vps.md`, not the build-on-server command below.
+
 Production images and compose configuration are in:
 
 - [`docker/docker-compose.prod.yml`](docker/docker-compose.prod.yml)
