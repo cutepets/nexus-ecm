@@ -1,0 +1,56 @@
+[
+  {
+    "type": "cycle",
+    "from": "apps/api/src/modules/payroll/payslips/dto/payslip.types.ts",
+    "to": "apps/api/src/modules/payroll/salary-advances/dto/salary-advance.dto.ts",
+    "unresolvedTo": "../../salary-advances/dto/salary-advance.dto",
+    "dependencyTypes": ["local", "type-only", "import"],
+    "rule": { "severity": "error", "name": "no-circular" },
+    "cycle": [
+      {
+        "name": "apps/api/src/modules/payroll/salary-advances/dto/salary-advance.dto.ts",
+        "dependencyTypes": ["local", "type-only", "import"]
+      },
+      {
+        "name": "apps/api/src/modules/payroll/payslips/dto/payslip.types.ts",
+        "dependencyTypes": ["local", "import"]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/shared/src/types/payroll.ts",
+    "to": "packages/shared/src/types/settings-phase2.ts",
+    "unresolvedTo": "./settings-phase2",
+    "dependencyTypes": ["local", "type-only", "export"],
+    "rule": { "severity": "error", "name": "no-circular" },
+    "cycle": [
+      {
+        "name": "packages/shared/src/types/settings-phase2.ts",
+        "dependencyTypes": ["local", "type-only", "export"]
+      },
+      {
+        "name": "packages/shared/src/types/payroll.ts",
+        "dependencyTypes": ["local", "type-only", "import"]
+      }
+    ]
+  },
+  {
+    "type": "cycle",
+    "from": "packages/shared/src/types/payslip.ts",
+    "to": "packages/shared/src/types/salary-advance.ts",
+    "unresolvedTo": "./salary-advance",
+    "dependencyTypes": ["local", "type-only", "import"],
+    "rule": { "severity": "error", "name": "no-circular" },
+    "cycle": [
+      {
+        "name": "packages/shared/src/types/salary-advance.ts",
+        "dependencyTypes": ["local", "type-only", "import"]
+      },
+      {
+        "name": "packages/shared/src/types/payslip.ts",
+        "dependencyTypes": ["local", "type-only", "import"]
+      }
+    ]
+  }
+]

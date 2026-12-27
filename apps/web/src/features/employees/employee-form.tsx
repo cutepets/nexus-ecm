@@ -95,7 +95,7 @@ const WORK_STATUS = [
 const schema = z.object({
   fullName: z.string().min(2, 'Họ tên phải có ít nhất 2 ký tự'),
   phone: z.string().optional(),
-  email: z.string().email('Email không hợp lệ').optional().or(z.literal('')),
+  email: z.email({ error: 'Email không hợp lệ' }).optional().or(z.literal('')),
   address: z.string().optional(),
   gender: z.enum(['MALE', 'FEMALE']),
   dateOfBirth: z.string().optional(),
@@ -150,7 +150,7 @@ const schema = z.object({
 const profileSchema = z.object({
   fullName: z.string().min(2, 'Họ tên phải có ít nhất 2 ký tự'),
   phone: z.string().optional(),
-  email: z.string().email('Email không hợp lệ').optional().or(z.literal('')),
+  email: z.email({ error: 'Email không hợp lệ' }).optional().or(z.literal('')),
   address: z.string().optional(),
   gender: z.enum(['MALE', 'FEMALE']),
   dateOfBirth: z.string().optional(),
@@ -333,7 +333,7 @@ export function EmployeeForm({ defaultValues, employeeId, submitting, onSubmit, 
         );
     if (!/^[a-z0-9][a-z0-9._-]{1,30}[a-z0-9]$/.test(username.trim().toLowerCase()))
       nextErrors.username = 'Tên đăng nhập gồm 3–32 ký tự chữ thường, số, ., _ hoặc -';
-    if (!z.string().email().safeParse(accountEmail.trim()).success)
+    if (!z.email().safeParse(accountEmail.trim()).success)
       nextErrors.accountEmail = 'Vui lòng nhập email hợp lệ';
     if (isCreate) {
       const passwordError = validatePasswordRequirements(password, passwordRequirements);
