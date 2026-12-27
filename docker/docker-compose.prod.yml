@@ -1,9 +1,13 @@
 # =========================================================================
 # Nexus ECM — Production stack
 # Usage: docker compose -f docker/docker-compose.prod.yml --env-file .env up -d --no-build --no-deps --force-recreate api web
-# Existing VPS Caddy terminates TLS; this stack joins its external Docker network.
+# Existing VPS Caddy terminates TLS; this stack joins a dedicated Caddy bridge
+# network (`caddy_nexus_net` by default) instead of sharing flat `n8n_net`.
+# PostgreSQL, Redis, and MinIO stay on an internal-only bridge network.
 # PostgreSQL persists data across stack renames via explicit volume names.
-# Redis is shared with n8n on DB index 1; n8n uses its own default DB index.
+# Redis runs dedicated to Nexus ECM with `--requirepass` (`REDIS_PASSWORD`).
+# Before the first switch on a VPS: set REDIS_PASSWORD in .env, create the
+# proxy network, attach Caddy to it, and start `redis` (--no-deps skips it).
 # The migrate job must complete successfully before the API container starts.
 # =========================================================================
 name: nexus-ecm
@@ -19,8 +23,36 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: nexus-ecm-redis
+    restart: always
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - allkeys-lru
+      - --requirepass
+      - ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
       interval: 10s
       timeout: 5s
       retries: 5
@@ -36,6 +68,8 @@ services:
       RUSTFS_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
     volumes:
       - minio_data:/data
+    networks:
+      - internal
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:9000/health"]
       interval: 20s
@@ -57,6 +91,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    networks:
+      - internal
 
   api:
     image: nexus-ecm-api:latest
@@ -74,7 +110,10 @@ services:
       GEOIP_COUNTRY_FILTER_ENABLED: ${GEOIP_COUNTRY_FILTER_ENABLED:-false}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
-      REDIS_URL: redis://n8n-redis:6379/1
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379/0
       MINIO_ENDPOINT: minio
       FIREBASE_SERVICE_ACCOUNT_PATH: ${FIREBASE_SERVICE_ACCOUNT_PATH:-/run/secrets/firebase/cutepets-hr-firebase-adminsdk-fbsvc-d475167170.json}
       FIREBASE_SECRETS_DIR: /run/secrets/firebase
@@ -85,12 +124,14 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
       minio:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
     networks:
-      default: {}
+      internal: {}
       proxy:
         aliases:
           - nexus-api
@@ -134,11 +175,15 @@ services:
 volumes:
   postgres_data:
     name: nexus-ecm-prod_postgres_data
+  redis_data:
+    name: nexus-ecm-prod_redis_data
   minio_data:
     name: nexus-ecm-prod_minio_data
 
 networks:
-  default: {}
+  internal:
+    driver: bridge
+    internal: true
   proxy:
     external: true
-    name: ${PROXY_NETWORK:-n8n_net}
+    name: ${PROXY_NETWORK:-caddy_nexus_net}
